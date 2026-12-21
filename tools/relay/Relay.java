@@ -58,7 +58,9 @@ import javax.net.ssl.SSLContext;
 
 public class Relay {
     static final int GUEST_FRAME = 64 * 1024, HOST_FRAME = 2 * 1024 * 1024, MAX_GUESTS = 8, MAX_ROOMS = 500;
-    static final int MAX_CONNS_PER_IP = 16, MAX_NEW_PER_MIN = 30, MAX_UNKNOWN_CODES = 20, MAX_CONNS = 2000;
+    static final int MAX_NEW_PER_MIN = 30, MAX_UNKNOWN_CODES = 20;
+    // Live-connection caps; mutable (like the budgets below) so --self-test can check the admission accounting.
+    static int maxConnsPerIp = 16, maxConns = 2000;
     static final long ROOM_LIFE_MS = 12 * 3600_000L, IDLE_MS = 30 * 60_000L, HOST_GONE_MS = 2 * 60_000L, PING_MS = 30_000L;
     static final long QUEUE_BYTES = 8L * 1024 * 1024;   // a connection that falls this far behind is closed
     static final String GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -167,6 +169,24 @@ public class Relay {
         fails += expect(!spendIp("192.0.2.2", 200, System.currentTimeMillis()), "an address over its daily budget is refused");
         roomBytes = rb;
         ipBytesDay = ib;
+        int mcp = maxConnsPerIp, mc = maxConns;
+        maxConnsPerIp = 2;
+        maxConns = 3;
+        int live = conns.get();
+        fails += expect(admit("192.0.2.7") && admit("192.0.2.7"), "two connections from one address are admitted");
+        fails += expect(!admit("192.0.2.7"), "a third from the same address is refused (per-address cap)");
+        fails += expect(conns.get() == live + 2, "a per-address refusal does not move the global count (it used to drift down)");
+        fails += expect(admit("192.0.2.8"), "another address is admitted under the global cap");
+        fails += expect(!admit("192.0.2.9"), "the global cap refuses the next address");
+        fails += expect(conns.get() == live + 3, "a global refusal rolls its own increment back");
+        release("192.0.2.7");
+        release("192.0.2.7");
+        release("192.0.2.8");
+        fails += expect(conns.get() == live, "released connections unwind the global count");
+        fails += expect(!perIp.containsKey("192.0.2.7") && !perIp.containsKey("192.0.2.8") && !perIp.containsKey("192.0.2.9"),
+                "per-address counters are removed at zero, even after a refusal");
+        maxConnsPerIp = mcp;
+        maxConns = mc;
         long now = System.currentTimeMillis();
         Deque<Long> old = new ArrayDeque<>();
         old.add(now - 11 * 60_000L);
@@ -322,6 +342,33 @@ public class Relay {
         }
     }
 
+    /**
+     * Counts a new connection against the per-address and global caps. False = refused, and every counter raised here
+     * is rolled back. (Before, handle() short-circuited "per-address over || global over" and rolled back BOTH: a
+     * per-address refusal decremented the global count without having raised it, so conns drifted negative over time
+     * and the global cap stopped working for the life of the process.)
+     */
+    static boolean admit(String ip) {
+        AtomicInteger n = perIp.computeIfAbsent(ip, k -> new AtomicInteger());
+        if (n.incrementAndGet() > maxConnsPerIp) {
+            if (n.decrementAndGet() <= 0) perIp.remove(ip, n);
+            return false;
+        }
+        if (conns.incrementAndGet() > maxConns) {
+            if (n.decrementAndGet() <= 0) perIp.remove(ip, n);
+            conns.decrementAndGet();
+            return false;
+        }
+        return true;
+    }
+
+    /** The other half of admit(): a counted connection ended (handle()'s finally). */
+    static void release(String ip) {
+        AtomicInteger n = perIp.get(ip);
+        if (n != null && n.decrementAndGet() <= 0) perIp.remove(ip, n);
+        conns.decrementAndGet();
+    }
+
     static void handle(Socket s) {
         String ip = s.getInetAddress().getHostAddress();
         boolean counted = false;
@@ -346,10 +393,7 @@ public class Relay {
             Long until = blocked.get(ip);
             if (until != null && until > System.currentTimeMillis()) { http(out, 429, "slow down"); s.close(); return; }
             if (!rate(newConns, ip, MAX_NEW_PER_MIN, 60_000)) { http(out, 429, "slow down"); s.close(); return; }
-            AtomicInteger n = perIp.computeIfAbsent(ip, k -> new AtomicInteger());
-            if (n.incrementAndGet() > MAX_CONNS_PER_IP || conns.incrementAndGet() > MAX_CONNS) {
-                n.decrementAndGet();
-                conns.decrementAndGet();
+            if (!admit(ip)) {
                 http(out, 429, "too many connections");
                 s.close();
                 return;
@@ -390,11 +434,7 @@ public class Relay {
         } catch (IOException | RuntimeException | java.security.NoSuchAlgorithmException e) {
             // connection broken: cleaned up below
         } finally {
-            if (counted) {
-                AtomicInteger n = perIp.get(ip);
-                if (n != null && n.decrementAndGet() <= 0) perIp.remove(ip, n);
-                conns.decrementAndGet();
-            }
+            if (counted) release(ip);
             try { s.close(); } catch (IOException e) { /* closed */ }
         }
     }
