@@ -28,7 +28,7 @@ for(const width of [1366,320,360,412,768,1024,1920]){
  await go('/',width,width===360?800:width===1920?1080:900)
  await shot('hero'+width)
  if([1366,360].includes(width)){
- for(const [key,sel] of Object.entries({demo:'.taste',lab:'.chapter:nth-child(3)',audio:'.player-panel',faq:'.faq',feedback:'.feedback-form',comparison:'table'})){
+ for(const [key,sel] of Object.entries({demo:'.taste',lab:'.chapter:nth-child(3)',audio:'.player-panel',faq:'.faq',feedback:'.feedback-form, .feedback-ways',comparison:'table'})){
  await page.locator(sel).first().screenshot({path:'.scratch/'+key+width+'.png'})
  }
  await page.click('#demo-next')
@@ -68,9 +68,10 @@ for(const route of ['/','/features/','/guide/','/press/','/download/','/feedback
  }
  }
  if(route==='/features/'){await page.fill('input','mulligan');assert.equal(await page.locator('.feature:visible').count(),1)}
+ // 0.3.3: with no feedback inbox the page links the Discord's #bug-reports and GitHub issues (no form)
  if(route==='/feedback/'&&!await page.locator('meta[name=feedback-url]').getAttribute('content')){
- await page.click('.rating-options span');await page.click('.topic-options span');await page.fill('textarea','Test only')
- await page.click('button[type=submit]');await page.waitForFunction(()=>document.querySelector('[data-feedback-status]').textContent.includes('Copied'))
+ assert.equal(await page.locator('form.feedback-form').count(),0)
+ assert(await page.locator('.feedback-ways a[href*="discord.gg"]').count()===1&&await page.locator('.feedback-ways a[href*="/issues/new"]').count()===1)
  }
  if(route==='/404.html')await page.click('.draw')
  console.log('Checked',route)

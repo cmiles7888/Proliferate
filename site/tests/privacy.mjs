@@ -27,10 +27,14 @@ for(const signal of ['doNotTrack','globalPrivacyControl','optout','enabled']){
  return r.fulfill({status:200,body:'{}',headers:{'Access-Control-Allow-Origin':url,'Content-Type':'application/json'}})
  })
  await page.goto(url+'/feedback/?utm_source=test&private=hidden')
+ // 0.3.3: the form is only built when a feedback inbox is configured (PUBLIC_FEEDBACK_URL); else the page links Discord / GitHub
+ const hasForm=!!(await page.$('form.feedback-form'))
+ if(hasForm){
  await page.click('.rating-options span');await page.click('.topic-options span')
  await page.fill('textarea','sensitive-test');await page.click('button[type=submit]')
  await page.waitForFunction(()=>document.querySelector('[data-feedback-status]').textContent.includes('sent.'))
  assert(feedback[0]?.includes('sensitive-test'))
+ }else assert(await page.$('.feedback-ways a[href*="discord.gg"]'))
  if(signal==='enabled'){
  assert(sent.some(e=>e.event==='$pageview'&&e.properties.$referring_domain==='$direct'))
  await page.goto(url+'/',{referer:'https://www.google.com/search?q=secret-words'});await page.waitForTimeout(150)
@@ -40,7 +44,7 @@ for(const signal of ['doNotTrack','globalPrivacyControl','optout','enabled']){
  await page.click('[data-analytics-toggle]')
  await page.waitForTimeout(150)
  const count=sent.length
- assert(sent.some(e=>e.event==='feedback_submit'&&e.properties.utm_source==='test'))
+ if(hasForm)assert(sent.some(e=>e.event==='feedback_submit'&&e.properties.utm_source==='test'))
  assert(!JSON.stringify(sent).match(/sensitive-test|private=hidden/))
  await page.reload();await page.waitForTimeout(150)
  assert.equal(sent.length,count)
