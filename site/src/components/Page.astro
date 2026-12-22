@@ -1,0 +1,10 @@
+---
+// The frame of a standalone page (/mac/, /test-commander-deck/, /commander-brackets/), the same as in pages/[page].astro
+import Layout from './Layout.astro'
+import GetIt from './GetIt.astro'
+const {title,h1,kicker,lead,description,place}=Astro.props
+---
+<Layout {title} {description}>
+<div class="subhero"><div class="dial"></div><div class="dust"></div><div class="wrap narrow"><div class="kicker">Proliferate &nbsp; / &nbsp; {kicker}</div><h1>{h1}</h1><p class="lead">{lead}</p></div></div>
+<div class="wrap narrow subbody"><div class="prose"><slot/></div>
+<aside class="panel end-cta" data-section="end-cta"><h2>Try it with your deck</h2><p>Free on Windows and Mac. No account, no ads.</p><GetIt {place}/></aside></div></Layout>

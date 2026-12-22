@@ -5,8 +5,9 @@ import '../styles/adaptive.css'
 import Icon from './Icon.astro'
 import release from '../release.json'
 import {YOUTUBE,DISCORD} from '../youtube'
+import {appNotice} from '../legal'
 const hasMac=release.assets.some((a:any)=>a.platform==='mac')   // 2026-12-20 Mac app
-const {title,description='Free fan-made app for Magic: The Gathering Commander. Play four-player games against AI and test your deck over hundreds of games. No account, no ads.',ld:pageLd,noindex=false}=Astro.props
+const {title,description='Free fan-made app for Magic: The Gathering Commander. Play four-player games (EDH) against AI and test your deck over hundreds of games. No account, no ads.',ld:pageLd,noindex=false}=Astro.props
 const path=Astro.url.pathname
 const canonical=Astro.site && new URL(path,Astro.site).href
 const links=[['Features','/features/'],['Download','/download/'],['Guide','/guide/'],['FAQ','/faq/'],['Feedback','/feedback/'],['Support','/#support']]
@@ -42,9 +43,9 @@ const ld=path==='/'?{'@context':'https://schema.org','@graph':[
 <main id="main"><slot/></main>
 <footer><div class="wrap">
 <div class="foot"><a class="brand" href="/"><img src="/media/lockup-h-gold.svg" width="215" height="38" loading="lazy" alt="Proliferate home"/></a>
-<div>{[...links,['Changelog','/changelog/'],['Privacy','/privacy/'],['Terms','/terms/'],['Press kit','/press/'],['Source & licence','/download/#source']].map(([label,url])=><a href={url}>{label}</a>)}<a href={YOUTUBE.channel} target="_blank" rel="noopener" data-outbound>YouTube</a><a href={DISCORD} target="_blank" rel="noopener" data-outbound>Discord</a></div></div>
+<div>{[...links,['For Mac','/mac/'],['Test a deck','/test-commander-deck/'],['Brackets','/commander-brackets/'],['Changelog','/changelog/'],['Privacy','/privacy/'],['Terms','/terms/'],['Press kit','/press/'],['Source & licence','/download/#source']].map(([label,url])=><a href={url}>{label}</a>)}<a href={YOUTUBE.channel} target="_blank" rel="noopener" data-outbound>YouTube</a><a href={DISCORD} target="_blank" rel="noopener" data-outbound>Discord</a></div></div>
 <p>Rules and AI by <a data-outbound href="https://github.com/Card-Forge/forge">Forge</a>, the open-source engine · <a data-outbound href={source}>Source on GitHub</a> (GPL-3.0) · Card images via <a href="https://scryfall.com/" data-outbound>Scryfall</a> · <a href="/#support">Support the project (optional)</a></p>
-<p>Proliferate is unofficial Fan Content permitted under the <a href="https://company.wizards.com/en/legal/fancontentpolicy" data-outbound>Fan Content Policy</a>. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p>
+<p>{appNotice}</p>
 </div></footer>
 {path==='/'&&<a class="sticky-cta btn primary" href="/download/#platforms" data-cta="sticky" hidden><Icon name="download"/><span class="not-phone">Get it free</span><span class="for-phone">Get it on my computer</span></a>}
 <dialog aria-label="Table gallery"><div class="lightbox"><button class="circle" aria-label="Close gallery" autofocus><Icon name="close"/></button><div id="enlarged"></div><p id="caption"></p></div></dialog>

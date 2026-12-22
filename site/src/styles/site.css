@@ -249,3 +249,21 @@ html[data-device=phone] .hero-dl .btn svg{display:none}
 .subhero .dial{top:225px}
 @media(max-width:960px){.hero .dial{top:700px}}
 .micro .not-phone{color:inherit;padding:0}
+/* 2026-12-21 /mac/, /test-commander-deck/, /commander-brackets/ */
+.prose>.shot{margin:28px 0;border:1px solid var(--line-strong)}
+.prose .ticks a,.prose ol a{color:var(--accent-2);text-decoration:underline;text-underline-offset:.26em}
+.prose ol li{margin-block:10px}
+.page-cta p{margin-top:12px}
+html[data-device=phone] .page-cta .for-phone.btn{display:flex!important;width:100%}
+.plain-table{table-layout:auto;margin:20px 0}
+.plain-table tr>:nth-child(2){background:none;color:#b4bfd5}
+.plain-table thead tr>*{color:#e9edf7!important;font-size:.88rem;vertical-align:bottom}
+.table-scroll{overflow-x:auto;margin:20px 0}
+.table-scroll .plain-table{margin:0;min-width:760px;font-size:.93rem}
+.brackets th[scope=row]{white-space:nowrap}
+.gc-list{margin:20px 0}
+.trust+.discord-note{margin-top:12px}
+.prose .ticks{gap:0}
+.prose .ticks li{display:block;position:relative;padding-left:22px;margin-block:7px}
+.prose .ticks li:before{position:absolute;left:2px;top:.62em}
+.prose>.shot img{aspect-ratio:16/9}

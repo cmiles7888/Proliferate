@@ -1,0 +1,39 @@
+---
+// The numbers come from the app's own bracket data, so this page changes with it when Wizards updates the rules.
+import fs from 'node:fs'
+import Page from '../components/Page.astro'
+import Shot from '../components/Shot.astro'
+const b=JSON.parse(fs.readFileSync('../bridge/web/app/data/commander-brackets.json','utf8'))
+const day=(d:string)=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'})
+const month=new Date(b.rulesVersion+'T12:00:00Z').toLocaleDateString('en-US',{year:'numeric',month:'long',timeZone:'UTC'})
+const lim=(key:string,n:number,free='Any')=>{const v=b.limits[key]?.[n];return v===undefined?free:v===0?'None':'Up to '+v}
+const rows=b.brackets.map((x:any)=>({n:x.n,name:x.name,turns:x.turns?'About '+x.turns:'Not set',gc:lim('gameChangers',x.n),fast:lim('fastMana',x.n),combo:lim('twoCardCombos',x.n,'Allowed'),extra:b.limits.extraTurns[x.n]===undefined?'Allowed':'One at most',land:lim('massLandDenial',x.n,'Allowed')}))
+---
+<Page title={'Commander Brackets Explained: '+month+' Rules'} h1="Commander brackets explained" kicker="Brackets" place="brackets"
+ lead={'What each of the five brackets allows under the '+month+' rules, how to place your deck, and a free way to estimate it.'}
+ description={'The five MTG Commander brackets under the '+month+' rules: Game Changers, fast mana, combos and extra turns, in one table. Plus a free estimate for your own deck.'}>
+<p>Brackets help a Commander table agree on what kind of game to play. Wizards of the Coast runs the system, which is still in beta. The latest update came out on {day(b.rulesVersion)}, and Wizards has its next check-in planned for {day(b.nextReview)}.</p>
+<h2>The five brackets at a glance</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Commander bracket limits"><table class="plain-table brackets"><thead><tr><th scope="col">Bracket</th><th scope="col">Turns before you could lose</th><th scope="col">Game Changers</th><th scope="col">Fast-mana Game Changers</th><th scope="col">Two-card combos</th><th scope="col">Extra-turn cards</th><th scope="col">Mass land denial</th></tr></thead>
+<tbody>{rows.map((r:any)=><tr><th scope="row">{r.n}. {r.name}</th><td>{r.turns}</td><td>{r.gc}</td><td>{r.fast}</td><td>{r.combo}</td><td>{r.extra}</td><td>{r.land}</td></tr>)}</tbody></table></div>
+<p class="small">Wizards words the extra-turn limit as a question: do you intend to take more than one additional turn? One extra-turn card is its rule of thumb. <a href={b.sourceUpdate} data-outbound>Read the official update</a>.</p>
+<h2>What each one feels like</h2>
+<ul class="ticks"><li><span><strong>1. Exhibition:</strong> theme and fun first. Winning is a bonus.</span></li>
+<li><span><strong>2. Battlecruiser:</strong> longer games that build up over several turns. It’s no longer defined as “precon level”.</span></li>
+<li><span><strong>3. Clash:</strong> stronger, more consistent decks with more interaction and up to three Game Changers.</span></li>
+<li><span><strong>4. High-Power:</strong> fast, well-tuned decks. Combos and extra turns are fine.</span></li>
+<li><span><strong>5. Unlimited:</strong> the strongest deck you can build, including competitive Commander (cEDH).</span></li></ul>
+<h2>How to place your deck</h2>
+<ol><li><strong>Start with the game you want.</strong> Wizards suggests choosing a bracket before you build, because the limits describe expectations. They aren’t a scoring system.</li>
+<li><strong>Count your Game Changers.</strong> None fits brackets 1 and 2, up to three fits 3, and up to six fits 4.</li>
+<li><strong>Look for fast mana among them.</strong> Bracket 3 allows none of these {b.fastMana.length} cards: {b.fastMana.join(', ')}. Sol Ring isn’t on the list and is fine everywhere.</li>
+<li><strong>Check for two-card combos you meant to include,</strong> more than one extra-turn card, and mass land denial.</li>
+<li><strong>Be honest about speed.</strong> A deck can pass every limit for bracket 2 and still win far too early for that table.</li></ol>
+<details class="gc-list"><summary>All {b.gameChangers.length} Game Changers ({day(b.listDate)})</summary><p>{b.gameChangers.join(' · ')}</p></details>
+<h2>Estimate your bracket for free</h2>
+<p>Paste your list into <strong>Deck Lab</strong> in Proliferate. It checks your deck against every limit in the table and names the cards that push it over. If you want a lower bracket, it shows the fewest cards to swap.</p>
+<Shot name="lab" alt="Deck Lab estimating a deck at Bracket 2, Battlecruiser, with the checklist for all five brackets"/>
+<p><strong>It’s an estimate, not an official rating.</strong> The app can count cards and known combos. It can’t know what you intend or how well the deck plays, and it never picks bracket 1 for you, because that choice is about theme. Talk to your table too.</p>
+<p>Want to see how the deck really performs? <a href="/test-commander-deck/">Let the AI play it over many games</a>. Those games run on <a href="https://github.com/Card-Forge/forge" data-outbound>Forge</a>, the open-source rules engine.</p>
+<p class="small">Commander Brackets and the Game Changers list are made by Wizards of the Coast. This page is an unofficial summary.</p>
+</Page>

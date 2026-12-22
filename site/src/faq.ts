@@ -4,6 +4,7 @@
 import data from './generated.json'
 import release from './release.json'
 import {DISCORD} from './youtube'
+import {official} from './legal'
 const repo='https://github.com/'+release.repo
 export type QA={q:string;a:string;top?:boolean}
 export const faq:Array<{title:string;id:string;items:QA[]}>=[
@@ -16,21 +17,21 @@ export const faq:Array<{title:string;id:string;items:QA[]}>=[
 {title:'Playing',id:'playing',items:[
 {top:true,q:'Can I play with friends online?',a:'Not in the public version yet. Right now it’s you against AI opponents. Playing with friends is on the list as a free update, with no date.'},
 {top:true,q:'Can I play my own decks?',a:'Yes. Open the Deck Library, choose <strong>Import a list</strong> and paste your deck as text. Lists exported from Moxfield, Archidekt, MTGO and Arena work.'},
-{q:'Can the AI play decks I choose?',a:'Yes. When you set up a game, each rival can use a random precon, a precon you pick or a list you paste. In Deck Lab, <strong>Test vs AI</strong> can also put your own saved decks in every seat and let them play each other.'},
+{q:'Can the AI play decks I choose?',a:'Yes. When you set up a game, each rival can use a random precon, a precon you pick or a list you paste. In Deck Lab, <strong>Test vs AI</strong> can also put your own saved decks in every seat and let them play each other. <a href="/test-commander-deck/">How testing works</a>.'},
 {q:'Which formats can I play?',a:data.formats.join(', ')+', plus '+data.variants.join(', ')+' as variants. '+data.precons+' Commander precons are included.'},
 {q:'Which cards are supported?',a:'Proliferate uses Forge’s card scripts. Coverage varies by set and some interactions may be incomplete. Check your imported list before playing.'},
-{q:'Does it know the new Commander brackets?',a:'Yes. Deck Lab estimates your bracket under the rules of December 14, 2026 and shows which cards put a deck over each limit. It is an estimate, not an official rating.'}
+{q:'Does it know the new Commander brackets?',a:'Yes. Deck Lab estimates your bracket under the rules of December 14, 2026 and shows which cards put a deck over each limit. It is an estimate, not an official rating. <a href="/commander-brackets/">Brackets explained</a>.'}
 ]},
 {title:'Forge and the project',id:'forge',items:[
-{top:true,q:'Is this built on Forge?',a:'Yes. The rules and the AI run on <a href="https://github.com/Card-Forge/forge" data-outbound>Forge</a>, the open-source engine its volunteers have built over many years. They’ve done amazing work. Proliferate adds its own table, Deck Lab and deck testing on top.'},
+{top:true,q:'Is this built on Forge?',a:'Yes. The rules and the AI run on <a href="https://github.com/Card-Forge/forge" data-outbound>Forge</a>, the open-source engine its volunteers have built over many years. They’ve done amazing work. Proliferate adds its own table, Deck Lab and deck testing on top. It grew from a bridge between Forge and a web table by Tyler Domingue, used with permission.'},
 {q:'How is it different from Forge and other apps that use Forge?',a:'The engine is the same, so rules and AI decisions come from the same place. What’s different is what surrounds it: a table built for four-player Commander, a Deck Lab that checks your curve, colours and bracket, and tests that play your deck through hundreds of AI games. Forge’s own apps offer things Proliferate doesn’t, such as adventure mode and an Android version. If those matter to you, <a href="https://github.com/Card-Forge/forge" data-outbound>try Forge</a>.'},
 {top:true,q:'Is it really free?',a:'Yes. You get the full app without ads, a subscription or an account. Tips are optional and unlock nothing.'},
-{q:'Is it official? Is it allowed?',a:'It isn’t official. Proliferate is shared as unofficial Fan Content under Wizards of the Coast’s <a href="https://company.wizards.com/en/legal/fancontentpolicy" data-outbound>Fan Content Policy</a>, and Wizards has not approved or endorsed it. The app is free and its code is open source under the GPL-3.0 licence, the same as Forge’s. Card images come from Scryfall.'},
+{q:'Is it official? Is it allowed?',a:official},
 {q:'How can I support it?',a:'Play it, share it and report bugs. If you want to chip in, <a href="/#support">optional tips on Ko-fi</a> help cover the website and the time behind each update.'}
 ]},
 {title:'Installing and safety',id:'safety',items:[
 {top:true,q:'My browser or security tool warned me about this site. Is it safe?',a:'Some security tools warn about any website that is only days or weeks old, and proliferatemtg.com was registered on December 19, 2026. That kind of warning is about the site’s age. You don’t have to take our word for it: the Windows app comes from the Microsoft Store, the Mac app from <a href="'+repo+'/releases" data-outbound>GitHub</a>, and all of the <a href="'+repo+'" data-outbound>source code</a> is public. If a tool names a specific threat, don’t install. <a href="'+DISCORD+'" data-outbound>Tell us on Discord</a> what it said.'},
-{q:'Why does my Mac say it can’t check the app?',a:'Because the Mac app isn’t notarized by Apple yet, so macOS asks you to confirm it once. The <a href="/download/#mac-install">download page</a> shows the steps.'},
+{q:'Why does my Mac say it can’t check the app?',a:'Because the Mac app isn’t notarized by Apple yet, so macOS asks you to confirm it once: open <strong>System Settings</strong> → <strong>Privacy &amp; Security</strong> and press <strong>Open Anyway</strong>. The <a href="/download/#mac-install">download page</a> shows every step.'},
 {q:'Windows says “Windows protected your PC”. What now?',a:'You’ll only see that with the portable ZIP, which isn’t signed. Choose <strong>More info</strong>, check that the file is Proliferate.exe, then <strong>Run anyway</strong>. The Microsoft Store version doesn’t need this step.'},
 {q:'The Microsoft Store version won’t install or start. What can I do?',a:'Use the portable ZIP under <strong>Installing on Windows</strong> on the <a href="/download/#windows">download page</a>. Extract the whole folder first, then open Proliferate.exe. Please also <a href="'+DISCORD+'" data-outbound>tell us on Discord</a> which error you saw.'},
 {q:'How do updates work?',a:'The Microsoft Store version updates by itself. The portable ZIP offers each update inside the app. On a Mac, Settings tells you when there’s a new version to download. Your decks, results and settings are kept.'},

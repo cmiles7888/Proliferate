@@ -58,7 +58,7 @@ await page.click('[data-video]')
 await page.waitForFunction(()=>document.querySelector('dialog video')?.currentTime>0)
 await page.keyboard.press('Escape')
 await page.click('details[data-faq] summary')
-for(const route of ['/','/features/','/guide/','/faq/','/press/','/download/','/feedback/','/changelog/','/privacy/','/404.html']){
+for(const route of ['/','/features/','/guide/','/faq/','/mac/','/test-commander-deck/','/commander-brackets/','/press/','/download/','/feedback/','/changelog/','/privacy/','/404.html']){
  for(const width of [360,1366]){
  await go(route,width)
  if(route!=='/')await shot(route.split('/')[1]+width)
@@ -107,7 +107,7 @@ for(const [kind,userAgent] of Object.entries(agents)){
  const c=await browser.newContext({userAgent,reducedMotion:'reduce',viewport:kind==='phone'?{width:390,height:844}:{width:1366,height:900}})
  await c.route('**/*',r=>r.request().url().startsWith(url)?r.continue():r.abort())
  const p=await c.newPage();p.setDefaultTimeout(4500)
- for(const route of ['/','/download/','/faq/','/feedback/']){
+ for(const route of ['/','/download/','/faq/','/feedback/','/mac/','/test-commander-deck/','/commander-brackets/']){
   await p.goto(url+route);assert.equal(await p.getAttribute('html','data-device'),kind)
   const wide=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);if(wide>0)errors.push(kind+route+' overflow '+wide)
   await p.screenshot({path:'.scratch/'+kind+(route.split('/')[1]||'home')+'.png'})

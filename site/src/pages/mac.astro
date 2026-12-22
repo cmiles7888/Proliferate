@@ -1,0 +1,36 @@
+---
+import Page from '../components/Page.astro'
+import Icon from '../components/Icon.astro'
+import Shot from '../components/Shot.astro'
+import MacSteps from '../components/MacSteps.astro'
+import data from '../generated.json'
+import release from '../release.json'
+import {mac,sendUrl,mailto} from '../downloads'
+const size=mac?(mac.size/1e6).toFixed(0)+' MB':''
+---
+<Page title="Free MTG Commander App for Mac (Apple Silicon & Intel)" h1="Free Commander app for Mac" kicker="Mac" place="mac"
+ lead="Play four-player Magic: The Gathering Commander against AI on your Mac, and test your own deck. One download for Apple silicon and Intel."
+ description="Play Magic: The Gathering Commander (EDH) against AI on your Mac, free. Runs on Apple silicon and Intel, macOS 11 or later. No account, no ads, works offline.">
+<div class="page-cta" id="get">
+<a class="btn primary not-phone" href={mac?.url||'/download/#mac'} data-cta="mac-page" data-platform={mac&&'mac'} data-version={mac?.version} data-size={mac&&mac.size/1e6}><Icon name="laptop"/><span>Download for Mac</span></a>
+<button type="button" class="btn primary for-phone" data-send-link={sendUrl} data-cta="send-mac-page"><Icon name="arrow"/><span>Send it to my computer</span></button>
+<p class="small">Version {release.version}{size&&' · '+size} · macOS 11 or later<span class="for-phone"> · <a href={mailto} data-cta="email-mac-page">Email yourself the link</a></span> · On Windows? <a href="/download/#windows">Get it here</a>.</p></div>
+<Shot name="table" alt="A four-player Commander game in Proliferate, with three AI opponents"/>
+<h2>What you can do on a Mac</h2>
+<ul class="ticks"><li>Play Commander against one to three AI opponents, with commander tax, commander damage and the stack handled for you.</li>
+<li>Paste your own list from Moxfield, Archidekt, MTGO or Arena, or start with one of {data.precons} Commander precons.</li>
+<li><a href="/test-commander-deck/">Let the AI play your deck</a> through a batch of games and read the win rate.</li>
+<li><a href="/commander-brackets/">Estimate your deck’s bracket</a> under the December 2026 rules.</li>
+<li>Play without an internet connection. New card images, prices and updates need one.</li></ul>
+<p>Games against the AI, Deck Lab, deck tests and card updates work the same way as on Windows.</p>
+<h2>What your Mac needs</h2>
+<p>Any Mac with macOS 11 or later, with an Apple chip (M1 or newer) or an Intel processor. The download has both versions inside and starts the right one. We recommend 8 GB of memory. Java is included, so there’s nothing else to install.</p>
+<p>The game opens in its own Chrome, Edge or Brave window if you have one of those. Otherwise it opens in Safari.</p>
+<h2>Install it and open it the first time</h2>
+<MacSteps/>
+<p>Why the message? Apple checks (“notarizes”) apps from developers with a paid Apple membership, and Proliferate doesn’t have one. The download comes from the project’s <a href={'https://github.com/'+release.repo+'/releases'} data-outbound>GitHub releases</a> and the <a href={'https://github.com/'+release.repo} data-outbound>source code</a> is public. You can compare the file’s fingerprint on the <a href="/download/#mac">download page</a>.</p>
+<h2>Updates and your decks</h2>
+<p>Settings tells you when there’s a new version. Download it and replace the old app; your decks and results stay in <strong>Documents/Proliferate</strong>.</p>
+<h2>What it’s built on</h2>
+<p>The rules and the AI come from <a href="https://github.com/Card-Forge/forge" data-outbound>Forge</a>, the open-source engine, which also has its own Mac version. Proliferate adds its own table, Deck Lab and deck testing on top. There’s no iPhone or iPad version yet. It’s on the list, with no date.</p>
+</Page>

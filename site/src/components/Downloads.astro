@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import release from '../release.json'
 import Icon from './Icon.astro'
+import MacSteps from './MacSteps.astro'
 import {DISCORD,YOUTUBE} from '../youtube'
 import {zip,mac,storeMini,storeInstaller,sendUrl,mailto} from '../downloads'
 // a real screenshot of macOS's Privacy & Security "Open Anyway" button, when one has been added (public/mac-open-anyway.png)
@@ -33,10 +34,7 @@ const oneLiner=`curl -fsSL https://github.com/${release.repo}/releases/latest/do
 <a class="btn primary dl-btn" data-cta="get-mac" data-platform="mac" data-version={mac.version} data-size={mac.size/1e6} href={mac.url}><Icon name="laptop"/><span>Download for Mac</span></a>
 <p class="small choice-meta">macOS 11 or later · Apple silicon &amp; Intel · {(mac.size/1e6).toFixed(0)} MB</p>
 <details class="dl-more"><summary>Installing on Mac</summary>
-<ol><li>Open the downloaded file and drag <strong>Proliferate</strong> into <strong>Applications</strong>.</li>
-<li>Open Proliferate. macOS will say it can’t check the app. That’s expected: Apple hasn’t notarized it. Press <strong>Done</strong> or <strong>Cancel</strong>.</li>
-<li><strong>macOS 15 or later:</strong> open <strong>System Settings</strong> → <strong>Privacy &amp; Security</strong>, scroll down, press <strong>Open Anyway</strong> and confirm with your Mac password.<br/><strong>macOS 11 to 14:</strong> right-click Proliferate in Applications, choose <strong>Open</strong>, then <strong>Open</strong> again.</li></ol>
-<p>You only do this once.</p>
+<MacSteps/>
 {openAnyway&&<img class="mac-shot" src="/mac-open-anyway.png" alt="Privacy & Security in System Settings, with the Open Anyway button next to Proliferate" loading="lazy"/>}
 <p><strong>Prefer Terminal?</strong> This line installs it with no Open Anyway step. It checks the download first, and you can <a href={`https://github.com/${release.repo}/releases/latest/download/install.sh`} data-outbound>read the script</a>.</p>
 <pre><code>{oneLiner}</code></pre>

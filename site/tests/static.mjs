@@ -7,7 +7,7 @@ const gz=p=>gzipSync(fs.readFileSync(p)).length
 const bytes=fs.readdirSync('dist/_astro').filter(f=>f.endsWith('.css')).reduce((n,f)=>n+gz('dist/_astro/'+f),0)
 const js=['site','measure','demo'].reduce((n,f)=>n+gz('dist/'+f+'.js'),0)
 const files=fs.readdirSync('dist',{recursive:true}).filter(f=>f.endsWith('.html'))
-assert.equal(files.length,11)
+assert.equal(files.length,14)
 assert(!fs.readdirSync('dist/media').some(f=>/^(phone|landscape)-/.test(f)))
 let peak=0
 for(const file of files){
@@ -16,6 +16,11 @@ for(const file of files){
  // The FAQ is the only page that names them; no page links an app package or a phone app store, or gives a date.
  const words=html.replace(/<script\b[\s\S]*?<\/script>/g,'')
  assert(!/\.apk\b|play\.google\.com|apps\.apple\.com|(?:download|available|now) (?:for|on) (?:android|ios|iphone|ipad|linux)/i.test(words),file+' offers an unapproved platform')
+ // 2026-12-21 owner's promise: no ads on this site, ever
+ assert(!/adsbygoogle|googlesyndication|doubleclick|amazon-adsystem|adservice|carbonads|ezoic|mediavine|taboola|outbrain|nitropay|<ins\b/i.test(html),file+' carries an ad')
+ // the app is never called permitted under Wizards' Fan Content Policy; its notice belongs to our videos (Terms page)
+ if(!file.startsWith('terms'))assert(!/fan ?content ?policy|permitted under/i.test(html),file+' claims the Fan Content Policy')
+ assert(/not approved or endorsed by Wizards of the Coast\. Portions[^<]*©Wizards of the Coast LLC/.test(html),file+' misses the ownership notice')
  for(const [,q,a] of words.matchAll(/<summary>([^<]*(?:Android|iPhone|Linux|friends online)[^<]*)<\/summary><p>([\s\S]*?)<\/p>/g))assert(/on the list/.test(a)&&/no date/.test(a),file+': '+q)
  assert(!/<iframe|(?:src|srcset|poster)="[^"]*(?:youtube|ytimg)/i.test(html),file+' loads a YouTube player or image with the page (it must wait for a click)')
  const report=await validator.validateString(html)

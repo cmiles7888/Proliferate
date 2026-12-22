@@ -36,7 +36,7 @@
       return { url: u.origin, domain: u.hostname };
     } catch { return { url: '$direct', domain: '$direct' }; }
   })();
-  const page = () => /^\/(features|guide|faq|changelog|feedback|privacy|terms|press|download)?\/?$/.test(location.pathname)?location.pathname:'/404';
+  const page = () => /^\/(features|guide|faq|changelog|feedback|privacy|terms|press|download|mac|test-commander-deck|commander-brackets)?\/?$/.test(location.pathname)?location.pathname:'/404';
 
   // The campaign tags this visit arrived with (utm_...). They are read once, taken out of the address bar (so a copied
   // link doesn't carry them) and handed on in the links to this site's other pages: without that, a download on

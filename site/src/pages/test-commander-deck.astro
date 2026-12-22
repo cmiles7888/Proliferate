@@ -1,0 +1,34 @@
+---
+import Page from '../components/Page.astro'
+import Shot from '../components/Shot.astro'
+import data from '../generated.json'
+// the same 95% range the app shows (Wilson interval, bridge/web/app/views/labtest.js)
+const range=(wins:number,n:number)=>{const z=1.96,p=wins/n,d=1+z*z/n,c=(p+z*z/(2*n))/d,h=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n))/d;return [c-h,c+h].map(x=>(x*100).toFixed(0)+'%').join(' to ')}
+const sizes=[20,100,400,1000]
+---
+<Page title="Test Your Commander Deck Against AI Over Many Games, Free" h1="Test your Commander deck over many games" kicker="Deck testing" place="test"
+ lead="Paste your list, pick the opponents and let the AI play full four-player games while you do something else. You get a win rate and what went wrong in the losses."
+ description="Paste your MTG Commander (EDH) deck and let AI play it through many full four-player games on your own computer. See win rate, mana problems and how games ended. Free.">
+<p>Goldfishing shows you how a deck draws. It can’t show you what happens when three opponents attack, block and remove your best creature. Proliferate’s <strong>Test vs AI</strong> plays four-player Commander games with your list, from the opening hand to a winner, as many times as you like. (To save time, a game can stop early once one player is clearly winning.) It runs on your own Windows PC or Mac, free and without an account.</p>
+<Shot name="test" alt="Test vs AI results: 7 wins in 24 games, a win rate of 29.2 percent, with lands and mana per turn"/>
+<h2>How to run a test</h2>
+<ol><li>Open <strong>Deck Lab</strong> and paste your list. Exports from Moxfield, Archidekt, MTGO and Arena work.</li>
+<li>Open <strong>Test vs AI</strong> and choose up to three opponents: random precons, precons you pick ({data.precons} are included) or your own decks.</li>
+<li>Pick 1, 5, 10 or 25 games with one click, or type a number up to 10,000. Press <strong>Run test</strong>.</li></ol>
+<h2>What you’ll learn</h2>
+<ul class="ticks"><li><strong>Win rate</strong>, with the range your true win rate probably falls in.</li>
+<li><strong>How games ended:</strong> combat damage, commander damage and other causes.</li>
+<li><strong>Mana trouble:</strong> missed land drops, games stuck on three lands, flooding, and how often you had all your colours by turn 3 and turn 5.</li>
+<li><strong>Standings</strong> for every seat, so you can see which deck beat yours. Past runs are kept on your computer.</li></ul>
+<h2>A real example</h2>
+<p>The picture above is a real run: a Ms. Bumbleflower deck against three random precons. It won 7 of 24 games, or 29.2%. In a four-player game, an average deck wins 25%. So is it better than average? <strong>Those 24 games can’t tell.</strong> The app puts the true win rate between 14.9% and 49.2%. The run took just under 17 minutes on the PC we used.</p>
+<h2>How many games do you need?</h2>
+<p>More games narrow the range. This is what a deck that wins exactly a quarter of its games would show:</p>
+<table class="plain-table"><thead><tr><th scope="col">Games played</th><th scope="col">Likely true win rate</th></tr></thead><tbody>{sizes.map(n=><tr><th scope="row">{n.toLocaleString('en-US')}</th><td>{range(n/4,n)}</td></tr>)}</tbody></table>
+<p>Twenty games are enough to spot a mana problem. To compare two versions of a deck, use a few hundred for each, against the same opponents. At the speed of the run above, 100 games take a little over an hour, so long tests are a good job for the night.</p>
+<h2>What a test can’t tell you</h2>
+<p>The AI plays both sides, and it isn’t a person. It makes mistakes, doesn’t negotiate and may misplay a complicated combo. Treat the result as a way to compare versions of your deck, not as the win rate you’d have with your friends. When you want to feel how it plays, press <strong>Play this deck</strong> and take the seat yourself.</p>
+<h2>Compare several decks at once</h2>
+<p>You can put your own decks in every seat and let them play each other. <strong>Simulate a tournament</strong> takes 4 to 32 decks through rounds of four-player pods and a final table. It estimates the time first, and you can pause it.</p>
+<p>The rules and the AI are <a href="https://github.com/Card-Forge/forge" data-outbound>Forge</a>, the open-source engine. The Deck Lab and the testing around it are Proliferate’s own. Before a long test, you may also want to <a href="/commander-brackets/">check your deck’s bracket</a>, so you pick fair opponents.</p>
+</Page>

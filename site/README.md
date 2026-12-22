@@ -32,3 +32,5 @@ Read HANDOFF.md before setting configuration. Cloudflare Pages root is site, out
 
 ## Deploying (2026-12-21)
 `powershell -File site\scripts\deploy.ps1` builds with the newest GitHub release, runs every test and deploys to Cloudflare Pages. It needs three things that are not in git, in the site folder you deploy from: `node_modules`, `.scratch` (npm and Wrangler) and `.env` (the PostHog project key). Without `.env` the site loses its analytics without any error, so the script refuses to deploy. `-NoDeploy` builds and tests only. Questions and answers live in `src/faq.ts`; download and share links in `src/downloads.ts`; campaign links in LINKS.md.
+
+No ads on this site, ever: that is the owner's promise, and tests/static.mjs checks for it. The wording about Wizards of the Coast lives in `src/legal.ts`: never call the app permitted or allowed under the Fan Content Policy.
