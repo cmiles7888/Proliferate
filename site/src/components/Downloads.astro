@@ -25,7 +25,7 @@ const oneLiner=`curl -fsSL https://github.com/${release.repo}/releases/latest/do
 <p class="small">Store window didn't open? <a href={storeInstaller} data-cta="get-installer" data-platform="windows">Download Microsoft's installer instead</a>.</p>
 {zip&&<div id="portable"><p class="small">Store not working for you? <a data-cta="get-windows" data-platform="windows" data-version={zip.version} data-size={zip.size/1e6} href={zip.url}>Download the portable ZIP ({(zip.size/1e6).toFixed(0)} MB)</a>. Then:</p>
 <ol class="small"><li>Right-click the ZIP, choose <strong>Extract All</strong> and pick a folder of your own, such as <strong>C:\Proliferate</strong>.</li>
-<li>Open <strong>Proliferate.exe</strong> in that folder.</li>
+<li>Open <strong>Proliferate.exe</strong> in that folder. If nothing happens, extract the ZIP again to <strong>C:\Proliferate</strong> and open it from there.</li>
 <li>The ZIP isn’t signed, so Windows may say <strong>“Windows protected your PC”</strong>. Press <strong>More info</strong>, then <strong>Run anyway</strong>.</li></ol>
 <p class="small">SHA-256: <code>{zip.sha256}</code></p></div>}
 </details>
