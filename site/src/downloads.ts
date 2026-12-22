@@ -13,4 +13,6 @@ export const storeMini=`https://apps.microsoft.com/detail/${store.id}?referrer=a
 export const storeInstaller=`https://get.microsoft.com/installer/download/${store.id}?referrer=appbadge&source=proliferate-site`
 // What a phone visitor sends to themselves (the tag shows up in the site's own statistics as its own source)
 export const sendUrl='https://proliferatemtg.com/download/?utm_source=phone'
+// Cloudflare rewrites addresses into links that need its script, so with scripts off they were a 404. The email_off comments
+// around each use of `mailto` tell it to leave them alone (2026-12-21).
 export const mailto='mailto:?subject='+encodeURIComponent('Proliferate: free Commander against AI')+'&body='+encodeURIComponent('Open this on my Windows PC or Mac to install it:\n\n'+sendUrl)

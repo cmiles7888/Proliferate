@@ -14,7 +14,7 @@ const size=mac?(mac.size/1e6).toFixed(0)+' MB':''
 <div class="page-cta" id="get">
 <a class="btn primary not-phone" href={mac?.url||'/download/#mac'} data-cta="mac-page" data-platform={mac&&'mac'} data-version={mac?.version} data-size={mac&&mac.size/1e6}><Icon name="laptop"/><span>Download for Mac</span></a>
 <button type="button" class="btn primary for-phone" data-send-link={sendUrl} data-cta="send-mac-page"><Icon name="arrow"/><span>Send it to my computer</span></button>
-<p class="small">Version {release.version}{size&&' · '+size} · macOS 11 or later<span class="for-phone"> · <a href={mailto} data-cta="email-mac-page">Email yourself the link</a></span> · On Windows? <a href="/download/#windows">Get it here</a>.</p></div>
+<p class="small">Version {release.version}{size&&' · '+size} · macOS 11 or later<span class="for-phone"> · <!--email_off--><a href={mailto} data-cta="email-mac-page">Email yourself the link</a><!--/email_off--></span> · On Windows? <a href="/download/#windows">Get it here</a>.</p></div>
 <Shot name="table" alt="A four-player Commander game in Proliferate, with three AI opponents"/>
 <h2>What you can do on a Mac</h2>
 <ul class="ticks"><li>Play Commander against one to three AI opponents, with commander tax, commander damage and the stack handled for you.</li>

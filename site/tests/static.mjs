@@ -8,6 +8,7 @@ const bytes=fs.readdirSync('dist/_astro').filter(f=>f.endsWith('.css')).reduce((
 const js=['site','measure','demo'].reduce((n,f)=>n+gz('dist/'+f+'.js'),0)
 const files=fs.readdirSync('dist',{recursive:true}).filter(f=>f.endsWith('.html'))
 assert.equal(files.length,13)
+assert.equal(fs.readFileSync('dist/favicon.ico').readUInt16LE(2),1)
 assert(!fs.readdirSync('dist/media').some(f=>/^(phone|landscape)-/.test(f)))
 let peak=0
 for(const file of files){
@@ -23,6 +24,8 @@ for(const file of files){
  assert(/not approved or endorsed by Wizards of the Coast\. Portions[^<]*©Wizards of the Coast LLC/.test(html),file+' misses the ownership notice')
  for(const [,q,a] of words.matchAll(/<summary>([^<]*(?:Android|iPhone|Linux|friends online)[^<]*)<\/summary><p>([\s\S]*?)<\/p>/g))assert(/on the list/.test(a)&&/no date/.test(a),file+': '+q)
  assert(!/<iframe|(?:src|srcset|poster)="[^"]*(?:youtube|ytimg)/i.test(html),file+' loads a YouTube player or image with the page (it must wait for a click)')
+ // 2026-12-21: without email_off Cloudflare turns the mailto link into a 404 for anyone with scripts off
+ for(const [,before,after] of html.matchAll(/([\s\S]{0,20})<a href="mailto:[^>]*>[^<]*<\/a>([\s\S]{0,20})/g))assert(before.endsWith('<!--email_off-->')&&after.startsWith('<!--/email_off-->'),file+': an email link Cloudflare would rewrite')
  const report=await validator.validateString(html)
  if(!report.valid){console.error(file,report.results[0].messages.slice(0,4).map(m=>m.message));process.exitCode=1}
  peak=Math.max(peak,gz('dist/'+file)+bytes)

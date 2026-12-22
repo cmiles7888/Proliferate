@@ -106,7 +106,8 @@ td,th{padding:14px 4px;hyphens:auto}
 .logo{padding:10px}.feature h2{font-size:1.6rem}
 .subbody .prose h2{font-size:2rem}
 }
-@media(max-width:359px){.visual .dots{width:100%;justify-content:center}.proof svg{display:none}.tag{font-size:.7rem}}
+/* 2026-12-21: on a 320 px phone a one-line button was 15 px wider than the page (7 pages scrolled sideways) */
+@media(max-width:359px){main .btn{max-width:100%;padding-inline:14px;white-space:normal;text-align:center}.visual .dots{width:100%;justify-content:center}.proof svg{display:none}.tag{font-size:.7rem}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 }
 /* 2026-12-20 Watch it in action: one column; heading, then the video, then the how-to */

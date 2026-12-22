@@ -110,6 +110,7 @@ for(const [kind,userAgent] of Object.entries(agents)){
  for(const route of ['/','/download/','/faq/','/feedback/','/mac/','/commander-brackets/']){
   await p.goto(url+route);assert.equal(await p.getAttribute('html','data-device'),kind)
   const wide=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);if(wide>0)errors.push(kind+route+' overflow '+wide)
+  if(kind==='phone'){await p.setViewportSize({width:320,height:640});const slim=await p.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);if(slim>0)errors.push(kind+route+' overflow at 320 px: '+slim);await p.setViewportSize({width:390,height:844})}
   await p.screenshot({path:'.scratch/'+kind+(route.split('/')[1]||'home')+'.png'})
  }
  await p.goto(url+'/')
