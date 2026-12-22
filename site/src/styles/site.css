@@ -230,8 +230,11 @@ html[data-device=phone] .pc-only-note.for-phone,html[data-device=phone] .phone-a
 .phone-actions p{margin:4px 0 0}
 .phone-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .phone-pair .btn{padding:0 8px;font-size:.9rem;gap:8px}
-html[data-device=phone] .hero-dl{grid-template-columns:1fr 1fr;gap:10px;max-width:420px;margin-inline:auto}
-html[data-device=phone] .hero-dl .btn{min-height:44px;padding:0 6px;font-size:.82rem;color:var(--ink);background:none;border-color:var(--line-strong);box-shadow:none}
+html[data-device=phone] .hero-dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:420px;margin-inline:auto}
+/* 2026-12-22 owner: solid like the other buttons, the background lines ran through them */
+html[data-device=phone] .hero-dl .btn{min-height:48px;padding:0 4px;font-size:clamp(.76rem,3.4vw,.9rem);color:var(--ink);background:#121828;border-color:#909dc05c;box-shadow:none}
+html[data-device=phone] .hero-dl .btn:hover{background:#151e33;border-color:#f4b86088}
+html[data-device=phone] .phone-actions .secondary{background:#121828}
 html[data-device=phone] .hero-dl .btn svg{display:none}
 .trust{list-style:none;padding:16px 0 0;margin:22px 0 0;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;justify-content:center;gap:4px 22px;font-size:.88rem;color:#c5cee0}
 .trust a{display:inline-block;padding:5px 0}
