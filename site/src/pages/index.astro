@@ -47,7 +47,6 @@ const chapters=[
 {chapters.map(([label,title,body,list,media],i)=><article class="wrap chapter" data-section={media}>
 <div class="words"><div class="kicker">0{i+1} &nbsp; / &nbsp; {label}</div><h2>{title}</h2><p>{body}</p>
 <ul class="ticks">{list.split('|').map(item=><li>{item}</li>)}</ul>
-{i===2&&<a class="textlink" href="/test-commander-deck/">How deck testing works <Icon name="arrow" size={17}/></a>}
 {i===2&&<a class="textlink" href="/commander-brackets/">Commander brackets explained <Icon name="arrow" size={17}/></a>}
 {i===2&&<a class="textlink" href="/features/">Explore every feature <Icon name="arrow" size={17}/></a>}</div>
 <div class="visual">{media==='lab'?<Gallery items={[['lab','Deck overview'],['curve','Real mana curve'],['hand','Sample hand'],['optimize','Suggestions'],['test','Test vs AI']]}/>:

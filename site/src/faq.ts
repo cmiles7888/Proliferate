@@ -17,7 +17,7 @@ export const faq:Array<{title:string;id:string;items:QA[]}>=[
 {title:'Playing',id:'playing',items:[
 {top:true,q:'Can I play with friends online?',a:'Not in the public version yet. Right now it’s you against AI opponents. Playing with friends is on the list as a free update, with no date.'},
 {top:true,q:'Can I play my own decks?',a:'Yes. Open the Deck Library, choose <strong>Import a list</strong> and paste your deck as text. Lists exported from Moxfield, Archidekt, MTGO and Arena work.'},
-{q:'Can the AI play decks I choose?',a:'Yes. When you set up a game, each rival can use a random precon, a precon you pick or a list you paste. In Deck Lab, <strong>Test vs AI</strong> can also put your own saved decks in every seat and let them play each other. <a href="/test-commander-deck/">How testing works</a>.'},
+{q:'Can the AI play decks I choose?',a:'Yes. When you set up a game, each rival can use a random precon, a precon you pick or a list you paste. In Deck Lab, <strong>Test vs AI</strong> can also put your own saved decks in every seat and let them play each other.'},
 {q:'Which formats can I play?',a:data.formats.join(', ')+', plus '+data.variants.join(', ')+' as variants. '+data.precons+' Commander precons are included.'},
 {q:'Which cards are supported?',a:'Proliferate uses Forge’s card scripts. Coverage varies by set and some interactions may be incomplete. Check your imported list before playing.'},
 {q:'Does it know the new Commander brackets?',a:'Yes. Deck Lab estimates your bracket under the rules of December 14, 2026 and shows which cards put a deck over each limit. It is an estimate, not an official rating. <a href="/commander-brackets/">Brackets explained</a>.'}
