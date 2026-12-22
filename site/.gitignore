@@ -9,6 +9,8 @@ test-results/
 .env*
 *.log
 captures/*.png
+# the screenshots the site shows (1920 px): tracked, so a build from any worktree uses them (2026-12-21)
+!captures/app-*.png
 captures/gameplay/raw.mp4
 captures/gameplay/master.mp4
 captures/combat/raw.mp4

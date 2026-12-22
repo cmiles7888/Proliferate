@@ -1,12 +1,22 @@
 # Launch links
 
-Replace `https://proliferate.example` with the approved canonical domain before sharing. These tagged URLs identify the referring post only; analytics accepts only the four named UTM values.
+Use these exact links, so the statistics can tell where downloads come from. The tag follows the visitor to the download page (since 2026-12-21). Analytics accepts only the four `utm_` values, letters, digits, `.`, `-` and `_`.
+
+| Where | Link |
+| --- | --- |
+| YouTube video descriptions | `https://proliferatemtg.com/?utm_source=youtube&utm_medium=video` |
+| YouTube channel page | `https://proliferatemtg.com/?utm_source=youtube&utm_medium=channel` |
+| TikTok bio | `https://proliferatemtg.com/?utm_source=tiktok&utm_medium=bio` |
+| Instagram bio | `https://proliferatemtg.com/?utm_source=instagram&utm_medium=bio` |
+| Facebook Page and groups | `https://proliferatemtg.com/?utm_source=facebook&utm_medium=group` |
+| Discord | `https://proliferatemtg.com/?utm_source=discord&utm_medium=community` |
+| "Send it to my computer" (built in) | `https://proliferatemtg.com/download/?utm_source=phone` |
 
 | Destination | Tagged URL |
 | --- | --- |
-| Reddit r/EDH | `https://proliferate.example/?utm_source=reddit&utm_medium=forum&utm_campaign=launch&utm_content=r_edh` |
-| MTG Salvation | `https://proliferate.example/?utm_source=mtgsalvation&utm_medium=forum&utm_campaign=launch` |
-| Discord community | `https://proliferate.example/?utm_source=discord&utm_medium=community&utm_campaign=launch&utm_content=server` |
+| Reddit r/EDH | `https://proliferatemtg.com/?utm_source=reddit&utm_medium=forum&utm_campaign=launch&utm_content=r_edh` |
+| MTG Salvation | `https://proliferatemtg.com/?utm_source=mtgsalvation&utm_medium=forum&utm_campaign=launch` |
+| Discord community | `https://proliferatemtg.com/?utm_source=discord&utm_medium=community&utm_campaign=launch&utm_content=server` |
 
 Do not put names, email addresses, deck names, or other personal information in UTM values. If no approved PostHog project key is configured, analytics does not load.
 

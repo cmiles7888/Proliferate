@@ -102,19 +102,41 @@ all('[data-yt]').forEach(a=>a.onclick=e=>{
  a.replaceWith(f);f.focus()
  window.siteEvent?.('video_play',{chapter:'promo'})
 })
-// phones, tablets and Macs can't install a Windows app: offer to send the page to their PC instead
-const onWindowsPC=/Windows NT/.test(navigator.userAgent)&&!/Mobile|Xbox/.test(navigator.userAgent)
-// 2026-12-20 owner: both download buttons always show and look the same; a Mac (not a touch tablet that reports
-// itself as one) only gets its Mac button first. Phones and tablets get the "send it to my computer" note.
-const onMac=/Macintosh/.test(navigator.userAgent)&&!(navigator.maxTouchPoints>1)
-if(onMac)all('[data-choice]').forEach(c=>{const m=$('[data-os="mac"]',c);if(m)c.prepend(m)})
-if(!onWindowsPC&&!onMac)all('[data-not-desktop]').forEach(el=>el.hidden=false)
+// The visitor's device: 'windows', 'mac', 'phone' (tablets too) or 'other', set before the page draws (Layout.astro).
+// 2026-12-20 owner: both download buttons always show and look the same; a Mac only gets its Mac button first.
+const device=document.documentElement.dataset.device
+if(device==='mac')all('[data-choice]').forEach(c=>{const m=$('[data-os="mac"]',c);if(m)c.prepend(m)})
+// 2026-12-21: on the matching computer, a button whose install steps are on this page starts the install itself (one
+// press less); everywhere else it leads to the download page.
+if($('#platforms'))all('[data-direct]').forEach(a=>{if(a.dataset.os===device){a.href=a.dataset.direct;a.dataset.platform=device}})
+// Pressing a download opens its install steps, so the first-run warning is explained before it appears.
+const steps=(os,show)=>{const col=$('#platforms #'+os),box=col&&$('.dl-more',col);if(!box)return;box.open=true;if(show){let n=$('.dl-next',col);if(!n){n=document.createElement('p');n.className='dl-next';n.setAttribute('role','status');box.before(n)}n.textContent='Your download is starting. Here’s what to do next:';col.scrollIntoView({block:'start',behavior:motion.matches?'auto':'smooth'})}}
+if(device==='mac'&&location.pathname==='/download/')steps('mac')
+all('[data-platform]').forEach(a=>a.addEventListener('click',()=>steps(a.dataset.platform,/\.dmg$/.test(a.href)&&device==='mac')))
+if(device==='phone')all('a.sticky-cta').forEach(a=>{const i=$('svg',a);if(i)i.remove()})
 all('[data-send-link]').forEach(b=>b.onclick=async()=>{
  const url=b.dataset.sendLink,label=$('span',b)
  try{
-  if(navigator.share){await navigator.share({title:'Proliferate: free Commander for Windows',text:'Install this on my PC:',url});return}
+  if(navigator.share){await navigator.share({title:'Proliferate: free Commander against AI',text:'Open this on my Windows PC or Mac to install it:',url});return}
   await navigator.clipboard.writeText(url);label.textContent='Link copied. Paste it to yourself'
- }catch(e){if(e&&e.name!=='AbortError')label.textContent=url}
+ }catch(e){if(e&&e.name!=='AbortError')label.textContent='Go to proliferatemtg.com'}
+})
+// Feedback (2026-12-21): writes the report here and hands it over; nothing is sent by this page.
+all('[data-compose]').forEach(box=>{
+ const text=$('textarea',box),version=$('#report-version',box),os=$('#report-os',box),github=$('[data-report="github"]',box),status=$('[data-report-status]',box)
+ os.value=device==='windows'?'Windows':'Not sure'
+ const idea=()=>$('[name=kind]:checked',box).value==='idea'
+ const body=()=>(text.value.trim()||(idea()?'(your idea)':'(what happened, and what you expected)'))+'\n\nProliferate version: '+(version.value.trim()||'not sure')+'\nComputer: '+os.value
+ const update=()=>{
+  const first=text.value.trim().split(/\r?\n/)[0].slice(0,70)
+  github.href=box.dataset.issues+'?'+new URLSearchParams({title:(idea()?'Idea: ':'Bug: ')+first,labels:idea()?'enhancement':'bug',body:body()})
+ }
+ box.addEventListener('input',update);box.addEventListener('change',update);update()
+ $('[data-report="discord"]',box).addEventListener('click',()=>{
+  if(!text.value.trim()){status.textContent='Discord is opening. You can also write your report here first.';return}
+  const done=()=>status.textContent='Copied. Paste it in '+(idea()?'the Discord.':'#bug-reports.'),failed=()=>status.textContent='Couldn’t copy it. Select your text and copy it yourself.'
+  try{navigator.clipboard.writeText((idea()?'Idea: ':'Bug: ')+body()).then(done,failed)}catch{failed()}
+ })
 })
 const film=$('[data-video]')
 if(film)film.onclick=openCombat

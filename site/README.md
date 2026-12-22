@@ -1,6 +1,6 @@
 # Proliferate website
 
-Windows-only Astro site. Treat the desktop app source, artwork and existing release files as read-only. Use this folder as part of the Proliferate repository. The preview bundle includes finished HTML, but a rebuild needs the parent repository.
+The Astro site for Proliferate (Windows and Mac). Treat the desktop app source, artwork and existing release files as read-only. Use this folder as part of the Proliferate repository. The preview bundle includes finished HTML, but a rebuild needs the parent repository.
 
 ## Quick start
 Run PowerShell from the site folder with Node 24 and npm on PATH. Node 18 is too old. Start with the existing installation if present. On a clean checkout use `npm ci` and `npx playwright install chromium`. FFmpeg must install its binary via the ffmpeg-static install script. If using a system Chromium browser, set BROWSER to its full executable path, e.g. `$env:BROWSER='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'`.
@@ -29,3 +29,6 @@ Open http://127.0.0.1:4376/ on the same machine. The preview command needs only 
 
 ## Releases and hosting
 Read HANDOFF.md before setting configuration. Cloudflare Pages root is site, output is dist, build is npm ci && npm run build. A clean checkout must contain all parent inputs. Build with Node 24. A local preview defaults to no indexing, no analytics, no submission and no direct download. After a stable Windows release, verify the application updater and rebuild with RELEASE_ONLINE=1. Run npm run stats for recent public release counters. The release host is separate from the site. See LINKS.md for campaign naming.
+
+## Deploying (2026-12-21)
+`powershell -File site\scripts\deploy.ps1` builds with the newest GitHub release, runs every test and deploys to Cloudflare Pages. It needs three things that are not in git, in the site folder you deploy from: `node_modules`, `.scratch` (npm and Wrangler) and `.env` (the PostHog project key). Without `.env` the site loses its analytics without any error, so the script refuses to deploy. `-NoDeploy` builds and tests only. Questions and answers live in `src/faq.ts`; download and share links in `src/downloads.ts`; campaign links in LINKS.md.

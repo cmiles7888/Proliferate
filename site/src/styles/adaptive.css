@@ -112,3 +112,6 @@ td,th{padding:14px 4px;hyphens:auto}
 /* 2026-12-20 Watch it in action: one column; heading, then the video, then the how-to */
 @media(max-width:960px){.videos{display:flex;flex-direction:column;align-items:stretch;max-width:740px}.videos-words{display:contents}.videos .yt-frame{order:1;margin-top:24px}.videos .howto{order:2}.videos .textlink{order:3;align-self:flex-start}}
 @media(max-width:510px){.howto{grid-template-columns:96px minmax(0,1fr);gap:12px;padding:8px 12px 8px 8px}.howto img{width:96px}.howto>svg{display:none}.yt-play{width:66px;height:66px;margin:-33px 0 0 -33px}.yt-note{display:none}}
+/* 2026-12-21 seven menu links need more room: the menu folds away a little earlier */
+@media(max-width:1130px){.nav nav{display:none}.nav nav.open{display:grid;position:absolute;top:100%;left:0;width:100%;padding:18px 5%;gap:2px;background:#0b1020;box-shadow:var(--shadow);border-bottom:1px solid var(--line-strong)}.nav .hamburger{display:grid}}
+@media(max-width:1200px) and (min-width:961px){.intro .hero-dl .btn{padding:0 10px;font-size:.86rem;gap:8px}}

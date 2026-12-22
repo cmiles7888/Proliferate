@@ -1,51 +1,49 @@
 ---
 import fs from 'node:fs'
 import release from '../release.json'
-import store from '../store.json'
 import Icon from './Icon.astro'
-import {DISCORD} from '../youtube'
-const assets=release.assets as Array<{platform:string;size:number;version:string;url:string;sha256:string}>
-const asset=assets.find(a=>a.platform==='windows')
-// 2026-12-20 Mac app: shown only once a release carries the .dmg (scripts/sync-release.mjs finds and verifies it)
-const mac=assets.find(a=>a.platform==='mac')
+import {DISCORD,YOUTUBE} from '../youtube'
+import {zip,mac,storeMini,storeInstaller,sendUrl,mailto} from '../downloads'
 // a real screenshot of macOS's Privacy & Security "Open Anyway" button, when one has been added (public/mac-open-anyway.png)
 const openAnyway=fs.existsSync('public/mac-open-anyway.png')
-// Owner Dec 19: one press, no installer file. The Store badge link in "mini" launch mode opens a small Microsoft Store
-// window on Windows with one Install button (elsewhere it shows the Store web page). The Web Installer
-// (learn.microsoft.com/windows/apps/distribute-through-store/how-to-use-store-web-installer-for-distribution) stays as
-// the fallback for PCs whose Store app won't open.
 // Owner Dec 20: one button for Windows and one for Mac, the same in every way; install details fold away under each.
-const storeMini=`https://apps.microsoft.com/detail/${store.id}?referrer=appbadge&mode=mini&cid=proliferate_site`
-const installer=`https://get.microsoft.com/installer/download/${store.id}?referrer=appbadge&source=proliferate-site`
-const page='https://proliferatemtg.com/download/'
+// 2026-12-21: pressing a button opens its details (public/site.js), so the first-run warning is explained before it shows.
 const oneLiner=`curl -fsSL https://github.com/${release.repo}/releases/latest/download/install.sh | bash`
 ---
 <article id="platforms" class="panel download-panel" data-section="download">
-<div class="pc-only-note" data-not-desktop hidden><p><strong>Not at your computer right now?</strong> Proliferate runs on Windows PCs{mac?' and Macs':''}. Send this page to yourself, then open it there.</p>
-<button type="button" class="btn primary" data-send-link={page} data-cta="send-to-pc"><Icon name="arrow"/><span>Send it to my computer</span></button></div>
+<div class="pc-only-note for-phone"><p><strong>On your phone?</strong> Proliferate runs on Windows and Mac computers. Send yourself this page and open it there.</p>
+<button type="button" class="btn primary" data-send-link={sendUrl} data-cta="send-to-pc"><Icon name="arrow"/><span>Send it to my computer</span></button>
+<p class="small"><a href={mailto} data-cta="email-to-pc">Email yourself the link</a> · <a href={YOUTUBE.howto} target="_blank" rel="noopener" data-outbound data-cta="howto">Watch the 3-minute how-to</a></p></div>
+<div class="pc-only-note for-other"><p><strong>No Linux or Chromebook version yet.</strong> It’s on the list, with no date. Today Proliferate runs on Windows and Mac. <a href={DISCORD} target="_blank" rel="noopener" data-outbound data-cta="discord-linux">Join the Discord</a> to hear when that changes.</p></div>
 <div class:list={['choice',{single:!mac}]} data-choice>
 <div class="choice-col" id="windows" data-os="windows">
-<a class="btn primary dl-btn" data-cta="get-store" data-platform="windows" href={storeMini}><Icon name="windows"/><span>Download for Windows</span></a>
+<a class="btn primary dl-btn" data-cta="get-store" data-platform="windows" data-version={release.version} href={storeMini}><Icon name="windows"/><span>Download for Windows</span></a>
 <p class="small choice-meta">Windows 10 &amp; 11 · free on the Microsoft Store · updates itself</p>
 <details class="dl-more"><summary>Installing on Windows</summary>
-<p>Press <strong>Download for Windows</strong>, then <strong>Install</strong> in the small Store window that opens, then <strong>Open</strong>. Proliferate keeps itself up to date.</p>
-<p class="small">Store window didn't open? <a href={installer} data-cta="get-installer" data-platform="windows">Download Microsoft's installer instead</a>.</p>
-{asset&&<p class="small" id="portable">No Microsoft Store? <a data-cta="get-windows" data-platform="windows" data-version={asset.version} data-size={asset.size/1e6} href={asset.url}>Download the portable ZIP ({(asset.size/1e6).toFixed(0)} MB)</a>. It isn't signed, so Windows may say it can't verify the publisher. SHA-256: <code>{asset.sha256}</code></p>}
+<p>Press <strong>Install</strong> in the small Store window that opens, then <strong>Open</strong>. Proliferate keeps itself up to date.</p>
+<p class="small">Store window didn't open? <a href={storeInstaller} data-cta="get-installer" data-platform="windows">Download Microsoft's installer instead</a>.</p>
+{zip&&<div id="portable"><p class="small">Store not working for you? <a data-cta="get-windows" data-platform="windows" data-version={zip.version} data-size={zip.size/1e6} href={zip.url}>Download the portable ZIP ({(zip.size/1e6).toFixed(0)} MB)</a>. Then:</p>
+<ol class="small"><li>Right-click the ZIP, choose <strong>Extract All</strong> and pick a folder of your own, such as Documents.</li>
+<li>Open <strong>Proliferate.exe</strong> in that folder.</li>
+<li>The ZIP isn’t signed, so Windows may say <strong>“Windows protected your PC”</strong>. Press <strong>More info</strong>, then <strong>Run anyway</strong>.</li></ol>
+<p class="small">SHA-256: <code>{zip.sha256}</code></p></div>}
 </details>
 </div>
 {mac&&<div class="choice-col" id="mac" data-os="mac" data-mac-panel>
 <a class="btn primary dl-btn" data-cta="get-mac" data-platform="mac" data-version={mac.version} data-size={mac.size/1e6} href={mac.url}><Icon name="laptop"/><span>Download for Mac</span></a>
-<p class="small choice-meta">macOS 11 or later · Apple silicon &amp; Intel</p>
+<p class="small choice-meta">macOS 11 or later · Apple silicon &amp; Intel · {(mac.size/1e6).toFixed(0)} MB</p>
 <details class="dl-more"><summary>Installing on Mac</summary>
 <ol><li>Open the downloaded file and drag <strong>Proliferate</strong> into <strong>Applications</strong>.</li>
-<li>Open Proliferate. If macOS says it can't check the app, press <strong>Done</strong>.</li>
-<li>Open <strong>System Settings</strong> → <strong>Privacy &amp; Security</strong>, scroll down and press <strong>Open Anyway</strong>, then confirm with your Mac password. You only do this once.</li></ol>
+<li>Open Proliferate. macOS will say it can’t check the app. That’s expected: Apple hasn’t notarized it. Press <strong>Done</strong> or <strong>Cancel</strong>.</li>
+<li><strong>macOS 15 or later:</strong> open <strong>System Settings</strong> → <strong>Privacy &amp; Security</strong>, scroll down, press <strong>Open Anyway</strong> and confirm with your Mac password.<br/><strong>macOS 11 to 14:</strong> right-click Proliferate in Applications, choose <strong>Open</strong>, then <strong>Open</strong> again.</li></ol>
+<p>You only do this once.</p>
 {openAnyway&&<img class="mac-shot" src="/mac-open-anyway.png" alt="Privacy & Security in System Settings, with the Open Anyway button next to Proliferate" loading="lazy"/>}
 <p><strong>Prefer Terminal?</strong> This line installs it with no Open Anyway step. It checks the download first, and you can <a href={`https://github.com/${release.repo}/releases/latest/download/install.sh`} data-outbound>read the script</a>.</p>
 <pre><code>{oneLiner}</code></pre>
-<p class="small">Chrome or Edge gives the best window; without them it opens in Safari. Something not working on your Mac? <a href="/feedback/">Tell us</a>. SHA-256: <code>{mac.sha256}</code></p>
+<p class="small">Chrome or Edge gives the best window; without them it opens in Safari. SHA-256: <code>{mac.sha256}</code></p>
 </details>
 </div>}
 </div>
+<ul class="trust"><li>Rules and AI by <a href="https://github.com/Card-Forge/forge" data-outbound>Forge</a>, the open-source engine</li><li><a href={'https://github.com/'+release.repo} data-outbound>Open source</a></li><li><a href="/changelog/">Version {release.version}</a></li><li><a href="/download/#safe">Is it safe?</a></li></ul>
 <p class="small discord-note">Questions, bugs or ideas? <a href={DISCORD} target="_blank" rel="noopener" data-outbound data-cta="discord">Join the Discord</a></p>
 </article>

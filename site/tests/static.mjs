@@ -7,12 +7,16 @@ const gz=p=>gzipSync(fs.readFileSync(p)).length
 const bytes=fs.readdirSync('dist/_astro').filter(f=>f.endsWith('.css')).reduce((n,f)=>n+gz('dist/_astro/'+f),0)
 const js=['site','measure','demo'].reduce((n,f)=>n+gz('dist/'+f+'.js'),0)
 const files=fs.readdirSync('dist',{recursive:true}).filter(f=>f.endsWith('.html'))
-assert.equal(files.length,10)
+assert.equal(files.length,11)
 assert(!fs.readdirSync('dist/media').some(f=>/^(phone|landscape)-/.test(f)))
 let peak=0
 for(const file of files){
  const html=fs.readFileSync('dist/'+file,'utf8')
- assert(!/\b(android|ios|iphone|apk|mobile|phone)\b/i.test(html),file+' includes an unapproved platform')
+ // 2026-12-21 (owner rules, Dec 21): phone, web and Linux versions may be mentioned only as "on the list", never offered.
+ // The FAQ is the only page that names them; no page links an app package or a phone app store, or gives a date.
+ const words=html.replace(/<script\b[\s\S]*?<\/script>/g,'')
+ assert(!/\.apk\b|play\.google\.com|apps\.apple\.com|(?:download|available|now) (?:for|on) (?:android|ios|iphone|ipad|linux)/i.test(words),file+' offers an unapproved platform')
+ for(const [,q,a] of words.matchAll(/<summary>([^<]*(?:Android|iPhone|Linux|friends online)[^<]*)<\/summary><p>([\s\S]*?)<\/p>/g))assert(/on the list/.test(a)&&/no date/.test(a),file+': '+q)
  assert(!/<iframe|(?:src|srcset|poster)="[^"]*(?:youtube|ytimg)/i.test(html),file+' loads a YouTube player or image with the page (it must wait for a click)')
  const report=await validator.validateString(html)
  if(!report.valid){console.error(file,report.results[0].messages.slice(0,4).map(m=>m.message));process.exitCode=1}

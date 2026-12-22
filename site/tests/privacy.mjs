@@ -34,12 +34,17 @@ for(const signal of ['doNotTrack','globalPrivacyControl','optout','enabled']){
  await page.fill('textarea','sensitive-test');await page.click('button[type=submit]')
  await page.waitForFunction(()=>document.querySelector('[data-feedback-status]').textContent.includes('sent.'))
  assert(feedback[0]?.includes('sensitive-test'))
- }else assert(await page.$('.feedback-ways a[href*="discord.gg"]'))
+ }else{assert(await page.$('.feedback-ways a[href*="discord.gg"]'));await page.fill('#report-text','sensitive-test')}
  if(signal==='enabled'){
  assert(sent.some(e=>e.event==='$pageview'&&e.properties.$referring_domain==='$direct'))
  await page.goto(url+'/',{referer:'https://www.google.com/search?q=secret-words'});await page.waitForTimeout(150)
  assert(sent.some(e=>e.event==='$pageview'&&e.properties.$referring_domain==='www.google.com'&&e.properties.$referrer==='https://www.google.com'))
  assert(!JSON.stringify(sent).includes('secret-words'))
+ // the campaign follows the visitor to the download page, and leaves the address bar
+ await page.goto(url+'/?utm_source=reddit&utm_campaign=launch');assert(!page.url().includes('utm_'))
+ await page.click('header .brand + nav a[href="/download/"]');await page.waitForURL('**/download/**');await page.waitForTimeout(150)
+ assert(sent.some(e=>e.event==='$pageview'&&e.properties.page==='/download/'&&e.properties.utm_source==='reddit'&&e.properties.utm_campaign==='launch'))
+ assert(['windows','mac','phone','other'].includes(sent.at(-1).properties.os_guess))
  await page.goto(url+'/privacy/')
  await page.click('[data-analytics-toggle]')
  await page.waitForTimeout(150)

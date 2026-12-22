@@ -36,7 +36,26 @@
       return { url: u.origin, domain: u.hostname };
     } catch { return { url: '$direct', domain: '$direct' }; }
   })();
-  const page = () => /^\/(features|guide|changelog|feedback|privacy|terms|press|download)?\/?$/.test(location.pathname)?location.pathname:'/404';
+  const page = () => /^\/(features|guide|faq|changelog|feedback|privacy|terms|press|download)?\/?$/.test(location.pathname)?location.pathname:'/404';
+
+  // The campaign tags this visit arrived with (utm_...). They are read once, taken out of the address bar (so a copied
+  // link doesn't carry them) and handed on in the links to this site's other pages: without that, a download on
+  // /download/ could never be matched to the post that brought the visitor. No tags: the linking site's name is handed
+  // on instead. Nothing is stored in the browser.
+  const TAGS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'];
+  const campaign = {};
+  for (const name of TAGS) {
+    const safe = safeValue(name, new URLSearchParams(location.search).get(name));
+    if (safe !== undefined) campaign[name] = safe;
+  }
+  const handOn = Object.keys(campaign).length ? campaign
+    : cameFrom.domain === '$direct' ? {} : { utm_source: cameFrom.domain, utm_medium: 'referral' };
+  if (!blocked && Object.keys(campaign).length) {
+    const clean = new URL(location.href);
+    TAGS.forEach(name => clean.searchParams.delete(name));
+    try { history.replaceState(history.state, '', clean); } catch {}
+  }
+  const device = ['windows', 'mac', 'phone'].includes(document.documentElement.dataset.device) ? document.documentElement.dataset.device : 'other';
 
   function safeValue(name, value) {
     if (!allowlistedProps.has(name)) return undefined;
@@ -56,16 +75,10 @@
 
   function track(event, properties = {}) {
     if (blocked || !allowedEvents.has(event)) return;
-    const props = { page: page(), $current_url: location.origin + page(), $referrer: cameFrom.url, $referring_domain: cameFrom.domain };
+    const props = { ...campaign, os_guess: device, page: page(), $current_url: location.origin + page(), $referrer: cameFrom.url, $referring_domain: cameFrom.domain };
     for (const [name, value] of Object.entries(properties)) {
       const safe = safeValue(name, value);
       if (safe !== undefined) props[name] = safe;
-    }
-    {
-      for (const name of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content']) {
-        const safe = safeValue(name, new URLSearchParams(location.search).get(name));
-        if (safe !== undefined) props[name] = safe;
-      }
     }
     // Explicit JSON capture only; no browser identifiers persist beyond this page.
     fetch(endpoint, {
@@ -94,10 +107,16 @@
   document.addEventListener('click', event => {
     const toggle = event.target.closest('[data-analytics-toggle]');
     if (toggle) { window.siteAnalytics.setOptOut(!blocked); return; }
+    const inside = event.target.closest('a[href]');
+    if (inside && !blocked && inside.origin === location.origin && inside.pathname !== location.pathname && inside.pathname.endsWith('/')) {
+      const next = new URL(inside.href);
+      for (const [name, value] of Object.entries(handOn)) next.searchParams.set(name, value);
+      inside.href = next.href;
+    }
     const cta = event.target.closest('[data-cta]');
     if (cta) {
       const name = cta.dataset.cta.slice(0, 80);
-      track('cta_click', { cta: name, os_guess: /windows/i.test(navigator.userAgent) ? 'windows' : 'unknown' });
+      track('cta_click', { cta: name });
       if (cta.matches('[data-platform]') && cta.href) track('download_click', {
         platform: cta.dataset.platform, version: cta.dataset.version || '', size_mb: Number(cta.dataset.size || 0)
       });

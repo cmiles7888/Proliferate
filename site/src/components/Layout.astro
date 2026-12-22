@@ -3,26 +3,31 @@ import '../styles/tokens.css'
 import '../styles/site.css'
 import '../styles/adaptive.css'
 import Icon from './Icon.astro'
-import info from '../generated.json'
 import release from '../release.json'
 import {YOUTUBE,DISCORD} from '../youtube'
 const hasMac=release.assets.some((a:any)=>a.platform==='mac')   // 2026-12-20 Mac app
-const {title,description='Play Commander with AI rivals, and explore your deck in Deck Lab. A free fan-made simulator for Windows'+(hasMac?' and Mac.':'.')}=Astro.props
+const {title,description='Free fan-made app for Magic: The Gathering Commander. Play four-player games against AI and test your deck over hundreds of games. No account, no ads.',ld:pageLd,noindex=false}=Astro.props
 const path=Astro.url.pathname
 const canonical=Astro.site && new URL(path,Astro.site).href
-const links=[['Features','/features/'],['Download','/download/'],['Guide','/guide/'],['Feedback','/feedback/'],['Support','/#support']]
-const ld={ '@context':'https://schema.org','@type':'SoftwareApplication',name:'Proliferate',applicationCategory:'GameApplication',operatingSystem:release.assets.some((a:any)=>a.platform==='mac')?'Windows, macOS':'Windows',offers:{'@type':'Offer',price:'0',priceCurrency:'USD'},softwareVersion:release.version,url:Astro.site?.href}
+const links=[['Features','/features/'],['Download','/download/'],['Guide','/guide/'],['FAQ','/faq/'],['Feedback','/feedback/'],['Support','/#support']]
+const abs=(p:string)=>Astro.site?new URL(p,Astro.site).href:p
+const source='https://github.com/'+release.repo
+// What search engines read about the app (schema.org). Only facts shown on the site; no ratings, because there are none.
+const ld=path==='/'?{'@context':'https://schema.org','@graph':[
+{'@type':'WebSite','@id':abs('/#site'),name:'Proliferate',alternateName:['Proliferate MTG','ProliferateMTG'],url:abs('/')},
+{'@type':'SoftwareApplication',name:'Proliferate',description,url:abs('/'),image:abs('/media/share.jpg'),screenshot:['table','lab','split'].map(n=>abs('/media/'+n+'-1920.webp')),applicationCategory:'GameApplication',operatingSystem:hasMac?'Windows 10, Windows 11, macOS 11 or later':'Windows 10, Windows 11',softwareVersion:release.version,downloadUrl:abs('/download/'),releaseNotes:abs('/changelog/'),isAccessibleForFree:true,license:'https://www.gnu.org/licenses/gpl-3.0.html',offers:{'@type':'Offer',price:'0',priceCurrency:'USD'},sameAs:[source,YOUTUBE.channel]}]}:pageLd
 ---
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>{title} · Proliferate</title><meta name="description" content={description}/><meta name="theme-color" content="#080c16"/>
-<link rel="icon" href="/media/icon-small.svg" type="image/svg+xml"/>
-{canonical?<link rel="canonical" href={canonical}/>:<meta name="robots" content="noindex"/>}
+<link rel="icon" href="/media/icon-96.png" sizes="96x96" type="image/png"/><link rel="icon" href="/media/icon-small.svg" type="image/svg+xml"/><link rel="apple-touch-icon" href="/media/icon-180.png"/>
+{canonical&&!noindex?<link rel="canonical" href={canonical}/>:<meta name="robots" content="noindex"/>}
 <meta property="og:title" content={title+' · Proliferate'}/><meta property="og:description" content={description}/><meta property="og:type" content="website"/>
-{canonical&&<meta property="og:url" content={canonical}/>}<meta property="og:image" content={Astro.site?new URL('/media/share.jpg',Astro.site).href:'/media/share.jpg'}/><meta name="twitter:card" content="summary_large_image"/>
+{canonical&&<meta property="og:url" content={canonical}/>}<meta property="og:image" content={Astro.site?new URL('/media/share.jpg',Astro.site).href:'/media/share.jpg'}/><meta property="og:image:width" content="1200"/><meta property="og:image:height" content="630"/><meta property="og:image:alt" content="A four-player Commander game in Proliferate"/><meta property="og:site_name" content="Proliferate"/><meta name="twitter:card" content="summary_large_image"/>
 <meta name="ph-key" content={import.meta.env.PUBLIC_POSTHOG_KEY||''}/><meta name="feedback-url" content={import.meta.env.PUBLIC_FEEDBACK_URL||''}/>
-{path==='/'&&<script is:inline type="application/ld+json" set:html={JSON.stringify(ld)} />}
+{ld&&<script is:inline type="application/ld+json" set:html={JSON.stringify(ld).replaceAll('<','\\u003c')} />}
+<script is:inline>(()=>{const u=navigator.userAgent,touch=navigator.maxTouchPoints>1;document.documentElement.dataset.device=/Android|iPhone|iPad|iPod|Mobile/.test(u)||/Macintosh/.test(u)&&touch?'phone':/Windows NT/.test(u)&&!/Xbox/.test(u)?'windows':/Macintosh/.test(u)?'mac':'other'})()</script>
 <script is:inline defer src="/measure.js"></script><script is:inline defer src="/site.js"></script>
 </head>
 <body><a href="#main" class="skip">Skip to content</a>
@@ -38,9 +43,9 @@ const ld={ '@context':'https://schema.org','@type':'SoftwareApplication',name:'P
 <footer><div class="wrap">
 <div class="foot"><a class="brand" href="/"><img src="/media/lockup-h-gold.svg" width="215" height="38" loading="lazy" alt="Proliferate home"/></a>
 <div>{[...links,['Changelog','/changelog/'],['Privacy','/privacy/'],['Terms','/terms/'],['Press kit','/press/'],['Source & licence','/download/#source']].map(([label,url])=><a href={url}>{label}</a>)}<a href={YOUTUBE.channel} target="_blank" rel="noopener" data-outbound>YouTube</a><a href={DISCORD} target="_blank" rel="noopener" data-outbound>Discord</a></div></div>
-<p>Powered by <a data-outbound href="https://github.com/Card-Forge/forge">Forge</a> · GPL-3.0 · Card images via <a href="https://scryfall.com/" data-outbound>Scryfall</a> · <a href="/#support">Support the project (optional)</a></p>
+<p>Rules and AI by <a data-outbound href="https://github.com/Card-Forge/forge">Forge</a>, the open-source engine · <a data-outbound href={source}>Source on GitHub</a> (GPL-3.0) · Card images via <a href="https://scryfall.com/" data-outbound>Scryfall</a> · <a href="/#support">Support the project (optional)</a></p>
 <p>Proliferate is unofficial Fan Content permitted under the <a href="https://company.wizards.com/en/legal/fancontentpolicy" data-outbound>Fan Content Policy</a>. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p>
 </div></footer>
-{path==='/'&&<a class="sticky-cta btn primary" href="/download/#platforms" data-cta="sticky-windows" hidden><Icon name="windows"/>{hasMac?'Get it free':'Get it for Windows'}</a>}
+{path==='/'&&<a class="sticky-cta btn primary" href="/download/#platforms" data-cta="sticky" hidden><Icon name="download"/><span class="not-phone">Get it free</span><span class="for-phone">Get it on my computer</span></a>}
 <dialog aria-label="Table gallery"><div class="lightbox"><button class="circle" aria-label="Close gallery" autofocus><Icon name="close"/></button><div id="enlarged"></div><p id="caption"></p></div></dialog>
 </body></html>

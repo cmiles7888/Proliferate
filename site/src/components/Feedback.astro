@@ -4,16 +4,25 @@ import {DISCORD} from '../youtube'
 const discussionUrl=import.meta.env.PUBLIC_DISCUSSIONS_LIVE==='1'?'https://github.com/'+release.repo+'/discussions':''
 const live=!!import.meta.env.PUBLIC_FEEDBACK_URL
 const topics = ['Table controls', 'More formats', 'Better AI', 'Online', 'Deck tools', 'Other'];
-// 0.3.3: no feedback inbox yet: the page said "Nothing is sent from here" (a dead end). Until one opens, point to the
-// places that are read: the Discord's #bug-reports and GitHub issues.
+// No feedback inbox is configured, so nothing can be "sent" from this page. Instead (2026-12-21) it writes the report for
+// the visitor and hands it to the two places that are read: the Discord's #bug-reports (copied, ready to paste) and a new
+// GitHub issue (already filled in). public/site.js, [data-compose]. Without scripts both are plain links. The old form
+// comes back as it was when PUBLIC_FEEDBACK_URL is set.
 const issues = 'https://github.com/' + release.repo + '/issues/new'
 ---
 
-{!live&&<div class="feedback-ways" data-section="feedback-ways">
-  <a class="btn primary" href={DISCORD} target="_blank" rel="noopener" data-outbound data-cta="discord-feedback">Join the Discord</a>
-  <p class="feedback-note">Post bugs in <b>#bug-reports</b> and ideas anywhere in the server. Say which version you have (Settings, About) and what you saw; a screenshot helps.</p>
-  <a class="btn secondary" href={issues} target="_blank" rel="noopener" data-outbound data-cta="github-issue">Open a GitHub issue</a>
-  <p class="feedback-note">For a bug you can repeat, with the steps. You need a free GitHub account.</p>
+{!live&&<div class="feedback-ways" data-compose data-issues={issues} data-section="feedback-ways">
+  <fieldset class="kind"><legend>What is it?</legend>
+    <div class="rating-options"><label><input type="radio" name="kind" value="bug" checked/> <span>A bug</span></label><label><input type="radio" name="kind" value="idea"/> <span>An idea</span></label></div>
+  </fieldset>
+  <div><label class="comment-label" for="report-text">What happened, or what would you like?</label>
+  <textarea id="report-text" rows="5" maxlength="2000" placeholder="Card names, the turn step, what you saw and what you expected."></textarea></div>
+  <div class="setup"><label>Your version <input id="report-version" value={release.version} maxlength="20" autocomplete="off"/></label>
+  <label>Your computer <select id="report-os"><option>Windows</option><option>Mac (Apple silicon)</option><option>Mac (Intel)</option><option>Not sure</option></select></label></div>
+  <div class="ways"><a class="btn primary" href={DISCORD} target="_blank" rel="noopener" data-outbound data-cta="discord-feedback" data-report="discord">Copy it and open Discord</a>
+  <a class="btn secondary" href={issues} target="_blank" rel="noopener" data-outbound data-cta="github-issue" data-report="github">Open a filled-in GitHub issue</a></div>
+  <p class="feedback-status" data-report-status role="status" aria-live="polite"></p>
+  <p class="feedback-note">On Discord, paste bugs in <b>#bug-reports</b>. On GitHub, check the text and press Create; you need a free account. This page sends nothing by itself, and both places are public.</p>
 </div>}
 {live&&<form method="post" class="feedback-form" aria-label="Send product feedback">
   <fieldset>
@@ -58,7 +67,11 @@ const issues = 'https://github.com/' + release.repo + '/issues/new'
   textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   .feedback-note, .feedback-status { color: var(--ink-dim); font-size: .9rem; margin: 0; }
   .discussion-link { color: var(--accent); }
-  .feedback-ways { display: grid; gap: .7rem; justify-items: start; align-content: start; align-items: start; }
-  .feedback-ways .btn { min-width: 220px; justify-content: center; }
-  .feedback-ways .btn.secondary { margin-top: .6rem; }
+  .feedback-ways { display: grid; gap: 1.1rem; align-content: start; min-width: 0; }
+  .feedback-ways textarea { margin-top: .5rem; }
+  .setup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+  .setup label { font-weight: 650; display: grid; gap: .4rem; align-content: start; }
+  .setup input, .setup select { width: 100%; min-height: 48px; padding: 0 .8rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--bg2); color: var(--ink); font: inherit; }
+  .ways { display: flex; flex-wrap: wrap; gap: .7rem; }
+  .ways .btn { flex: 1 1 240px; }
 </style>

@@ -19,6 +19,8 @@ fs.writeFileSync('src/styles/tokens.css',css.match(/:root\s*\{[^}]+}/)[0]+'\n:ro
 for(const file of fs.readdirSync(assets+'/brand').filter(f=>f.startsWith('proliferate-bloom-')))copy(assets+'/brand/'+file,file.replace('proliferate-bloom-',''))
 for(const file of ['card-back.svg','icons.svg'])copy(assets+'/'+file,file)
 for(const file of ['proliferate-icon-1024.png','proliferate-symbol-transparent-1024.png'])copy(docs+'/brand/'+file,file)
+// 2026-12-21: PNG icons next to the SVG one (Safari, iPhone home screens and search results don't take SVG)
+for(const size of [96,180])await sharp(docs+'/brand/proliferate-icon-1024.png').resize(size).png().toFile(out+'/icon-'+size+'.png')
 const sounds=JSON.parse(read(assets+'/sfx/manifest.json')).sounds,theme=JSON.parse(read(assets+'/music/manifest.json')).tracks.menu
 const gains={}
 for(const key of ['ui_hover','ui_click','ui_confirm','ui_open','cast_instant','target_lock','attack','resolve','draw','shuffle','victory','menu']){
@@ -37,7 +39,7 @@ fs.mkdirSync(out+'/cards',{recursive:true})
 for(const f of fs.readdirSync('captures/cards'))fs.copyFileSync('captures/cards/'+f,join(out,'cards',f))
 const fmt=read(app+'/views/formats.js'),labels=part=>[...fmt.split('const '+part+' = [')[1].split('];')[0].matchAll(/id: '[^']+', label: '([^']+)'/g)].map(m=>m[1])
 const precon='../engine/forge/forge-gui/res/quest/commanderprecons'
-const precons=fs.existsSync(precon)?fs.readdirSync(precon).filter(x=>x.endsWith('.dck')).length:Number(read(docs+'/release-notes/'+read('../version.txt').trim()+'.md').match(/(\d+) bundled precons/)?.[1])
+const precons=fs.existsSync(precon)?fs.readdirSync(precon).filter(x=>x.endsWith('.dck')).length:Number(fs.readdirSync(docs+'/release-notes').filter(f=>/^\d[\w.-]+\.md$/.test(f)).sort((a,b)=>b.localeCompare(a,'en',{numeric:true})).map(f=>read(docs+'/release-notes/'+f).match(/(\d+) bundled precons/)?.[1]).find(Boolean))   // the newest notes that give the number
 if(!precons)throw Error('No precon count in Forge resources or release notes')
 const data={precons,formats:labels('FORMATS'),variants:labels('VARIANTS'),sounds:Object.keys(sounds).length,tip:read(app+'/common/store.js').match(/donateUrl: '(https:\/\/ko-fi\.com\/[\w-]+)'/)?.[1],theme:theme.title}
 const set={table:docs+'/edhrec-pitch/5-game-table.png',lab:docs+'/edhrec-pitch/2-decklab-overview.png',curve:docs+'/edhrec-pitch/3-decklab-real-curve.png',optimize:docs+'/edhrec-pitch/4-decklab-optimize.png',hand:screens+'/lab-hand-1280.png',test:screens+'/lab-test-1280.png',setup:screens+'/screens/play-1920-after.png',online:screens+'/screens/online-1920-after.png',home:screens+'/screens/home-1920-after.png',split:screens+'/live-30-split-attack.png'}
@@ -75,8 +77,11 @@ if(!fs.existsSync(film)||timeline.some(f=>fs.statSync(f).mtimeMs>fs.statSync(fil
  const frames=await Promise.all(timeline.map(f=>sharp(f).resize(1440,900,{fit:'contain',background:'#06080f'}).png().toBuffer()))
  execFileSync(ffmpeg,['-v','error','-y','-framerate','1/3','-f','image2pipe','-c:v','png','-i','pipe:0','-an','-vf','fps=12','-c:v','libx264','-pix_fmt','yuv420p','-crf','16','-preset','veryfast','-movflags','+faststart',film],{input:Buffer.concat(frames)})
 }
-const shot=await sharp(set.table).resize(834,480,{fit:'inside'}).png().toBuffer()
-const logo=await sharp(out+'/lockup-h-gold.svg',{density:160}).resize(540).png().toBuffer()
-await sharp({create:{width:1200,height:630,channels:3,background:'#0b1020'}}).composite([{input:logo,left:330,top:22},{input:shot,left:183,top:135}]).jpeg({quality:90}).toFile(out+'/share.jpg')
+const shot=await sharp(set.table).resize(820,440,{fit:'inside'}).png().toBuffer()
+const shotW=(await sharp(shot).metadata()).width
+// 2026-12-21 the picture shown when the site is shared says what it is
+const tagline=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="56"><text x="600" y="38" text-anchor="middle" font-family="Segoe UI,Helvetica,Arial,sans-serif" font-size="32" font-weight="600" fill="#ffe3b0">Play Commander against AI. Free for Windows and Mac.</text></svg>')
+const logo=await sharp(out+'/lockup-h-gold.svg',{density:160}).resize(470).png().toBuffer()
+await sharp({create:{width:1200,height:630,channels:3,background:'#0b1020'}}).composite([{input:logo,left:365,top:14},{input:tagline,left:0,top:112},{input:shot,left:Math.round((1200-shotW)/2),top:172}]).jpeg({quality:90}).toFile(out+'/share.jpg')
 fs.writeFileSync('src/generated.json',JSON.stringify(data))
 console.log(data)
