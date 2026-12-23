@@ -703,7 +703,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     } else {
       // R15 live-friends (M4): count up after 30 s, so a friend who stopped answering is visible; after 2 minutes the
       // host's table says the host can remove them (Play with friends: their seat concedes)
-      const t0 = Date.now();
+      const t0 = Date.now() - 1000 * (Number(m.for) || 0);   // (0.3.6: the server says it a few seconds late, on purpose)
       const paint = () => {
         const s = Math.floor((Date.now() - t0) / 1000);
         w.textContent = s < 30 ? `Waiting for ${m.name}…` : `Waiting for ${m.name}… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`

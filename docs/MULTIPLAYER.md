@@ -290,8 +290,12 @@ and the open decision again).
 
 ### New game messages (all seats)
 
-- `{"type":"waitingFor","seat":2,"name":"Bob","kind":"block"}` when a decision goes to another human seat;
-  `{"type":"waitingFor","seat":2,"name":null}` once it is answered;
+- `{"type":"waitingFor","name":"Bob","seat":2,"for":3}` when another human has been deciding for 3 seconds;
+  `{"type":"waitingFor","name":null}` once it is answered (only if there was one before);
+  0.3.6: it must not tell who holds an answer to your spell (who holds nothing is never asked). So: nothing in the first
+  3 seconds, never what kind of question, and with three or more people the name only when the board shows whose move it
+  is (their own turn, blocks, attacks, opening hands). Else `"name":"another player"` without a seat, and the name after
+  30 seconds. A lost connection is told when it happens, not when the game would ask that player something.
   `{"type":"waitingFor","seat":2,"name":"Bob","disconnected":true,"graceLeft":172}` while the game waits for a dropped
   seat. Only in games with more than one human seat. Clients that don't know it ignore it.
 - `{"type":"chat","from":"Gus","text":"Good game","at":ms}`: chat, to friends' tables and lobby pages.

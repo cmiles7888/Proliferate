@@ -22,6 +22,7 @@ import com.google.gson.JsonParser;
  *   relayRestart     the relay is gone for longer than a friend has to come back: same code, same seat, nobody conceded
  *   relayAfterRestart  friends who keep trying after a restart are not blocked; a link that died in silence is replaced
  *   hostCloses       friends read why the game ended, at home and online; the PC stays awake while they play, and not longer
+ *   waitingHidesAnswers  "Waiting for ..." never says who could answer the spell on the stack
  */
 public class FriendsLinkTests {
     static void check(boolean ok, String what) { LiveTests.check(ok, what); }
@@ -114,6 +115,7 @@ public class FriendsLinkTests {
         volatile OnlineTests.Ws lobby, ws;
         volatile String key = "", token = "";
         volatile boolean stop, quiet, over, rejoined;
+        volatile java.util.function.Predicate<JsonObject> stopAt;   // stops answering at this question
         volatile boolean smart;   // turns the smart stops on with every answer, as the page does (only then the game tells them)
         volatile JsonObject open, welcome, waiting, ended;
         volatile String error;
@@ -150,6 +152,7 @@ public class FriendsLinkTests {
                     if (!type.equals("decision")) continue;
                     asked.incrementAndGet();
                     open = m;
+                    if (stopAt != null && stopAt.test(m)) quiet = true;
                     if (!quiet) answer(null);
                 } catch (InterruptedException | RuntimeException e) { return; }
             }, "table-" + name);
@@ -529,5 +532,42 @@ public class FriendsLinkTests {
             OnlineTests.waitFor(() -> { try { return !Platform.WINDOWS || "awake".equals(state.get(null)); } catch (IllegalAccessException e) { return false; } }, 30000, "Windows took the request to stay awake");
         }
         OnlineTests.waitFor(() -> { try { return "off".equals(state.get(null)); } catch (IllegalAccessException e) { return false; } }, 15000, "the request ends with the game");
+    }
+
+    /** Fix 7: a spell is on the stack, Ann is asked whether she answers it. What does Ben read? */
+    static void waitingHidesAnswers() throws Exception {
+        for (int tries = 1; ; tries++) try (Party p = new Party(2, 0, false)) {
+            Friend ann = p.join("Ann", false), ben = p.join("Ben", false);
+            ann.stopAt = m -> "priority".equals(ScriptPolicy.str(m, "kind")) && m.has("state") && m.getAsJsonObject("state").getAsJsonArray("stack").size() > 0
+                    && !"Ann".equals(ScriptPolicy.str(m.getAsJsonObject("state"), "activePlayer"));
+            p.start();
+            OnlineTests.waitFor(() -> ann.quiet || ann.over || ben.over, 90000, "Ann can answer a spell");
+            if (!ann.quiet && tries < 5) continue;   // (random players: the game was over first)
+            check(ann.quiet, "Ann was asked with a spell on the stack");
+            Thread.sleep(500);
+            List<JsonObject> before = lines(ben);
+            Thread.sleep(4000);
+            List<JsonObject> after = lines(ben);
+            System.out.println("  Ann answered " + (ann.asked.get() - 1) + " questions at once, Ben read " + before.size() + " lines; then: " + after.subList(before.size(), after.size()));
+            for (JsonObject w : after) check(!w.has("kind"), "never what kind of question: " + w);
+            check(before.stream().noneMatch(w -> "Ann".equals(ScriptPolicy.str(w, "name")) && !w.has("disconnected") && w.has("for") && w.get("for").getAsInt() < 3), "quick answers show nothing: " + before);
+            check(after.size() > before.size(), "a longer wait is told");
+            JsonObject last = after.get(after.size() - 1);
+            check("another player".equals(ScriptPolicy.str(last, "name")) && !last.has("seat"), "but not who holds an answer: " + last);
+            // gone or not says nothing about it either: Ann's connection is told as such
+            ann.ws.abort();
+            OnlineTests.waitFor(() -> { List<JsonObject> l = lines(ben); JsonObject w = l.get(l.size() - 1); return w.has("disconnected") && "Ann".equals(ScriptPolicy.str(w, "name")); }, 5000, "Ben reads that Ann lost the connection");
+            ann.stopAt = null;
+            ann.quiet = false;
+            ann.sit();
+            OnlineTests.waitFor(() -> { List<JsonObject> l = lines(ben); return !l.get(l.size() - 1).has("disconnected"); }, 10000, "and that she is back");
+            return;
+        }
+    }
+
+    static List<JsonObject> lines(Friend f) {
+        List<JsonObject> l = new ArrayList<>();
+        synchronized (f.got) { for (JsonObject m : f.got) if ("waitingFor".equals(ScriptPolicy.str(m, "type"))) l.add(m); }
+        return l;
     }
 }
