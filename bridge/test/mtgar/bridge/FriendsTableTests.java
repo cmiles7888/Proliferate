@@ -707,7 +707,7 @@ final class FriendsTableTests {
 
     // ------------------------------------------------------------------ 8, 9: somebody leaves who still has something coming
 
-    /** Rule 725.4: the active player becomes the monarch; when it is the monarch's own turn, the next player in turn order. */
+    /** Rule 724.4: the active player becomes the monarch; when it is the monarch's own turn, the next player in turn order. */
     private static void monarchLeaves() throws Exception {
         for (boolean ownTurn : new boolean[] { true, false }) {
             Table t = new Table(4, "Ben", "Ben.hand=Palace Jailer;Shock", "Ben.battlefield=Plains;Plains;Plains;Plains;Mountain", "Cora.hand=Shock", "Cora.battlefield=Hill Giant;Mountain", "Dave.battlefield=Silvercoat Lion");
@@ -799,7 +799,7 @@ final class FriendsTableTests {
 
     // ------------------------------------------------------------------ 11, 12: whole boards
 
-    /** Everything Ben doesn't control goes to its OWNER's hand (rule 108.3), tokens are gone, a commander asks its owner. */
+    /** Everything Ben doesn't control goes to its OWNER's hand (rule 400.3), tokens are gone, a commander asks its owner. */
     private static void rift() throws Exception {
         Table t = new Table(4, "Ben", "Ben.hand=Cyclonic Rift", "Ben.battlefield=Island;Island;Island;Island;Island;Island;Island;Hill Giant|Owner:P2",
                 "Cora.battlefield=Runeclaw Bear;T:w_1_1_soldier;Forest", "Dave.battlefield=Coral Merfolk|Owner:P2;Giant Spider|Owner:P1;Isamaru, Hound of Konda|IsCommander", "Anna.battlefield=Silvercoat Lion|Owner:P3");
@@ -935,13 +935,13 @@ final class FriendsTableTests {
     /** Rule 903.9a: exile asks each owner too, all in one go. */
     private static void exiledCommanders() throws Exception {
         Table t = new Table(4, "Ben", "Ben.hand=Merciless Eviction", "Ben.battlefield=Plains;Plains;Plains;Swamp;Swamp;Swamp",
-                "Cora.battlefield=Norin the Wary|IsCommander", "Dave.battlefield=Isamaru, Hound of Konda|IsCommander", "Anna.battlefield=Kytheon, Hero of Akros|IsCommander");
+                "Cora.battlefield=Krenko, Mob Boss|IsCommander", "Dave.battlefield=Isamaru, Hound of Konda|IsCommander", "Anna.battlefield=Kytheon, Hero of Akros|IsCommander");
         t.cast("Ben", "t1 MAIN1 empty", "Merciless Eviction").on("Ben", "*", "", "Merciless Eviction", "Exile all creatures");
-        t.on("Cora", "confirm", "t1", "Norin", "No").on("Dave", "confirm", "t1", "Isamaru", "Yes").on("Anna", "confirm", "t1", "Kytheon", "Yes");
+        t.on("Cora", "confirm", "t1", "Krenko", "No").on("Dave", "confirm", "t1", "Isamaru", "Yes").on("Anna", "confirm", "t1", "Kytheon", "Yes");
         t.play();
         t.healthy();
         JsonObject s = t.turn(2);
-        same(List.of(count(s, "Cora", "exile", "Norin the Wary"), count(s, "Dave", "command", "Isamaru, Hound of Konda"), count(s, "Anna", "command", "Kytheon, Hero of Akros")), List.of(1, 1, 1), "Cora's in exile, Dave's and Anna's in the command zone");
+        same(List.of(count(s, "Cora", "exile", "Krenko, Mob Boss"), count(s, "Dave", "command", "Isamaru, Hound of Konda"), count(s, "Anna", "command", "Kytheon, Hero of Akros")), List.of(1, 1, 1), "Cora's in exile, Dave's and Anna's in the command zone");
         same(t.of(a -> a.d.has("commanderMove")).size(), 3, "commander questions");
     }
 
