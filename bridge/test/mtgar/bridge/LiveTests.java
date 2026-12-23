@@ -202,6 +202,7 @@ public class LiveTests {
         run("lastAsksFirst", only, CardPictureTests::lastAsksFirst);
         run("duplicateQuestion", only, CardPictureTests::duplicateQuestion);
         run("randomDecksPaper", only, CardPictureTests::randomDecksPaper);
+        run("randomDecksPaperLands", only, CardPictureTests::randomDecksPaperLands);
         run("oracleAnswer", only, ThassasOracleTests::oracleAnswer);
         run("oracleOrders", only, ThassasOracleTests::oracleOrders);
         run("targetPriceStops", only, TargetPriceTests::targetPriceStops);   // fb-0101
