@@ -2,7 +2,7 @@
 // Everything else goes to dialogs.js. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 
 import { damageToYou, mateMayBlock, bandsOf } from './combatmath.js';
-import { splitOf, setSplit, splitEven, canAttack, aimLabel } from './split.js';
+import { splitOf, sendTo, setSplit, splitEven, canAttack, aimLabel } from './split.js';
 import { el, esc, icon, manaPips, shortLabel, priceHtml, isCreature, isLand, isType, promptKey, taxWords, extraWords, cleanForge, readableTypes, joinGeneric, applySavedOrder, aboutCards, movesCard, gainLifeFirst, orderSaid, offerVerb, commanderHomeText, PHASES } from './util.js';
 import { grantWords, cancelWords, whyCant, cardWhy, targetText, askSingle, keepButton, stepTargets, someTargeted, autoLimit, cantPay, autoCosts, handPay } from './casting.js';
 
@@ -1801,6 +1801,11 @@ export function createDecider(ctx) {
   // can be attacked; the server marks why a creature must attack ("mustWhy") and where that is satisfied ("mustBest").
   // Must-attack creatures are pre-assigned when the question opens, and "All → X" sends them to a legal player.
   let atkSeq = null;                      // R18 attack: the attack question the must-attack creatures were pre-assigned for
+  // fb-0234: which attackers were picked before you said whom they attack: a click on a player sends them there
+  let loose = new Set();                  // the creatures you clicked since your last click on a player
+  let filled = new Set();                 // the ones that must attack, filled in when the question opened
+  let aimFirst = false;                   // you clicked the player first ("Attack here too" as well): what you pick then is settled
+  let tookOut = null;                     // a creature that must attack, just clicked out of the attack: it goes to the player clicked next
   let splitCard = null;                   // fb-0152: the token stack clicked last in this attack: its numbers per target show in the dock
   let fullCue = null;                     // R18 attack: {e, at} of the last "this stack is all in" hint
   const stackOf = id => [id, ...ctx.pileMembers(id)];
@@ -1865,14 +1870,14 @@ export function createDecider(ctx) {
       const f = el('input', 'tw-cycle-n');
       f.type = 'text'; f.inputMode = 'numeric'; f.value = String(n); f.dataset.split = x; f.setAttribute('aria-label', `How many attack ${x}`);
       f.onfocus = () => f.select();
-      f.oninput = () => { if (/^\d+$/.test(f.value.trim())) { setSplit(atk, members, d.options, x, f.value, must); again(x); } };
+      f.oninput = () => { if (/^\d+$/.test(f.value.trim())) { setSplit(atk, members, d.options, x, f.value, must); settled(members); again(x); } };
       for (const ev of ['keydown', 'keyup', 'keypress', 'click', 'pointerdown']) f.addEventListener(ev, e => { e.stopPropagation(); if (ev === 'keydown' && (e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); f.blur(); } });
       row.append(f); box.append(row);
     }
     const foes = defs.filter(x => ctx.player(x) && canAttack(d.options, members, x));   // a goaded stack: not the player who goaded it
     if (foes.length > 1) {
       const b = el('button', 'tw-btn', 'Split evenly'); b.title = `All ${members.length}, spread over ${foes.join(', ')}`;
-      b.onclick = e => { e.stopPropagation(); splitEven(atk, members, d.options, foes, must); render(); };
+      b.onclick = e => { e.stopPropagation(); splitEven(atk, members, d.options, foes, must); settled(members); render(); };
       box.append(b);
     }
     (els.optrow || els.dyn).append(box);
@@ -1892,7 +1897,7 @@ export function createDecider(ctx) {
       b.setAttribute('aria-pressed', String(aimed));
       b.title = aimed ? `The creatures you click attack ${x}` : `Aim at ${x}: the creatures you click next attack ${x}. The others stay where they are`;
       b.setAttribute('aria-label', `${b.textContent}: ${x}`);
-      b.onclick = e => { e.stopPropagation(); ctx.aimAt(x); };
+      b.onclick = e => { e.stopPropagation(); ctx.aimAt(x, true); };
       p.append(b);
     }
   }
@@ -1910,8 +1915,9 @@ export function createDecider(ctx) {
     const ids = new Set(d.options.map(o => o.card.id));
     const mustSet = mustCards(d);
     if (atkSeq !== d.seq) {                // R18 attack: must-attack creatures start assigned (the Attack button counts them)
-      atkSeq = d.seq; splitCard = null;
+      atkSeq = d.seq; splitCard = null; loose = new Set(); aimFirst = false; tookOut = null;
       for (const id of mustSet) if (!atk.has(id)) { const o = bestOpt(d, id, defender); if (o && (!o.mustAttack || o.mustBest !== false)) atk.set(id, o.id); }
+      filled = new Set(atk.keys());
     }
     for (const id of ids) { const e = cardEl(id); if (e && !atk.has(id)) mark(e, 'tw-choosable'); }
     // R19 combat (owner #7): the sword stands alone (no defender's letter); its tooltip names the defender ("Attacking
@@ -1955,10 +1961,10 @@ export function createDecider(ctx) {
           if (o && (!mustSet.has(id) || o.mustBest !== false || !best)) atk.set(id, o.id);
           else if (best) atk.set(id, best.id);
         }
-        defender = x; render();
+        settled(); defender = x; render();
       }, 'tw-btn-atk').title = `Attack ${x} with every creature that can (${n})` + (ids.size > n && [...mustSet].some(id => !d.options.some(o => o.card.id === id && o.defender === x && o.mustBest !== false)) ? '; creatures that must attack someone else go there' : '');
     }
-    if (atk.size) { const cb = dyn(ctx.phone?.active ? icon('close') : 'Clear', () => { atk.clear(); render(); }, 'tw-btn-clear'); if (ctx.phone?.active) { cb.title = 'Clear: no attackers'; cb.setAttribute('aria-label', 'Clear all attackers'); } }   // R30 (M1): an icon on a phone, so the row fits
+    if (atk.size) { const cb = dyn(ctx.phone?.active ? icon('close') : 'Clear', () => { atk.clear(); aimFirst = false; render(); }, 'tw-btn-clear'); if (ctx.phone?.active) { cb.title = 'Clear: no attackers'; cb.setAttribute('aria-label', 'Clear all attackers'); } }   // R30 (M1): an icon on a phone, so the row fits
     // R15 table-prompts (G-10): creatures that must attack if able ("mustAttack"): dashed sword badge + a chip; the reason
     // Forge refused the last declaration ("Last try was invalid: …") is shown instead of being dropped
     const mustIds = [...mustSet];
@@ -1989,6 +1995,11 @@ export function createDecider(ctx) {
     }
     stackBadges(ids, atk, 'atk');
     renderSplit(d, ids, defs, defShort, mustSet);
+    // fb-0234: a click on a player sends what you just picked there
+    const nLoose = [...loose].filter(id => atk.has(id)).length;
+    const whom = defender === ctx.me ? 'you' : defender, other = foes > 1 ? 'another player' : 'something else';
+    const aimSays = nLoose && defs.length > 1 ? `${nLoose > 1 ? `These ${nLoose} attack` : 'It attacks'} ${whom}. Click ${other} to send ${nLoose > 1 ? 'them' : 'it'} there instead.`
+      : `Click ${d.attacksFor ? `${d.attacksFor}'s ` : ''}creatures to attack ${whom}${defs.length > 1 ? `, or pick them and then click ${other}` : ''}.`;
     const refused = (/Last try was invalid:\s*([\s\S]+)$/i.exec(d.prompt || '') || [])[1];
     // summary chips: "3 attackers → Bob"
     const by = new Map();
@@ -2001,7 +2012,7 @@ export function createDecider(ctx) {
     // the dock shows about one line: lead with what to change ("Soldier Token must attack."), the full reason is the tooltip
     const mustSaid = refused && (/Must attack if able:\s*([^.]+)/i.exec(refused) || [])[1];
     const refusedShort = !refused ? '' : mustSaid ? `${mustSaid.trim()} must attack.` : refused.replace(/^Forge says /i, '').split(/(?<=\.)\s/)[0].replace(/\.?$/, '.');
-    setPrompt(refused ? 'Attack refused' : d.attacksFor ? `You attack for ${d.attacksFor}` : 'Declare attackers', `${refusedShort ? refusedShort + ' ' : ''}Click ${d.attacksFor ? `${d.attacksFor}'s ` : ''}creatures to attack ${defender === ctx.me ? 'you' : defender}.${defs.length > 1 ? (ctx.phone?.active ? ' To attack someone else too, tap their chip, then more creatures.' : foes > 1 ? ' To attack someone else too, click “Attack here” on them, then more creatures.' : ' Click another player to aim the next ones there.') : ''}`, refused ? 'tw-bad-prompt' : '');   // R29 phone: the chips
+    setPrompt(refused ? 'Attack refused' : d.attacksFor ? `You attack for ${d.attacksFor}` : 'Declare attackers', `${refusedShort ? refusedShort + ' ' : ''}${aimSays}`, refused ? 'tw-bad-prompt' : '');   // R29 phone: the chips
     if (refused) els.prompt.title = 'Forge refused the last attack declaration: ' + refused.trim();
     primary(atk.size ? `Attack (${atk.size})` : 'No attacks', () => {
       // R15 table-prompts: leaving a must-attack creature home is refused by Forge: say so first (a second press sends anyway)
@@ -2032,6 +2043,25 @@ export function createDecider(ctx) {
   }
   const defenderEl = (d, o) => o.defenderId != null ? cardEl(o.defenderId) : (playerEl(o.defender) || defenderCard(d, o.defender));
   let lastAtkClick = { id: null, at: 0 };
+  /** These attackers (all of them without a list) stay where they are when you click another player next. */
+  function settled(ids) { if (!ids) { loose.clear(); filled.clear(); aimFirst = true; tookOut = null; } else for (const id of ids) { loose.delete(id); filled.delete(id); } }
+  /**
+   * fb-0234 ("click a creature, then the player": it still attacked the first opponent): a click on a player, planeswalker or
+   * battle sends there what you picked since the last such click; the next creatures go there too. With keep ("Attack here
+   * too") only the next ones do.
+   */
+  function aimAttack(d, x, keep) {
+    if (keep) settled();
+    else {
+      if (tookOut != null && !atk.has(tookOut) && !sendTo(atk, [tookOut], d.options, x).length) loose.add(tookOut);
+      const mine = [...loose].filter(id => atk.has(id));
+      const stay = sendTo(atk, [...mine, ...[...filled].filter(id => atk.has(id) && !loose.has(id))], d.options, x).filter(id => mine.includes(id));
+      const at = id => d.options.find(o => o.id === atk.get(id)).defender;
+      if (stay.length) ctx.toast(elsewhereNote(d, stay.filter(id => at(id) === at(stay[0])), x, at(stay[0])));
+      settled(); aimFirst = !mine.length;
+    }
+    defender = x; render();
+  }
   function toggleAttacker(cardId, ev) {
     const d = ctx.decision;
     // 0.3.3 (hunt): a double-click put the creature in the attack and took it out again: the second click on the same one is ignored
@@ -2042,7 +2072,7 @@ export function createDecider(ctx) {
     if (!candidates.length) {
       // clicking a planeswalker defender picks it as the defender
       const asDef = d.options.find(o => o.defenderId === cardId) || d.options.find(o => !ctx.player(o.defender) && defenderCard(d, o.defender) === cardEl(cardId));
-      if (asDef) { defender = asDef.defender; render(); return; }
+      if (asDef) { aimAttack(d, asDef.defender); return; }
       // 0.3.3 (combat audit #8): your creature that can't attack said nothing (blocking does say why)
       const c = ctx.findCard(cardId);
       const mine = c && (ctx.player(ctx.me)?.battlefield || []).some(x => x.id === cardId);
@@ -2057,6 +2087,8 @@ export function createDecider(ctx) {
     const pick = id => bestOpt(d, id, defender) || d.options.find(o => o.card.id === id && o.defender === defender) || d.options.find(o => o.card.id === id);
     const say = (id, o) => { if (o.defender !== defender && o.mustAttack) ctx.toast(elsewhereNote(d, id, defender, o.defender)); };
     splitCard = candidates.length > 2 ? cardId : null;
+    const was = new Map(atk);
+    tookOut = null;
     if (candidates.length > 1) {           // R18 attack: a stack: one more per click, never wraps to none; − takes one back
       const must = mustCards(d);
       const inAtk = [...atk.keys()].filter(id => candidates.includes(id));   // in the order they were added
@@ -2080,15 +2112,17 @@ export function createDecider(ctx) {
       const o = pick(id);
       if (isMinus(ev)) { atk.delete(id); return render(); }
       if (cur != null && d.options.find(x => x.id === cur).defender !== defender && o.defender === defender) atk.set(id, o.id);   // retarget
-      else if (cur != null) { if (again) return; atk.delete(id); }
+      else if (cur != null) { if (again) return; atk.delete(id); if (mustCards(d).has(id)) tookOut = id; }
       else { atk.set(id, o.id); say(id, o); }
     }
+    for (const [id, oid] of atk) if (was.get(id) !== oid) { filled.delete(id); if (!aimFirst) loose.add(id); }
     render();
   }
-  function onPlayerClick(name) {
+  function onPlayerClick(name, keep) {
     const d = ctx.decision;
     if (!d) { queueInput({ type: 'player', name }); return false; }     // R2-14: a click just before the target question
-    if (d.kind === 'attack' && defenders(d).includes(name)) { defender = name; render(); return true; }
+    if (d.kind === 'attack' && defenders(d).includes(name)) { aimAttack(d, name, keep); return true; }
+    if (d.kind === 'attack' && name !== ctx.me && !ctx.player(name)?.eliminated) ctx.toast(`None of your creatures can attack ${name} right now.`);   // fb-0244
     if (d.kind === 'target') {
       if (loopPick && loopPick.seq === d.seq) return loopPickAdd(name);   // R26 loops: a click sets the drain order
       const o = d.options.find(o => o.player === name);

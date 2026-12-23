@@ -40,8 +40,21 @@ export function setSplit(atk, members, options, x, n, must = new Set()) {
 /** May any of the stack attack x? A creature that must attack goes where that is satisfied (goaded: another player). */
 export const canAttack = (options, members, x) => options.some(o => o.defender === x && members.includes(o.card.id) && (!o.mustAttack || o.mustBest !== false));
 
+/**
+ * fb-0234: these creatures attack x from now on. One that can't, or that must attack somebody else (goaded by x), stays as it is.
+ * Changes atk; returns the ones that stay.
+ */
+export function sendTo(atk, ids, options, x) {
+  return ids.filter(id => {
+    const mine = options.filter(o => o.card.id === id), ok = o => !o.mustAttack || o.mustBest !== false, free = !mine.some(ok);
+    const o = mine.find(o => o.defender === x && (free || ok(o)));
+    if (o) atk.set(id, o.id);
+    return !o;
+  });
+}
+
 /** fb-0179: the words on the button each opponent wears while you attack with two or more of them at the table. */
-export const aimLabel = (aimed, n, any) => n ? `${n} attacking here${aimed ? '' : ' \u00b7 add more'}` : aimed ? 'Attacking here' : any ? 'Attack here too' : 'Attack here';
+export const aimLabel = (aimed, n, any) => n ? `${n} attacking here${aimed ? '' : ' \u00b7 add more'}` : aimed ? (any ? 'Now pick creatures' : 'Attacking here') : any ? 'Attack here too' : 'Attack here';
 
 /** The whole stack, spread as evenly as it goes over these defenders. */
 export function splitEven(atk, members, options, defs, must = new Set()) {

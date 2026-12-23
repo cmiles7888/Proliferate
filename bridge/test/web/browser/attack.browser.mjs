@@ -1,0 +1,68 @@
+// Attacking on the real table page, desktop and phone: pages of table/fixtures in a browser, no Java.  Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
+//   node bridge/test/web/browser/attack.browser.mjs [case ...]      WEB=<another copy's bridge/web> runs it on that copy; SHOTS=<folder> keeps pictures
+// exit code 0 = every case passed. Not part of run.mjs: it needs Playwright and an Edge or Chrome.
+import fs from 'node:fs'; import path from 'node:path';
+import { browser, fakeServer, sleep, root, ORIGIN } from './fake.mjs';
+
+const WEB = process.env.WEB || path.join(root, 'bridge/web'), only = process.argv.slice(2), SHOTS = process.env.SHOTS;
+const fixture = f => JSON.parse(fs.readFileSync(path.join(root, 'bridge/web/app/table/fixtures', f + '.json'), 'utf8'));
+let passed = 0, failed = 0;
+const eq = (name, got, want) => { if (JSON.stringify(got) === JSON.stringify(want)) { passed++; return; } failed++; console.log(`FAIL ${name}\n     got:  ${JSON.stringify(got)}\n     want: ${JSON.stringify(want)}`); };
+
+/** The table with these messages. */
+async function table(b, messages, { phone = false, state = {} } = {}) {
+  const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB, phone, state });
+  await ctx.route('**/fixtures/made-up.json', r => r.fulfill({ json: messages }));
+  await p.goto(`${ORIGIN}/app/table/standalone.html?fixture=made-up&steps=reply`); p.setDefaultTimeout(5000); await sleep(1500);
+  const d = messages.find(m => m.kind === 'attack');
+  return {
+    p, close,
+    card: async name => { const id = d ? d.options.find(o => o.card.name === name).card.id : name; await p.locator(`.tw-card[data-cid="${id}"]`).first().click({ position: { x: 20, y: 20 } }); await sleep(450); },
+    player: async name => { const f = async s => { const l = p.locator(s).filter({ visible: true }).first(); if (!await l.count()) return false; await l.click({ position: { x: 60, y: 14 } }); return true; };
+      await f(`.tw-otab[data-name="${name}"]`) || await f(`.tw-opp[data-name="${name}"] .tw-opp-head`) || await f(`.tw-m [data-player="${name}"]`); await sleep(450); },
+    too: async name => { await p.locator(`[data-name="${name}"] .tw-aim-b`).filter({ visible: true }).first().click(); await sleep(450); },
+    press: async re => { await p.locator('.tw-actions button').filter({ hasText: re }).first().click(); await sleep(400); },
+    says: () => p.evaluate(() => document.querySelector('.tw-prompt')?.innerText.replace(/\s+/g, ' ').trim()),
+    toasts: () => p.evaluate(() => [...document.querySelectorAll('.tw-toast')].map(x => x.innerText.trim())),
+    shot: async n => { if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${n}${phone ? '-phone' : ''}.png`) }); },
+    sent: () => p.evaluate(() => window.__lastReply?.choose || null).then(ids => ids && ids.map(i => { const o = d.options.find(o => o.id === i); return `${o.card.name}>${o.defender}`; }).sort().join(' ')),
+  };
+}
+const cases = {};
+const plain = () => { const m = fixture('r18a-goad'); for (const o of m[0].options) { delete o.mustAttack; delete o.mustBest; delete o.mustWhy; } return m; };
+
+for (const phone of [false, true]) {
+  const at = phone ? 'phone: ' : '';
+  cases[at + 'creature then player'] = async b => {
+    const t = await table(b, plain(), { phone });
+    await t.card('Grizzly Bears'); await t.shot('attack-1-picked'); await t.player('Ashling'); await t.shot('attack-2-sent');
+    await t.press(/^Attack/);
+    eq(at + 'the creature attacks the player clicked after it', await t.sent(), 'Grizzly Bears>Ashling'); await t.close();
+  };
+  cases[at + 'split'] = async b => {
+    const t = await table(b, plain(), { phone });
+    await t.card('Grizzly Bears'); await t.player('Ashling'); await t.card('Hill Giant'); await t.player('Corvina'); await t.press(/^Attack/);
+    eq(at + 'two creatures, two players', await t.sent(), 'Grizzly Bears>Ashling Hill Giant>Corvina'); await t.close();
+  };
+  cases[at + 'goaded'] = async b => {
+    const t = await table(b, fixture('r18a-goad'), { phone });
+    await t.player('Ashling'); await t.press(/^Attack/);
+    eq(at + 'goaded creatures filled in go to the player clicked', await t.sent(), 'Hill Giant>Ashling Slug Token>Ashling Toxrill, the Corrosive>Ashling'); await t.close();
+  };
+}
+cases['attack here too'] = async b => {
+  const t = await table(b, plain());
+  await t.card('Grizzly Bears'); await t.too('Ashling'); await t.shot('attack-3-too'); await t.card('Hill Giant'); await t.press(/^Attack/);
+  eq('"Attack here too" leaves the first one', await t.sent(), 'Grizzly Bears>Brannoc Hill Giant>Ashling'); await t.close();
+};
+
+const b = await browser();
+try {
+  for (const [name, run] of Object.entries(cases)) {
+    if (only.length && !only.some(o => name.includes(o))) continue;
+    try { await run(b); } catch (e) { failed++; console.log(`FAIL ${name} stopped: ${e && e.message || e}`); }
+  }
+  eq('no page errors', b.errors, []);
+} finally { await b.close(); }
+console.log(failed ? `${failed} FAILED` : `ALL ${passed} PASSED`);
+process.exitCode = failed || !passed ? 1 : 0;
