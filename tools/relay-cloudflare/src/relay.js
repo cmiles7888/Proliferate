@@ -218,8 +218,8 @@ export class Relay extends DurableObject {
   // ------------------------------------------------------------------ rooms
 
   register(c, t) {
-    const now = c.seen, colon = t.indexOf(':');
-    if (t[0] !== 'H' || colon < 0) return this.end(c, 1002, 'expected H<room>:<key>');
+    const now = c.seen, colon = typeof t === 'string' ? t.indexOf(':') : -1;
+    if (colon < 0 || t[0] !== 'H') return this.end(c, 1002, 'expected H<room>:<key>');
     const code = t.slice(1, colon).toUpperCase(), key = t.slice(colon + 1);
     const no = (e, status, why) => { this.send(c, 'E' + e); this.end(c, status, why); };
     if (!/^[A-Z0-9]{6}$/.test(code) || key.length < 16 || key.length > 64) return no('bad', 1002, 'bad room');

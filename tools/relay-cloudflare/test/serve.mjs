@@ -47,7 +47,7 @@ export async function ready(mf, port) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const o = {};
   for (let i = 2; i + 1 < process.argv.length; i += 2) o[process.argv[i].replace(/^--/, '')] = process.argv[i + 1];
-  const mf = start({ port: Number(o.port || 7874), state: o.state, roomMb: o['room-mb'], ipMbDay: o['ip-mb-day'], roomsPerIp: o['rooms-per-ip'], header: o['trust-proxy'] === 'true' ? 'X-Forwarded-For' : '' });
+  const mf = start({ port: Number(o.port || 7874), state: o.state, roomMb: o['room-mb'], ipMbDay: o['ip-mb-day'], roomsPerIp: o['rooms-per-ip'], header: o['trust-proxy'] === 'true' ? 'X-Forwarded-For' : '', probe: o.probe === 'true' });
   await ready(mf, Number(o.port || 7874));
   console.log('Proliferate relay (Cloudflare version) on 127.0.0.1:' + (o.port || 7874));
 }

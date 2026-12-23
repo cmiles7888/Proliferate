@@ -5,7 +5,7 @@
  * entry counts, as in Relay.java.) An IPv6 home has a whole /64 of addresses and can change them at will: the /64 is the address.
  */
 export function address(headers, name) {
-  const ip = (headers.get(name || 'CF-Connecting-IP') || '').split(',').map(s => s.trim()).filter(Boolean).pop() || 'unknown';
+  const ip = (name && headers.get(name) || headers.get('CF-Connecting-IP') || '').split(',').map(s => s.trim()).filter(Boolean).pop() || 'unknown';
   if (!ip.includes(':') || ip.includes('.')) return ip;
   const [head, tail] = ip.toLowerCase().split('::'), a = head ? head.split(':') : [], b = tail ? tail.split(':') : [];
   const all = tail === undefined ? a : [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b];

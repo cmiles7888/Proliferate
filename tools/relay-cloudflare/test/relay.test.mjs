@@ -71,6 +71,7 @@ test('packed (binary) messages pass unread, both ways', async () => {
   const b = Buffer.from([0, 255, 58, 1, 2, 128]);
   g.send(b); assert.deepEqual(await h.next(), Buffer.concat([Buffer.from('M1:'), b]));
   h.send(Buffer.concat([Buffer.from('M1:'), b])); assert.deepEqual(await g.next(), b);
+  const odd = await open(WS, '/host', '10.0.4.3'); odd.send(b); assert.equal(await odd.closed(), 1002, 'a host says which room first');
   h.send('C1:4001:äöü' + 'ü'.repeat(200)); assert.equal(await g.closed(), 4001);
   h.ws.close();
 });
