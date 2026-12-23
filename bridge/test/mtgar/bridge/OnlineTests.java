@@ -296,17 +296,17 @@ final class OnlineTests {
             Ws again = Ws.open(base + "/host");
             again.send("HLIM001:" + key);
             check("Elimit".equals(again.next(5000)), "the same host can't reopen a room that used up its budget");
-            // a guest that floods messages is closed (40 a second, bursts of 120)
+            // a guest that keeps flooding is closed (0.3.6: first it is only read more slowly, see FriendsLinkTests.relayKeepsClicks)
             Ws flood = Ws.open(base + "/g/LIM002");
             String open2 = b.next(5000);
             int sent = 0;
-            try { for (; sent < 400 && flood.closeCode < 0; sent++) flood.send("ping"); } catch (RuntimeException e) { /* closed under us */ }
+            try { for (; sent < 5000 && flood.closeCode < 0; sent++) flood.send("ping"); } catch (RuntimeException e) { /* closed under us */ }
             // 1008 is the relay's close; 1006 (no close frame) when this test client was still sending as the relay
             // dropped it: CI runners hit that race. Either way the guest is gone, and the host must hear it (below).
-            check(flood.waitClosed(5000) && (flood.closeCode == 1008 || flood.closeCode == 1006),
+            check(flood.waitClosed(40000) && (flood.closeCode == 1008 || flood.closeCode == 1006),
                     "a flooding guest is closed (1008, or 1006 mid-send) after " + sent + " messages: " + flood.closeCode);
             String gone = null;
-            for (int i = 0; i < 500 && gone == null; i++) { String t = b.next(2000); if (t == null) break; if (t.equals("C" + open2.substring(1))) gone = t; }
+            for (int i = 0; i < 6000 && gone == null; i++) { String t = b.next(2000); if (t == null) break; if (t.equals("C" + open2.substring(1))) gone = t; }
             check(gone != null, "the host hears the flooding guest leave");
         } finally {
             p.destroy();
@@ -416,7 +416,7 @@ final class OnlineTests {
     /** R15 live-friends: after a rejoin, the other table no longer shows "Waiting for <who> to reconnect". */
     static void noStaleReconnect(Table other, Table back) throws InterruptedException {
         int seat = back.lastWelcome.get("seat").getAsInt();
-        waitFor(() -> { JsonObject w = other.lastWaiting; return w == null || w.get("seat").getAsInt() != seat || !w.has("disconnected"); },
+        waitFor(() -> { JsonObject w = other.lastWaiting; return w == null || !w.has("disconnected") || w.get("seat").getAsInt() != seat; },
                 5000, () -> "the other table still shows a reconnect countdown for seat " + seat + ": " + other.lastWaiting);
     }
 
@@ -584,7 +584,9 @@ final class OnlineTests {
                 boolean open = true;
                 try { waitFor(() -> { JsonObject g = hostSeat(on, "Gus"); return g != null && g.has("deciding") || tGus.gameOver; }, 60000, "a decision open for Gus"); }
                 catch (AssertionError e) { open = false; }
-                rejoin(tGus, gusUrl, s1.get("token").getAsString(), "Gus");
+                long was = WebSocketServer.AWAY_AFTER_MS;
+                WebSocketServer.AWAY_AFTER_MS = 100;   // (0.3.6: an absence as short as this one is not told otherwise)
+                try { rejoin(tGus, gusUrl, s1.get("token").getAsString(), "Gus"); } finally { WebSocketServer.AWAY_AFTER_MS = was; }
                 check(tGus.lastWelcome.has("rejoined") && tGus.lastWelcome.has("state"), "Gus's rejoin: welcome + rejoined + state");
                 // ...which the rejoin replaces (it used to stay at "to reconnect (0:00)" until Gus answered)
                 if (open && !tGus.gameOver) check(tGil.sawDisconnected, "Gil's table was shown the reconnect countdown while Gus was away");

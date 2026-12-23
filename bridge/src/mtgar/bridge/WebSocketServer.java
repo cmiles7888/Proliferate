@@ -61,6 +61,37 @@ public class WebSocketServer {
 
     public void setGraceSeconds(long seconds) { graceMillis = seconds * 1000; }
 
+    /** 0.3.6: since when the link all online friends come in by is down (the relay restarts, the host's internet is gone); 0 = it is up. */
+    private volatile long linkDownSince = 0;
+    /** Nobody loses their seat over that, for this long. */
+    static final long LINK_DOWN_MS = 15 * 60_000L;
+
+    /** Back up: everybody who is away has their whole time again to come back. */
+    public void linkDown(boolean down) {
+        if (down == (linkDownSince != 0)) return;
+        linkDownSince = down ? System.currentTimeMillis() : 0;
+        if (!down) for (Seat s : seats.values()) if (s.presetToken) moreTime(s.token);
+    }
+
+    /** When this PC was last seen running; it is asked every second, so a long gap means that it slept. */
+    private volatile long aliveAt = System.currentTimeMillis();
+    static final long SLEPT_MS = 15_000;
+
+    /** 0.3.6: the time to come back goes by the clock: after the host's PC had slept, whoever was away was out the moment it woke. Theirs starts anew. */
+    private synchronized void afterSleep() {
+        long now = System.currentTimeMillis(), gap = now - aliveAt;
+        if (gap > SLEPT_MS) {
+            System.err.println("This PC did nothing for " + gap / 1000 + " s (asleep?): who is away gets the whole time again");
+            for (Seat s : seats.values()) if (s.connection == null && s.disconnectedAt > 0 && !s.timedOut) s.disconnectedAt = now;
+        }
+        aliveAt = now;
+    }
+
+    private boolean linkHolds() {
+        long since = linkDownSince;
+        return since != 0 && System.currentTimeMillis() - since < LINK_DOWN_MS;
+    }
+
     /**
      * R14 release: may a WebSocket handshake with these headers connect? No Origin = not a web page (the app's own Java
      * clients, OnlineHost's guest link, test clients): yes. A web page: its origin must be this computer
@@ -102,6 +133,8 @@ public class WebSocketServer {
     public void start() throws InterruptedException {
         boss = new NioEventLoopGroup(1);
         workers = new NioEventLoopGroup(2);
+        aliveAt = System.currentTimeMillis();
+        workers.scheduleWithFixedDelay(this::afterSleep, 1, 1, java.util.concurrent.TimeUnit.SECONDS);
         new ServerBootstrap().group(boss, workers)
                 .channel(NioServerSocketChannel.class)
                 // 0.3.3 (GitHub issue #1): stated, not left to the platform default: on macOS / Linux the last game's
@@ -246,11 +279,11 @@ public class WebSocketServer {
             long left = deadline - System.currentTimeMillis();
             boolean in = left > 0 && s.joined.await(Math.min(left, 1500), java.util.concurrent.TimeUnit.MILLISECONDS), shown = false;
             while (!in && (left = deadline - System.currentTimeMillis()) > 0) {
-                waitingFor(s, "join", false);
+                synchronized (lines) { s.line = "join"; tellOthers(s, line(s.name)); }
                 shown = true;
                 in = s.joined.await(Math.min(left, 5000), java.util.concurrent.TimeUnit.MILLISECONDS);
             }
-            if (shown && in) waitingFor(s, null, false);
+            if (shown) clearLine(s);
             if (in) continue;
             synchronized (s) {
                 if (s.connection != null || s.joined.getCount() == 0) continue;
@@ -258,16 +291,16 @@ public class WebSocketServer {
                 s.incoming.add(DISCONNECTED);
                 s.absent = true;
             }
+            away(s);
             System.err.println("Seat " + s.number + " (" + s.name + ") did not connect in time; the game starts, the seat has "
                     + graceMillis / 1000 + " s to join");
         }
     }
 
     /**
-     * R10: tell every other connected seat whose decision the game waits for: {"type":"waitingFor","seat":2,"name":"Bob",
-     * "kind":"block"} when a decision goes out, {"type":"waitingFor","seat":2,"name":null} once it is answered, and
-     * {"type":"waitingFor","seat":2,"name":"Bob","disconnected":true,"graceLeft":180} while the game waits for a dropped seat
-     * to come back. Only in games with more than one remote (bridge) seat; clients that don't know the message ignore it.
+     * R10: tell every other connected seat whose decision the game waits for: {"type":"waitingFor","name":"Bob","seat":2,"for":3}
+     * or {"type":"waitingFor","name":"another player","for":3} (see SHOW_AFTER_MS), {"type":"waitingFor","name":null} once it is
+     * answered, and {"type":"waitingFor","name":"Bob","seat":2,"disconnected":true,"graceLeft":180} while a player is away. Only in games with more than one remote (bridge) seat; clients that don't know the message ignore it.
      */
     private void tellOthers(Seat from, JsonObject msg) {
         if (seats.size() < 2) return;
@@ -281,18 +314,90 @@ public class WebSocketServer {
         }
     }
 
-    private void waitingFor(Seat seat, String kind, boolean disconnected) {
+    /**
+     * 0.3.6: what the others may read out of that line. It came the moment a question went out, with its kind, and went away with the
+     * answer: "Waiting for Bob..." while your spell was on the stack said that Bob holds something he could answer it with (who holds
+     * nothing is passed for, without a question), and "kind" said what sort of thing. Now nothing is sent before SHOW_AFTER_MS (a quick
+     * answer looks like none), never the kind, and the name only when the board shows anyway whose move it is (openMove) or after
+     * NAME_AFTER_MS (the others must know who left the table alone). Before that: "Waiting for another player...". A long pause itself
+     * still says that somebody thinks; only pauses at every spell could hide that.
+     */
+    static long SHOW_AFTER_MS = 3000, NAME_AFTER_MS = 30_000;
+    /** A lost connection is told by itself, whether the game waits for that player or not (that would say that they hold an answer). */
+    static long AWAY_AFTER_MS = 1500;
+    private final Object lines = new Object();   // taken before a seat's lock, never inside one
+
+    private void later(long ms, Runnable what) {
+        EventLoopGroup w = workers;
+        if (w == null || stopping) return;
+        try { w.schedule(what, ms, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (java.util.concurrent.RejectedExecutionException e) { /* the server ends */ }
+    }
+
+    /** This seat was asked something. */
+    private void asked(Seat seat, JsonObject question) {
+        if (seats.size() < 2 || question == null) return;
+        boolean open = seats.size() == 2 || openMove(seat, question);
+        later(SHOW_AFTER_MS, () -> stillAsked(seat, question, open, SHOW_AFTER_MS));
+        if (!open) later(NAME_AFTER_MS, () -> stillAsked(seat, question, true, NAME_AFTER_MS));
+    }
+
+    private void stillAsked(Seat seat, JsonObject question, boolean named, long since) {
+        synchronized (lines) {
+            if (stopping || seat.pendingDecision != question || seat.connection == null) return;
+            JsonObject w = line(named ? seat.name : "another player");
+            if (named) w.addProperty("seat", seat.number);
+            w.addProperty("for", since / 1000);
+            seat.line = "asked";
+            tellOthers(seat, w);
+        }
+    }
+
+    /** Is it plain from the board that this player has to do something now? Their own turn with nothing on the stack, blocks, opening hands. */
+    private static boolean openMove(Seat seat, JsonObject question) {
+        String kind = question.has("kind") ? question.get("kind").getAsString() : "";
+        if (kind.equals("block") || kind.equals("attack") || kind.startsWith("mulligan")) return true;
+        JsonObject st = seat.lastState;
+        return st != null && st.has("activePlayer") && !st.get("activePlayer").isJsonNull() && seat.name.equals(st.get("activePlayer").getAsString())
+                && (!st.has("stack") || st.getAsJsonArray("stack").size() == 0);
+    }
+
+    /** This seat's connection is gone: told once it has been gone for a moment (a reload is not worth a word). */
+    private void away(Seat seat) {
         if (seats.size() < 2) return;
+        later(AWAY_AFTER_MS, () -> {
+            synchronized (lines) {
+                if (stopping || seat.connection != null || seat.disconnectedAt <= 0 || seat.timedOut || seat.forfeited || seat.lastOver != null || outIn(seat.lastState)) return;
+                seat.line = "away";
+                tellOthers(seat, awayLine(seat));
+            }
+        });
+    }
+
+    private JsonObject awayLine(Seat seat) {
+        JsonObject w = line(seat.name);
+        w.addProperty("seat", seat.number);
+        w.addProperty("disconnected", true);
+        if (linkHolds()) w.addProperty("link", true);   // not their fault: their time stands still
+        w.addProperty("graceLeft", Math.max(0, (seat.disconnectedAt + graceMillis - System.currentTimeMillis()) / 1000));
+        return w;
+    }
+
+    private static JsonObject line(String name) {
         JsonObject w = new JsonObject();
         w.addProperty("type", "waitingFor");
-        w.addProperty("seat", seat.number);
-        w.addProperty("name", kind == null && !disconnected ? null : seat.name);
-        if (kind != null) w.addProperty("kind", kind);
-        if (disconnected) {
-            w.addProperty("disconnected", true);
-            w.addProperty("graceLeft", Math.max(0, (seat.disconnectedAt + graceMillis - System.currentTimeMillis()) / 1000));
+        w.addProperty("name", name);
+        return w;
+    }
+
+    /** Answered, back or out: the line goes, if there was one (else nothing is sent: that alone would say that a question was answered). */
+    private void clearLine(Seat seat) {
+        if (seats.size() < 2) return;
+        synchronized (lines) {
+            if (seat.line == null) return;
+            seat.line = null;
+            tellOthers(seat, line(null));
+            for (Seat s : seats.values()) if ("away".equals(s.line) && s.connection == null) tellOthers(s, awayLine(s));   // (one line for all: theirs again)
         }
-        tellOthers(seat, w);
     }
 
     /**
@@ -312,6 +417,7 @@ public class WebSocketServer {
             seat.connection = null;   // its close is not a disconnect any more (channelInactive ignores it)
         }
         seat.incoming.add(FORFEIT);
+        clearLine(seat);
         if (c != null) {
             JsonObject ended = new JsonObject();
             ended.addProperty("type", "ended");
@@ -321,6 +427,19 @@ public class WebSocketServer {
         }
         System.err.println("Seat " + seat.number + " (" + seat.name + ") was removed by the host; it concedes");
         return true;
+    }
+
+    /** 0.3.6: this friend's time to come back starts again from now, if they are away (and still in time). */
+    public void moreTime(String token) {
+        for (Seat s : seats.values()) {
+            if (!s.presetToken || !java.security.MessageDigest.isEqual(s.token.getBytes(), token.getBytes())) continue;
+            synchronized (s) {
+                if (s.connection != null || s.disconnectedAt <= 0 || s.timedOut || s.forfeited) return;
+                s.disconnectedAt = System.currentTimeMillis();
+            }
+            away(s);
+            return;
+        }
     }
 
     /**
@@ -403,6 +522,7 @@ public class WebSocketServer {
         volatile JsonObject lastOver;          // the finished game's "gameOver" as this seat got it, until the next game begins
         // 0.3.3 (J-18: back after the time was up, a friend was out and still got the old question on the old board). Set under the seat's lock.
         volatile boolean timedOut;             // the time ran out in this game: no old question or board for whoever comes back
+        private volatile String line;          // 0.3.6: what the others read about this seat now: "asked", "away", "join"; null = nothing (see lines)
         private boolean shownOut;              // ... and a board that shows this player as out was sent since
         private boolean tellTimedOut;          // ... and they haven't been told why yet
         private boolean betweenGames;          // 0.3.3: the result is out and nothing of the next game yet: an answer that comes now is the last game's. Under the seat's lock.
@@ -477,7 +597,7 @@ public class WebSocketServer {
                 }
             }
             // (while disconnected, messages are dropped; the rejoin sends the latest state + open decision)
-            if ("decision".equals(t)) waitingFor(this, message.has("kind") ? message.get("kind").getAsString() : "decision", false);
+            if ("decision".equals(t)) asked(this, message);
             if ("decision".equals(t) || "error".equals(t)) {
                 log("-> " + describe(message) + (c == null ? " (NOT CONNECTED: kept for the rejoin)" : ""));
             }
@@ -512,10 +632,9 @@ public class WebSocketServer {
                             if (p == null || !m.has("seq") || !p.has("seq") || seqOf(m) == seqOf(p)) pendingDecision = null;
                         }
                         log("<- " + describeReply(m));
-                        if (pendingDecision == null) waitingFor(this, null, false);
+                        if (pendingDecision == null && !"away".equals(line)) clearLine(this);
                         return m;
                     }
-                    waitingFor(this, null, true);
                     if (!waitForRejoin()) return forfeited ? concedeReply() : null;   // grace time over: the game concedes for this seat
                 }
             } catch (InterruptedException e) {
@@ -530,10 +649,11 @@ public class WebSocketServer {
         /** The client went away: wait (up to the grace time) until it comes back. True = it's back. */
         private boolean waitForRejoin() throws InterruptedException {
             while (true) {
+                afterSleep();
                 synchronized (this) {   // 0.3.3 (J-18): a rejoin takes this lock too: back in time with the question, or out without it
                     if (forfeited || timedOut) return false;
                     if (connection != null) return true;
-                    if (System.currentTimeMillis() >= disconnectedAt + graceMillis) {   // (read here: lost twice in a row, the last time counts)
+                    if (System.currentTimeMillis() >= disconnectedAt + graceMillis && !linkHolds()) {   // (read here: lost twice in a row, the last time counts)
                         if (pendingDecision != null) timeIsUp();   // (null: the host's seat between two games, nobody is out)
                         return false;
                     }
@@ -547,6 +667,7 @@ public class WebSocketServer {
             pendingDecision = null;
             if (timedOut || outIn(lastState)) return;   // out already, for another reason
             timedOut = tellTimedOut = true;
+            later(0, () -> clearLine(this));   // (not under this lock)
             shownOut = false;
         }
 
@@ -567,8 +688,9 @@ public class WebSocketServer {
         public JsonObject takeConcede() {   // 0.3.3 (J-2)
             if (forfeited) return concedeReply();
             for (JsonObject m : incoming) if (Channel.concedes(m) && incoming.remove(m)) return m;
+            afterSleep();
             synchronized (this) {   // (a lost connection and its time are set together)
-                if (connection != null || disconnectedAt <= 0 || System.currentTimeMillis() < disconnectedAt + graceMillis) return null;
+                if (connection != null || disconnectedAt <= 0 || System.currentTimeMillis() < disconnectedAt + graceMillis || linkHolds()) return null;
                 timeIsUp();   // 0.3.3 (J-18)
                 return Channel.gone();
             }
@@ -753,8 +875,8 @@ public class WebSocketServer {
             seat.joined.countDown();
             // R15 live-friends: the others' "Waiting for Gus to reconnect (0:00)…" was never replaced after a rejoin (only an
             // answer cleared it): now they see "Waiting for Gus…" again if a decision is open for him, else nothing
-            JsonObject open = seat.pendingDecision;
-            waitingFor(seat, open == null ? null : open.has("kind") ? open.get("kind").getAsString() : "decision", false);
+            clearLine(seat);
+            asked(seat, seat.pendingDecision);
             if (rejoin) {
                 System.err.println("Seat " + seat.number + " (" + seat.name + ") rejoined");
                 seat.log("rejoined" + (resent != null ? "; re-sent " + describe(resent) : "; no decision open"));
@@ -844,6 +966,7 @@ public class WebSocketServer {
                 mine.disconnectedAt = System.currentTimeMillis();
                 mine.incoming.add(DISCONNECTED);   // the game waits for a rejoin (see Seat.receive)
             }
+            away(mine);
             System.err.println("Seat " + mine.number + " (" + mine.name + ") disconnected; waiting "
                     + graceMillis / 1000 + " s for it to rejoin");
         }

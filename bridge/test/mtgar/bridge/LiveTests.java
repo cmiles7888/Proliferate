@@ -305,6 +305,20 @@ public class LiveTests {
         run("sandboxNotInNormalGames", only, SandboxTests::sandboxNotInNormalGames);
         run("onlineHiddenInfo", only, OnlineTests::hiddenInfo);   // play with friends: see OnlineTests, docs/MULTIPLAYER.md
         run("onlineRelay", only, OnlineTests::relay);
+        run("friendOverLimit", only, FriendLimitTests::friendOverLimit);   // 0.3.3: an answer over the host's message limit
+        run("friendConcedesOverLimit", only, FriendLimitTests::friendConcedesOverLimit);
+        run("friendSettings", only, FriendsLinkTests::friendSettings);   // 0.3.6: play with friends, the connection (FriendsLinkTests.java)
+        run("relayKeepsClicks", only, FriendsLinkTests::relayKeepsClicks);
+        run("friendCutSeatWaits", only, FriendsLinkTests::friendCutSeatWaits);
+        run("friendDeckTypos", only, FriendsLinkTests::friendDeckTypos);
+        run("fourFriendsHome", only, FriendsLinkTests::fourFriendsHome);
+        run("fourFriendsOnline", only, FriendsLinkTests::fourFriendsOnline);
+        run("friendComesBack", only, FriendsLinkTests::friendComesBack);
+        run("relayRestart", only, FriendsLinkTests::relayRestart);
+        run("relayAfterRestart", only, FriendsLinkTests::relayAfterRestart);
+        run("hostCloses", only, FriendsLinkTests::hostCloses);
+        run("waitingHidesAnswers", only, FriendsLinkTests::waitingHidesAnswers);
+        run("hostPcSlept", only, FriendsLinkTests::hostPcSlept);
         run("onlineHostAndGuests", only, OnlineTests::hostAndGuests);
         run("onlineRelayLimits", only, OnlineTests::relayLimits);   // R15 live-friends: relay traffic budget, addresses
         run("lanDiscovery", only, DiscoveryTests::lanDiscovery);    // R22 p2p: "Games on your Wi-Fi" answers only while hosting (DiscoveryTests.java)

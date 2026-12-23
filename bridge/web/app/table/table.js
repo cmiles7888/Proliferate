@@ -162,7 +162,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
 
   const wsUrl = typeof ws === 'string' ? ws : (ws?.url || 'fake');
   setGameServer(typeof ws === 'string' ? ws : location.href.replace(/^http/, 'ws'));
-  const tokenKey = 'play.token.' + wsUrl, yieldKey = 'play.yields.' + wsUrl;   // yieldKey: the seat whose game "Always let these resolve" is for
+  const tokenKey = 'play.token.' + wsUrl, myToken = () => (isRemote && sessionStorage.getItem(tokenKey)) || localStorage.getItem(tokenKey), yieldKey = 'play.yields.' + wsUrl;   // yieldKey: the seat whose game "Always let these resolve" is for
   const recap = createRecap('tw.recap.' + wsUrl);   // R10: life over the game + damage by source (game-over panel)
 
   // ------------------------------------------------------------------ shared context
@@ -576,7 +576,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // 0.3.3 (J-38): the first connection, and every one after it
   // (a friend's page never tries again by key: the host may still have a version that doesn't know it)
   const joinKey = createJoinKey('play.joinKey.' + wsUrl), joinMsg = token => token ? { type: 'join', token } : { type: 'join', key: joinKey.get() };
-  const mayRejoin = () => joinedWithToken ? !!localStorage.getItem(tokenKey) : !isRemote;
+  const mayRejoin = () => joinedWithToken ? !!myToken() : !isRemote;
   let pageAt = Date.now(), openAt = 0, ghosts = [];
   // a friend's host opens the inner connection only when the join arrives, so the late join of a try we gave up counts as newer
   // there, whatever its version: then our own ghost "took the seat", once for each such try. On this computer the server refuses such a late join itself: there it is another window
@@ -594,7 +594,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     // it never opened, or nobody answers: as if it had closed, and nothing more is heard from it
     const drop = () => { const closed = my.onclose; my.onopen = my.onmessage = my.onclose = my.onerror = null; if (my.readyState === 1) ghosts.push(Date.now()); try { my.close(); } catch { /* gone */ } closed?.({ code: 0 }); checkStopped(); };
     if (typeof ws === 'string') opening.started(my, drop);
-    const token = localStorage.getItem(tokenKey);
+    const token = myToken();
     const first = joinMsg(token);   // (its key is made and kept before anything is sent: a reload from here on finds it)
     const join = () => { openAt = Date.now(); if (typeof ws === 'string') opening.opened(my, drop); joinedWithToken = !!token; send(first); };
     my.onopen = join;
@@ -620,8 +620,25 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (gameOver) { overLost(); return; }   // 0.3.3 (hunt): a short network drop on the result screen ended Rematch for good
       if (welcomedAt && Date.now() - welcomedAt > 20000) retry = 0;   // it was a healthy connection: start the backoff over
       welcomedAt = 0;
+      if (ev?.code === 1012) hostGone = true;   // the relay is there, the host is not
       scheduleReconnect();
     };
+  }
+  /** 0.3.6: a friend's table while the way to the host is down: what happened, as far as this page can know, and that nothing is lost. */
+  let hostGone = false, awayTimer = 0;
+  signal.addEventListener('abort', () => clearTimeout(awayTimer));
+  function showAway(on) {
+    clearTimeout(awayTimer);
+    let w = root.querySelector('.tw-hostaway');
+    if (!on) { if (w) w.remove(); hostGone = false; return; }
+    awayTimer = setTimeout(() => {   // (a short blip needs no words)
+      if (signal.aborted || ended || gameOver) return;
+      w = w || root.appendChild(el('div', 'tw-conceding tw-hostaway'));
+      w.setAttribute('role', 'status');
+      w.textContent = navigator.onLine === false ? 'You are offline. Your seat is kept for a few minutes; this page goes back by itself.'
+        : hostGone ? "Your host's PC doesn't answer. It may be asleep, offline or closed. Your seat is kept; this page keeps trying."
+        : "The connection to your host is down. Your seat is kept; this page keeps trying.";
+    }, 4000);
   }
   let failedTries = 0, everWelcomed = false, firstTries = 0;
   function scheduleReconnect() {
@@ -632,12 +649,13 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       firstTries++;
       $('.tw-turn-who').textContent = 'Connecting…';
       if (firstTries === 12) checkStopped();
-      reconnectTimer = setTimeout(() => { reconnectTimer = 0; connect(); }, 350);
+      reconnectTimer = setTimeout(() => { reconnectTimer = 0; connect(); }, isRemote ? 1000 : 350);   // (a friend: the relay counts tries)
       return;
     }
     const delay = Math.min(gameOver ? 4000 : 15000, 1000 * 2 ** retry);
     retry = Math.min(retry + 1, 6);
     if (!outage && !gameOver) toast('Connection lost, reconnecting…', 'bad');
+    if (isRemote && !outage && !gameOver) showAway(true);
     outage = true;
     failedTries++;
     if (!gameOver) { $('.tw-turn-who').textContent = 'Reconnecting…'; root.classList.add('tw-offline'); decide.render(); }   // 0.3.3: the board looked live and still counted what you can play
@@ -670,13 +688,22 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     w.hidden = false;
     if (m.disconnected && typeof m.graceLeft === 'number') {
       let left = m.graceLeft;
-      const paint = () => { w.textContent = `Waiting for ${m.name} to reconnect (${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})…`; };
+      w.textContent = '';
+      const says = w.appendChild(el('span', ''));
+      if (!isRemote) {   // 0.3.6: the host's table: they changed to their phone, or another browser
+        const b = w.appendChild(el('button', 'tw-link', 'Other device?'));
+        b.type = 'button'; b.title = 'A code that gives them this seat on another device';
+        b.style.cssText = 'pointer-events:auto;margin-left:8px;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit';
+        b.onclick = async () => { b.disabled = true; try { ctx.tell(await (await import('../common/backcode.js')).returnCode({ name: m.name })); } catch (e) { toast(e.message, 'bad'); } b.disabled = false; };
+      }
+      if (m.link) { says.textContent = 'The online connection is down. It comes back by itself, and everybody keeps their seat.'; return; }   // 0.3.6
+      const paint = () => { says.textContent = `Waiting for ${m.name} to reconnect (${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})…`; };
       paint();
       waitTimer = setInterval(() => { left = Math.max(0, left - 1); paint(); if (!left) { clearInterval(waitTimer); waitTimer = 0; } }, 1000);
     } else {
       // R15 live-friends (M4): count up after 30 s, so a friend who stopped answering is visible; after 2 minutes the
       // host's table says the host can remove them (Play with friends: their seat concedes)
-      const t0 = Date.now();
+      const t0 = Date.now() - 1000 * (Number(m.for) || 0);   // (0.3.6: the server says it a few seconds late, on purpose)
       const paint = () => {
         const s = Math.floor((Date.now() - t0) / 1000);
         w.textContent = s < 30 ? `Waiting for ${m.name}…` : `Waiting for ${m.name}… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
@@ -779,7 +806,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   /** R2-12: {"type":"ended"} from the server, or a stopped game found after reconnect attempts. */
   function showEnded(m = {}) {
     if (gameOver) { serverGone(m.text || m.reason || 'The game was ended on the server.'); return; }   // R15 live-friends: the server sends "reason" (e.g. "The host closed the room.")
-    ended = true; dropConcede(); joinKey.done();
+    ended = true; dropConcede(); joinKey.done(); showAway(false); showWaiting(null);
     clearTimeout(reconnectTimer); reconnectTimer = 0;
     ctx.decision = null; dialogs.close(); arrows.stopAim(); inspect.hide(); decide.render();
     root.classList.add('tw-gameover'); root.classList.remove('tw-myturn');
@@ -818,7 +845,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     $('.tw-replaced').hidden = true;
     toast('Taking the seat back…');
     if (typeof ws === 'string') connect();
-    else send(joinMsg(localStorage.getItem(tokenKey)));
+    else send(joinMsg(myToken()));
   };
   const online = () => !!sock && sock.readyState === 1;
   function send(obj) {
@@ -937,7 +964,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     switch (m.type) {
       case 'welcome':
         welcomedAt = Date.now(); failedTries = 0; everWelcomed = true; firstTries = 0;
-        localStorage.setItem(tokenKey, m.token); joinKey.done();
+        localStorage.setItem(tokenKey, m.token); joinKey.done(); if (isRemote) sessionStorage.setItem(tokenKey, m.token);
         ctx.me = m.name;
         if (!sameGame(m, localStorage.getItem(yieldKey))) forgetYields();   // 0.3.3 (A-72)
         localStorage.setItem(yieldKey, m.token);
@@ -952,6 +979,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         if (gameOver) { outage = false; overBack(); break; }   // 0.3.3: the result stays on the screen; the next game's first message starts it
         if (m.state) { restoreLog(m.state); applyState(m.state); if ((m.state.turn || 0) > 0) completeLog().then(overOnArrival); }
         // R2-25: plain start-of-game copy
+        showAway(false);
         toast(m.rejoined || outage ? 'Reconnected' : `Shuffling… you're seat ${m.seat || 1}`);
         if ((m.rejoined || outage) && !ctx.decision) setTimeout(quietResend, 1200);
         outage = false;
@@ -995,7 +1023,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         break;
       case 'error':
         if (joinedWithToken && !ctx.me) {           // stale token (a new server): join as a new player
-          localStorage.removeItem(tokenKey); joinedWithToken = false; send(joinMsg('')); opening.again();
+          localStorage.removeItem(tokenKey); sessionStorage.removeItem(tokenKey); joinedWithToken = false; send(joinMsg('')); opening.again();
           break;
         }
         if (gameOver && !isRemote) {   // 0.3.3: a rematch the server refused (a rival's deck is gone): say why, and let the player go on
@@ -1306,7 +1334,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   }
   // R15 live-owner: + this game's seat token. The names are the same in every game (You|Ashling|Brannoc|Corvina), so a new
   // game started from Home read the last game's saved turn: "You were eliminated (conceded, turn 23)" at the mulligan.
-  const outKey = () => 'tw.outTurn.' + wsUrl + '#' + (localStorage.getItem(tokenKey) || '') + '#' + (ctx.state?.players || []).map(p => p.name).join('|');
+  const outKey = () => 'tw.outTurn.' + wsUrl + '#' + (myToken() || '') + '#' + (ctx.state?.players || []).map(p => p.name).join('|');
   /** QA3 N9: the turn you went out on, recorded once (kept across a reload), never the current turn. */
   function noteOutTurn(turn) {
     if (outTurn) return;
@@ -1317,7 +1345,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // 0.3.3 (hunt): the game reads a concession before somebody next gets priority; until it says so ("concede") you are still in
   ctx.outWaits = () => conceded === 'sent' && !gameOver && !ended && !ctx.player(ctx.me)?.eliminated;
   ctx.isOut = () => !!conceded || !!ctx.player(ctx.me)?.eliminated;
-  ctx.gameKey = () => wsUrl + '#' + (localStorage.getItem(tokenKey) || '');   // R15 table-polish: per-game keys (decide.js neverPay)
+  ctx.gameKey = () => wsUrl + '#' + (myToken() || '');   // R15 table-polish: per-game keys (decide.js neverPay)
   ctx.outText = () => {
     const p = ctx.player(ctx.me);
     const why = reasonText(p?.lostBecause) || (conceded ? 'conceded' : '');

@@ -13,18 +13,21 @@
 //                      host -> relay  "H<room>:<key>"  register room (6 letters/digits); the key (random, from the host)
 //                                                      lets the same host take its room back after a dropped link
 //                                     "M<id>:<text>"   text for guest id      "C<id>:<code>:<reason>"  close guest id
+//                                     "P"              are you there? (answered with "P")
 //                      relay -> host  "K<room>" registered   "E<reason>" refused (Etaken, Efull, Ebad)
 //                                     "O<id>" guest connected   "M<id>:<text>" from guest id   "C<id>" guest left
 //   GET /g/<room>    WebSocket for a guest: plain text frames, passed to/from the host unchanged.
 //   GET /health      "ok" (for the hosting platform's health check)
 //
 // Limits: rooms expire (12 h, or 30 min without traffic, or 2 min after the host's link dropped), guest frames 64 KB,
-// host frames 2 MB, 8 guest connections per room, 500 rooms, 16 connections and 30 new connections a minute per address,
-// 20 unknown room codes per address per 10 minutes, then that address waits 10 minutes.
+// host frames 2 MB, 24 guest connections per room, 500 rooms, 32 connections and 120 new connections a minute per address,
+// 20 unknown room codes per address per 10 minutes, then that address waits 10 minutes (a code whose room was open in the last
+// 30 minutes, and every code in the first 5 minutes after a start, is not counted: those are friends coming back).
 // R15 live-friends (traffic budget, so nobody can use a public relay as a free pipe on the owner's bill): at most
 // --rooms-per-ip rooms per host address; each room may pass --room-mb MB in its life (then it closes with "Elimit" and
-// its code stays refused for 12 h); each address may pass --ip-mb-day MB a day; each guest at most 40 messages a second
-// (bursts of 120); each room at most 20,000 messages a minute. Old per-address entries are forgotten by the sweeper.
+// its code stays refused for 12 h); each address may pass --ip-mb-day MB a day; each guest at most 60 messages a second
+// (bursts of 300), then it is read more slowly, and cut only when it keeps flooding; a room over 20,000 messages a minute
+// is slowed down too. Old per-address entries are forgotten by the sweeper.
 // Behind a proxy (--trust-proxy true) the client address is --client-ip-header if given (e.g. Fly-Client-IP), else the
 // LAST X-Forwarded-For entry (the one the proxy itself added; earlier entries can be written by the client), else X-Real-IP.
 import java.io.ByteArrayOutputStream;
@@ -57,15 +60,18 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 
 public class Relay {
-    static final int GUEST_FRAME = 64 * 1024, HOST_FRAME = 2 * 1024 * 1024, MAX_GUESTS = 8, MAX_ROOMS = 500;
-    static final int MAX_CONNS_PER_IP = 16, MAX_NEW_PER_MIN = 30, MAX_UNKNOWN_CODES = 20, MAX_CONNS = 2000;
+    static final int GUEST_FRAME = 64 * 1024, HOST_FRAME = 2 * 1024 * 1024, MAX_GUESTS = 24, MAX_ROOMS = 500;
+    // 0.3.6: a friend holds two connections (room and table), a reload two more for a moment: a host and five friends in one house fit
+    static final int MAX_CONNS_PER_IP = 32, MAX_NEW_PER_MIN = 120, MAX_UNKNOWN_CODES = 20, MAX_CONNS = 2000;
     static final long ROOM_LIFE_MS = 12 * 3600_000L, IDLE_MS = 30 * 60_000L, HOST_GONE_MS = 2 * 60_000L, PING_MS = 30_000L;
     static final long QUEUE_BYTES = 8L * 1024 * 1024;   // a connection that falls this far behind is closed
     static final String GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     // R15 live-friends: traffic budgets (see the header)
     static final long DAY_MS = 24 * 3600_000L, SPENT_CODE_MS = ROOM_LIFE_MS;
     static final int ROOM_MSGS_PER_MIN = 20_000;
-    static final double GUEST_MSGS_PER_SEC = 40, GUEST_MSGS_BURST = 120;
+    // 0.3.6: over this a guest is read more slowly (nothing is lost); only who keeps flooding (SLOWED_MAX in a row) is cut
+    static final double GUEST_MSGS_PER_SEC = 60, GUEST_MSGS_BURST = 300;
+    static final int SLOWED_MAX = 900;
     static long roomBytes = 3072L * 1024 * 1024, ipBytesDay = 6144L * 1024 * 1024;
     static int roomsPerIp = 3;
     static String clientIpHeader = null;
@@ -86,6 +92,17 @@ public class Relay {
     static final Map<String, Deque<Long>> newConns = new ConcurrentHashMap<>();
     static final Map<String, Deque<Long>> unknownCodes = new ConcurrentHashMap<>();
     static final Map<String, Long> blocked = new ConcurrentHashMap<>();
+    /**
+     * 0.3.6: codes of rooms that were open a while ago, until when: friends who keep trying while their host is away are not guessing,
+     * so they are not blocked. After a restart the relay knows none: then nobody is blocked for START_MS.
+     */
+    static final Map<String, Long> known = new ConcurrentHashMap<>();
+    static final long KNOWN_MS = 30 * 60_000L, START_MS = 5 * 60_000L, startedAt = System.currentTimeMillis();
+    static boolean guessing(String code) {
+        long now = System.currentTimeMillis();
+        return now - startedAt > START_MS && known.getOrDefault(code, 0L) < now;
+    }
+
     static final AtomicInteger conns = new AtomicInteger();
     static final AtomicLong framesForwarded = new AtomicLong();
 
@@ -212,8 +229,18 @@ public class Relay {
     static boolean spend(Room room, String ip, long n) {
         long now = System.currentTimeMillis();
         if (now - room.minuteStart > 60_000) { room.minuteStart = now; room.minuteMsgs.set(0); }
-        boolean ok = room.bytes.addAndGet(n) <= roomBytes && room.minuteMsgs.incrementAndGet() <= ROOM_MSGS_PER_MIN;
+        boolean ok = room.bytes.addAndGet(n) <= roomBytes;
+        room.minuteMsgs.incrementAndGet();
         return spendIp(ip, n, now) && ok;
+    }
+
+    /** 0.3.6: a room with very many messages this minute (a board of thousands of tokens, five players) goes on, only slower. It was closed for good. */
+    static void slowDown(Room room) {
+        if (room.minuteMsgs.get() > ROOM_MSGS_PER_MIN) pause(5);
+    }
+
+    static void pause(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 
     static boolean spendIp(String ip, long n, long now) {
@@ -240,6 +267,7 @@ public class Relay {
         n += prune(unknownCodes, now, 10 * 60_000);
         for (var e : blocked.entrySet()) if (e.getValue() <= now && blocked.remove(e.getKey(), e.getValue())) n++;
         for (var e : spentCodes.entrySet()) if (e.getValue() <= now && spentCodes.remove(e.getKey(), e.getValue())) n++;
+        for (var e : known.entrySet()) if (e.getValue() <= now && known.remove(e.getKey(), e.getValue())) n++;
         for (var e : ipUsage.entrySet()) if (now - e.getValue().windowStart > DAY_MS && ipUsage.remove(e.getKey(), e.getValue())) n++;
         return n;
     }
@@ -278,6 +306,7 @@ public class Relay {
 
     static void closeRoom(Room r, String why) {
         if (!rooms.remove(r.code, r)) return;
+        known.put(r.code, System.currentTimeMillis() + KNOWN_MS);
         Conn h = r.host;
         if (h != null) h.close(1000, "room " + why);
         for (Conn g : r.guests.values()) g.close(1001, "room " + why);
@@ -317,8 +346,9 @@ public class Relay {
         long now = System.currentTimeMillis();
         synchronized (d) {
             while (!d.isEmpty() && now - d.peekFirst() > windowMs) d.removeFirst();
+            if (d.size() >= max) return false;   // (a refused one is not counted: who keeps trying gets in again)
             d.addLast(now);
-            return d.size() <= max;
+            return true;
         }
     }
 
@@ -347,8 +377,9 @@ public class Relay {
             if (until != null && until > System.currentTimeMillis()) { http(out, 429, "slow down"); s.close(); return; }
             if (!rate(newConns, ip, MAX_NEW_PER_MIN, 60_000)) { http(out, 429, "slow down"); s.close(); return; }
             AtomicInteger n = perIp.computeIfAbsent(ip, k -> new AtomicInteger());
-            if (n.incrementAndGet() > MAX_CONNS_PER_IP || conns.incrementAndGet() > MAX_CONNS) {
-                n.decrementAndGet();
+            int mine = n.incrementAndGet(), all = conns.incrementAndGet();   // (both counted before either is asked: the total drifted down)
+            if (mine > MAX_CONNS_PER_IP || all > MAX_CONNS) {
+                if (n.decrementAndGet() <= 0) perIp.remove(ip, n);
                 conns.decrementAndGet();
                 http(out, 429, "too many connections");
                 s.close();
@@ -362,7 +393,7 @@ public class Relay {
             if (code != null) {
                 room = rooms.get(code);
                 if (room == null || room.host == null) {
-                    if (room == null && !rate(unknownCodes, ip, MAX_UNKNOWN_CODES, 10 * 60_000)) blocked.put(ip, System.currentTimeMillis() + 10 * 60_000);
+                    if (room == null && guessing(code) && !rate(unknownCodes, ip, MAX_UNKNOWN_CODES, 10 * 60_000)) blocked.put(ip, System.currentTimeMillis() + 10 * 60_000);
                     http(out, 404, room == null ? "no such room" : "the host is reconnecting");
                     s.close();
                     return;
@@ -427,7 +458,11 @@ public class Relay {
             room.host = c;
             room.hostIp = ip;
             room.hostGoneAt = 0;
-            if (old != null) old.close(4000, "replaced");
+            if (old != null) {   // its friends were known to the old link only: they connect again, to this one
+                old.close(4000, "replaced");
+                for (Conn g : room.guests.values()) g.close(1012, "host reconnecting");
+                room.guests.clear();
+            }
         }
         room.lastActivity = System.currentTimeMillis();
         c.sendText("K" + code);
@@ -438,6 +473,7 @@ public class Relay {
                 room.lastActivity = System.currentTimeMillis();
                 if (t.isEmpty()) continue;
                 if (!spend(room, ip, t.length())) { overBudget(room, "host"); break; }   // R15 live-friends (M5)
+                slowDown(room);
                 char k = t.charAt(0);
                 int colon = t.indexOf(':');
                 if (k == 'M' && colon > 1) {
@@ -453,7 +489,9 @@ public class Relay {
                     }
                 } else if (k == 'H') {
                     // another register on the same link (after "Etaken" the host closes and reconnects instead)
-                } else if (k != 'P') {
+                } else if (k == 'P') {   // is this link still alive?
+                    c.sendText("P");
+                } else {
                     c.close(1002, "unknown frame");
                     break;
                 }
@@ -481,17 +519,21 @@ public class Relay {
         host.sendText("O" + id);
         double tokens = GUEST_MSGS_BURST;   // R15 live-friends: a token bucket per guest connection
         long last = System.nanoTime();
+        int slowed = 0;
         try {
             String t;
             while ((t = c.readText()) != null) {
                 room.lastActivity = System.currentTimeMillis();
-                Conn h = room.host;
-                if (h == null || room.guests.get(id) != c) break;
                 long now = System.nanoTime();
                 tokens = Math.min(GUEST_MSGS_BURST, tokens + (now - last) / 1e9 * GUEST_MSGS_PER_SEC);
                 last = now;
-                if (tokens < 1) { c.close(1008, "too many messages"); break; }
+                if (tokens < 1) {
+                    if (++slowed > SLOWED_MAX) { c.close(1008, "too many messages"); break; }
+                    pause((long) Math.ceil(1000 / GUEST_MSGS_PER_SEC));
+                } else if (tokens > GUEST_MSGS_BURST / 2) slowed = 0;
                 tokens -= 1;
+                Conn h = room.host;
+                if (h == null || room.guests.get(id) != c) break;
                 if (!spendIp(ip, t.length(), System.currentTimeMillis())) { c.close(1008, "traffic limit"); break; }
                 if (!spend(room, room.hostIp, t.length())) { overBudget(room, "guest"); break; }
                 h.sendText("M" + id + ":" + t);

@@ -56,6 +56,28 @@ Where things are:
    the next game for everybody (friends keep their decks).
 7. **Host:** Close the room ends the room (and its game).
 
+### Coming back
+
+- **Same browser** (tab closed, Wi-Fi gone, page reloaded): the browser keeps the lobby key and the seat's ticket. A
+  dropped connection and a reload go back by themselves; a closed tab shows "Go back as Gus" (one click, because a second
+  friend may be using the same browser; then both names are there). `common/lobby.js` `saveRoom`, 12 hours.
+- **Another device or browser:** the host presses **Other device** at the seat (Play with friends), or **Other device?**
+  in "Waiting for Gus to reconnect" at the table, and reads out the 6-letter **return code**. The friend joins the room
+  there and types it. It works once, for 10 minutes; ten wrong ones make every return code of the room void. The old
+  device is out from then on: key and ticket are new.
+- **The relay restarts, or the host's internet is gone for a moment:** the host's link comes back by itself (after 1, 2, 4, 8,
+  then every 15 seconds; a link that died without a word is noticed within 30 seconds), the room keeps its code, and the
+  friends' pages follow. Meanwhile nobody's 3 minutes run, for 15 minutes at most; once the link is back they start anew.
+- **The host closes the window:** the browser asks first while friends are in the room or at the table
+  (`/api/game/status` `friends`, `common/leaveguard.js`). Every way the app ends closes the room first, so the friends read
+  "The host closed Proliferate." (or restarted, or is updating it) instead of "Reconnecting".
+- **The host's PC goes to sleep:** while a friends game runs the app asks Windows (and macOS) not to sleep by itself
+  (`KeepAwake.java`; the screen may turn off; closing the lid still sleeps). If it is gone anyway, the friends read that the
+  host's PC doesn't answer, that their seat is kept and that the page keeps trying. After waking the host's link comes back
+  with the same code, and whoever was away has the whole 3 minutes again.
+- Nobody else gets the seat: without the key or a return code a running game takes nobody in. The token the game itself
+  knows never leaves the host's PC.
+
 ## Phones and PCs together (R22 p2p)
 
 Every combination works the same way: PC or phone app hosts, PC or phone app (or a plain browser) joins. The phone app
@@ -109,19 +131,38 @@ it. The rules:
   their seat; it is never shown to others. Plain joins, other seats, `newGame`, files and `/api/*` are refused.
   Tokens are compared in constant time.
 - **No files and no API for guests.** The friend's messages are parsed as JSON and only the game messages for their
-  own seat are forwarded (`reply`, `resend`, `join` with their own token, `lookup`, `chat`), re-serialised, to the
-  game's local socket. A plain browser on the home network may load the static table files (`table/`, `common/`,
+  own seat are forwarded, re-serialised, to the game's local socket ("What a friend may send" below). A plain browser on the home network may load the static table files (`table/`, `common/`,
   `assets/`, `join.html`, `app.css`, `online.css`) and nothing else; `/pic` answers 204 (pictures come from Scryfall
   in the friend's own browser).
 - **Deck lists are checked on the host**: 32 KB, 300 lines and 250 cards at most, every card known to Forge, a commander
   in Commander, Forge's format check shown (or required with "Only format-legal decks").
-- **Limits.** 64 KB per message. Per connection: 20 messages a second (bursts to 60) in the lobby, 60 a second
-  (bursts to 300) at the table (a seat answers as fast as the game asks; R15), card lookups 3 a second, chat one
-  every 2 seconds, deck checks one every 5 seconds. Home network: 24 friend connections at most, 12 per address,
-  30 new game/lobby sockets a minute per address, 600 file requests a minute per address (a plain browser loads the
+- **Limits.** 64 KB per message. Per connection: 20 messages a second (bursts to 60) in the lobby, 80 a second
+  (bursts to 400) at the table (a seat answers as fast as the game asks; R15), card lookups 3 a second, chat one
+  a second (8 at once; the friend is told when one was not sent), deck checks one every 5 seconds (each on its own
+  thread: a list full of typos keeps nobody waiting). Nothing a person does is lost: the relay slows a friend down
+  before the host's limit is reached, an answer over it is asked for again, settings over it are sent together. Home network: 128 connections at most, 64 per
+  address, 32 of them game/lobby sockets (a friend holds two, a reload two more for a moment, so a whole table in one
+  house fits), 120 new game/lobby sockets a minute per address, 600 file requests a minute per address (a plain browser loads the
   table as ~40 separate files; R15); 10 wrong room codes block that address for 10 minutes.
 - **The relay forwards and forgets.** It keeps nothing on disk, logs only room counts (no codes with addresses, no game
   messages), and has its own limits (see below).
+
+### What a friend may send
+
+Everything else is dropped (`OnlineHost.Session`), whatever a page or a made-up client sends.
+
+| Message | At | What happens to it, and why |
+|---|---|---|
+| `hello` | lobby | Room code, name, lobby key. The name is cleaned, the key gives the same seat back |
+| `deck`, `ready`, `leave`, `ping` | lobby | Their own seat only. A deck is a pasted list, a precon's name or "random", never a file of the host |
+| `chat` | both | 200 characters, with the friend's own name on it |
+| `join` | table | Always with their own seat's token, whatever they wrote in it |
+| an answer (no `type`) | table | To their own open question; Forge accepts only what it offered. The settings in it as below; parts of the wrong kind are taken out (they would throw in the middle of the host's game). At most 60 while nothing is asked |
+| `resend` | table | Their own open question once more |
+| `settings` | table | Their own seat's stops, "always let these resolve", End turn and Stop, a loop's Stop, holding priority, mana to keep open, how to pay, how fast they see it, how they read the stack (`OnlineHost.FRIEND_STOPS`). **Not** `pause` and `watch`: those are the host's |
+| `lookup` | table | One card's text by its exact name. The search for a near name costs the host's PC a second each, so a friend gets "not found" |
+
+Never: `newGame`, `sandbox` (practice tools), pausing, watching, other seats, files, settings of the app, `/api/*`.
 
 ### Threat model
 
@@ -207,7 +248,7 @@ masked).
 Listener hardening for an internet-facing port (R16 upnp): a connection must finish its request (or WebSocket handshake)
 within 10 s (half-sent headers are cut: slowloris), and an open friends' socket must say `hello` or `join` within 30 s;
 per-address bookkeeping is forgotten after a minute without traffic (scanners from many addresses don't grow memory).
-The code-guess block (10 wrong codes = 10 minutes), the per-address limits and the 24-connection cap apply to every
+The code-guess block (10 wrong codes = 10 minutes), the per-address limits and the connection caps apply to every
 address alike. Tests: `UpnpTests.java` (`upnpRouter`, `upnpListenerLimits`, `upnpEndToEnd`: a mock router on
 loopback that really forwards the ports it maps).
 
@@ -234,7 +275,8 @@ guest -> {"type":"deck","name":"Elves","text":"<deck list>","commanders":["..."]
 host  -> {"type":"deckOk","name","commander","cards","legality"?}  or  {"type":"deckError","text"}
 guest -> {"type":"ready","ready":true}   {"type":"chat","text":"One sec"}   {"type":"leave"}
 host  -> {"type":"start","seat":2,"name":"Gus","token":"<seat token>"}      the game started: open the table
-host  -> {"type":"refused"|"kicked"|"closed","text"}   (no reconnect)    {"type":"notice","text"}   {"type":"chat",...}
+         "back":"<return code>" in the hello (no key): the seat it stands for, on this device from now on
+host  -> {"type":"refused"|"kicked"|"closed","text"}   (no reconnect; "refused" with "back":true: a return code would help)    {"type":"notice","text"}   {"type":"chat",...}
 ```
 
 Versions (R15): the host refuses a hello whose `v` differs from its protocol (`refused`, text says who must update);
@@ -249,8 +291,12 @@ and the open decision again).
 
 ### New game messages (all seats)
 
-- `{"type":"waitingFor","seat":2,"name":"Bob","kind":"block"}` when a decision goes to another human seat;
-  `{"type":"waitingFor","seat":2,"name":null}` once it is answered;
+- `{"type":"waitingFor","name":"Bob","seat":2,"for":3}` when another human has been deciding for 3 seconds;
+  `{"type":"waitingFor","name":null}` once it is answered (only if there was one before);
+  0.3.6: it must not tell who holds an answer to your spell (who holds nothing is never asked). So: nothing in the first
+  3 seconds, never what kind of question, and with three or more people the name only when the board shows whose move it
+  is (their own turn, blocks, attacks, opening hands). Else `"name":"another player"` without a seat, and the name after
+  30 seconds. A lost connection is told when it happens, not when the game would ask that player something.
   `{"type":"waitingFor","seat":2,"name":"Bob","disconnected":true,"graceLeft":172}` while the game waits for a dropped
   seat. Only in games with more than one human seat. Clients that don't know it ignore it.
 - `{"type":"chat","from":"Gus","text":"Good game","at":ms}`: chat, to friends' tables and lobby pages.
@@ -264,6 +310,7 @@ and the open decision again).
 | `GET /api/online/lobby` | the host's view: `{hosting, code, format, started, lan:{enabled, listening, port, addresses, invite, link, error}, online:{enabled, status:"connecting|ready|error|off", code, relay, error}, seats[] (with "id", "app" and, in the game, "deciding": seconds the game has waited for that friend), chat[]}` |
 | `POST /api/online/start` | `{force}`: start; `{notReady:true}` when friends are not ready (force = AI takes their seats). Answers `{ws, players}` like `/api/game/start` |
 | `POST /api/online/kick` | `{id}`: before the start the friend leaves the room; during the game their seat concedes (`WebSocketServer.forfeit`) and their token can't rejoin |
+| `POST /api/online/back` | `{id}`: a return code for that friend's seat: `{name, room, code, minutes}`; `seats[].back` shows it while it counts |
 | `POST /api/online/chat` | `{text}` |
 | `POST /api/online/stop` | close the room (and its game) |
 | `GET /api/online/discover` | R22 p2p: `{ok, games:[{name, code, port, address, invite, link, app, protocol, format, open, started, compatible}]}`, rooms answering on this network (not our own); takes ~1.2 s, the last result is reused for 1 s. `lobby.lan.discovery` = `on|off|error` |
@@ -278,6 +325,7 @@ GET /host        WebSocket of a host.  host -> relay: "H<CODE>:<key>" register (
                  "M<id>:<text>" to guest id, "C<id>:<code>:<reason>" close guest id.
                  relay -> host: "K<CODE>" ok, "E<reason>" (Etaken, Efull, Ebad), "O<id>" guest connected,
                  "M<id>:<text>" from guest id, "C<id>" guest left.
+                 "P" from the host is answered with "P" (is this link still alive?).
 GET /g/<CODE>    WebSocket of a guest: text frames passed through unchanged.
 GET /health      "ok"
 ```
@@ -309,14 +357,15 @@ a day), `--rooms-per-ip 3` (rooms one host address may hold), `--tls-keystore re
 RELAY_TLS_PASS` to serve `wss://` directly.
 
 Limits built in: rooms close after 12 hours, after 30 minutes without traffic, or 2 minutes after the host's link
-dropped; guest messages 64 KB, host messages 2 MB; 8 guest connections per room; 500 rooms; 16 connections and
-30 new connections a minute per address; 20 unknown codes per address per 10 minutes, then that address waits 10
-minutes; a connection that falls 8 MB behind is closed. It stores nothing.
+dropped; guest messages 64 KB, host messages 2 MB; 24 guest connections per room; 500 rooms; 32 connections and
+120 new connections a minute per address; 20 unknown codes per address per 10 minutes, then that address waits 10
+minutes (not counted: codes whose room was open in the last 30 minutes, and any code in the first 5 minutes after a start); a connection that falls 8 MB behind is closed. It stores nothing.
 
 Traffic budget (R15), so nobody who finds the relay's address can use it as a free pipe on your hosting bill: at most
 3 rooms per host address; a room that passes 3 GB is closed with `Elimit` and its code is refused for 12 hours (the
 host's screen says online play stopped for that room; home-network friends carry on); one address may pass 6 GB a
-day; a guest may send at most 40 messages a second (bursts of 120), a room 20,000 messages a minute. Old per-address
+day; a guest may send 60 messages a second (bursts of 300); over that it is read more slowly, and only a guest who keeps
+flooding is cut; a room over 20,000 messages a minute is slowed down too. Old per-address
 entries are forgotten every sweep, so memory stays flat on a relay that bots scan. A normal 4-player game moves
 roughly 50 MB per online friend today, so the defaults leave plenty of room; still set a billing alert at your host.
 
