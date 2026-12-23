@@ -77,6 +77,8 @@ public class FriendsLinkTests {
             return f;
         }
 
+        volatile boolean hostPasses;
+
         /** The game starts: the host's table and every friend's, all answering by themselves. */
         void start() throws Exception {
             OnlineTests.waitFor(() -> { int n = 0; for (var s : on.hostView().getAsJsonArray("seats")) if (s.getAsJsonObject().has("id") && s.getAsJsonObject().get("ready").getAsBoolean()) n++; return n == friends.size(); },
@@ -84,7 +86,7 @@ public class FriendsLinkTests {
             JsonObject st = on.start(new JsonObject());
             check(st.has("ws"), "the game started: " + st);
             WebSocketClientChannel ht = table = new WebSocketClientChannel(st.get("ws").getAsString(), 1);
-            Thread t = new Thread(() -> { JsonObject m; while ((m = ht.receive()) != null) { JsonObject r = hana.onMessage(m); if (r != null && !r.has("concede")) ht.send(r); } }, "host-table");
+            Thread t = new Thread(() -> { JsonObject m; while ((m = ht.receive()) != null) { JsonObject r = hana.onMessage(m); if (hostPasses && r != null && "priority".equals(ScriptPolicy.str(m, "kind"))) onlyLands(m, r); if (r != null && !r.has("concede")) ht.send(r); } }, "host-table");
             t.setDaemon(true);
             t.start();
             for (Friend f : friends) {
@@ -167,12 +169,7 @@ public class FriendsLinkTests {
             JsonObject r = policy.onMessage(open);
             if (r == null) return;
             r.remove("concede");
-            if (passes && "priority".equals(ScriptPolicy.str(open, "kind"))) {
-                int pick = 0;
-                var options = open.getAsJsonArray("options");
-                for (int i = 0; i < options.size(); i++) if (ScriptPolicy.str(options.get(i).getAsJsonObject(), "label").startsWith("Play ")) pick = i;
-                r.add("choose", new com.google.gson.Gson().toJsonTree(new int[] {pick}));
-            }
+            if (passes && "priority".equals(ScriptPolicy.str(open, "kind"))) onlyLands(open, r);
             if (smart) r.add("smartStops", OnlineTests.obj("{'enabled':true}"));
             if (extra != null) for (var e : extra.entrySet()) r.add(e.getKey(), e.getValue());
             ws.send(r);
@@ -184,6 +181,14 @@ public class FriendsLinkTests {
             synchronized (got) { for (JsonObject m : got) if (m.has("smartStops")) last = m.getAsJsonObject("smartStops"); }
             return last;
         }
+    }
+
+    /** Turns an answer to a priority question into "play a land", else "pass". */
+    static void onlyLands(JsonObject question, JsonObject answer) {
+        int pick = 0;
+        var options = question.getAsJsonArray("options");
+        for (int i = 0; i < options.size(); i++) if (ScriptPolicy.str(options.get(i).getAsJsonObject(), "label").startsWith("Play ")) pick = i;
+        answer.add("choose", new com.google.gson.Gson().toJsonTree(new int[] {pick}));
     }
 
     static boolean on(JsonObject o, String k) { return o.has(k) && o.get(k).getAsBoolean(); }
@@ -541,7 +546,7 @@ public class FriendsLinkTests {
     static void waitingHidesAnswers() throws Exception {
         for (int tries = 1; ; tries++) try (Party p = new Party(2, 0, false)) {
             Friend ann = p.join("Ann", false), ben = p.join("Ben", false);
-            ann.passes = ben.passes = true;
+            p.hostPasses = ann.passes = ben.passes = true;
             ann.stopAt = m -> "priority".equals(ScriptPolicy.str(m, "kind")) && m.has("state") && m.getAsJsonObject("state").has("activePlayer")
                     && !"Ann".equals(ScriptPolicy.str(m.getAsJsonObject("state"), "activePlayer")) && ann.asked.get() > 5;
             p.start();

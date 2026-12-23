@@ -416,7 +416,7 @@ final class OnlineTests {
     /** R15 live-friends: after a rejoin, the other table no longer shows "Waiting for <who> to reconnect". */
     static void noStaleReconnect(Table other, Table back) throws InterruptedException {
         int seat = back.lastWelcome.get("seat").getAsInt();
-        waitFor(() -> { JsonObject w = other.lastWaiting; return w == null || w.get("seat").getAsInt() != seat || !w.has("disconnected"); },
+        waitFor(() -> { JsonObject w = other.lastWaiting; return w == null || !w.has("disconnected") || w.get("seat").getAsInt() != seat; },
                 5000, () -> "the other table still shows a reconnect countdown for seat " + seat + ": " + other.lastWaiting);
     }
 

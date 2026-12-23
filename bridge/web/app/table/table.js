@@ -629,11 +629,11 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   signal.addEventListener('abort', () => clearTimeout(awayTimer));
   function showAway(on) {
     clearTimeout(awayTimer);
-    let w = root.querySelector('.tw-away');
+    let w = root.querySelector('.tw-hostaway');
     if (!on) { if (w) w.remove(); hostGone = false; return; }
     awayTimer = setTimeout(() => {   // (a short blip needs no words)
       if (signal.aborted || ended || gameOver) return;
-      w = w || root.appendChild(el('div', 'tw-conceding tw-away'));
+      w = w || root.appendChild(el('div', 'tw-conceding tw-hostaway'));
       w.setAttribute('role', 'status');
       w.textContent = navigator.onLine === false ? 'You are offline. Your seat is kept for a few minutes; this page goes back by itself.'
         : hostGone ? "Your host's PC doesn't answer. It may be asleep, offline or closed. Your seat is kept; this page keeps trying."
