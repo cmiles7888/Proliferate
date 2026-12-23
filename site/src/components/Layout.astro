@@ -4,7 +4,7 @@ import '../styles/site.css'
 import '../styles/adaptive.css'
 import Icon from './Icon.astro'
 import release from '../release.json'
-import {YOUTUBE,DISCORD} from '../youtube'
+import {YOUTUBE,DISCORD,SOCIAL} from '../youtube'
 import {appNotice} from '../legal'
 const hasMac=release.assets.some((a:any)=>a.platform==='mac')   // 2026-12-20 Mac app
 const {title,description='Free fan-made app for Magic: The Gathering Commander. Play four-player games (EDH) against AI and test your deck over hundreds of games. No account, no ads.',ld:pageLd,noindex=false}=Astro.props
@@ -16,7 +16,7 @@ const source='https://github.com/'+release.repo
 // What search engines read about the app (schema.org). Only facts shown on the site; no ratings, because there are none.
 const ld=path==='/'?{'@context':'https://schema.org','@graph':[
 {'@type':'WebSite','@id':abs('/#site'),name:'Proliferate',alternateName:['Proliferate MTG','ProliferateMTG'],url:abs('/')},
-{'@type':'SoftwareApplication',name:'Proliferate',description,url:abs('/'),image:abs('/media/share.jpg'),screenshot:['table','lab','split'].map(n=>abs('/media/'+n+'-1920.webp')),applicationCategory:'GameApplication',operatingSystem:hasMac?'Windows 10, Windows 11, macOS 11 or later':'Windows 10, Windows 11',softwareVersion:release.version,downloadUrl:abs('/download/'),releaseNotes:abs('/changelog/'),isAccessibleForFree:true,license:'https://www.gnu.org/licenses/gpl-3.0.html',offers:{'@type':'Offer',price:'0',priceCurrency:'USD'},sameAs:[source,YOUTUBE.channel]}]}:pageLd
+{'@type':'SoftwareApplication',name:'Proliferate',description,url:abs('/'),image:abs('/media/share.jpg'),screenshot:['table','lab','split'].map(n=>abs('/media/'+n+'-1920.webp')),applicationCategory:'GameApplication',operatingSystem:hasMac?'Windows 10, Windows 11, macOS 11 or later':'Windows 10, Windows 11',softwareVersion:release.version,downloadUrl:abs('/download/'),releaseNotes:abs('/changelog/'),isAccessibleForFree:true,license:'https://www.gnu.org/licenses/gpl-3.0.html',offers:{'@type':'Offer',price:'0',priceCurrency:'USD'},sameAs:[source,YOUTUBE.channel,...SOCIAL.map(([,url])=>url)]}]}:pageLd
 ---
 <!doctype html>
 <html lang="en"><head>
@@ -43,7 +43,7 @@ const ld=path==='/'?{'@context':'https://schema.org','@graph':[
 <main id="main"><slot/></main>
 <footer><div class="wrap">
 <div class="foot"><a class="brand" href="/"><img src="/media/lockup-h-gold.svg" width="215" height="38" loading="lazy" alt="Proliferate home"/></a>
-<div>{[...links,['For Mac','/mac/'],['Brackets','/commander-brackets/'],['Changelog','/changelog/'],['Privacy','/privacy/'],['Terms','/terms/'],['Press kit','/press/'],['Source & licence','/download/#source']].map(([label,url])=><a href={url}>{label}</a>)}<a href={YOUTUBE.channel} target="_blank" rel="noopener" data-outbound>YouTube</a><a href={DISCORD} target="_blank" rel="noopener" data-outbound>Discord</a></div></div>
+<div>{[...links,['For Mac','/mac/'],['Brackets','/commander-brackets/'],['Changelog','/changelog/'],['Privacy','/privacy/'],['Terms','/terms/'],['Press kit','/press/'],['Source & licence','/download/#source']].map(([label,url])=><a href={url}>{label}</a>)}<a href={YOUTUBE.channel} target="_blank" rel="noopener" data-outbound>YouTube</a><a href={DISCORD} target="_blank" rel="noopener" data-outbound>Discord</a>{SOCIAL.map(([label,url])=><a href={url} target="_blank" rel="noopener" data-outbound>{label}</a>)}</div></div>
 <p>Rules and AI by <a data-outbound href="https://github.com/Card-Forge/forge">Forge</a>, the open-source engine · <a data-outbound href={source}>Source on GitHub</a> (GPL-3.0) · Card images via <a href="https://scryfall.com/" data-outbound>Scryfall</a> · <a href="/#support">Support the project (optional)</a></p>
 <p>{appNotice}</p>
 </div></footer>
