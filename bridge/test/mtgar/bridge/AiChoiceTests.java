@@ -353,9 +353,18 @@ final class AiChoiceTests {
         f.done();
     }
 
-    /** You and Third are walled up, Fourth is open: only an AI that looks at what its attack does goes there. SmartAi.test stays null. */
-    private static Seat openFourth(boolean spread) throws Exception {
-        String wall = "battlefield=" + maws(3);
+    /** You and Third are walled up, Fourth is open: the attack goes there. SmartAi.test stays null. */
+    private static Seat openFourth(boolean spread) throws Exception { return fourth(spread, "battlefield=" + maws(3), "p3battlefield=Wastes"); }
+
+    /**
+     * Nobody has a creature. You and Third have the most on the table, Fourth has 9 life: three Hill Giants finish them off. The
+     * newer Forge goes on to an open player by itself when it can't attack the strongest one, so only this board tells the setting apart.
+     */
+    private static Seat dyingFourth(boolean spread) throws Exception {
+        return fourth(spread, "battlefield=" + many("Gilded Lotus", 4), "p3life=9", "p3battlefield=Wastes");
+    }
+
+    private static Seat fourth(boolean spread, String others, String... fourth) throws Exception {
         style = new AiStyles.Setup(java.util.Map.of(), 0, true, false, spread);
         boolean[] on = new boolean[2];
         ask = g -> {   // the game's thread waits for You: the board can be copied, as the AI's look-ahead does
@@ -363,7 +372,9 @@ final class AiChoiceTests {
             on[1] = forge.ai.SmartAi.on(new forge.ai.simulation.GameCopier(g).makeCopy().getPlayers().get(1), forge.ai.SmartAi.TARGET);
         };
         try {
-            Seat s = board(4, 3, null, "p1battlefield=" + many("Hill Giant", 3), "p0" + wall, "p2" + wall, "p3battlefield=Wastes");
+            List<String> b = new ArrayList<>(List.of("p1battlefield=" + many("Hill Giant", 3), "p0" + others, "p2" + others));
+            b.addAll(List.of(fourth));
+            Seat s = board(4, 3, null, b.toArray(new String[0]));
             LiveTests.check(ask == null && on[0] == spread && on[1] == spread, "the piece is " + (spread ? "on" : "off") + " in the game and in a look-ahead copy: " + on[0] + ", " + on[1]);
             return s;
         } finally { style = null; ask = null; }
@@ -427,7 +438,8 @@ final class AiChoiceTests {
         LiveTests.check(forge.ai.SmartAi.test == null, "the app's own switches");
         Findings f = new Findings();
         f.check(goesFourth(openFourth(true)), "Spread around: the open Fourth is attacked");
-        f.check(!goesFourth(openFourth(false)), "without it: not, as before");
+        f.check(goesFourth(dyingFourth(true)), "Spread around: Fourth is finished off");
+        f.check(!goesFourth(dyingFourth(false)), "without it: the one with the most on the table is attacked, as before");
         java.nio.file.Path decks = java.nio.file.Files.createTempDirectory("ai-spread").resolve("my-decks");
         java.nio.file.Files.createDirectories(decks);
         java.nio.file.Files.copy(LiveTests.bridge.resolve("../my-decks/example-mutant-menace.txt"), decks.resolve("example.txt"));

@@ -991,7 +991,9 @@ public class BridgeController extends PlayerControllerHuman {
     @Override
     public forge.game.cost.CostDecisionMakerBase getCostDecisionMaker(Player p, SpellAbility ability, boolean effect, String prompt) {
         if (castBack.pending() && !effect) return new CastBack.Refuse(p, ability);
-        return super.getCostDecisionMaker(p, ability, effect, prompt);
+        // The newer Forge sends no text for an ability's own cost ("Draw 1 Cards?"): without it nobody is told what they get for paying
+        String gets = prompt == null ? forge.game.player.PlaySpellAbility.getOrStringFromCost(ability, null) : prompt;
+        return super.getCostDecisionMaker(p, ability, effect, gets);
     }
 
     /** R18 undo: after a back-out the mana part (the first one Forge pays) fails too. */

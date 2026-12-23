@@ -1464,7 +1464,8 @@ public class AiAttackController {
                 refreshCombatants(defendingOpponent);
             }
 
-            if (SmartAi.on(ai, SmartAi.TARGET)) {
+            // not when the creatures left at home are offered to the next opponent (cleared): that attack is about him alone
+            if (cleared == null && SmartAi.on(ai, SmartAi.TARGET)) {
                 chooseTargetByAttack(combat);
             }
 
