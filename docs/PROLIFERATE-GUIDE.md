@@ -15,7 +15,7 @@ Proliferate is a free desktop table for playing your decks against Forge's AI, p
 3. On the table:
    - **Glowing cards** can be played: gold = you can afford it, grey dashed = Forge isn't sure. Click a card to play it; a card with several abilities opens a small menu showing costs.
    - **Targeting**: an arrow follows your mouse; valid targets glow. Click one, Esc cancels, Tab cycles through targets.
-   - **Attacking**: Click your creatures, then the opponent they attack, or use "All → player".
+   - **Attacking**: click your creatures, then the opponent they attack, or use "All → player".
    - **Blocking**: click an attacker, then your blocker(s), or drag a blocker onto an attacker.
    - **Space** = pass / next / resolve. **E** = End turn (still stops if you're targeted or attacked). **H** = Hold priority (respond to your own spell). **R** = Resolve all.
    - **Hover** a card for its full text; **right-click** pins a detail panel.

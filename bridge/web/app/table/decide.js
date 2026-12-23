@@ -2,7 +2,7 @@
 // Everything else goes to dialogs.js. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 
 import { damageToYou, mateMayBlock, bandsOf } from './combatmath.js';
-import { splitOf, sendTo, setSplit, splitEven, canAttack, aimLabel } from './split.js';
+import { splitOf, sendTo, attackRules, tooMany, trimAttack, limitSaid, setSplit, splitEven, canAttack, aimLabel } from './split.js';
 import { el, esc, icon, manaPips, shortLabel, priceHtml, isCreature, isLand, isType, promptKey, taxWords, extraWords, cleanForge, readableTypes, joinGeneric, applySavedOrder, aboutCards, movesCard, gainLifeFirst, orderSaid, offerVerb, commanderHomeText, PHASES } from './util.js';
 import { grantWords, cancelWords, whyCant, cardWhy, targetText, askSingle, keepButton, stepTargets, someTargeted, autoLimit, cantPay, autoCosts, handPay } from './casting.js';
 
@@ -1813,6 +1813,12 @@ export function createDecider(ctx) {
   // 0.3.3 (combat audit #8): only creatures whose requirement can really be met (goaded, but the only opponent has
   // Propaganda: Forge accepts no attack, so "must attack if able" was wrong); the server marks those options mustBest:false
   const mustCards = d => new Set(d.options.filter(o => o.mustAttack && o.mustBest !== false).map(o => o.card.id));
+  const rulesNow = d => attackRules(d, ctx.state);   // no. 46: Silent Arbiter, Crawlspace
+  /** No. 46: how many of the creatures that must attack can: all, or only some of them (two goaded ones and Silent Arbiter). */
+  function mustCount(d, must, rules) {
+    if (rules.legal) return [...rules.legal.keys()].filter(id => must.has(id)).length;
+    return Math.min(must.size, rules.max);
+  }
   /** The option a must-attack creature should take: at `prefer` when that satisfies its requirement, else its first best one. */
   function bestOpt(d, id, prefer) {
     const mine = d.options.filter(o => o.card.id === id);
@@ -1870,14 +1876,14 @@ export function createDecider(ctx) {
       const f = el('input', 'tw-cycle-n');
       f.type = 'text'; f.inputMode = 'numeric'; f.value = String(n); f.dataset.split = x; f.setAttribute('aria-label', `How many attack ${x}`);
       f.onfocus = () => f.select();
-      f.oninput = () => { if (/^\d+$/.test(f.value.trim())) { setSplit(atk, members, d.options, x, f.value, must); settled(members); again(x); } };
+      f.oninput = () => { if (/^\d+$/.test(f.value.trim())) { setSplit(atk, members, d.options, x, f.value, must); trimAttack(atk, d.options, rulesNow(d), [...atk.keys()].filter(id => !members.includes(id))); settled(members); again(x); } };
       for (const ev of ['keydown', 'keyup', 'keypress', 'click', 'pointerdown']) f.addEventListener(ev, e => { e.stopPropagation(); if (ev === 'keydown' && (e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); f.blur(); } });
       row.append(f); box.append(row);
     }
     const foes = defs.filter(x => ctx.player(x) && canAttack(d.options, members, x));   // a goaded stack: not the player who goaded it
     if (foes.length > 1) {
       const b = el('button', 'tw-btn', 'Split evenly'); b.title = `All ${members.length}, spread over ${foes.join(', ')}`;
-      b.onclick = e => { e.stopPropagation(); splitEven(atk, members, d.options, foes, must); settled(members); render(); };
+      b.onclick = e => { e.stopPropagation(); splitEven(atk, members, d.options, foes, must); trimAttack(atk, d.options, rulesNow(d), [...atk.keys()].filter(id => !members.includes(id))); settled(members); render(); };
       box.append(b);
     }
     (els.optrow || els.dyn).append(box);
@@ -1909,14 +1915,20 @@ export function createDecider(ctx) {
     fullCue = { e, at: now };
     ctx.toast(`All ${n} are ${what}. Click − on the count to take one back.`);
   }
+  /** Why Forge refused an attack, without its own words. */
+  const plainRefusal = why => why.trim().replace(/(?:Forge says this attack is not legal|the attack as a whole wasn't legal) \(a requirement or restriction is broken\)/i, 'A card in play doesn\u2019t allow this attack')
+    .replace(/^Forge says /i, '').replace(/; choose again$/i, '').replace(/^./, c => c.toUpperCase()).replace(/\.?$/, '.');
   function renderAttack(d) {
     const defs = defenders(d);
     if (!defender || !defs.includes(defender)) defender = defs.find(x => ctx.player(x)) || defs[0];
     const ids = new Set(d.options.map(o => o.card.id));
-    const mustSet = mustCards(d);
+    const mustSet = mustCards(d), rules = rulesNow(d);
     if (atkSeq !== d.seq) {                // R18 attack: must-attack creatures start assigned (the Attack button counts them)
       atkSeq = d.seq; splitCard = null; loose = new Set(); aimFirst = false; tookOut = null;
-      for (const id of mustSet) if (!atk.has(id)) { const o = bestOpt(d, id, defender); if (o && (!o.mustAttack || o.mustBest !== false)) atk.set(id, o.id); }
+      // no. 46: when not all of them can, or one needs company, the attack Forge named is filled in, so it is legal at the first try
+      if (rules.legal && (rules.max < Infinity || rules.each.size || mustCount(d, mustSet, rules) < Math.max(mustSet.size, rules.legal.size))) for (const [id, oid] of rules.legal) atk.set(id, oid);
+      else for (const id of mustSet) if (!atk.has(id)) { const o = bestOpt(d, id, defender); if (o && (!o.mustAttack || o.mustBest !== false)) atk.set(id, o.id); }
+      trimAttack(atk, d.options, rules);
       filled = new Set(atk.keys());
     }
     for (const id of ids) { const e = cardEl(id); if (e && !atk.has(id)) mark(e, 'tw-choosable'); }
@@ -1961,6 +1973,8 @@ export function createDecider(ctx) {
           if (o && (!mustSet.has(id) || o.mustBest !== false || !best)) atk.set(id, o.id);
           else if (best) atk.set(id, best.id);
         }
+        const power = id => Number(d.options.find(o => o.card.id === id).card.power) || 0;
+        trimAttack(atk, d.options, rules, [...atk.keys()].sort((a, b) => (rules.legal?.has(b) || false) - (rules.legal?.has(a) || false) || mustSet.has(b) - mustSet.has(a) || power(b) - power(a)));   // no. 46
         settled(); defender = x; render();
       }, 'tw-btn-atk').title = `Attack ${x} with every creature that can (${n})` + (ids.size > n && [...mustSet].some(id => !d.options.some(o => o.card.id === id && o.defender === x && o.mustBest !== false)) ? '; creatures that must attack someone else go there' : '');
     }
@@ -1969,8 +1983,10 @@ export function createDecider(ctx) {
     // Forge refused the last declaration ("Last try was invalid: …") is shown instead of being dropped
     const mustIds = [...mustSet];
     for (const id of mustIds) { const e = cardEl(id); if (e) mark(e, 'tw-mustatk'); }
-    const mustLeft = mustIds.filter(id => !atk.has(id));
-    if (mustIds.length) {
+    const mustN = mustCount(d, mustSet, rules), some = mustN < mustIds.length;   // no. 46: only some of them can attack
+    const mustLeft = mustIds.filter(id => atk.has(id)).length >= mustN ? [] : mustIds.filter(id => !atk.has(id));
+    for (const t of [...(rules.max < Infinity ? [{ max: rules.max }] : []), ...[...rules.each].map(([x, max]) => ({ x, max }))]) chip(`${icon('warn')} ${esc(limitSaid(t))}`, 'tw-chip-warn');
+    if (mustIds.length && mustN) {
       // R18 attack: say why, grouped by reason, and where a creature goes when it can't attack the aimed player (one chip, the
       // dock has little room): "Must attack: Hill Giant (goaded by Brannoc); Slug Token, Toxrill (goaded by Corvina, so they
       // attack Brannoc)"
@@ -1988,8 +2004,8 @@ export function createDecider(ctx) {
         return [...count].map(([nm, k]) => esc(nm) + (k > 1 ? ` ×${k}` : '')).join(', ');
       };
       const parts = [...groups.values()].map(g => `${nameList(g.ids)} <span class="tw-chip-why">(${esc(g.w.charAt(0).toLowerCase() + g.w.slice(1))}${g.away ? `, so ${g.ids.length > 1 ? 'they attack' : 'it attacks'} ${esc(g.away)}` : ''})</span>`);
-      const c = chip(`${icon('sword')}<span>Must attack: ${parts.join('; ')}</span>`, (mustLeft.length ? 'tw-chip-warn' : 'tw-chip-ok') + ' tw-chip-hover tw-chip-must');
-      c.title = [...groups.values()].map(g => g.away ? elsewhereNote(d, g.ids, defender, g.away) : g.w).join('. ') + '. Forge refuses an attack declaration without ' + (mustIds.length > 1 ? 'them' : 'it') + '.';
+      const c = chip(`${icon('sword')}<span>${some ? `${mustN} of these must attack` : 'Must attack'}: ${parts.join('; ')}</span>`, (mustLeft.length ? 'tw-chip-warn' : 'tw-chip-ok') + ' tw-chip-hover tw-chip-must');
+      c.title = [...groups.values()].map(g => g.away ? elsewhereNote(d, g.ids, defender, g.away) : g.w).join('. ') + '. Forge refuses an attack declaration without ' + (some ? `${mustN} of them` : mustIds.length > 1 ? 'them' : 'it') + '.';
       c.onmouseenter = () => mustIds.forEach(id => cardEl(id)?.classList.add('tw-snap'));
       c.onmouseleave = () => mustIds.forEach(id => cardEl(id)?.classList.remove('tw-snap'));
     }
@@ -2011,16 +2027,16 @@ export function createDecider(ctx) {
     for (const [x, t] of taxes) chip(`${icon('warn')} Attacking ${esc(x)} costs ${manaPips(String(t))} for each creature`, 'tw-chip-warn');
     // the dock shows about one line: lead with what to change ("Soldier Token must attack."), the full reason is the tooltip
     const mustSaid = refused && (/Must attack if able:\s*([^.]+)/i.exec(refused) || [])[1];
-    const refusedShort = !refused ? '' : mustSaid ? `${mustSaid.trim()} must attack.` : refused.replace(/^Forge says /i, '').split(/(?<=\.)\s/)[0].replace(/\.?$/, '.');
+    const refusedShort = !refused ? '' : mustSaid ? `${mustSaid.trim()} must attack.` : plainRefusal(refused).split(/(?<=\.)\s/)[0].replace(/\.?$/, '.');
     setPrompt(refused ? 'Attack refused' : d.attacksFor ? `You attack for ${d.attacksFor}` : 'Declare attackers', `${refusedShort ? refusedShort + ' ' : ''}${aimSays}`, refused ? 'tw-bad-prompt' : '');   // R29 phone: the chips
-    if (refused) els.prompt.title = 'Forge refused the last attack declaration: ' + refused.trim();
+    if (refused) { els.prompt.title = 'Forge refused the last attack: ' + plainRefusal(refused); chip(`${icon('warn')} ${esc(plainRefusal(refused))}`, 'tw-chip-bad tw-chip-long tw-unclamp'); }   // fb-0244: the whole reason
     primary(atk.size ? `Attack (${atk.size})` : 'No attacks', () => {
       // R15 table-prompts: leaving a must-attack creature home is refused by Forge: say so first (a second press sends anyway)
       if (mustLeft.length && mustArm && mustArm.seq === d.seq && tooSoon(mustArm.at)) return;
       if (mustLeft.length && !(mustArm && mustArm.seq === d.seq && performance.now() - mustArm.at < 4000)) {
         mustArm = { seq: d.seq, at: performance.now() };
         const n = [...new Set(mustLeft.map(id => d.options.find(o => o.card.id === id).card.name))].join(', ');
-        ctx.toast(`${n} must attack if able. Add ${mustLeft.length > 1 ? 'them' : 'it'}, or press again to send this anyway.`);
+        ctx.toast(`${some ? `${mustN} of your goaded or forced creatures must attack: ${n}. Add ${mustN > 1 ? 'more of them' : 'one'}` : `${n} must attack if able. Add ${mustLeft.length > 1 ? 'them' : 'it'}`}, or press again to send this anyway.`);
         mustLeft.forEach(id => ctx.anim.shake(cardEl(id), 0.5));
         return;
       }
@@ -2051,13 +2067,14 @@ export function createDecider(ctx) {
    * too") only the next ones do.
    */
   function aimAttack(d, x, keep) {
+    const rules = rulesNow(d);
     if (keep) settled();
     else {
-      if (tookOut != null && !atk.has(tookOut) && !sendTo(atk, [tookOut], d.options, x).length) loose.add(tookOut);
+      if (tookOut != null && !atk.has(tookOut) && !sendTo(atk, [tookOut], d.options, x, rules).length) loose.add(tookOut);
       const mine = [...loose].filter(id => atk.has(id));
-      const stay = sendTo(atk, [...mine, ...[...filled].filter(id => atk.has(id) && !loose.has(id))], d.options, x).filter(id => mine.includes(id));
+      const stay = sendTo(atk, [...mine, ...[...filled].filter(id => atk.has(id) && !loose.has(id))], d.options, x, rules).filter(id => mine.includes(id));
       const at = id => d.options.find(o => o.id === atk.get(id)).defender;
-      if (stay.length) ctx.toast(elsewhereNote(d, stay.filter(id => at(id) === at(stay[0])), x, at(stay[0])));
+      if (stay.length) ctx.toast(splitOf(atk, [...atk.keys()], d.options).get(x) >= rules.each.get(x) ? limitSaid({ x, max: rules.each.get(x) }) : elsewhereNote(d, stay.filter(id => at(id) === at(stay[0])), x, at(stay[0])));
       settled(); aimFirst = !mine.length;
     }
     defender = x; render();
@@ -2115,7 +2132,21 @@ export function createDecider(ctx) {
       else if (cur != null) { if (again) return; atk.delete(id); if (mustCards(d).has(id)) tookOut = id; }
       else { atk.set(id, o.id); say(id, o); }
     }
-    for (const [id, oid] of atk) if (was.get(id) !== oid) { filled.delete(id); if (!aimFirst) loose.add(id); }
+    const added = [...atk].filter(([id, oid]) => was.get(id) !== oid).map(([id]) => id), t = tooMany(atk, d.options, rulesNow(d));
+    if (t) {   // no. 46: one too many: it takes the place of one the page filled in (or of the only one), else it is said
+      const must = mustCards(d), at = id => d.options.find(o => o.id === atk.get(id)).defender;
+      const rest = [...was.keys()].filter(id => !added.includes(id) && (t.x == null || at(id) === t.x)), out = rest.filter(id => !must.has(id) || added.every(a => must.has(a)));
+      const back = added.length === 1 ? out.find(id => filled.has(id)) ?? (t.max === 1 ? out[0] : null) : null;
+      if (back != null) atk.delete(back);
+      if (back == null || tooMany(atk, d.options, rulesNow(d))) {
+        atk = was;
+        const held = rest.filter(id => must.has(id)), name = held.length && !out.length ? d.options.find(o => o.card.id === held[0]).card.name : '';
+        ctx.toast(`${limitSaid(t)}${name ? `, and ${name} must attack` : '. Take one back first'}.`);
+        ctx.anim.shake(cardEl(cardId), 0.4);
+        return render();
+      }
+    }
+    for (const id of added) { filled.delete(id); if (!aimFirst) loose.add(id); }
     render();
   }
   function onPlayerClick(name, keep) {

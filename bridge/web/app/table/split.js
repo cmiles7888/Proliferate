@@ -41,15 +41,50 @@ export function setSplit(atk, members, options, x, n, must = new Set()) {
 export const canAttack = (options, members, x) => options.some(o => o.defender === x && members.includes(o.card.id) && (!o.mustAttack || o.mustBest !== false));
 
 /**
- * fb-0234: these creatures attack x from now on. One that can't, or that must attack somebody else (goaded by x), stays as it is.
- * Changes atk; returns the ones that stay.
+ * No. 46: how many creatures may attack (Silent Arbiter), and how many each player or planeswalker (Crawlspace): {max, each:
+ * Map defender -> number, legal: Map card -> option of the smallest attack Forge accepts, null when not known}. From the server's
+ * "attackRules" (AttackRules.java), else from the reason of a refused attack.
  */
-export function sendTo(atk, ids, options, x) {
+export function attackRules(d, state) {
+  const r = state?.attackRules, options = d.options || [], each = new Map();
+  const is = (o, x) => x.defenderId != null ? o.defenderId === x.defenderId : o.defenderId == null && o.defender === x.defender;
+  if (r) {
+    for (const x of r.each || []) { const o = options.find(o => is(o, x)); if (o) each.set(o.defender, x.max); }
+    const legal = new Map();
+    for (const x of r.legal || []) { const o = options.find(o => o.card.id === x.card && is(o, x)); if (o) legal.set(x.card, o.id); }
+    return { max: r.max ?? Infinity, each, legal };
+  }
+  const m = /At most (\d+) creatures? can attack(?: (.+?))? each combat/i.exec(d.prompt || '');
+  if (m && m[2]) each.set(m[2], Number(m[1]));
+  return { max: m && !m[2] ? Number(m[1]) : Infinity, each, legal: null };
+}
+const defenderOf = (atk, options, id) => options.find(o => o.id === atk.get(id))?.defender;
+/** The limit this attack breaks: {max, x} (x = the player attacked by too many; missing = too many in all), or null. */
+export function tooMany(atk, options, rules) {
+  for (const [x, n] of splitOf(atk, [...atk.keys()], options)) if (n > (rules.each.get(x) ?? Infinity)) return { max: rules.each.get(x), x };
+  return atk.size > rules.max ? { max: rules.max } : null;
+}
+/** Takes creatures out until the attack keeps to the limits: the last ones of `first` go last, the others before them. */
+export function trimAttack(atk, options, rules, first = []) {
+  const order = [...atk.keys()].filter(id => !first.includes(id)).reverse().concat([...first].reverse().filter(id => atk.has(id)));
+  for (let t; (t = tooMany(atk, options, rules));) atk.delete(order.splice(order.findIndex(id => t.x == null || defenderOf(atk, options, id) === t.x), 1)[0]);
+}
+/** "Only 2 creatures can attack Bob each combat" */
+export const limitSaid = t => `Only ${t.max} creature${t.max === 1 ? '' : 's'} can attack${t.x == null ? '' : ` ${t.x}`} each combat`;
+
+/**
+ * fb-0234: these creatures attack x from now on. One that can't, or that must attack somebody else (goaded by x), or is one too
+ * many there, stays as it is. Changes atk; returns the ones that stay.
+ */
+export function sendTo(atk, ids, options, x, rules = null) {
   return ids.filter(id => {
     const mine = options.filter(o => o.card.id === id), ok = o => !o.mustAttack || o.mustBest !== false, free = !mine.some(ok);
-    const o = mine.find(o => o.defender === x && (free || ok(o)));
-    if (o) atk.set(id, o.id);
-    return !o;
+    const o = mine.find(o => o.defender === x && (free || ok(o))), was = atk.get(id);
+    if (!o) return true;
+    atk.set(id, o.id);
+    if (was === o.id || !rules || !tooMany(atk, options, rules)) return false;
+    if (was == null) atk.delete(id); else atk.set(id, was);
+    return true;
   });
 }
 

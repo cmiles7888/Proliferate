@@ -1,4 +1,4 @@
-// Attacking on the real table page, desktop and phone: pages of table/fixtures in a browser, no Java.  Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
+// Attacking, and other questions, on the real table page, desktop and phone: pages of table/fixtures in a browser, no Java.  Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 //   node bridge/test/web/browser/attack.browser.mjs [case ...]      WEB=<another copy's bridge/web> runs it on that copy; SHOTS=<folder> keeps pictures
 // exit code 0 = every case passed. Not part of run.mjs: it needs Playwright and an Edge or Chrome.
 import fs from 'node:fs'; import path from 'node:path';
@@ -14,7 +14,7 @@ async function table(b, messages, { phone = false, state = {} } = {}) {
   const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB, phone, state });
   await ctx.route('**/fixtures/made-up.json', r => r.fulfill({ json: messages }));
   await p.goto(`${ORIGIN}/app/table/standalone.html?fixture=made-up&steps=reply`); p.setDefaultTimeout(5000); await sleep(1500);
-  const d = messages.find(m => m.kind === 'attack');
+  const d = [].concat(messages).find(m => m.kind === 'attack');
   return {
     p, close,
     card: async name => { const id = d ? d.options.find(o => o.card.name === name).card.id : name; await p.locator(`.tw-card[data-cid="${id}"]`).first().click({ position: { x: 20, y: 20 } }); await sleep(450); },
@@ -48,6 +48,28 @@ for (const phone of [false, true]) {
     const t = await table(b, fixture('r18a-goad'), { phone });
     await t.player('Ashling'); await t.press(/^Attack/);
     eq(at + 'goaded creatures filled in go to the player clicked', await t.sent(), 'Hill Giant>Ashling Slug Token>Ashling Toxrill, the Corrosive>Ashling'); await t.close();
+  };
+  // no. 46: three goaded creatures and Silent Arbiter
+  const arbiter = refused => { const m = fixture('r18a-goad'); m[0].state.attackRules = { max: 1, legal: [{ card: 253, defender: 'Brannoc' }] }; if (refused) m[0].prompt += ' Last try was invalid: ' + refused; return m; };
+  cases[at + 'Silent Arbiter'] = async b => {
+    const t = await table(b, arbiter(), { phone });
+    await t.shot('arbiter'); await t.press(/^Attack/);
+    eq(at + 'Silent Arbiter: what is filled in is legal', await t.sent(), 'Toxrill, the Corrosive>Brannoc'); await t.close();
+  };
+  cases[at + 'Silent Arbiter, another one'] = async b => {
+    const t = await table(b, arbiter(), { phone });
+    await t.card('Hill Giant'); await t.press(/^Attack/);
+    eq(at + 'another goaded one takes its place', (await t.sent())?.split('>')[0], 'Hill Giant'); await t.close();
+  };
+  cases[at + 'Silent Arbiter, all'] = async b => {
+    const t = await table(b, arbiter(), { phone });
+    await t.press(/→ Ashling/); await t.press(/^Attack/);
+    eq(at + '"All" sends as many as can', (await t.sent())?.split(' ').filter(x => x.includes('>')).length, 1); await t.close();
+  };
+  cases[at + 'refused'] = async b => {
+    const t = await table(b, arbiter('Forge says this attack is not legal (a requirement or restriction is broken). Must attack if able: Toxrill, the Corrosive'), { phone });
+    await t.shot('refused');
+    eq(at + 'the reason is on the page', await t.p.evaluate(() => [...document.querySelectorAll('.tw-chip-bad')].map(x => x.innerText.trim())), ['A card in play doesn\u2019t allow this attack. Must attack if able: Toxrill, the Corrosive.']); await t.close();
   };
 }
 cases['attack here too'] = async b => {

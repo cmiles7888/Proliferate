@@ -245,6 +245,7 @@ public class LiveTests {
         run("endTurnOffByHand", only, StopPassingTests::endTurnOffByHand);
         run("resolveAllOffByHand", only, StopPassingTests::resolveAllOffByHand);
         run("endTurnMustAttack", only, MustAttackTests::endTurnMustAttack);
+        run("attackRulesLegal", only, MustAttackTests::attackRulesLegal);
         run("concedeMustAttack", only, MustAttackTests::concedeMustAttack);
         run("dummyMustAttack", only, MustAttackTests::dummyMustAttack);
         run("mustBeBlockedFrees", only, MustAttackTests::mustBeBlockedFrees);
