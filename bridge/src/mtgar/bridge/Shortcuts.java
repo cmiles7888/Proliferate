@@ -52,6 +52,8 @@ public class Shortcuts {
     public void onGameEvent(forge.game.event.GameEvent event) {
         if (!(event instanceof forge.game.event.GameEventTurnBegan t) || game.isGameOver()) return;
         int round = (t.turnNumber() + players - 1) / players;
+        java.util.function.Consumer<String> log = DeckTester.testLog;   // tests only
+        if (log != null) log.accept("turn " + t.turnNumber());
         if (TRACE) trace(t.turnNumber(), round);
         if (options.concede() && round >= 3) {
             Player p = game.getPlayer(t.turnOwner());
@@ -94,7 +96,7 @@ public class Shortcuts {
     /** Total power of a player's creatures on the battlefield (negative power counts as 0). */
     static int power(Player p) {
         int sum = 0;
-        for (Card c : p.getCardsIn(ZoneType.Battlefield)) if (c.isCreature()) sum += Math.max(0, c.getNetPower());
+        for (Card c : p.getCardsIn(ZoneType.Battlefield)) if (c.isCreature()) sum = forge.util.BigNum.add(sum, Math.max(0, c.getNetPower()));
         return sum;
     }
 

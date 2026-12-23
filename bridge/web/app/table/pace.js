@@ -12,7 +12,7 @@
 //   - Paused: a calm chip in the top bar, in the step rail's place like the opponent-action ticker ("Paused  P to play",
 //     or "Paused by Ashling"); pointing at the bar shows the steps.
 
-import { el, esc } from './util.js';
+import { el, esc, appDialogOpen } from './util.js';
 import { device } from '../common/device.js';   // R23 table: touch wording before the table's own tw-touch class is set
 
 // plain play / pause glyphs (the table's icon set has none)
@@ -67,7 +67,7 @@ export function createPace(ctx, { root, signal, send, anim, watch, isRemote, toa
     if (!PRESET[v]) return;
     if (watching()) watch.setSpeed(v);
     else { ctx.settings.stops.oppPace = PRESET[v].pace; ctx.saveSettings(); }   // R8: sent in smartStops (opponent pace)
-    anim.setSpeed(PRESET[v].anim);
+    if (anim.speed !== 0) anim.setSpeed(PRESET[v].anim);   // 0.3.3: "Instant" animations (settings) stay instant
     draw(); onChange?.();
     toast(`Speed: ${LABEL[v]}`, '', 1400);
   }
@@ -132,10 +132,10 @@ export function createPace(ctx, { root, signal, send, anim, watch, isRemote, toa
   }, { signal });
   // P pauses / plays (Space in Watch the AI: watch.js); never while typing or with a modifier
   addEventListener('keydown', e => {
-    if (!root.isConnected || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    if (!root.isConnected || appDialogOpen() || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     if (e.key !== 'p' && e.key !== 'P') return;
-    if (!canPause() || !ctx.state) return;
+    if (!canPause() || !ctx.state || ctx.topWindow?.()?.name === 'tw-ask') return;   // 0.3.3 (D-143): behind any other window it works (util.js windowKey)
     e.preventDefault(); e.stopPropagation();
     toggle();
   }, { capture: true, signal });

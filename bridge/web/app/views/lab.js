@@ -1,16 +1,18 @@
 // Proliferate: Deck Lab for one deck. Editable list with live check on the left; Overview, Sample hand and
 // Test vs AI tabs on the right. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
-import { loadDraft, saveDraft, saveLobby, loadLobby, pushRecent } from '../common/store.js';
-import { h, esc, icon, debounce, throttle, pips, deckTitle, cardName, timeAgo, toast } from '../common/ui.js';
-import { makeDeckEditor, deckCards, markCommanders } from '../common/deckeditor.js';
+import { loadDraft, saveDraft, saveLobby, loadLobby, pushRecent, recentEditSaved, recentCopySaved, goOn, newLine, keepList, sameList, startsOver } from '../common/store.js';
+import { h, esc, icon, glyph, debounce, throttle, pips, deckTitle, cardName, timeAgo, toast } from '../common/ui.js';
+import { makeDeckEditor, deckCards, deckCount, markCommanders, textWithCommanders, pickLost } from '../common/deckeditor.js';
 import { lookupMany, primaryType, isLand, typeLine, peekCard } from '../common/cards.js';
 import { cardImage } from '../common/images.js';
 import { barChart, hBars } from '../common/charts.js';
-import { saveDeckFlow, setDeckMeta } from '../common/decksave.js';
+import { saveDeckFlow, setDeckMeta, fileHolds, keepPlayBox } from '../common/decksave.js';
 import { renderTest, renderTestChooser, unseenResults } from './labtest.js';   // R14 final: + the deck choice for Test vs AI; R18 lab: + unseenResults
+import { renderCards } from './labcards.js';   // fb-0136: the "Cards" tab
 import { renderCurve } from './labcurve.js';   // R10 real curve: the "Real curve" tab
 import { renderOptimize } from './laboptimize.js';   // R11 optimizer: the "Optimize" tab
-import { api, get, post } from '../common/api.js';
+import { api, get, post, askAgainIn } from '../common/api.js';
+import { mountLegalIn } from '../common/legalin.js';   // fb-0024
 import { FORMATS, formatOf, hasCommander } from './formats.js';   // R10 formats: Brawl, Brawl 100, Oathbreaker
 import { insights, overviewLine, mountConsent } from '../common/insights.js';   // R13 online deck insights
 
@@ -68,10 +70,11 @@ const LAB_CSS = `
 
 export async function render(view, params) {
   const draft = loadDraft() || { name: 'New deck', text: '', format: 'commander', commanders: [] };
+  Object.assign(draft, goOn(draft));   // 0.3.3: opened from the saved deck, or a list never saved: a line of changes of its own
   // R18 lab (owner: "It should restart on Overview every single time"): every visit opens on Overview. A tab named in
   // the address (a link such as #/lab?tab=optimize) opens that tab once. Exception, checked at the end of render(): a
   // test that is running, or Test vs AI results not seen yet, open Test vs AI. (QA #26 used to reopen the tab you left.)
-  const TABS = ['overview', 'curve', 'optimize', 'hand', 'test'];   // R10 real curve: + 'curve'; R11 optimizer: + 'optimize'
+  const TABS = ['overview', 'cards', 'curve', 'optimize', 'hand', 'test'];   // R10 real curve: + 'curve'; R11 optimizer: + 'optimize'
   try { sessionStorage.removeItem(TAB_KEY); } catch { /* private mode */ }
   let tab = TABS.includes(params.tab) ? params.tab : 'overview';
   let tabPicked = false;   // R18 lab: the player chose a tab before the status answer came back
@@ -104,12 +107,14 @@ export async function render(view, params) {
     </div>
     <div class="lab">
       <section class="panel left" aria-label="Deck list">
-        <div class="panel-title"><h3>Deck list</h3><span class="dim tiny">Checks as you type</span></div>
+        <div class="panel-title"><h3>Deck list</h3><span class="dim tiny">Checks as you type</span><button class="btn sm" id="pasteNew" title="Changed this deck on another site? Paste the new list over the saved one" hidden>${icon('import', 'sm')} Paste a new list</button></div>
+        <div id="legalIn" hidden></div><!-- fb-0024 -->
         <div id="editor"></div>
       </section>
       <section class="panel" aria-label="Analysis">
         <div class="tabs" role="tablist">
           <button role="tab" data-tab="overview" title="Card count, colours, mana curve, card types and the bracket estimate">${icon('decks', 'sm')} Overview</button>
+          <button role="tab" data-tab="cards" title="The whole deck as card pictures, by type: a grid, or stacks">${glyph('cards', 'sm')} Cards</button>
           <button role="tab" data-tab="curve" title="Printed vs effective mana curve, roles and what the deck really did in test games (estimated)">${icon('bolt', 'sm')} Real curve</button>
           <button role="tab" data-tab="optimize" title="Score rings, cards to cut, what the deck needs and a deck intro (estimated)">${icon('star', 'sm')} Optimize</button>
           <button role="tab" data-tab="hand" title="Deal opening hands, mulligan and draw, as in a real game">${icon('hand', 'sm')} Sample hand</button>
@@ -126,17 +131,57 @@ export async function render(view, params) {
     $('#deckName').insertAdjacentHTML('afterend', '<h1 class="ttitle">Test a deck against the AI</h1>');
   }
   // QA R2-16: the breadcrumb follows the file (after "Save as" too)
-  const drawCrumb = () => { $('#crumb').innerHTML = testOnly ? 'Test vs AI' : `Deck Lab${draft.file ? ` · <span class="dim" style="text-transform:none;letter-spacing:0">${esc(draft.file)}</span>` : ''}`; $('#crumb').title = !testOnly && draft.file ? draft.file : ''; };   // 2026-12-18 QA F8: one line, "…" (app.css), the full name as tooltip
+  const drawCrumb = () => { $('#crumb').innerHTML = testOnly ? 'Test vs AI' : `Deck Lab${draft.file ? ` · <span class="dim" style="text-transform:none;letter-spacing:0">${esc(draft.file)}</span>` : ''}`; $('#crumb').title = !testOnly && draft.file ? draft.file : ''; $('#pasteNew').hidden = !draft.file; $('#pasteNew').previousElementSibling.hidden = !!draft.file; };   // 2026-12-18 QA F8: one line, "…" (app.css), the full name as tooltip
   drawCrumb();
 
   // 2026-12-18 owner: the Deck Lab opens on Commander every time, whatever format was used last (the draft remembers
   // it, but only a link that names a format, #/lab?format=..., opens another). Switching is for this visit only.
   const state = { format: FORMATS.some(f => f.id === (params && params.format)) ? params.format : 'commander' };
+  $('#editor').addEventListener('beforeinput', e => { if (e.target.matches('textarea.list') && startsOver(e)) Object.assign(draft, goOn()); });   // 0.3.3 (lost data): another list from here on
   let booted = false;   // the editor reports results at once; wait until everything below exists
   const ed = makeDeckEditor($('#editor'), { format: () => state.format, rows: 22, label: 'Deck list', touchRows: true, onResult: () => booted && onEditor() });   // R29 screens: card rows on a phone
   ed.setText(draft.text, draft.commanders || []);
+  // 0.3.3: a draft from before the file's text was kept with it: nothing changed yet = that text
+  if (draft.file && draft.base == null) { const file = draft.file; fileHolds(file, draft.text).then(same => { if (same && draft.file === file && draft.base == null) { draft.base = draft.text; persist(); } }); }
 
-  const persist = debounce(() => saveDraft({ ...draft, name: $('#deckName').value.trim() || 'Untitled deck', text: ed.text(), format: state.format, commanders: ed.commanders }), 400);
+  // 0.3.3 (hunt): the autosave, and a slow list check, also ran after the Lab was left, and wrote this deck over the draft
+  // opened next. Nothing is saved after leaving; an edit still waiting is saved on the way out, only over its own draft.
+  let alive = true, saveTimer = 0, seen = JSON.stringify(loadDraft());
+  // 0.3.3 (lost data): two windows in the Deck Lab share the one draft, and one letter in the other window replaced the list
+  // typed here (or the other way round). The list that loses the draft goes to Recent decks. win = whose draft it is
+  let other = false;
+  const win = newLine();
+  const theirs = e => { if (e.key === 'stackwise.labDraft') other = true; };
+  window.addEventListener('storage', theirs);
+  const putAside = (d, mark, say) => {
+    if (typeof d.base === 'string' && sameList(d.text, d.base)) return;   // as saved
+    if (keepList(d, mark) && say) toast('The list from your other window is in Recent decks now, on Home.', '', 7000);
+  };
+  const saveNow = () => {
+    clearTimeout(saveTimer); saveTimer = 0;
+    const o = other ? loadDraft() : null;
+    other = false;
+    if (o && o.win !== win && !sameList(o.text, ed.text())) putAside(o, o.win && `${o.win}/${o.line}`, true);   // with the list's own mark: another list from that window is no newer version
+    const d = { ...draft, win, name: $('#deckName').value.trim() || 'Untitled deck', text: ed.text(), format: state.format, commanders: ed.commanders };
+    saveDraft(d);
+    seen = JSON.stringify(d);
+  };
+  const persist = () => { if (!alive) return; clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); };
+  const leave = () => {
+    const now = loadDraft();
+    if (other && !sameList((now || {}).text, ed.text())) {
+      if (!sameList(ed.text(), draft.text)) putAside({ ...draft, text: ed.text(), format: state.format, commanders: ed.commanders || [] }, `${win}/${draft.line}`);
+    } else if (saveTimer && JSON.stringify(now) === seen) saveNow();
+  };
+  // 0.3.3 (lost data): also when the window is closed right after typing (capture: before prefsync.js sends the last changes)
+  window.addEventListener('pagehide', leave, true);
+  cleanupsForever.push(() => {
+    window.removeEventListener('pagehide', leave, true);
+    window.removeEventListener('storage', theirs);
+    leave();
+    clearTimeout(saveTimer);
+    alive = false;
+  });
   $('#deckName').addEventListener('input', persist);
   // R19 finish (#8): a long deck name ("Animated Army [BLC] [2024]") was cut off mid-word beside the format buttons. It
   // shrinks to fit (26 px down to 17 px); a name that fits at no size keeps 21 px and ends with "…" (app.css). The full
@@ -174,42 +219,82 @@ export async function render(view, params) {
   view.querySelectorAll('[data-format]').forEach(b => b.onclick = () => {
     state.format = b.dataset.format;
     view.querySelectorAll('[data-format]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.format === state.format)));
+    drawLegalIn();
     persist();
     if (ed.text().trim()) ed.check();
   });
+  const drawLegalIn = mountLegalIn($('#legalIn'), () => state.format, () => { if (ed.text().trim()) ed.check(); });   // fb-0024
   view.querySelectorAll('[data-format]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.format === state.format)));
 
   // 2026-12-18 owner: a commander picked in the Commander box under the list lived only in this page (the draft), so
   // Save wrote the list without it and the deck file had no commander (its tile showed a letter, Play could not start
   // it as Commander). The pick is now written into the list itself (*CMDR* on its line) before Save / Play this deck.
-  const keepPicks = () => {
-    if (!['commander', 'brawl', 'brawl100'].includes(state.format) || !(ed.commanders || []).length) return ed.text();
-    const marked = markCommanders(ed.text(), ed.commanders);
-    if (marked !== ed.text()) { ed.setText(marked, ed.commanders); ed.check(); persist(); }
-    return marked;
+  // 0.3.3: with the server's check of this exact text (asked for when there is none yet), and {text, kept}: kept = false
+  // when the list still does not name the pick, so Save says so and Play takes the pick along
+  const markedList = () => {
+    const text = ed.text();
+    if (!hasCommander(state.format) || !(ed.commanders || []).length) return Promise.resolve({ text, kept: true });
+    return textWithCommanders(text, ed.commanders, state.format, ed.result && ed.checkedText === text ? ed.result.lines : null);
   };
+  const keepPicks = async () => {
+    const before = ed.text();
+    const c = await markedList();
+    if (alive && c.text !== before && ed.text() === before) { ed.setText(c.text, ed.commanders); ed.check(); persist(); }
+    return c;
+  };
+  let saving = false;
   $('#save').onclick = async () => {
+    if (saving) return;   // a second click while the list is still being checked
+    saving = true;
+    try { await saveClick(); } finally { saving = false; }
+  };
+  async function saveClick() {
     const name = $('#deckName').value.trim() || 'My deck';
-    const file = await saveDeckFlow(keepPicks(), name, draft.file);
-    if (file) {
+    const typed = ed.text(), c = await keepPicks();
+    if (!alive) return;
+    const file = await saveDeckFlow(c.text, name, draft.file, { base: draft.base });
+    if (file && !c.kept) toast(pickLost(ed.commanders), 'bad', 9000);
+    if (file && alive) {
+      const own = file === draft.file;
       draft.file = file;
+      draft.base = c.text;
       draft.name = deckTitle(file);
+      if (own) recentEditSaved(file, draft.name, { text: c.text, line: draft.line, over: draft.over, commanders: ed.result && ed.fresh() ? ed.result.commanders || [] : null });   // saved over another deck: that deck's own unsaved list stays in Recent
+      else recentCopySaved(file, draft.name, c.kept ? [c.text, typed] : [c.text], ed.result && ed.fresh() ? ed.result.commanders || [] : null);
+      Object.assign(draft, goOn());
       $('#deckName').value = draft.name;
       fitName();   // R19 finish (#8)
       drawCrumb();
       persist();
-      if (ed.result) setDeckMeta(file, cmdMeta({ cards: ed.result.cards, colors: overview.identity }, ed.result));
+      if (ed.result && ed.fresh()) setDeckMeta(file, cmdMeta({ cards: deckCount(ed.result), colors: identityOf(ed.result).join('') }, ed.result));
     }
+  }
+  $('#pasteNew').onclick = async () => {   // fb-0045
+    if (!sameList(ed.text(), draft.base)) { toast('This list has changes that are not saved. Save them first, then paste the new list.', '', 7000); return; }
+    const text = await (await import('../common/pastelist.js')).pasteNewList(draft.file);
+    if (text == null || !alive) return;
+    Object.assign(draft, { text, base: text, commanders: [] }, goOn());
+    ed.setText(text, []);
+    ed.check();
+    persist();
   };
-  $('#share').onclick = () => import('../common/share.js').then(x => x.shareDeck($('#deckName').value.trim() || draft.name, ed.text()));   // R21 connect
-  $('#play').onclick = () => {
+  $('#share').onclick = () => Promise.all([import('../common/share.js'), markedList()]).then(([x, c]) => x.shareDeck($('#deckName').value.trim() || draft.name, c.text));   // R21 connect; 0.3.3: with the picked commander
+  $('#play').onclick = async () => {
     // 2026-12-18 QA (m6): an empty Lab opened Play with "Choose a deck"
     if (!ed.text().trim()) { toast('Add cards first: paste or type a list, then press Play this deck.'); return; }
+    const { text, kept } = await keepPicks();   // 2026-12-18: a picked commander goes with the list (the paste box keeps it)
+    if (!alive) return;
+    // 0.3.3 (hunt): the deck goes over as its file only when the file holds this very list; an edit not saved yet goes over
+    // as the list on screen (it used to start the last saved deck without a word)
+    let saved = false;
+    if (draft.file) {
+      try { const f = await api.deckFile(draft.file); saved = !!f && !f.error && sameList(f.text, text); } catch { /* no file to compare with: the list on screen */ }
+      if (!view.isConnected) return;
+    }
+    if (!(saved && kept)) { await keepPlayBox(text); if (!view.isConnected) return; }   // 0.3.3 (lost data): a list typed there is not thrown away
     const lobby = loadLobby() || {};
-    const before = ed.text();
-    const text = keepPicks();   // 2026-12-18: a picked commander goes with the list (the paste box keeps it)
-    if (draft.file && text === before && ed.checkedText === before) Object.assign(lobby, { youMode: 'mine', file: draft.file });
-    else Object.assign(lobby, { youMode: 'paste', text });
+    if (saved && kept) Object.assign(lobby, { youMode: 'mine', file: draft.file });
+    else Object.assign(lobby, { youMode: 'paste', text, textOwn: false, textShown: [], textLine: { line: draft.line, over: draft.over }, textCommanders: kept ? [] : [...ed.commanders], textFrom: draft.file ? { file: draft.file, text, base: draft.base, line: draft.line, over: draft.over } : null });   // 0.3.3 (hunt): the picks are in the text; an older list's pick became the commander
     lobby.practice = false;   // R15 final-shell: Play this deck means a game; Practice stays an explicit choice in setup
     saveLobby(lobby);
     // 2026-12-18 owner: Play setup opens on Commander (40 life, 3 rivals) by itself; another format shown here is
@@ -228,6 +313,12 @@ export async function render(view, params) {
     redrawTimer = setTimeout(() => { if (view.isConnected && (tab === 'curve' || tab === 'optimize') && labKey() !== tabKey) showTab(tab); }, 1200);
   }
 
+  let cardsOff = null;   // fb-0136: stops the last drawing of the Cards tab
+  function drawCards() {
+    if (cardsOff) cardsOff();
+    cardsOff = renderCards($('#tabBody'), { editor: ed, find: n => overview.cards.get(n) || peekCard(n), loading: () => overview.loading });
+  }
+
   function showTab(t) {
     tab = t;
     view.querySelector('.lab').classList.toggle('hand-tab', t === 'hand');   // QA #39: more room for the sample hand
@@ -237,6 +328,7 @@ export async function render(view, params) {
     const body = $('#tabBody');
     body.innerHTML = '';
     if (t === 'overview') renderOverview(body);
+    if (t === 'cards') drawCards();
     if (t === 'hand') renderHand(body);
     tabKey = labKey();   // R14 lab: what the analysis tabs were drawn for
     if (t === 'curve') {   // R10 real curve
@@ -256,7 +348,7 @@ export async function render(view, params) {
         const c = renderTest(body, { editor: ed, name: labName, format: () => state.format, deck,
           onChangeDeck: () => location.replace('#/lab?tab=test&pick=1'),
           openTab: testOnly ? null : t => { tabPicked = true; showTab(t); },   // R18 lab: "Open Real curve" after its quick games
-          onResultSummary: () => { if (!deck || deck.spec === 'lab') pushRecent({ file: draft.file, text: draft.file ? undefined : ed.text(), name: $('#deckName').value.trim(), format: state.format, commander: overview.commanders[0] }); } });
+          onResultSummary: () => { if (!deck || deck.spec === 'lab') pushRecent({ file: draft.file, ...(draft.file ? {} : { line: draft.line, over: draft.over }), text: draft.file ? undefined : ed.text(), name: $('#deckName').value.trim(), format: state.format, commander: overview.commanders[0], commanders: [...(ed.commanders || [])], shown: overview.commanders }); } });
         if (c) cleanups.push(c);
       };
       if (testOnly ? !params.deck : !ed.text().trim()) {
@@ -289,7 +381,8 @@ export async function render(view, params) {
     const r = ed.result;
     if (!r || !ed.fresh()) return;
     overview.commanders = r.commanders || [];
-    const names = deckCards(r).map(c => c.name);
+    const side = (r.lines || []).filter(l => l.ok && l.name && l.section === 'sideboard').map(l => l.name);   // fb-0136: the Cards tab shows these too
+    const names = [...deckCards(r).map(c => c.name), ...side];
     const my = ++lookupSeq;
     overview.loading = true; overview.done = 0; overview.total = new Set(names).size;
     const redraw = throttle(() => {   // only the progress line moves while loading; the full view draws once at the end
@@ -302,8 +395,13 @@ export async function render(view, params) {
     const res = await lookupMany(names, (done, total, map) => { overview.done = done; overview.cards = map; redraw(); });
     if (my !== lookupSeq) return;
     overview.cards = res.cards; overview.error = res.error; overview.loading = false;
-    if (draft.file) setDeckMeta(draft.file, cmdMeta({ cards: r.cards, colors: identityOf(r).join('') }, r));
+    // 0.3.3 (hunt): the tile on Home and in the Library shows the saved deck, so unsaved edits must not change it
+    // (a commander picked in the box counts only once it is written in the file)
+    const file = draft.file;
+    if (file) fileHolds(file, hasCommander(state.format) ? markCommanders(ed.text(), ed.commanders, r.lines) : ed.text())
+      .then(same => { if (same && my === lookupSeq && draft.file === file) setDeckMeta(file, cmdMeta({ cards: deckCount(r), colors: identityOf(r).join('') }, r)); });
     if (tab === 'overview') renderOverview($('#tabBody'));
+    if (tab === 'cards') drawCards();   // fb-0136
   }
 
   /**
@@ -355,14 +453,25 @@ export async function render(view, params) {
   cleanupsForever.push(() => window.removeEventListener('insights-changed', onInsights));
 
   function onEditor() {
+    if (!alive) return;   // 0.3.3: a check that answers after the Lab was left
     persist();
     askConsent();
     if (ed.fresh() && ed.result !== onEditor.last) {
       onEditor.last = ed.result;
       refreshCards();
       if (tab === 'overview') renderOverview($('#tabBody'));
+      if (tab === 'cards' && !$('#tabBody .lc')) drawCards();   // fb-0136: the pictures of the list before stay until the new ones are known
+      if (tab === 'hand') renderHand($('#tabBody'));
+    } else if (!ed.result && onEditor.last && (!ed.text().trim() || ed.error)) {
+      // 0.3.3 (lab audit): the list was cleared, or its check failed: the last deck's numbers stayed on screen
+      onEditor.last = null;
+      lookupSeq++;
+      overview.loading = false;
+      if (tab === 'overview') renderOverview($('#tabBody'));
+      if (tab === 'cards') drawCards();
       if (tab === 'hand') renderHand($('#tabBody'));
     }
+    else if (!ed.result && tab === 'cards') drawCards();   // the first check failed, or a first list is being checked
     redrawAnalysisTab();   // R14 lab
   }
 
@@ -381,6 +490,11 @@ export async function render(view, params) {
     const cmdSet = new Set(r.commanders || []);
     const lands = known.filter(c => isLand(c.card)).reduce((a, c) => a + c.count, 0);
     const spells = known.filter(c => !isLand(c.card));
+    // 0.3.3 (lab audit): Real curve and Optimize also count these as lands: said here, so the tabs do not seem to disagree
+    const copies = f => known.filter(f).reduce((a, c) => a + c.count, 0);
+    const mdfcLands = copies(c => !isLand(c.card) && c.card.layout === 'Modal' && (c.card.otherFace?.types || []).includes('Land'));
+    const creatureLands = copies(c => (c.card.types || []).includes('Land') && (c.card.types || []).includes('Creature'));
+    const alsoLands = [mdfcLands ? `+${mdfcLands} double-faced` : '', creatureLands ? `+${creatureLands} creature land${creatureLands === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
     const spellCount = spells.reduce((a, c) => a + c.count, 0);
     const avg = spellCount ? spells.reduce((a, c) => a + c.count * (c.card.manaValue || 0), 0) / spellCount : 0;
     const identity = identityOf(r);
@@ -411,8 +525,8 @@ export async function render(view, params) {
       ${overview.loading ? `<div class="row small dim" data-progress style="margin-bottom:14px"><span class="spinner"></span> Looking up card details <span data-n>${overview.done}/${overview.total}</span><div class="progress" style="flex:1;max-width:240px;height:8px"><div class="fill" style="width:${pct}%"></div></div></div>` : ''}
       <div class="stat-tiles">
         <div class="stat"><div class="k">Cards</div><div class="v">${inDeck}${hasCommander(state.format) ? ` <small>/ ${formatOf(state.format).cards}</small>` : ''}</div></div>
-        <div class="stat"><div class="k">Lands</div><div class="v">${ready ? lands : '–'}${ready && inDeck ? ` <small>${Math.round(100 * lands / inDeck)}%</small>` : ''}</div></div>
-        <div class="stat"><div class="k">Avg mana value</div><div class="v">${ready ? avg.toFixed(2) : '–'} <small>nonland</small></div></div>
+        <div class="stat"><div class="k">Lands</div><div class="v">${ready ? lands : '–'}${ready && inDeck ? ` <small>${Math.round(100 * lands / inDeck)}%</small>` : ''}${ready && alsoLands ? ` <small title="Cards you can also play as a land. Real curve and Optimize count them as lands.">${alsoLands}</small>` : ''}</div></div>
+        <div class="stat"><div class="k">Avg mana value</div><div class="v">${ready ? avg.toFixed(2) : '–'} <small>nonland${spells.some(c => cmdSet.has(c.name)) ? ', commander included' : ''}</small></div></div>
         <div class="stat"><div class="k">Colour identity</div><div class="v" style="padding-top:4px">${ready ? pips(identity, 'lg') : '–'}</div></div>
       </div>
       <p class="small" id="insLine" style="margin:-6px 0 14px" aria-live="polite" hidden></p>
@@ -454,22 +568,30 @@ export async function render(view, params) {
 
   // ---------------------------------------------------------------- R10 value pack: bracket estimate + recent games
   // POST /api/bracket with the list as it is in the editor (saved or not); GET /api/records for the saved deck file.
-  const bracket = { key: null, result: null, error: null, busy: false };
+  const bracket = { key: null, result: null, error: null };
   const recent = { file: undefined, data: null, error: null };
   const bracketKey = () => state.format === 'commander' && ed.result ? JSON.stringify([ed.text(), ed.commanders || []]) : null;
+  let bracketWait = 0;   // as labcurve.js waiting
   async function fetchBracket() {
     const key = bracketKey();
     if (!key || key === bracket.key) return;
-    bracket.key = key; bracket.busy = true; bracket.error = null;
+    bracket.key = key; bracket.error = null;
+    let res;
     try {
-      const res = await post('/api/bracket', { text: ed.text(), commanders: ed.commanders || [], name: $('#deckName').value.trim() || 'Deck' });
-      if (bracket.key !== key) return;
-      if (!res || res.ok === false) { bracket.error = (res && res.error) || 'No answer'; bracket.result = null; if (res && res.loading) bracket.key = null; }
-      else bracket.result = res;
-    } catch (e) { if (bracket.key === key) { bracket.error = e.message; bracket.result = null; bracket.key = null; } }
-    bracket.busy = false;
-    if (bracket.key === key) { drawBracket(); drawInsightsLine(); }
+      res = await post('/api/bracket', { text: ed.text(), commanders: ed.commanders || [], name: $('#deckName').value.trim() || 'Deck' });
+    } catch (e) { res = { ok: false, error: e.message, missed: bracketWait > 0 && bracketWait < 5 }; }   // 0.3.3: lost while the cards were loading: ask again
+    if (bracket.key !== key) return;
+    const failed = !res || res.ok === false;
+    bracket.error = failed ? (res && res.error) || 'No answer from the server.' : null;
+    bracket.result = failed ? null : res;
+    // 0.3.3 (lab audit): an error is shown with a Try again button ("Estimating the bracket…" used to spin for good); while
+    // the card database is still loading it asks again by itself
+    const again = ms => setTimeout(() => { if (view.isConnected && bracket.key === key && bracket.error) retryBracket(); }, ms);
+    if (failed && res && res.loading) { bracketWait = 1; again(3000); } else if (failed && res && res.missed) again(askAgainIn(bracketWait++)); else bracketWait = 0;
+    drawBracket();
+    drawInsightsLine();
   }
+  const retryBracket = () => { bracket.key = null; fetchBracket(); drawBracket(); };
   const fetchBracketSoon = debounce(fetchBracket, 600);
   function drawBracket() {
     const box = view.querySelector('#bracketBox');
@@ -480,7 +602,9 @@ export async function render(view, params) {
     if (key && key !== bracket.key) fetchBracketSoon();
     const b = bracket.result;
     if (!b) {
-      box.innerHTML = `<h3>Commander bracket</h3>${bracket.error ? `<p class="small dim">${esc(bracket.error)}</p>` : `<div class="row small dim"><span class="spinner"></span> Estimating the bracket…</div>`}`;
+      box.innerHTML = `<h3>Commander bracket</h3>${bracket.error ? `<p class="small dim">${esc(bracket.error)}</p><button type="button" class="btn sm" data-act="bk-retry">Try again</button>` : `<div class="row small dim"><span class="spinner"></span> Estimating the bracket…</div>`}`;
+      const again = box.querySelector('[data-act="bk-retry"]');
+      if (again) again.onclick = retryBracket;
       return;
     }
     const names = list => list.map(n => cardName(n)).join(', ');
@@ -508,6 +632,7 @@ export async function render(view, params) {
       ${(b.massLandDenial || []).length ? `<div class="bk-list"><b>Mass land denial</b> ${names(b.massLandDenial)}</div>` : ''}
       ${(b.extraTurns || []).length ? `<div class="bk-list"><b>Extra turns</b> ${names(b.extraTurns)}</div>` : ''}
       ${(b.combos || []).length ? `<div class="bk-list"><b>Two-card combos</b> ${b.combos.map(c => `${c.cards.map(n => cardName(n)).join(' + ')} <span class="dim">(${esc(c.what)}${c.early ? ', early' : ''})</span>`).join('; ')}</div>` : ''}
+      <p class="tiny dim" style="margin:4px 0 0">Only the best-known two-card combos count here. Commander Spellbook knows more, so its combo count can be higher.</p>
       ${(b.tutors || []).length ? `<div class="bk-list"><b>Tutors (${b.tutors.length})</b> ${names(b.tutors)}</div>` : ''}
       ${checklistHtml(b)}
       ${stepDownHtml(b)}
@@ -624,11 +749,12 @@ export async function render(view, params) {
     const t = recent.data.summary || { wins: 0, losses: 0, draws: 0, games: 0 };
     const rows = recent.data.records || [];
     const RES = { win: 'Win', loss: 'Loss', draw: 'Draw' };
+    const seat = o => `${esc(o.name)} <span class="dim">(${esc(o.deck)}${o.style ? ', ' + esc(o.style) : ''})</span>`;   // 0.3.3 (D-224): your ally is named apart
     box.innerHTML = `
       <div class="row between"><h3>Recent games</h3>${t.games ? `<span class="rg-total" title="${t.wins} win${t.wins === 1 ? '' : 's'}, ${t.losses} loss${t.losses === 1 ? '' : 'es'}, ${t.draws} draw${t.draws === 1 ? '' : 's'}">${t.wins}–${t.losses}${t.draws ? `–${t.draws}` : ''}</span>` : ''}</div>
       ${rows.length ? `<ol class="rg-list">${rows.map(g => `<li>
           <span class="rg-res ${esc(g.result)}">${RES[g.result] || esc(g.result)}</span>
-          <span class="rg-main"><span>${g.houseRules ? '<span class="hr-badge" title="Played with House rules › Allow banned cards: not counted in the win–loss record">House rules</span> ' : ''}vs ${(g.opponents || []).map(o => `${esc(o.name)} <span class="dim">(${esc(o.deck)}${o.style ? ', ' + esc(o.style) : ''})</span>`).join(', ')}</span>
+          <span class="rg-main"><span>${g.houseRules ? '<span class="hr-badge" title="Played with House rules › Allow banned cards: not counted in the win–loss record">House rules</span> ' : ''}${(g.allies || []).length ? `with ${g.allies.map(seat).join(', ')} ` : ''}vs ${(g.opponents || []).map(seat).join(', ')}</span>
             <span class="tiny dim">${esc(g.how || '')}${/\(turn \d+\)/.test(g.how || '') ? '' : ` · turn ${g.turns || '?'}`} · ${esc(g.formatLabel || (g.format === 'constructed' ? 'Constructed' : 'Commander'))}${g.startingLife && !g.formatLabel && g.startingLife !== (g.format === 'constructed' ? 20 : 40) ? ` · ${g.startingLife} life` : ''} · ${g.at ? timeAgo(g.at) : esc(g.date || '')}</span></span>
         </li>`).join('')}</ol>${recent.data.total > rows.length ? `<p class="tiny dim">The last ${rows.length} of ${recent.data.total} games.</p>` : ''}${t.houseRules ? `<p class="tiny dim">${t.houseRules} house-rules game${t.houseRules === 1 ? '' : 's'} (banned cards allowed) ${t.houseRules === 1 ? 'is' : 'are'} not counted in the record.</p>` : ''}`
         : `<p class="small dim">No finished games with this deck yet. Wins, losses and draws are kept for every game you finish (concede counts as a loss).</p>`}`;
@@ -638,9 +764,11 @@ export async function render(view, params) {
   cleanupsForever.push(() => window.removeEventListener('records-changed', onRecords));
 
   // ---------------------------------------------------------------- sample hand
-  const hand = { lib: [], hand: [], mulls: 0, bottom: new Set(), kept: false, turn: 0, freeMull: true };
+  const hand = { key: null, lib: [], hand: [], mulls: 0, bottom: new Set(), kept: false, turn: 0, freeMull: true };
+  const handKey = r => JSON.stringify([deckCards(r).map(c => `${c.count} ${c.name}`).sort(), r.commanders || []]);
   function deal(resetMulls) {
     const r = ed.result;
+    hand.key = handKey(r);
     const cmd = [...(r && r.commanders) || []];
     const lib = [];
     for (const c of deckCards(r)) {
@@ -658,12 +786,15 @@ export async function render(view, params) {
     hand.turn = 0;
     hand.fresh = true;
   }
-  const toBottom = () => Math.max(0, hand.mulls - (hand.freeMull && state.format === 'commander' ? 1 : 0));
+  // 0.3.3 (lab audit): the free first mulligan is for multiplayer and every Brawl game (rule 103.5c), so every commander
+  // format here; never more cards to the bottom than the hand holds
+  const toBottom = () => Math.min(hand.hand.length, Math.max(0, hand.mulls - (hand.freeMull && hasCommander(state.format) ? 1 : 0)));
 
   function renderHand(body) {
     const r = ed.result;
+    if (!r && ed.error && ed.text().trim()) { body.innerHTML = `<div class="notice bad">${icon('warn')}<div>${esc(ed.error.message)}</div></div>`; return; }
     if (!r || !r.cards) { body.innerHTML = `<div class="empty">${icon('hand', 'lg')}<h3>No deck yet</h3><p>Paste a list on the left to draw sample hands.</p></div>`; return; }
-    if (!hand.hand.length) deal(true);
+    if (hand.key !== handKey(r)) deal(true);   // 0.3.3 (lab audit): the list changed: the old deck's hand and library go
     const need = hand.kept ? 0 : toBottom();
     const landsIn = hand.hand.filter(n => { const c = peekCard(n); return c && c.found && isLand(c); }).length;
     body.innerHTML = `
@@ -674,10 +805,10 @@ export async function render(view, params) {
           <button class="btn" data-act="keep" ${hand.kept || hand.bottom.size !== need ? 'disabled' : ''}>${icon('check', 'sm')} Keep${need ? ` (bottom ${hand.bottom.size}/${need})` : ''}</button>
           <button class="btn" data-act="draw" ${hand.kept && hand.lib.length ? '' : 'disabled'}>Draw next card</button>
         </div>
-        <label class="switch small"><input type="checkbox" data-act="free" ${hand.freeMull ? 'checked' : ''}><span class="track"></span><span>Free first mulligan</span></label>
+        ${hasCommander(state.format) ? `<label class="switch small"><input type="checkbox" data-act="free" ${hand.freeMull ? 'checked' : ''}><span class="track"></span><span>Free first mulligan</span></label>` : ''}
       </div>
       <div class="row small dim" style="margin-bottom:14px;gap:18px">
-        <span>${hand.kept ? `Turn ${hand.turn + 1}` : 'Opening hand'}</span>
+        <span>${!hand.kept ? 'Opening hand' : !hand.turn ? 'Hand kept' : `Turn ${hand.turn}${hasCommander(state.format) ? '' : ' on the draw'}`}</span>
         <span>Mulligans: <b style="color:var(--ink)">${hand.mulls}</b></span>
         <span>In hand: <b style="color:var(--ink)">${hand.hand.length}</b>${overview.cards.size ? ` · lands <b style="color:var(--ink)">${landsIn}</b>` : ''}</span>
         <span>Library: <b style="color:var(--ink)">${hand.lib.length}</b></span>
@@ -726,7 +857,8 @@ export async function render(view, params) {
       renderHand(body);
     };
     body.querySelector('[data-act="draw"]').onclick = () => { hand.hand.push(hand.lib.shift()); hand.newIdx = hand.hand.length - 1; hand.turn++; renderHand(body); showHand(); };
-    body.querySelector('[data-act="free"]').onchange = e => { hand.freeMull = e.target.checked; hand.bottom = new Set(); renderHand(body); };
+    const free = body.querySelector('[data-act="free"]');
+    if (free) free.onchange = e => { hand.freeMull = e.target.checked; hand.bottom = new Set(); renderHand(body); };
   }
 
   booted = true;

@@ -10,7 +10,8 @@
 // Links open in the browser. GPL-3.0-or-later.
 // R23 shell: the ring and plan hints say "Tap" instead of "Click" on a touch screen (html.touch).
 import { esc, icon, cardName, toast, dialog, promptDialog } from '../common/ui.js';
-import { api, post } from '../common/api.js';
+import { api, post, askAgainIn } from '../common/api.js';
+import { readJson, writeJson } from '../common/store.js';
 import { insights, insightsOn, setInsights, buyLink, valueText, STORES } from '../common/insights.js';   // R13 online deck insights
 
 const STYLE_ID = 'op-style-r12';
@@ -34,6 +35,7 @@ const CSS = `
 .op-chip { font: inherit; font-size: 12.5px; color: var(--ink); background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px; cursor: pointer; }
 .op-chip:hover { border-color: rgba(244, 184, 96, .6); }
 .op-chip.on { background: #f4b860; color: #1b1204; border-color: #f4b860; font-weight: 650; }
+.op-chip:disabled { opacity: .55; cursor: default; }
 .op-chip .cur { font-size: 10px; opacity: .8; margin-left: 4px; }
 .op-goals select, .op-goals input[type=number] { font: inherit; font-size: 12.5px; background: #121a2e; color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 3px 8px; }
 .op-goals input[type=number] { width: 84px; }
@@ -80,7 +82,8 @@ const CSS = `
 .op-intro dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0 0 8px; font-size: 13px; }
 .op-intro dt { color: var(--ink-dim); }
 .op-cards ul { columns: 3 220px; margin: 0; padding-left: 18px; }
-.op-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-height: 62vh; overflow: auto; font-size: 13px; }
+.op-needs ul { margin: 0; padding-left: 18px; } .op-needs li { margin: 2px 0; }
+.op-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-height: calc(62vh / var(--a11y-zoom, 1)); overflow: auto; font-size: 13px; }
 .op-diff ul { list-style: none; margin: 0; padding: 0; columns: 2 170px; }
 .op-diff li.out { color: #ff9a8f; text-decoration: line-through; } .op-diff li.in { color: #6fdca6; font-weight: 600; }
 .op-links { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; align-items: center; }
@@ -148,12 +151,17 @@ function shortRing(label) {
 
 /** renderOptimize(body, {editor, name(), format()}) -> cleanup */
 export function renderOptimize(body, ctx) {
-  let alive = true, seq = 0, sel = null, sum = null, plan = null, planErr = null, planBusy = false, testState = null, allStyles = [];
+  let alive = true, seq = 0, sel = null, sum = null, plan = null, planKey = '', planErr = null, planBusy = false, testState = null, allStyles = [];
   let ins = null, insBusy = false, pricedFor = '';   // R13: the insights answer; the plan key whose unpriced cards were asked for
   const ed = ctx.editor;
   const cmdKey = () => JSON.stringify(ed.commanders || []);
   if (cmdKey() !== lastGoalFor) lastGoal = { style: null, bracket: null, budget: lastGoal.budget };   // R14 lab: the budget is the player's, style and bracket are the deck's
-  const goal = { ...lastGoal };
+  // fb-0066, fb-0074: the cards kept in this commander's decks, remembered on this computer (the newest 40 commanders)
+  const allKept = () => { const v = readJson('stackwise.labKeep', {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+  // the commanders the list itself names count too (ed.commanders holds only picked ones); a deck without one goes by its name
+  const keepKey = () => { const c = (ed.result && ed.result.commanders) || ed.commanders || []; return c.length ? JSON.stringify([...c].sort()) : 'deck:' + ctx.name(); };
+  const goal = { ...lastGoal, keep: [].concat(allKept()[keepKey()] || []) };
+  const saveKept = names => { const { [keepKey()]: _, ...rest } = allKept(); writeJson('stackwise.labKeep', Object.fromEntries([...Object.entries(rest), ...(names.length ? [[keepKey(), names]] : [])].slice(-40))); setGoal({ keep: names }); };
   if (!document.getElementById(STYLE_ID)) {
     const st = document.createElement('style');
     st.id = STYLE_ID;
@@ -164,7 +172,7 @@ export function renderOptimize(body, ctx) {
   // R15 lab-verify: leaving the tab mid-test used to abandon the before/after test half way (the "before" games kept
   // running on the server, the "after" games never started, the result was lost). The test now runs to the end and an
   // Optimize tab opened again on the same deck and goal shows it.
-  const testKey = () => JSON.stringify([ed.text(), ed.commanders || [], goal.style, goal.bracket, goal.budget]);
+  const testKey = () => JSON.stringify([ed.text(), ed.commanders || [], goal.style, goal.bracket, goal.budget, goal.keep, !!goal.lands]);
   const adoptTest = () => {
     if (!liveTest || liveTest.key !== testKey()) return;
     testState = liveTest.state;
@@ -172,6 +180,7 @@ export function renderOptimize(body, ctx) {
   };
   adoptTest();
 
+  let waiting = 0;   // the server said its cards are still loading (1), plus the answers missed since
   async function load() {
     const my = ++seq;
     if (!ed.text().trim()) { body.innerHTML = `<div class="empty">${icon('decks', 'lg')}<h3>No deck yet</h3><p>Paste a list on the left to see its scores.</p></div>`; return; }
@@ -179,13 +188,16 @@ export function renderOptimize(body, ctx) {
     if (ctx.format() !== 'commander') { body.innerHTML = `<div class="empty">${icon('star', 'lg')}<h3>Optimize is for Commander decks</h3><p>Its scores and suggestions are tuned for 100-card Commander. Switch the format to Commander (above the list) to use it; Real curve and Test vs AI work for every format.</p></div>`; return; }
     if (!sum) body.innerHTML = `<div class="row small dim"><span class="spinner"></span> Scoring the deck…</div>`;
     let r;
-    try { r = await post('/api/curve/optimize', { ...deckBody(), style: goal.style || 'auto' }); } catch (e) { r = { ok: false, error: e.message }; }
+    try { r = await post('/api/curve/optimize', { ...deckBody(), style: goal.style || 'auto' }); } catch (e) { r = { ok: false, error: e.message, missed: waiting > 0 && waiting < 5 }; }   // 0.3.3: lost while the cards were loading: ask again
     if (!alive || my !== seq) return;
     if (!r || r.ok === false) {
       body.innerHTML = `<div class="notice ${r && r.loading ? '' : 'bad'}">${icon(r && r.loading ? 'info' : 'warn')}<div>${esc((r && r.error) || 'No answer from the server.')}</div></div>`;
-      if (r && r.loading) setTimeout(() => alive && my === seq && load(), 3000);
+      if (r && r.loading) { waiting = 1; setTimeout(() => alive && my === seq && load(), 3000); }
+      else if (r && r.missed) setTimeout(() => alive && my === seq && load(), askAgainIn(waiting++));
+      else waiting = 0;
       return;
     }
+    waiting = 0;
     sum = r;
     loadPlan(my);
     loadInsights();
@@ -217,16 +229,32 @@ export function renderOptimize(body, ctx) {
 
   async function loadPlan(my = seq) {
     planBusy = true; planErr = null;
+    if (!ed.fresh()) {   // whose kept cards: known once the list is checked (Optimize opened straight from a link, or a new commander)
+      draw();
+      await ed.check().catch(() => null);
+      if (!alive || my !== seq) return;
+    }
+    goal.keep = [].concat(allKept()[keepKey()] || []);   // another commander picked under the list has its own
+    const key = testKey();
     draw();
     let r;
     try {
-      r = await post('/api/curve/optimize/plan', { ...deckBody(), style: goal.style || 'auto', bracket: goal.bracket, budget: goal.budget });
+      r = await post('/api/curve/optimize/plan', { ...deckBody(), style: goal.style || 'auto', bracket: goal.bracket, budget: goal.budget, keep: goal.keep, ...(goal.lands ? { lands: true } : {}) });
     } catch (e) { r = { ok: false, error: e.message }; }
     if (!alive || my !== seq) return;
     planBusy = false;
-    if (!r || r.ok === false) { planErr = (r && r.error) || 'No answer from the server.'; plan = null; } else plan = r;
+    if (!r || r.ok === false) { planErr = (r && r.error) || 'No answer from the server.'; plan = null; } else { plan = r; planKey = key; }
     draw();
     priceSuggestions();
+  }
+
+  // 0.3.3 (optimize audit): for a second or two after an edit or a new goal, the plan on screen is still the old list's or
+  // the old goal's: Preview, Test it and Save wait for the new one instead of using it
+  const planIsCurrent = () => !!plan && planKey === testKey();
+  function shownPlan() {
+    if (planIsCurrent()) return plan;
+    toast(plan || planBusy ? 'Your list or goal just changed: wait a moment for the new plan.' : 'There is no plan yet: pick a goal above.', 'warn');
+    return null;
   }
 
   function setGoal(patch) {
@@ -235,7 +263,7 @@ export function renderOptimize(body, ctx) {
     lastGoalFor = cmdKey();   // R14 lab
     testState = null;
     adoptTest();   // R15 lab-verify: back to the goal a test ran for shows it again
-    if ('style' in patch) load(); else { seq++; loadPlan(); }
+    if ('style' in patch) { planBusy = true; draw(); load(); } else { seq++; loadPlan(); }
   }
 
   // ---------------------------------------------------------------- drawing
@@ -244,7 +272,7 @@ export function renderOptimize(body, ctx) {
   let focusKey = null;
   const keyOf = el => {
     const q = v => String(v).replace(/["\\]/g, '\\$&');   // (window.CSS is shadowed by this module's CSS text)
-    for (const a of ['data-ring', 'data-style', 'data-bracket', 'data-budget', 'data-close']) if (el.hasAttribute(a)) return `[${a}="${q(el.getAttribute(a))}"]`;
+    for (const a of ['data-ring', 'data-style', 'data-bracket', 'data-budget', 'data-close', 'data-keep', 'data-unkeep']) if (el.hasAttribute(a)) return `[${a}="${q(el.getAttribute(a))}"]`;
     return el.id ? `[id="${q(el.id)}"]` : null;
   };
   function draw() {
@@ -257,10 +285,12 @@ export function renderOptimize(body, ctx) {
     const cur = rings.find(x => x.id === sel);
     const styles = r.styles || [];
     const curBracket = b.bracket || intro.bracketNumber || 2;
-    const tgt = goal.bracket || Math.max(2, curBracket);
+    const tgt = (!goal.lands && goal.bracket) || Math.max(2, curBracket);   // 0.3.4 (fb-0106): lands only keeps the deck's bracket
     const others = allStyles.filter(s => !styles.some(x => x.id === s.id));
+    const leftOut = r.leftOut || [], needs = r.needs || [];   // 0.3.3 (lab + optimize audits): both were worked out and never shown
     body.innerHTML = `
       <div class="op">
+        ${leftOut.length ? `<div class="notice warn">${icon('warn')}<div>Not counted: ${leftOut.length} line${leftOut.length === 1 ? '' : 's'} the game does not recognise (${leftOut.slice(0, 5).map(n => esc(n)).join(', ')}${leftOut.length > 5 ? '…' : ''}). Every number here leaves ${leftOut.length === 1 ? 'it' : 'them'} out.</div></div>` : ''}
         <section class="op-sum" aria-label="Summary">
           <div>
             <div class="k">Bracket</div><div class="v">${esc(b.label ? b.label.replace(' (estimated)', '') : intro.bracket || '–')} <span class="tiny dim">(our estimate)</span>${spellbookLine()}</div>
@@ -278,6 +308,8 @@ export function renderOptimize(body, ctx) {
           ${insightsHtml()}
         </section>
         ${cur ? ringPanel(cur) : ''}
+        ${needs.length ? `<section class="op-panel op-needs" aria-label="What the deck needs"><h3>What the deck needs <span class="tiny dim">(estimated)</span></h3>
+          <ul class="small">${needs.map(n => `<li>${esc(n)}</li>`).join('')}</ul>${needs.some(n => /\blands?\b/.test(n)) ? `<p class="tiny dim" style="margin:6px 0 0">The plan below swaps ${goal.lands ? 'lands for lands' : 'spells'}: change the number of lands yourself.</p>` : ''}</section>` : ''}
         <section class="op-goals" aria-label="Goal">
           <div class="grp" role="group" aria-label="Play style"><span class="gl">Style</span>
             <button type="button" class="op-chip${!goal.style ? ' on' : ''}" data-style="" title="Score the deck as it is built now">Keep my plan</button>
@@ -285,8 +317,9 @@ export function renderOptimize(body, ctx) {
             ${others.length ? `<select id="opMoreStyles" aria-label="Other styles"><option value="">More styles…</option>${others.map(s => `<option value="${esc(s.id)}"${goal.style === s.id ? ' selected' : ''}>${esc(s.label)}</option>`).join('')}</select>` : ''}
           </div>
           <div class="grp" role="group" aria-label="Bracket"><span class="gl">Bracket</span>
-            ${[2, 3, 4, 5].map(n => `<button type="button" class="op-chip${tgt === n ? ' on' : ''}" data-bracket="${n}" title="Bracket ${n} · ${BRACKET_NAME[n]}: ${n === curBracket ? 'where your deck is now' : n > curBracket ? 'step up' : 'step down'} (estimated)">${n}${n === curBracket ? '<span class="cur">now</span>' : ''}</button>`).join('')}
+            ${[2, 3, 4, 5].map(n => `<button type="button" class="op-chip${tgt === n ? ' on' : ''}" data-bracket="${n}"${goal.lands ? ' disabled' : ''} title="${goal.lands ? 'Lands only keeps your deck\u2019s bracket. ' : ''}Bracket ${n} · ${BRACKET_NAME[n]}: ${n === curBracket ? 'where your deck is now' : n > curBracket ? 'step up' : 'step down'} (estimated)">${n}${n === curBracket ? '<span class="cur">now</span>' : ''}</button>`).join('')}
           </div>
+          <label class="switch small" title="Only swaps lands for lands, basic and special: your spells, the number of lands and the bracket stay as they are"><input type="checkbox" id="opLands"${goal.lands ? ' checked' : ''}><span class="track"></span><span>Lands only</span></label><!-- 0.3.4 (fb-0106) -->
           <div class="grp" role="group" aria-label="Budget"><span class="gl">Budget</span>
             ${BUDGETS.map(v => `<button type="button" class="op-chip${goal.budget === v ? ' on' : ''}" data-budget="${v}">$${v}</button>`).join('')}
             <button type="button" class="op-chip${goal.budget == null ? ' on' : ''}" data-budget="">No limit</button>
@@ -294,7 +327,7 @@ export function renderOptimize(body, ctx) {
           </div>
         </section>
         ${planHtml()}
-        ${plan ? ladderHtml() : ''}
+        ${plan && !plan.goal.lands ? ladderHtml() : ''}
         <details class="op-panel op-more op-intro"><summary>Deck intro (rule zero) and links</summary>
           <dl>
             <dt>Commander</dt><dd>${(intro.commanders || []).map(n => cardName(n)).join(' + ') || 'none'}</dd>
@@ -309,7 +342,7 @@ export function renderOptimize(body, ctx) {
       </div>`;
     wire(intro);
     if (focusKey && (!document.activeElement || document.activeElement === document.body)) {
-      const el = body.querySelector(focusKey) || (focusKey.startsWith('[data-ring') ? body.querySelector('[data-close]') : null);
+      const el = body.querySelector(focusKey) || body.querySelector(focusKey.replace('[data-keep=', '[data-unkeep=')) || (focusKey.startsWith('[data-ring') ? body.querySelector('[data-close]') : null);
       if (el) el.focus({ preventScroll: true });
     }
   }
@@ -318,7 +351,7 @@ export function renderOptimize(body, ctx) {
   function spellbookLine() {
     const sb = ins && ins.spellbook;
     if (!sb || !sb.ok || !sb.bracketLabel) return '';
-    return `<div class="tiny dim" style="font-weight:400" title="Commander Spellbook's own bracket tag; 'about' is our reading of it">Commander Spellbook: ${esc(sb.bracketLabel)}${sb.aboutBracket ? ` (about Bracket ${sb.aboutBracket})` : ''}</div>`;
+    return `<div class="tiny dim" style="font-weight:400" title="Commander Spellbook's own bracket tag; 'about' is our reading of it">Commander Spellbook: ${esc(sb.bracketLabel)}${sb.aboutText || sb.aboutBracket ? ` (about Bracket ${esc(String(sb.aboutText || sb.aboutBracket))})` : ''}</div>`;
   }
 
   function insightsHtml() {
@@ -363,14 +396,46 @@ export function renderOptimize(body, ctx) {
     const buy = c.action === 'add' ? `<a class="op-buy" href="${esc(buyLink(c))}" target="_blank" rel="noopener" title="Open the card's store page (${esc(STORES[c.buy && c.buy.tcgplayer ? 'tcgplayer' : c.buy && c.buy.cardkingdom ? 'cardkingdom' : 'cardmarket'] || 'Scryfall')})">Buy</a>` : '';
     // R17 lab (owner): no "what it does" line under each card any more (it was cut off; hovering the name shows the card)
     return `<details class="op-card"><summary><span class="nm">${cardName(c.name)}${c.gameChanger ? ' <span class="op-gc" title="Game Changer">GC</span>' : ''}</span>${gain}${c.action === 'add' ? `<span class="pr">${c.price != null ? money(c.price) : ''}${buy ? ' ' + buy : ''}</span>` : ''}</summary>
-      <div class="more"><div><b>Why:</b> ${esc(c.why)}</div>${syn}<div class="tiny dim">Plays like ${drop(c.effective)} · role: ${esc(c.roleLabel || ROLE_NAME[c.role] || c.role)}</div></div></details>`;
+      <div class="more"><div><b>Why:</b> ${esc(c.why)}</div>${syn}<div class="tiny dim">Plays like ${drop(c.effective)} · role: ${esc(c.roleLabel || ROLE_NAME[c.role] || c.role)}</div>${c.action === 'cut' ? `<button type="button" class="btn sm" data-keep="${esc(c.name)}" style="margin-top:6px" title="Plans for this deck leave it in">Keep this card</button>` : ''}</div></details>`;
+  }
+
+  /** 0.3.3 (fb-0066, "every time ... it wants me to remove it"): the cards the player keeps. */
+  const keptHtml = () => goal.keep.length ? `<p class="small" style="margin:8px 0 0">You keep: ${goal.keep.map(n => `${cardName(n)} <button type="button" class="btn sm ghost" data-unkeep="${esc(n)}" title="Plans may suggest cutting it again" aria-label="Stop keeping ${esc(n)}">✕</button>`).join(' ')}</p>` : '';
+
+  /** 0.3.3 (optimize audit): did the budget choose anything? Not without a known price (a "$25" plan cost $588). */
+  const budgetApplied = p => p.goal.budget != null && !!((p.cost || {}).applied ?? (p.prices || {}).loaded);
+
+  /** A plan with no swaps: "meets the goal" only when it does; else what is missing. */
+  function noSwapsText(p) {
+    if (p.goal.lands && p.cards >= 90) return 'We found no better lands for this deck by these estimates.';
+    const ab = (p.after || {}).bracket || {}, low = ((p.after || {}).rings || []).filter(r => r.word === 'Low');
+    if (p.cards != null && p.cards < 90) return `This list has ${p.cards} of 100 cards: finish it first, then plan again.`;
+    if (ab.bracket === p.goal.bracket && !low.length) return 'This list already meets the goal by these estimates. Try another style, bracket or budget above.';
+    if (ab.bracket === p.goal.bracket) return `This list is at Bracket ${p.goal.bracket}, but ${low.map(r => esc(short(r.label))).join(', ')} read${low.length === 1 ? 's' : ''} Low, and we found no safe swaps for that.`;
+    return `We found no safe swaps for this goal.${p.note || !(p.ladder || []).length ? '' : ' The Bracket ladder below shows what it would take.'}`;
+  }
+
+  // 0.3.3 (owner's choice): the plan keeps banned cards (house rules may allow them); this takes them out of the list
+  const cuttable = () => {
+    const r = ed.fresh() ? ed.result : null;
+    return ((r && r.banned) || []).filter(n => !(r.commanders || []).includes(n) && r.lines.some(l => l.ok && l.name === n && l.section !== 'sideboard'));
+  };
+  function cutBanned() {
+    const cut = cuttable(), before = ed.text(), picks = [...(ed.commanders || [])];
+    if (!cut.length) return;
+    const drop = new Set(ed.result.lines.filter(l => l.ok && cut.includes(l.name) && l.section !== 'sideboard').map(l => l.line - 1));
+    ed.setText(before.split('\n').filter((l, i) => !drop.has(i)).join('\n'), picks);
+    const after = ed.text();
+    ed.check();
+    toast(`Took out ${cut.length > 1 ? cut.slice(0, -1).join(', ') + ' and ' + cut[cut.length - 1] : cut[0]}. Add ${cut.length === 1 ? 'a card' : `${cut.length} cards`} to fill the deck again.`, 'good', 9000,
+      { label: 'Undo', run: () => { if (ed.text() !== after) { toast('The list has changed since, so nothing was put back.'); return; } ed.setText(before, picks); ed.check(); } });
   }
 
   function planHtml() {
     if (planErr) return `<div class="notice bad">${icon('warn')}<div>${esc(planErr)}</div></div>`;
     if (!plan) return `<section class="op-panel"><div class="row small dim"><span class="spinner"></span> Building a plan for this goal…</div></section>`;
     const p = plan, cost = p.cost || {}, pr = p.prices || {};
-    const goalName = `${esc(p.style ? p.style.label : '')} · Bracket ${p.goal.bracket} · ${BRACKET_NAME[p.goal.bracket] || ''} · ${p.goal.budget == null ? 'no budget limit' : 'up to $' + p.goal.budget}`;
+    const goalName = `${esc(p.style ? p.style.label : '')}${p.goal.lands ? ' · Lands only' : ''} · Bracket ${p.goal.bracket} · ${BRACKET_NAME[p.goal.bracket] || ''} · ${p.goal.budget == null ? 'no budget limit' : budgetApplied(p) ? 'up to $' + p.goal.budget : 'budget not applied'}`;   // 0.3.3 (optimize audit): a "$25" plan cost $588 with no prices
     const before = p.before || {}, after = p.after || {};
     const n = (p.adds || []).length;
     const ringRows = RING_IDS.map(id => {
@@ -385,25 +450,28 @@ export function renderOptimize(body, ctx) {
     const ds = p.data || {};
     // 2026-12-18 QA F20: the plan does not take banned cards out by itself: say they must go for a Commander-legal deck
     const kept = ((ed.result && ed.result.banned) || []).filter(b => !(p.cuts || []).some(c => c.name === b));
-    const bannedNote = ctx.format() === 'commander' && kept.length ? `<div class="notice warn" style="margin:0 0 10px">${icon('warn')}<div>Banned in Commander: <b>${kept.map(x => esc(x)).join(', ')}</b>. This plan keeps ${kept.length === 1 ? 'it' : 'them'}: take ${kept.length === 1 ? 'it' : 'them'} out for a Commander-legal deck (${kept.length === 1 ? 'it plays' : 'they play'} only with House rules › Allow banned cards).</div></div>` : '';
+    const bannedNote = ctx.format() === 'commander' && kept.length ? `<div class="notice warn" style="margin:0 0 10px">${icon('warn')}<div>Banned in Commander: <b>${kept.map(x => esc(x)).join(', ')}</b>. This plan keeps ${kept.length === 1 ? 'it' : 'them'}: take ${kept.length === 1 ? 'it' : 'them'} out for a Commander-legal deck (${kept.length === 1 ? 'it plays' : 'they play'} only with House rules › Allow banned cards).${cuttable().length ? ` <button type="button" class="btn sm" id="opCutBanned" style="margin-left:6px">Cut the banned card${cuttable().length === 1 ? '' : 's'}</button>` : ''}</div></div>` : '';
     return `<section class="op-panel" aria-label="Plan">
-      <div class="row between" style="margin-bottom:6px"><h3 style="margin:0">Plan: ${goalName} ${planBusy ? '<span class="spinner"></span>' : ''}</h3>
+      <div class="row between" style="margin-bottom:6px"><h3 style="margin:0">Plan: ${goalName} ${planBusy ? '<span class="spinner"></span> <span class="tiny dim">updating…</span>' : ''}</h3>
         <span class="tiny dim">${n ? `${n} swap${n === 1 ? '' : 's'}` : 'no changes'} · <b class="op-est">suggestions</b>: nothing changes until you save</span></div>
       ${bannedNote}
+      ${p.goal.budget != null && !budgetApplied(p) ? `<div class="notice warn" style="margin:0 0 10px">${icon('warn')}<div><b>Budget not applied:</b> no prices are loaded for these cards, so any of them can cost more than $${p.goal.budget}. ${insightsOn() ? 'Press Load prices below to use it.' : '<a href="#" data-ins-on>Turn on online insights</a> to use it.'}</div></div>` : ''}
       <div class="op-plan">
         ${n ? `<div class="op-col out"><h4 class="out">Out</h4>${p.cuts.map(cardRow).join('')}</div>
         <div class="op-col in"><h4 class="in">In</h4>${p.adds.map(cardRow).join('')}</div>`
-        : `<p class="small dim" style="grid-column:1 / 3;margin:0">This list already meets the goal by these estimates. Try another style, bracket or budget above.</p>`}
+        // 0.3.3 (lab audit): "already meets the goal" only when it does (Sultai Arisen asked for Bracket 3-5 stayed Bracket 2 and was told so)
+        : `<p class="small dim" style="grid-column:1 / 3;margin:0">${noSwapsText(p)}</p>`}
         ${projHtml(p, ringRows, before, after, cost, pr)}
       </div>
+      ${keptHtml()}
       ${p.note ? `<div class="notice" style="margin-top:8px">${icon('info', 'sm')}<div class="small">${esc(p.note)}</div></div>` : ''}
-      <p class="tiny dim" style="margin:8px 0 0">${document.documentElement.classList.contains('touch') ? 'Tap' : 'Click'} a card for why it is suggested. Fit is <b>our estimate</b>: ${esc(ds.source || "Forge's deck data")}${ds.commanderKnown ? ' (decks with this commander vs. same-colour decks)' : ' (this commander is not in it, so picks lean on your style, its text, combos and popularity)'}. ${pr.loaded ? `Prices: <a href="https://scryfall.com" target="_blank" rel="noopener">Scryfall</a> daily estimates${pr.oldest ? ' from ' + esc(new Date(pr.oldest).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })) : ''}${insightsOn() ? '' : ' (offline estimate)'}.` : ''}</p>
+      <p class="tiny dim" style="margin:8px 0 0">${document.documentElement.classList.contains('touch') ? 'Tap' : 'Click'} a card for why it is suggested, or to keep it. Fit is <b>our estimate</b>: ${esc(ds.source || "Forge's deck data")}${ds.commanderKnown ? ' (decks with this commander vs. same-colour decks)' : ' (this commander is not in it, so picks lean on your style, its text, combos and popularity)'}. ${pr.loaded ? `Prices: <a href="https://scryfall.com" target="_blank" rel="noopener">Scryfall</a> daily estimates${pr.oldest ? ' from ' + esc(new Date(pr.oldest).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })) : ''}${insightsOn() ? '' : ' (offline estimate)'}.` : ''}</p>
     </section>`;
   }
 
   function projHtml(p, ringRows, before, after, cost, pr) {
     const bb = before.bracket || {}, ab = after.bracket || {};
-    const has = (p.adds || []).length > 0;
+    const has = (p.adds || []).length > 0 && planIsCurrent();
     return `<div class="op-proj">
       <h4 style="margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-dim)">After this plan</h4>
       <div class="op-proj-in"><div class="op-proj-scores">
@@ -411,7 +479,7 @@ export function renderOptimize(body, ctx) {
       <p class="key tiny dim">Score colour = level (red low, orange OK, green strong). Change: <span style="color:#5fd49a">green = better</span>, <span style="color:#ff9a8f">red = worse</span>.</p>
       </div><div class="op-proj-side">
       <div style="margin-top:8px;font-size:12.5px">Bracket ${esc(String(bb.bracket ?? '–'))} → <b>${esc(String(ab.bracket ?? '–'))}</b> <span class="dim">${esc(ab.name || '')}</span> · ${ab.gameChangers ?? 0} Game Changer${ab.gameChangers === 1 ? '' : 's'}${ab.fastMana ? ` (${ab.fastMana} fast mana)` : ''}${ab.turnsText ? ` · ${esc(ab.turnsText)}` : ''}</div>
-      <div style="margin-top:6px"><span class="big">${pr.loaded ? money(cost.total) : '$ –'}</span> <span class="small dim">${pr.loaded ? `for the new cards${cost.unknown ? ` (+${cost.unknown} unpriced)` : ''}${cost.budget != null ? (!cost.within ? ' · over budget' : cost.unknown ? ` · within budget for the priced cards; ${cost.unknown === 1 ? 'one card has' : `${cost.unknown} cards have`} no known price` : ' · within budget') : ''}` : insightsOn() ? 'prices not loaded' : 'prices need online insights (Settings)'}</span></div>
+      <div style="margin-top:6px"><span class="big">${pr.loaded ? money(cost.total) : '$ –'}</span> <span class="small dim">${pr.loaded ? `for the new cards${cost.unknown ? ` (+${cost.unknown} unpriced)` : ''}${cost.budget != null && budgetApplied(p) ? (!cost.within ? ' · over budget' : cost.unknown ? ` · within budget for the priced cards; ${cost.unknown === 1 ? 'one card has' : `${cost.unknown} cards have`} no known price` : ' · within budget') : ''}` : insightsOn() ? 'prices not loaded' : 'prices need online insights (Settings)'}</span></div>
       ${insightsOn() ? `<button type="button" class="btn sm ghost" id="opPrices" style="margin-top:6px" title="Asks Scryfall for today's prices of your deck and the best candidates (card names only); kept for 24 hours">${icon('import', 'sm')} ${pr.loaded ? 'Refresh prices' : 'Load prices (Scryfall)'}</button>` : ''}
       <div class="op-actions">
         <button type="button" class="btn sm" id="opPreview"${has ? '' : ' disabled'}>${icon('decks', 'sm')} Preview upgraded deck</button>
@@ -475,18 +543,22 @@ export function renderOptimize(body, ctx) {
     if (more) more.onchange = () => more.value && setGoal({ style: more.value });
     body.querySelectorAll('[data-bracket]').forEach(b => b.onclick = () => setGoal({ bracket: Number(b.dataset.bracket) }));
     body.querySelectorAll('[data-budget]').forEach(b => b.onclick = () => setGoal({ budget: b.dataset.budget ? Number(b.dataset.budget) : null }));
+    body.querySelector('#opLands').onchange = e => setGoal({ lands: e.target.checked });
     const bi = body.querySelector('#opBudget');
     if (bi) bi.onchange = () => { const v = Number(bi.value); if (v > 0 && v <= 10000) setGoal({ budget: Math.round(v) }); };
+    body.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => saveKept([...new Set([].concat(allKept()[keepKey()] || [], b.dataset.keep))]));
+    body.querySelectorAll('[data-unkeep]').forEach(b => b.onclick = () => saveKept([].concat(allKept()[keepKey()] || []).filter(n => n !== b.dataset.unkeep)));
     const pb = body.querySelector('#opPrices');
     if (pb) pb.onclick = loadPrices;
     const pv = body.querySelector('#opPreview');
     if (pv) pv.onclick = preview;
     const tb = body.querySelector('#opTest');
     if (tb) tb.onclick = runTest;
+    const cb = body.querySelector('#opCutBanned');
+    if (cb) cb.onclick = cutBanned;
     const sv = body.querySelector('#opSave');
     if (sv) sv.onclick = save;
-    const io = body.querySelector('[data-ins-on]');
-    if (io) io.onclick = e => { e.preventDefault(); setInsights(true); };
+    body.querySelectorAll('[data-ins-on]').forEach(io => io.onclick = e => { e.preventDefault(); setInsights(true); });
     const ir = body.querySelector('[data-ins-refresh]');
     if (ir) ir.onclick = e => { e.preventDefault(); loadInsights(true); };
     const det = body.querySelector('.op-ins');
@@ -511,37 +583,64 @@ export function renderOptimize(body, ctx) {
     loadPlan();
   }
 
-  function upgradedText() {
-    const g = plan.goal || {};
-    return `// ${ctx.name()}: upgraded in Deck Lab (${plan.style ? plan.style.label : ''}, Bracket ${g.bracket}${g.budget != null ? ', budget $' + g.budget : ''}), ${new Date().toLocaleDateString('en-CA')}\n` + plan.text;
+  /** The bracket the upgraded list reads as (0.3.3: a plan can fall short of its goal; the saved name said the goal). */
+  const landsAt = p => ((p.after || {}).bracket || {}).bracket ?? p.goal.bracket;
+
+  function upgradedText(p) {
+    const g = p.goal || {}, at = landsAt(p);
+    return `// ${ctx.name()}: upgraded in Deck Lab (${p.style ? p.style.label : ''}, Bracket ${at}${at !== g.bracket ? `, goal Bracket ${g.bracket}` : ''}${budgetApplied(p) ? ', budget $' + g.budget : ''}), ${new Date().toLocaleDateString('en-CA')}\n` + p.text;
+  }
+
+  /** The deck of a saved list (commanders + main, not the sideboard): name -> copies. */
+  function deckLines(text) {
+    const m = new Map();
+    for (const l of text.split('\n')) {
+      if (/^\/\/ Sideboard/.test(l)) break;
+      const x = /^(\d+) (.+?)(?: \([A-Za-z0-9]{2,6}\)(?: \S+)?)?$/.exec(l.trim());   // 0.3.3: a line may name its set and number
+      if (x) m.set(x[2], (m.get(x[2]) || 0) + Number(x[1]));
+    }
+    return m;
   }
 
   function preview() {
-    const outs = new Set((plan.cuts || []).map(c => c.name)), ins = new Set((plan.adds || []).map(c => c.name));
-    const names = t => t.split('\n').filter(l => /^\d+ /.test(l.trim())).map(l => l.trim().replace(/^\d+\s+/, ''));
-    const after = names(plan.text).sort((a, b) => a.localeCompare(b));
-    const before = after.filter(n => !ins.has(n)).concat([...outs]).sort((a, b) => a.localeCompare(b));
-    const cost = plan.prices && plan.prices.loaded ? money(plan.cost.total) : 'prices not loaded';
-    const ab = (plan.after || {}).bracket || {}, bb = (plan.before || {}).bracket || {};
+    const p = shownPlan();
+    if (!p) return;
+    // 0.3.3 (optimize audit): counted in copies (a Mountain for Ancient Tomb hid every Mountain from "Now")
+    const after = deckLines(p.text), before = new Map(after);
+    const bump = (n, d) => { const v = (before.get(n) || 0) + d; if (v > 0) before.set(n, v); else before.delete(n); };
+    (p.adds || []).forEach(c => bump(c.name, -1));
+    (p.cuts || []).forEach(c => bump(c.name, 1));
+    const side = (deck, other, cls) => [...deck].sort((a, b) => a[0].localeCompare(b[0])).map(([n, k]) => `<li class="${k > (other.get(n) || 0) ? cls : ''}">${k > 1 ? k + ' ' : ''}${cardName(n)}</li>`).join('');
+    const total = deck => [...deck.values()].reduce((a, k) => a + k, 0);
+    const cost = p.prices && p.prices.loaded ? money(p.cost.total) : 'prices not loaded';
+    const ab = (p.after || {}).bracket || {}, bb = (p.before || {}).bracket || {};
     dialog({
       title: 'Upgraded deck, side by side', wide: true,
-      body: `<p class="small dim" style="margin-top:0">${outs.size} out, ${ins.size} in · Bracket ${esc(String(bb.bracket))} → ${esc(String(ab.bracket))} · ${esc(cost)}</p>
+      body: `<p class="small dim" style="margin-top:0">${(p.cuts || []).length} out, ${(p.adds || []).length} in · Bracket ${esc(String(bb.bracket))} → ${esc(String(ab.bracket))} · ${esc(cost)}</p>
         <div class="op-diff">
-          <div><h4 style="margin:0 0 6px">Now</h4><ul>${before.map(n => `<li class="${outs.has(n) ? 'out' : ''}">${cardName(n)}</li>`).join('')}</ul></div>
-          <div><h4 style="margin:0 0 6px">Upgraded</h4><ul>${after.map(n => `<li class="${ins.has(n) ? 'in' : ''}">${cardName(n)}</li>`).join('')}</ul></div>
+          <div><h4 style="margin:0 0 6px">Now <span class="tiny dim">${total(before)} cards</span></h4><ul>${side(before, after, 'out')}</ul></div>
+          <div><h4 style="margin:0 0 6px">Upgraded <span class="tiny dim">${total(after)} cards</span></h4><ul>${side(after, before, 'in')}</ul></div>
         </div>`,
       buttons: [{ label: 'Close', value: false }],
     });
   }
 
   async function save() {
-    const g = plan.goal || {};
-    const suggested = `${ctx.name()} - ${(plan.style ? plan.style.label : 'upgrade').replace(/[+-]?\d+\/[+-]?\d+\s*/g, '').replace(/[^\w +-]/g, '').trim() || 'upgrade'} B${g.bracket}${g.budget != null ? ' under ' + g.budget + ' USD' : ''}`;
+    // 0.3.3 (optimize audit): what is on screen now is what gets saved: prices arriving during the list check or while the
+    // name box is open can't change it
+    const p = shownPlan();
+    if (!p) return;
+    const text = upgradedText(p);
+    // 0.3.3 (optimize audit): a card the app doesn't recognise was dropped from the saved version (100 typed, 99 saved);
+    // "Test it" already refuses such a list, Save now does too
+    const r0 = ed.ok() ? ed.result : await ed.check();
+    if (!r0 || !r0.ok) { toast(ed.whyNot('Fix the problems in the list first (left side): a card that isn\u2019t recognised would be left out of the new version.'), 'warn', 7000); return; }
+    const g = p.goal || {};
+    const suggested = `${ctx.name()} - ${(p.style ? p.style.label : 'upgrade').replace(/[+-]?\d+\/[+-]?\d+\s*/g, '').replace(/[^\w +-]/g, '').trim() || 'upgrade'}${g.lands ? ' lands' : ''} B${landsAt(p)}${budgetApplied(p) ? ' under ' + g.budget + ' USD' : ''}`;   // 0.3.3: no budget claim without prices
     let name = await promptDialog('Save as a new deck version', 'Deck name', suggested, 'Save', document.documentElement.classList.contains('android') ? 'A new deck in your Deck Library. Your current list stays as it is.' : 'A new file in your My decks folder. Your current list stays as it is.');   // R15 shell-polish: same wording as the Library (R23 shell2: no folder in the phone app)
     if (!name) return;
     name = String(name).replace(/[\\/:*?"<>|]/g, '').trim();
     if (!name) return;
-    const text = upgradedText();
     for (let i = 1; i <= 30; i++) {
       const n = i === 1 ? name : `${name} (${i})`;
       let r;
@@ -554,11 +653,13 @@ export function renderOptimize(body, ctx) {
 
   // before/after quick test: the same random precons (same seed), TEST_GAMES games each, with the Test vs AI machinery
   async function runTest() {
+    const p = shownPlan();
+    if (!p) return;
     const r0 = ed.ok() ? ed.result : await ed.check();
-    if (!r0 || !r0.ok) { toast('Fix the problems in the list first (left side).', 'warn'); return; }
+    if (!r0 || !r0.ok) { toast(ed.whyNot('Fix the problems in the list first (left side).'), 'warn'); return; }
     try { const s = await api.status(); if (s && /^(running|starting|cancelling)$/.test(s.status)) { toast('A test is already running (see the Test vs AI tab).', 'warn'); return; } } catch { /* try anyway */ }
     const base = ed.payload(ctx.name());
-    const upgraded = plan.text;
+    const upgraded = p.text;
     const t = testState = { running: true, phase: 'current', done: 0, total: TEST_GAMES };
     const live = liveTest = { key: testKey(), state: t, redraw: null };   // R15 lab-verify
     adoptTest();
@@ -591,7 +692,8 @@ export function renderOptimize(body, ctx) {
       let s;
       try { s = await api.status(); misses = 0; } catch (e) { if (++misses > 40) throw e; continue; }   // R15 lab-verify: one slow answer is not the end of the test
       if (s && /^(running|starting|cancelling)$/.test(s.status)) { t.done = s.done; t.total = s.total; t.phase = phase; if (liveTest && liveTest.state === t && liveTest.redraw) liveTest.redraw(false); continue; }
-      if (s && s.summary && (s.status === 'done' || s.status === 'cancelled')) {
+      if (s && s.status === 'cancelled') throw new Error('The test was cancelled.');   // 0.3.3 (optimize audit): cancelling the first half started the second
+      if (s && s.summary && s.status === 'done') {
         const m = s.summary;
         return { rate: m.yourWinRate ?? 0, wins: m.yourWins ?? 0, games: m.games ?? 0, fair: m.fairShare ?? 0, capped: m.gamesAtCap ?? 0, range: m.yourWinRange };
       }

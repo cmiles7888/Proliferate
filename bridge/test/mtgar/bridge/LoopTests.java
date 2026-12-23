@@ -34,6 +34,7 @@ final class LoopTests {
     static final String[][] TESTS = {
         {"loopVitoOffer", "always"}, {"loopVitoNoStops", "always"}, {"loopVitoCount", "always"}, {"loopVitoStop", "always"},
         {"loopNoNagSeparate", "always"}, {"loopNoNagSimultaneous", "always"}, {"loopVitoCap", "always"},
+        {"loopBloodchief", "always"}, {"loopAiDrain", "always"},
     };
 
     static void run(String name) throws Exception {
@@ -45,6 +46,8 @@ final class LoopTests {
             case "loopVitoCap" -> vitoCap();
             case "loopNoNagSeparate" -> noNagSeparate();
             case "loopNoNagSimultaneous" -> noNagSimultaneous();
+            case "loopBloodchief" -> bloodchief();
+            case "loopAiDrain" -> aiDrain();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
     }
@@ -353,5 +356,74 @@ final class LoopTests {
         check(targets.size() == 5, "five Bloodlord target questions: " + targets.size());
         for (JsonObject t : targets) check(!t.has("loopOffer"), "no loop offer for simultaneous triggers");
         check(you.stats.errors == 0, "no protocol errors");
+    }
+
+    /**
+     * 0.3.3 (combos audit #3): Bloodchief Ascension + Mindcrank in 1v1 with a real library. Every "lose 2 life?" answer is the
+     * same loop, but each one mills two cards, so one more Bloodchief trigger waits on the stack each round: no repeat is offered over it.
+     */
+    static void bloodchief() throws Exception {
+        List<JsonObject> asked = new ArrayList<>();
+        List<String> kinds = new ArrayList<>();
+        boolean[] cast = { false };
+        java.util.function.Function<JsonObject, JsonObject> brain = d -> {
+            if (!cast[0] && is(d, "priority") && stackEmpty(d) && opt(d, "Cast Shock") >= 0) { cast[0] = true; return pick(d, opt(d, "Cast Shock")); }
+            if (cast[0]) kinds.add(ScriptPolicy.str(d, "kind"));
+            if (is(d, "target") && cast[0] && asked.isEmpty()) { int o = playerOpt(d, "Opponent"); if (o >= 0) return pick(d, o); }
+            if (ScriptPolicy.str(d, "prompt").contains("Bloodchief")) {
+                asked.add(d);
+                int yes = opt(d, "Yes");
+                return yes >= 0 ? pick(d, yes) : null;
+            }
+            return null;
+        };
+        Bot you = new Bot(brain);
+        JsonObject r = play(scenarioFile("loop-bloodchief.state"), 120, new S("You", you), new S("Opponent", null));
+        int first = -1;
+        for (int i = 0; i < asked.size(); i++) if (asked.get(i).has("loopOffer")) { first = i + 1; break; }
+        System.out.println("  Bloodchief questions: " + asked.size() + ", first offer at " + first + "; winner " + r.get("winner")
+                + "; question kinds after Shock: " + new java.util.LinkedHashSet<>(kinds));
+        check(cast[0], "Shock was cast");
+        check(asked.size() >= 6, "the loop ran (6+ Bloodchief questions): " + asked.size());
+        check(first < 0, "more triggers wait each round, so no repeat is offered: " + first + " of " + asked.size());
+    }
+
+    /**
+     * 0.3.3 (combos audit #6): the AI's Vito + Exquisite Blood drain you 2 at a time from 40 (about 20 Vito triggers, each
+     * targeting you). The 2nd stop for the same trigger says so ("repeatStop"); Resolve all pressed there lets every later
+     * one through, so you are not stopped again (Resolve all used to be cancelled at each one).
+     */
+    static void aiDrain() throws Exception {
+        boolean[] cast = { false }, pressed = { false };
+        int[] before = { 0 }, after = { 0 };
+        java.util.function.Function<JsonObject, JsonObject> brain = d -> {
+            if (!cast[0] && is(d, "priority") && stackEmpty(d) && opt(d, "Cast Sign in Blood") >= 0) { cast[0] = true; return pick(d, opt(d, "Cast Sign in Blood")); }
+            if (is(d, "target") && cast[0] && before[0] == 0) { int o = playerOpt(d, "You"); if (o >= 0) return pick(d, o); }
+            if (is(d, "priority") && ScriptPolicy.str(d, "stop").contains("Vito")) {
+                if (pressed[0]) { after[0]++; return null; }
+                before[0]++;
+                if (d.has("repeatStop")) {
+                    pressed[0] = true;
+                    JsonObject r = pick(d, opt(d, "Pass"));
+                    r.add("smartStops", j("{'enabled':true,'oppPace':'off','resolveAll':true}"));
+                    return r;
+                }
+            }
+            return null;
+        };
+        Bot you = new Bot(brain) {
+            @Override
+            public synchronized JsonObject onMessage(JsonObject msg) {
+                JsonObject r = super.onMessage(msg);
+                if (r != null && !r.has("smartStops") && !r.has("concede")) r.add("smartStops", j("{'enabled':true,'oppPace':'off'}"));
+                return r;
+            }
+        };
+        JsonObject r = play(scenarioFile("loop-ai-drain.state"), 120, new S("You", you), new S("Opponent", null));
+        System.out.println("  Vito stops before Resolve all: " + before[0] + ", after: " + after[0] + "; winner " + r.get("winner"));
+        check(cast[0], "Sign in Blood was cast");
+        check(pressed[0] && before[0] <= 3, "the same trigger stopping you again is said by the 2nd or 3rd stop: " + before[0]);
+        check(after[0] == 0, "Resolve all lets the rest of the loop through: " + after[0] + " more stops");
+        check("Opponent".equals(ScriptPolicy.str(r, "winner")), "the loop ran to its end (you lost): " + r.get("winner"));
     }
 }

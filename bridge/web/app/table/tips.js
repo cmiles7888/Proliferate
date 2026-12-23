@@ -9,7 +9,7 @@
 // can be dismissed; "No more tips" (or Settings › "Show beginner tips", or the box in the help panel) turns them off.
 // After the first game ends no tip is shown again. Fixture pages (standalone.html) never show tips.
 import { TURN_HTML, BUTTONS_HTML, TABLE_KEYS_HTML } from '../common/howto.js';
-import { el, esc, icon } from './util.js';
+import { el, esc, icon, appDialogOpen } from './util.js';
 
 const KEY = 'tw.beginnerTips';   // {off: bool, done: bool, seen: {id: 1}}; tw.* keys are mirrored to the server (prefsync.js)
 
@@ -28,9 +28,10 @@ const TIPS = {
   play: 'Gold-edged cards can be played now: click one, or drag it onto the battlefield. Hover a card to read it, right-click for details. The big button moves the game on.',
   pay: 'Auto-pay (Space) taps lands for you. To choose the lands yourself, click them; click one again to untap it. Cancel takes the spell back.',   // R17 mana
   target: "Click a glowing card, or a player's round portrait, to choose the target. Esc cancels.",
-  attack: "Click your creatures to attack the player outlined in red; click another player's portrait to aim the next ones there. Then press Attack.",
+  attack: "Click your creatures to attack the player outlined in red; to attack someone else too, click \"Attack here\" on them, then more creatures. Then press Attack.",
   block: 'Click an attacker, then the creature that should block it. Unblocked attackers hit you; No blocks is fine too.',
   stack: 'Something is waiting on the stack (right). Let it resolve, or answer it first with an instant. The top item always resolves first.',
+  hold: 'To use an ability at another moment of your turn (when combat starts, or while your own trigger waits), press Hold (H) before you pass or attack. The game then stops once, at your next chance to act.',   // 0.3.3 (owner)
   idle: 'Your last turn ended by itself because nothing in your hand could be played. Settings (S) › "End my turn automatically" turns that off.',
 };
 // R23 table: the same tips said for a finger (a phone / tablet has no mouse, no hover, no keys; the stack is a sheet
@@ -39,9 +40,10 @@ const TOUCH_TIPS = {
   play: 'Gold-edged cards can be played now: tap one, or drag it up onto the battlefield. Long-press any card to read it. The big button moves the game on.',
   pay: 'Auto-pay taps lands for you. To choose the lands yourself, tap them; tap one again to untap it. Cancel takes the spell back.',
   target: "Tap a glowing card, or a player's round portrait, to choose the target. Tap an empty spot to cancel.",
-  attack: "Tap your creatures to attack the player outlined in red; tap another player's portrait to aim the next ones there. Then press Attack.",
+  attack: "Tap your creatures to attack the player outlined in red; to attack someone else too, tap them, then more creatures. Then press Attack.",
   block: 'Tap an attacker, then the creature that should block it. Unblocked attackers hit you; No blocks is fine too.',
   stack: 'Something is waiting on the stack (shown on your board: tap it to read all of it). Let it resolve, or answer it first with an instant. The top item always resolves first.',   // R23 table2: a bar / column now, not a corner sheet
+  hold: 'To use an ability at another moment of your turn (when combat starts, or while your own trigger waits), tap Hold before you pass or attack. The game then stops once, at your next chance to act.',
   idle: 'Your last turn ended by itself because nothing in your hand could be played. Settings (in the ⋯ game menu) › "End my turn automatically" turns that off.',
 };
 
@@ -155,9 +157,10 @@ export function createTips(ctx, { signal } = {}) {
   const typing = t => t && (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && /^(text|number|search|email|password|url|tel|)$/i.test(t.type || '')));
   // capture phase: runs before the table's own keys, so Esc closes this drawer first and "?" never reaches a dialog
   addEventListener('keydown', e => {
-    if (!root.isConnected || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === '?') { e.preventDefault(); e.stopImmediatePropagation(); toggleHelp(); return; }
-    if (e.key === 'Escape' && !panel.hidden) { e.preventDefault(); e.stopImmediatePropagation(); toggleHelp(false); }
+    if (!root.isConnected || appDialogOpen() || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === '?') { e.preventDefault(); e.stopImmediatePropagation(); if (!panel.hidden || !ctx.windowOpen?.()) toggleHelp(); return; }   // 0.3.3 (D-143): not behind another window
+    if (e.key === 'Escape' && !panel.hidden && (!ctx.topWindow || ctx.topWindow()?.el === panel)) {   // (not while the result or a menu lies over it)
+      e.preventDefault(); e.stopImmediatePropagation(); toggleHelp(false); }
   }, { capture: true, signal });
   root.addEventListener('pointerdown', e => {
     if (!panel.hidden && !e.target.closest('.tw-help, .tw-b-help')) toggleHelp(false);
@@ -219,6 +222,8 @@ export function createTips(ctx, { signal } = {}) {
     tip.hidden = false; shown = id; shownFor = d;
     if (root.classList.contains('tw-m')) place();   // R23 table: placed again with its real height
   }
+  /** 0.3.3: a permanent of yours has an ability people save for combat (untap, pump, tap a creature), not only for mana. */
+  const combatAbility = st => ((st.players || []).find(p => p.name === ctx.me)?.battlefield || []).some(c => /(?:^|\n)[^\n:"]*\{[^}\n]+\}[^\n:"]*: *(?:untap|tap target|target creature gets|[^\n.]{1,40} gets? \+)/i.test(String(c.text || c.oracleText || '')));
   /** Which first-time moment is this decision, if any. */
   function momentOf(d) {
     const st = ctx.state; if (!d || !st) return null;
@@ -231,6 +236,8 @@ export function createTips(ctx, { signal } = {}) {
       case 'priority': {
         const top = st.stack?.[0];
         if (top && top.controller !== ctx.me) return 'stack';
+        if (!top && st.activePlayer === ctx.me && /^MAIN/.test(st.phase || '') && root.querySelector('.tw-hand .tw-playable') && !tipsState().seen.play) return 'play';
+        if (!top && st.activePlayer === ctx.me && st.phase === 'MAIN1' && tipsState().seen.play && combatAbility(st)) return 'hold';
         if (!top && st.activePlayer === ctx.me && /^MAIN/.test(st.phase || '') && root.querySelector('.tw-hand .tw-playable')) return 'play';
         return null;
       }
@@ -256,6 +263,10 @@ export function createTips(ctx, { signal } = {}) {
       show(id, d);
     }, 700);
   }
+  // 0.3.3: a tip stays beside the panel when the window or the panel changes size (it covered "Declare blockers")
+  const replace = () => { if (!tip.hidden) place(); };
+  addEventListener('resize', replace, { signal });
+  if (typeof ResizeObserver === 'function' && $('.tw-actions')) { const ro = new ResizeObserver(replace); ro.observe($('.tw-actions')); signal?.addEventListener?.('abort', () => ro.disconnect()); }
   let raf = 0;
   const soon = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; check(); }); };
   const mo = new MutationObserver(soon);

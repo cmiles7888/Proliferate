@@ -25,17 +25,19 @@ export const BUTTONS_HTML = `
 <dl class="howto-dl">
   <dt>The big button</dt><dd>Moves the game on. Its label says what happens: <i>To combat</i>, <i>To main 2</i> (skip attacking), <i>To blocks</i> (you are attacked), <i>End turn</i>, <i>Let it resolve</i> (an opponent's spell happens), <i>Resolve</i> (your own), <i>Pass</i>.</dd>
   <dt>End turn</dt><dd>Passes until your next turn, but still stops if you are attacked or something targets you.</dd>
-  <dt>Hold</dt><dd>Keeps priority after your next spell, so you can answer your own spell before anyone else.</dd>
+  <dt>Hold</dt><dd>The game stops once, at your next chance to act, after your next play, pass or attack. Use it to answer your own spell, to act when combat starts, or to copy your own ability: press Hold before activating Basalt Monolith so Rings of Brighthearth can copy its untap. You can press it while you are still casting a spell, too. While you hold, a click on a land taps it for mana, also with automatic payment on. On a phone you can also press it during a rival's turn: the game then stops at your next chance to act.</dd>
+  <dt>Repeat (loops and combos)</dt><dd>When the same trigger keeps asking the same thing, or you run the same combo three times in a row (Kiki-Jiki and Zealous Conscripts, Food Chain, Gravecrawler and Phyrexian Altar), the panel offers to repeat it for you: type how many times and press Repeat. It stops by itself if anything changes, a new question comes, an opponent acts, or another round could cost your last life; Stop ends it at any moment.</dd>
   <dt>Resolve all</dt><dd>Lets the whole stack resolve; stops if an opponent's spell targets you.</dd>
   <dt>Undo</dt><dd>Takes back a land, a tap or a spell you just started, as long as nobody else has acted since.</dd>
   <dt>Pause · Slow / Normal / Fast</dt><dd>Top right: Pause stops the game, AIs included, until you press Play (P). The speed sets how long each opponent's action stays on screen and how fast the table animates.</dd>
-  <dt>Concede / Leave</dt><dd>Top right: the flag gives up this game; the door leaves the table (an unfinished game can be resumed from Home).</dd>
+  <dt>Concede / Leave</dt><dd>Top right: the flag gives up this game; the door leaves the table (an unfinished game can be resumed from Home). Closing the Proliferate window ends the game.</dd>
 </dl>`;
 
 /** Every table shortcut and mouse action. */
 export const TABLE_KEYS_HTML = `
+<p>You need a mouse or a finger to play a card, attack and block. The keys below do the rest.</p>
 <div class="howto-keys">
-  <span><kbd>Space</kbd></span><span>Press the big button (or the main button of a question window)</span>
+  <span><kbd>Space</kbd></span><span>Press the big button (or the main button of a question window). An Auto-pay that says "could" or "may pay life" needs a click</span>
   <span><kbd>Enter</kbd></span><span>Confirm a question, or pick the target the arrow points at</span>
   <span><kbd>Esc</kbd></span><span>Close a panel or card view; cancel a target or a question that can be cancelled</span>
   <span><kbd>Tab</kbd></span><span>Next target (in a question window: the next button or card)</span>

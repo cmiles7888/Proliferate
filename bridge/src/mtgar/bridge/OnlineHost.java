@@ -273,7 +273,8 @@ final class OnlineHost {
     static String cleanName(String raw, String fallback) {
         String n = raw == null ? "" : raw.replaceAll("[\\p{Cntrl}<>\"`\\\\]", "").replaceAll("\\s+", " ").trim();
         if (n.length() > 24) n = n.substring(0, 24).trim();
-        return n.isEmpty() ? fallback : n;
+        // 0.3.3 (CO-12: a seat named "You" was mixed up with yourself in the log and notices, "You's Sol Ring"): not a name
+        return n.isEmpty() || n.equalsIgnoreCase("You") ? fallback : n;
     }
 
     private static String str(JsonObject o, String k) {
@@ -367,8 +368,16 @@ final class OnlineHost {
         Deck hostDeck;
         List<String> hostBanned;
         try {
-            hostDeck = app.resolveDeck(req.get("deck"), commander, new Random(), name);
+            Random hr = new Random();
+            hostDeck = app.resolveDeck(req.get("deck"), commander, hr, name);
             hostBanned = HouseRules.banned(commander ? "commander" : "constructed", hostDeck);
+            // 0.3.3: the host's own "random precon" is drawn again when it holds a banned card, as a friend's is (0.3.2):
+            // the suite's upnpListenerLimits hit Trade Secrets
+            boolean randomDeck = req.has("deck") && req.get("deck").isJsonObject() && req.getAsJsonObject("deck").has("random");
+            for (int tries = 0; tries < 12 && randomDeck && !houseRules && !hostBanned.isEmpty(); tries++) {
+                hostDeck = app.resolveDeck(req.get("deck"), commander, hr, name);
+                hostBanned = HouseRules.banned(commander ? "commander" : "constructed", hostDeck);
+            }
         } catch (Exception e) {
             return error(e.getMessage() == null ? e.toString() : e.getMessage());
         }

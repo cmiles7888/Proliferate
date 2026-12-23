@@ -20,25 +20,31 @@ import com.google.gson.JsonParser;
 public class LiveTests {
     static Path bridge;
     static int failures = 0;
+    /** The console as it was at the start: a deck test with "quiet" switches System.out off, and results must be seen all the same. */
+    static final java.io.PrintStream OUT = System.out;
+    static final List<String> failed = java.util.Collections.synchronizedList(new ArrayList<>());
 
     public static void main(String[] args) throws Exception {
         bridge = Path.of(args[0]);
-        List<String> only = List.of(args).subList(1, args.length);
+        CompanionCheck.rethrow = true;
+        List<String> only = E8Probe.more(List.of(args).subList(1, args.length));
         // 0.3.2: a run that ended without its summary line (some code called System.exit) says during which test, and
         // what every thread was doing, instead of ending silently with exit code 0
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             if (suiteDone) return;
-            System.out.println("THE TEST PROCESS ENDED DURING " + currentTest + " (something called System.exit); threads:");
+            if (!failed.isEmpty()) OUT.println("FAILED TESTS: " + String.join(" ", failed));
+            OUT.println("THE TEST PROCESS ENDED DURING " + currentTest + " (something called System.exit); threads:");
             Thread.getAllStackTraces().forEach((t, st) -> {
-                System.out.println("  thread " + t.getName());
-                for (int i = 0; i < Math.min(st.length, 30); i++) System.out.println("      at " + st[i]);
+                OUT.println("  thread " + t.getName());
+                for (int i = 0; i < Math.min(st.length, 30); i++) OUT.println("      at " + st[i]);
             });
-            System.out.flush();
+            OUT.flush();
         }, "suite-exit-guard"));
         // 2026-12-17: the project's release.properties says online=off (the public build). The online / network tests run
         // with online play forced on (Release.onlineEnabled); HouseRulesTests.onlineOff sets "off" for its own duration.
         if (System.getProperty("proliferate.online") == null) System.setProperty("proliferate.online", "on");
         LiveGame.initForge();
+        if (only.contains("e8Probe")) run("e8Probe", only, E8Probe::run);
         run("liveDemoVsAi", only, LiveTests::liveDemoVsAi);
         run("opponentRespondsToAttack", only, LiveTests::opponentRespondsToAttack);
         run("weRespondOnTheirTurn", only, LiveTests::weRespondOnTheirTurn);
@@ -72,8 +78,177 @@ public class LiveTests {
         run("aiVsAiSeatStandings", only, AiVsAiTests::aiVsAiSeatStandings);      // 0.3.2: one standings row per seat, mirrors included (AiVsAiTests)
         run("aiVsAiHistory", only, AiVsAiTests::aiVsAiHistory);                  // 0.3.2: Past runs lists Test vs AI's saved runs
         run("aiVsAiRefusesBadSeat", only, AiVsAiTests::aiVsAiRefusesBadSeat);    // 0.3.2: every seat's deck is checked up front
+        run("reportCounting", only, MirrorSeatTests::reportCounting);            // 0.3.3: all lose at once = a draw, own turns, two opponents on one deck
+        run("stolenCardsNotYours", only, MirrorSeatTests::stolenCardsNotYours);  // 0.3.3: "Your cards" lists only your own cards
+        run("randomNamedDeck", only, AiVsAiTests::randomNamedDeck);              // 0.3.3: a deck called "Random ..." is that deck, not a random precon
+        run("cancelledGamesStop", only, AiVsAiTests::cancelledGamesStop);        // 0.3.3: cancelled games end; another game goes on
         run("whatsNewNotes", only, AiVsAiTests::whatsNewNotes);                  // 0.3.2: the one-time What's new panel's notes
         run("aiVsAiLiveRun", only, AiVsAiTests::aiVsAiLiveRun);                  // 0.3.2: your deck in two opponent seats, a real run
+        if (!only.isEmpty()) run("heroicProbe", only, Reliability033Tests::heroicProbe);   // debug probe, only when named
+        if (!only.isEmpty()) run("stopCount", only, StopCount::stopCount);   // measurement, only when named
+        run("payLeftovers", only, Reliability033Tests::payLeftovers);
+        run("plainWords", only, Reliability033Tests::plainWords);
+        run("otherFaceShown", only, Reliability033Tests::otherFaceShown);
+        run("undoLeftovers", only, Reliability033Tests::undoLeftovers);
+        run("teamCombat2", only, Reliability033Tests::teamCombat2);
+        run("triggerIdsTwoGames", only, TriggerIdTests::twoGames);
+        if (!only.isEmpty()) run("triggerIdsSeedProbe", only, TriggerIdTests::seedProbe);   // named only
+        run("autoPaysLife", only, Reliability033Tests::autoPaysLife);
+        run("sacrificeMakesMana", only, Reliability033Tests::sacrificeMakesMana);
+        run("drannithHand", only, Reliability033Tests::drannithHand);
+        run("kickerOnlyTargets", only, Reliability033Tests::kickerOnlyTargets);
+        run("modalAnswers", only, Reliability033Tests::modalAnswers);
+        run("journalsReleased", only, Reliability033Tests::journalsReleased);
+        run("offeringAffordable", only, Reliability033Tests::offeringAffordable);
+        run("undoLandColours", only, Reliability033Tests::undoLandColours);
+        run("concedeEndsGame", only, Reliability033Tests::concedeEndsGame);
+        run("joinSameKey", only, JoinKeyTests::sameKey);   // 0.3.3 (J-38)
+        run("joinKeyOrder", only, JoinKeyTests::order);
+        run("leaveOptional", only, LeaveTests::leaveOptional);
+        run("leaveKinds", only, LeaveTests::leaveKinds);
+        run("leaveDice", only, LeaveTests::leaveDice);
+        run("diceDecline", only, LeaveTests::diceDecline);
+        run("leaveMulligan", only, LeaveTests::leaveMulligan);
+        run("leaveToss", only, LeaveTests::leaveToss);
+        run("leavePlayOn", only, LeaveTests::leavePlayOn);
+        run("leaveTurnOrder", only, LeaveTests::leaveTurnOrder);
+        run("leaveUnknown", only, LeaveTests::leaveUnknown);
+        run("leaveSecret", only, LeaveTests::leaveSecret);
+        run("leaveBack", only, LeaveTests::leaveBack);
+        run("leaveBackEdge", only, LeaveTests::leaveBackEdge);
+        run("leaveRematch", only, LeaveTests::leaveRematch);
+        run("leaveBusy", only, LeaveTests::leaveBusy);
+        run("leaveStuck", only, LeaveTests::leaveStuck);
+        run("leaveOther", only, LeaveTests::leaveOther);
+        run("leaveCompanion", only, LeaveTests::leaveCompanion);
+        run("leaveMeanwhile", only, LeaveTests::leaveMeanwhile);
+        run("concedeOnAiTurn", only, LeaveTests::concedeOnAiTurn);
+        run("concedeMidStackFour", only, LeaveTests::concedeMidStackFour);
+        run("subgameBack", only, LeaveTests::subgameBack);   // 0.3.3 (SG-1)
+        run("unfinishedDeck", only, Reliability033Tests::unfinishedDeck);
+        run("altarOutlet", only, Reliability033Tests::altarOutlet);
+        run("newCardCosts", only, Reliability033Tests::newCardCosts);
+        run("unsureSources", only, Reliability033Tests::unsureSources);
+        run("undoCancel", only, Reliability033Tests::undoCancel);
+        run("sagaLastChance", only, Reliability033Tests::sagaLastChance);
+        run("comboRepeat", only, Reliability033Tests::comboRepeat);
+        run("comboOpponents", only, Reliability033Tests::comboOpponents);
+        run("samePlaneswalker", only, Reliability033Tests::samePlaneswalker);
+        run("attackLimitSaid", only, Reliability033Tests::attackLimitSaid);
+        run("theirStepTicked", only, Reliability033Tests::theirStepTicked);
+        run("titheNoMana", only, Reliability033Tests::titheNoMana);
+        run("teamCombat", only, Reliability033Tests::teamCombat);
+        if (!only.isEmpty()) run("phyrexianProbe", only, Reliability033Tests::phyrexianProbe);   // debug probe, only when named
+        run("heroicVsWrath", only, Reliability033Tests::heroicVsWrath);         // 0.3.3: a board wipe always stops you (Reliability033Tests)
+        run("wipeNoNag", only, Reliability033Tests::wipeNoNag);
+        run("heroicEndTurn", only, Reliability033Tests::heroicEndTurn);
+        run("thirstOneArtifact", only, Reliability033Tests::thirstOneArtifact);
+        run("shortCostSays", only, Reliability033Tests::shortCostSays);
+        run("deckImportFixes", only, Reliability033Tests::deckImportFixes);
+        run("decksImportNotes", only, Decks033Tests::importNotes);
+        run("decksImportLines", only, Decks033Tests::importLines);
+        run("decksPrintings", only, Decks033Tests::printings);
+        run("decksDrawMoment", only, Decks033Tests::drawMoment);
+        run("decksReplay", only, Decks033Tests::replay);
+        run("decksSaveSoFar", only, Decks033Tests::saveSoFar);
+        run("decksSaveLive", only, Decks033Tests::saveLive);
+        run("decksOldGames", only, Decks033Tests::oldGames);
+        run("missingSetFile", only, PlayerReportTests::missingSetFile);   // reports after 0.3.3 (PlayerReportTests)
+        run("sacOutletOffered", only, PlayerReportTests::sacOutletOffered);
+        run("discardBelowZero", only, PlayerReportTests::discardBelowZero);
+        run("sameTriggers", only, PlayerReportTests::sameTriggers);
+        if (!only.isEmpty()) run("sameTriggersBig", only, PlayerReportTests::sameTriggersBig);   // the player's 390, a measurement: only when named
+        run("holdFloatsMana", only, PlayerReportTests::holdFloatsMana);
+        run("holdWhileCasting", only, PlayerReportTests::holdWhileCasting);
+        run("sproutSwarm", only, RepeatsTests::sproutSwarm);   // fb-0131, fb-0138
+        run("statueRepeat", only, RepeatsTests::statueRepeat);   // fb-0196
+        run("drakeRepeat", only, RepeatsTests::drakeRepeat);   // fb-0196
+        run("repeatReminder", only, RepeatsTests::repeatReminder);   // fb-0197
+        run("squirrelTriggers", only, RepeatsTests::squirrelTriggers);   // fb-0183
+        run("swarmTriggers", only, RepeatsTests::swarmTriggers);   // fb-0203, fb-0206
+        run("swarmAnswer", only, RepeatsTests::swarmAnswer);
+        if (!only.isEmpty()) run("squirrelMeasure", only, RepeatsTests::squirrelMeasure);   // fb-0183, measurements: only when named
+        if (!only.isEmpty()) run("squirrelMeasureAi", only, RepeatsTests::squirrelMeasureAi);
+        if (!only.isEmpty()) run("swarmMeasure", only, RepeatsTests::swarmMeasure);   // fb-0162, fb-0203, fb-0206
+        run("goblinWelder", only, CardReportTests::goblinWelder);   // fb-0195, fb-0205
+        run("laterTarget", only, CardReportTests::laterTarget);
+        run("scuteSwarm", only, CardReportTests::scuteSwarm);   // fb-0207
+        run("scuteSwarmMany", only, CardReportTests::scuteSwarmMany);   // fb-0207, hundreds of them
+        run("villainousLog", only, CardReportTests::villainousLog);   // fb-0200
+        run("villainousWords", only, CardReportTests::villainousWords);
+        run("arcaneDenial", only, CardReportTests::arcaneDenial);   // fb-0169
+        run("sameNoToAll", only, SameAnswerTests::sameNoToAll);
+        run("sameYesToAll", only, SameAnswerTests::sameYesToAll);
+        run("sameStop", only, SameAnswerTests::sameStop);
+        run("sameFewCards", only, SameAnswerTests::sameFewCards);
+        run("sameOwnTax", only, SameAnswerTests::sameOwnTax);
+        run("formatCheckCards", only, FormatCheckTests::cards);           // fb-0024: Standard, Pioneer, Modern, Pauper, Legacy (FormatCheckTests)
+        run("formatCheckCounts", only, FormatCheckTests::counts);
+        run("formatCheckAnyCards", only, FormatCheckTests::anyCards);
+        run("pasteListCompare", only, PasteListTests::compare);   // fb-0045, fb-0150 (PasteListTests)
+        run("pasteListUpdate", only, PasteListTests::update);
+        run("pasteListRefused", only, PasteListTests::refused);
+        run("pasteListLink", only, PasteListTests::link);
+        run("importLeftOut", only, PasteListTests::leftOut);
+        run("importSideboardBlock", only, PasteListTests::sideboardBlock);
+        run("sameOwnTaxBelow", only, SameAnswerTests::sameOwnTaxBelow);
+        run("firebendNotice", only, PlayerReportTests::firebendNotice);
+        run("stackKeywords", only, PlayerReportTests::stackKeywords);
+        run("legendWhichToken", only, TableWishesTests::legendWhichToken);   // clarity on the table (TableWishesTests)
+        run("clansAllThree", only, TableWishesTests::clansAllThree);
+        run("ygraPileFields", only, TableWishesTests::ygraPileFields);
+        run("nestTokenPrinting", only, CardPictureTests::nestTokenPrinting);   // pictures and plain words (CardPictureTests)
+        run("orderSaysTargets", only, CardPictureTests::orderSaysTargets);
+        run("lastAsksFirst", only, CardPictureTests::lastAsksFirst);
+        run("duplicateQuestion", only, CardPictureTests::duplicateQuestion);
+        run("randomDecksPaper", only, CardPictureTests::randomDecksPaper);
+        run("oracleAnswer", only, ThassasOracleTests::oracleAnswer);
+        run("oracleOrders", only, ThassasOracleTests::oracleOrders);
+        run("targetPriceStops", only, TargetPriceTests::targetPriceStops);   // fb-0101
+        run("targetPricePaid", only, TargetPriceTests::targetPricePaid);
+        run("returnLoopStop", only, ReturnLoopTests::returnLoopStop);   // fb-0100
+        run("returnLoopRepeat", only, ReturnLoopTests::returnLoopRepeat);
+        run("returnLoopPass", only, ReturnLoopTests::returnLoopPass);
+        if (!only.isEmpty()) run("returnLoopHold", only, ReturnLoopTests::returnLoopHold);   // a measurement: only when named
+        run("kiloTakenBack", only, CommanderHomeTests::kiloTakenBack);
+        run("kiloWhy", only, CommanderHomeTests::kiloWhy);
+        if (!only.isEmpty()) run("aiSlowProbe", only, PlayerReportTests::aiSlowProbe);   // fb-0170, a measurement: only when named
+        run("decksOathbreaker", only, Decks033Tests::oathbreaker);
+        run("decksUnusedSections", only, Decks033Tests::unusedSections);
+        run("decksUnusedSaved", only, Decks033Tests::unusedSaved);
+        run("decksUnusedOptimized", only, Decks033Tests::unusedOptimized);
+        run("decksCompanion", only, Decks033Tests::companion);
+        run("decksDckForms", only, Decks033Tests::dckForms);
+        run("decksDckSame", only, Decks033Tests::dckSame);
+        run("decksNotText", only, Decks033Tests::notText);
+        run("decksReportLink", only, Decks033Tests::reportLink);
+        if (!only.isEmpty()) run("decksImportDump", only, Decks033Tests::importDump);   // compare two importers, only when named
+        run("xTargetSpells", only, Reliability033Tests::xTargetSpells);
+        run("manaDoubler", only, Reliability033Tests::manaDoubler);
+        run("blocksWindow", only, Reliability033Tests::blocksWindow);
+        run("counterHeld", only, Reliability033Tests::counterHeld);
+        run("autoNotLethal", only, Reliability033Tests::autoNotLethal);
+        run("ninjutsuWindow", only, Reliability033Tests::ninjutsuWindow);
+        run("miracleCost", only, Reliability033Tests::miracleCost);
+        run("zonesCommander", only, Reliability033Tests::zonesCommander);
+        run("zonesOffers", only, Reliability033Tests::zonesOffers);
+        run("replacementCounters", only, Reliability033Tests::replacementCounters);
+        run("strionicOwnTrigger", only, Reliability033Tests::strionicOwnTrigger);
+        run("spreeModeCost", only, Reliability033Tests::spreeModeCost);
+        run("multiBlock", only, Reliability033Tests::multiBlock);
+        run("moreThreats", only, Reliability033Tests::moreThreats);
+        run("massByType", only, Reliability033Tests::massByType);
+        run("phyrexianLife", only, Reliability033Tests::phyrexianLife);   // 0.3.3: GitHub issue #3
+        run("portAfterGame", only, Reliability033Tests::portAfterGame);   // 0.3.3: GitHub issue #1
+        run("stopPassingNow", only, Reliability033Tests::stopPassingNow);   // 0.3.3: a way out of End turn
+        run("endTurnEndsAtYourTurn", only, StopPassingTests::endTurnEndsAtYourTurn);   // 0.3.3: the same in real games, also on 0.3.2
+        run("endTurnOffByHand", only, StopPassingTests::endTurnOffByHand);
+        run("resolveAllOffByHand", only, StopPassingTests::resolveAllOffByHand);
+        run("endTurnMustAttack", only, MustAttackTests::endTurnMustAttack);
+        run("concedeMustAttack", only, MustAttackTests::concedeMustAttack);
+        run("dummyMustAttack", only, MustAttackTests::dummyMustAttack);
+        run("mustBeBlockedFrees", only, MustAttackTests::mustBeBlockedFrees);
+        run("zemoBoastPips", only, ZemoPipsTests::zemoBoastPips);                // 0.3.3: Baron Helmut Zemo's Boast counts mana symbols (ZemoPipsTests)
         run("deckLimitsImport", only, DeckLimitTests::deckLimitsImport);          // 0.3.2: Nazgûl / Relentless Rats / Seven Dwarves (DeckLimitTests)
         run("deckLimitsSeats", only, DeckLimitTests::deckLimitsSeats);
         if (!only.isEmpty()) run("deckLimitsProbe", only, DeckLimitTests::deckLimitsProbe);   // debug probe, only when named
@@ -85,6 +260,12 @@ public class LiveTests {
         run("tournamentRefusals", only, TournamentTests::tournamentRefusals);
         run("tournamentLiveSmall", only, TournamentTests::tournamentLiveSmall);
         run("tournamentCancel", only, TournamentTests::tournamentCancel);
+        run("tournamentCancelKeepsGames", only, TournamentTests::tournamentCancelKeepsGames);   // 0.3.3: 3 games per pod, cancelled part-way
+        run("tournamentWindowClosed", only, TournamentTests::tournamentWindowClosed);           // 0.3.3: closing the app keeps the finished games
+        run("tournamentCrashKeepsPods", only, TournamentTests::tournamentCrashKeepsPods);       // 0.3.3: saved after every pod, "unfinished" in Past runs
+        run("tournamentDeckRenamed", only, TournamentTests::tournamentDeckRenamed);             // 0.3.3: decks are read once, at the start
+        run("tournamentFailedGame", only, TournamentTests::tournamentFailedGame);               // 0.3.3: a failed game is said, not hidden
+        run("restartSavesTests", only, TournamentTests::restartSavesTests);                     // 0.3.3: Quit / Restart now stop and save first
         run("youtubeLinksOpen", only, YouTubeLinkTests::youtubeLinksOpen);        // 2026-12-20: links to the YouTube channel open (YouTubeLinkTests)
         run("youtubeNoTracking", only, YouTubeLinkTests::youtubeNoTracking);      // 2026-12-20: plain links, no embeds, one prompt per launch
         run("speedShortcuts", only, LiveTests::speedShortcuts);
@@ -134,6 +315,9 @@ public class LiveTests {
         run("houseRulesRivalPrecons", only, HouseRulesTests::rivalPrecons);
         run("houseRulesRecords", only, HouseRulesTests::records);
         run("houseRulesGame", only, HouseRulesTests::game);
+        run("openingHands", only, RematchDeckTests::openingHands);   // PP, Discord Dec 23
+        run("rematchRivalFile", only, RematchDeckTests::rivalFile);   // 0.3.3: Rematch reads a rival's saved deck again
+        run("rivalCopyOfPrecon", only, RematchDeckTests::copyOfPrecon);
         run("onlineOffPublicBuild", only, HouseRulesTests::onlineOff);
         run("updaterKeepsFlavour", only, HouseRulesTests::updaterFlavour);
         run("lutriNotCompanionInCommander", only, HouseRulesTests::lutriNotCompanion);
@@ -166,6 +350,8 @@ public class LiveTests {
         run("labDownNote", only, LabQaTests::downNote);
         run("labDamagedCaches", only, LabQaTests::damagedCaches);
         run("labRecords20k", only, LabQaTests::records20k);
+        run("labAudit033Plan", only, LabQaTests::audit033Plan);     // 0.3.3: the optimize audit (budget, combos, blended style, notes)
+        run("labAudit033Curve", only, LabQaTests::audit033Curve);   // 0.3.3: the lab audit (games of another deck, comparisons, combos, roles)
         run("labResultsPrune", only, LabVerifyTests::resultsPrune);   // R15 lab-verify: results folder cap
         run("labAdviceStaples", only, LabAdviceTests::staples);   // R15 lab-advice: role classifier vs ~200 staples
         run("labAdviceStyles", only, LabAdviceTests::styles);     // R15 lab-advice: inferred style follows the commander
@@ -193,6 +379,19 @@ public class LiveTests {
         // R14 release (ReleaseTests.java): launcher helpers, the game WebSocket's origin guard, update unpack clean-up
         run("releaseLauncherHeap", only, ReleaseTests::launcherHeap);
         run("releaseLauncherFiles", only, ReleaseTests::launcherFiles);
+        run("storeSocketFallback", only, ReleaseTests::storeSocketFallback);
+        run("argsEnvUnicode", only, ReleaseTests::argsEnvUnicode);   // 0.3.3: non-ASCII user names (ReleaseTests)
+        run("forgePrefsPinned", only, ReleaseTests::forgePrefsPinned);   // 0.3.3: a player's own Forge settings don't leak in   // 0.3.3: Store install "java loop" error (ReleaseTests)
+        run("starterDecksOnce", only, ReleaseTests::starterDecksOnce);   // 0.3.3
+        run("oneStartAtATime", only, ReleaseTests::oneStartAtATime);   // 0.3.3
+        run("secondClickLeaves", only, ReleaseTests::secondClickLeaves);   // 0.3.3
+        run("busyAppIsWaitedFor", only, ReleaseTests::busyAppIsWaitedFor);   // 0.3.3
+        run("logOfRunningCopyStays", only, ReleaseTests::logOfRunningCopyStays);   // 0.3.3
+        run("otherInstallBusy", only, ReleaseTests::otherInstallBusy);   // 0.3.3
+        run("userFolderMessages", only, ReleaseTests::userFolderMessages);   // 0.3.3
+        run("deckSaveKeepsOldOnFailure", only, ReleaseTests::deckSaveKeepsOldOnFailure);   // 0.3.3
+        for (var t : InstallTests.all().entrySet()) run(t.getKey(), only, () -> t.getValue().run());   // 0.3.3: starting, updating, saving (InstallTests)
+        for (var t : CardSyncTests.all().entrySet()) run(t.getKey(), only, () -> t.getValue().run());   // 0.3.3: card updates leave Proliferate's own repaired cards alone
         run("releaseWsOriginGuard", only, ReleaseTests::wsOriginGuard);
         run("releaseExtractCleansUp", only, ReleaseTests::extractCleansUp);
         run("releaseBodyCap", only, ReleaseTests::bodyCap);   // R15 release (D20)
@@ -252,6 +451,41 @@ public class LiveTests {
         if (!only.isEmpty()) for (String t : QaCardsTests.TESTS) if (!t.equals("qaCardsProbe")) run(t, only, () -> QaCardsTests.run(t));
         // R26 loops (LoopTests.java): "This looks like a loop. Keep repeating?" (Vito + Exquisite Blood vs three opponents)
         for (String[] t : LoopTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> LoopTests.run(t[0]));
+        // 0.3.3 (EndgameTests.java): finite trigger piles finish, endless loops are draws, records and end screen say how it ended
+        for (String[] t : EndgameTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> EndgameTests.run(t[0]));
+        for (String[] t : Reports3Tests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> Reports3Tests.run(t[0]));   // 0.3.3: player reports fb-0066 to fb-0068
+        for (String[] t : ManaReportsTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> ManaReportsTests.run(t[0]));   // 0.3.4: player reports fb-0176, fb-0178
+        for (String[] t : TokenBatchTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> TokenBatchTests.run(t[0]));   // 0.3.3: many tokens at once (GitHub issue 6)
+        for (String[] t : Reports4Tests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> Reports4Tests.run(t[0]));   // 0.3.3: player reports fb-0078, fb-0079
+        for (String[] t : LabPicksTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> LabPicksTests.run(t[0]));   // 0.3.4: player reports fb-0182, fb-0124, fb-0106
+        for (String[] t : OwnStealTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> OwnStealTests.run(t[0]));   // 0.3.3: Simic Manipulator with only your own creatures
+        for (String[] t : StopsSacrificeTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsSacrificeTests.run(t[0]));
+        for (String[] t : StopsSelfCountTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsSelfCountTests.run(t[0]));
+        for (String[] t : StopsSpreeTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsSpreeTests.run(t[0]));
+        for (String[] t : StopsUntargetedTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsUntargetedTests.run(t[0]));
+        for (String[] t : HuntStopsTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntStopsTests.run(t[0]));
+        for (String[] t : LethalDoubtTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> LethalDoubtTests.run(t[0]));
+        for (String[] t : HuntCombatTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntCombatTests.run(t[0]));
+        for (String[] t : AiStyleTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiStyleTests.run(t[0]));
+        for (String[] t : AiChoiceTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiChoiceTests.run(t[0]));
+        for (String[] t : AiPlanTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiPlanTests.run(t[0]));
+        for (String[] t : AiTimingTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiTimingTests.run(t[0]));
+        for (String[] t : AiTargetTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiTargetTests.run(t[0]));
+        for (String[] t : HuntCardsTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntCardsTests.run(t[0]));
+        for (String[] t : HuntPromptTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntPromptTests.run(t[0]));
+        for (String[] t : RowsStopsTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsStopsTests.run(t[0]));
+        for (String[] t : RowsStopsFreshTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsStopsFreshTests.run(t[0]));
+        for (String[] t : RowsAffordTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsAffordTests.run(t[0]));
+        for (String[] t : RowsPayTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsPayTests.run(t[0]));
+        for (String[] t : RowsCastTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsCastTests.run(t[0]));
+        for (String[] t : RowsChoiceTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsChoiceTests.run(t[0]));
+        for (String[] t : RowsLogTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsLogTests.run(t[0]));
+        for (String[] t : HiddenInfoTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HiddenInfoTests.run(t[0]));   // 0.3.3: what only one seat knows (needs Node)
+        for (String[] t : RowsViewTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsViewTests.run(t[0]));
+        for (String[] t : RowsCancelLeakTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsCancelLeakTests.run(t[0]));
+        for (String[] t : RowsEngineTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsEngineTests.run(t[0]));
+        // 0.3.3 (BigNumberTests.java): numbers in huge combo turns stop at a limit instead of wrapping
+        for (String[] t : BigNumberTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> BigNumberTests.run(t[0]));
         run("wireDeflateSocket", only, WireTests::deflateSocket);   // R15 wire: permessage-deflate on the game WebSocket (WireTests.java)
         run("wireLanFriends", only, WireTests::lanFriends);         // R15 wire: and on the friends' home-network listener
         run("wireRelayFit", only, WireTests::relayFit);             // R15 wire: nothing over the relay's 2 MB frame limit
@@ -270,6 +504,8 @@ public class LiveTests {
         run("manaUntapMidPayment", only, ManaUntapTests::untapMidPayment);   // R17 mana: click a tapped source again to untap it
         run("watchGameVsTwo", only, WatchTests::watchGameVsTwo);     // R18 watch: watch the AI play seat 1 vs 2 AIs (WatchTests.java)
         run("watchPauseLeave", only, WatchTests::watchPauseLeave);   // R18 watch: Pause holds the game, Leave ends it cleanly
+        run("watchStrongAiRealGame", only, WatchTests::watchStrongAiRealGame);   // 0.3.3: Strong AI's simulated copies never take over the watched view (Discord, MythNight)
+        run("strongAiNormalGame", only, WatchTests::strongAiNormalGame);   // 0.3.3: a person's game vs Strong AIs still plays normally
         if (!only.isEmpty()) run("memoryPod4", only, MemoryTests::memoryPod4);   // R21 memory: 4-player pod + Watch the AI fit a phone heap (run with -Xmx448m), only when named
         if (!only.isEmpty()) run("memoryBatch", only, MemoryTests::memoryBatch);   // R21 memory: Test vs AI batch on a small heap: 1 thread, games freed (run with -Xmx448m), only when named
         run("memoryUndoCap", only, MemoryTests::memoryUndoCap);   // R21 memory: phone rules keep undo + cast Back working; over the undo memory cap undo pauses with a reason
@@ -317,6 +553,7 @@ public class LiveTests {
         run("r19TutorGamble", only, R19RulesTests::tutorGamble);   // R19 rules (#11): tutors put the card where the card says
         run("r19TutorTrinketMage", only, R19RulesTests::tutorTrinketMage);   // R19 rules (#11): tutors put the card where the card says
         run("r19TutorThenShuffle", only, R19RulesTests::tutorThenShuffle);   // R19 rules (#11): a shuffle hides the next-draw hint again
+        run("subgameWords", only, R19RulesTests::subgameWords);   // 0.3.3 (SG-1): "Subgame ended. Rival wins. You lose."
         run("r19LogWords", only, R19RulesTests::logWords);   // R19 rules (#11/#14): plain log / reveal wording from the generator
         if (!only.isEmpty()) run("r19ProbeWords", only, R19RulesTests::probeWords);   // R19 rules: debug probe, only when named
         if (!only.isEmpty()) run("r19ProbeOwner", only, R19RulesTests::probeOwner);   // R19 rules: debug probe, only when named
@@ -364,26 +601,70 @@ public class LiveTests {
         run("soakFixB8Markup", only, SoakFixTests::b8Markup);   // soak B8: no CARDNAME in costs, no "[Discarded: ..., Cause: null]"
         run("soakFixB12NoLegalMode", only, SoakFixTests::b12NoLegalMode);   // soak B12: a modal spell with no legal mode is not offered
         run("soakFixOneColourMana", only, SoakFixTests::oneColourMana);   // 0.3.1 soak: "three mana of any one color" is one colour (ChainPay)
+        run("boardNames", only, BoardNames::boardNames);   // 0.3.3: a misspelt card in a test board fails the test
         run("soakFixPreviewRefresh", only, SoakFixTests::previewRefresh);   // 0.3.1: "Auto-pay will tap" re-planned after a free hand tap
-        System.out.println(failures == 0 ? "ALL LIVE TESTS PASSED" : failures + " LIVE TEST(S) FAILED");
+        if (!failed.isEmpty()) OUT.println("FAILED TESTS: " + String.join(" ", failed));   // read by .github/workflows/mac.yml
+        OUT.println(System.getenv("LIVETESTS_LIST") != null ? "LIST ONLY, NOTHING WAS TESTED" : failures == 0 ? "ALL LIVE TESTS PASSED" : failures + " LIVE TEST(S) FAILED");
         suiteDone = true;
         System.exit(failures == 0 ? 0 : 1);
     }
 
     interface Test { void run() throws Exception; }
 
+    /** Another program a test waits for: stopped after this time, so that a stuck one fails its test and not the whole run. */
+    static Process atMost(int seconds, Process p) {
+        Thread t = new Thread(() -> {
+            try {
+                if (p.waitFor(seconds, java.util.concurrent.TimeUnit.SECONDS)) return;
+                System.out.println("  a program the test started was still running after " + seconds + " s: stopped");
+                p.descendants().forEach(ProcessHandle::destroyForcibly);
+                p.destroyForcibly();
+            } catch (InterruptedException e) { }
+        }, "at-most");
+        t.setDaemon(true);
+        t.start();
+        return p;
+    }
+
+    /** Waits for the players of a test to join, a minute at most: rowsTargetMarks once waited for ever (its player's connection was lost while joining), and the whole run with it. */
+    static void seatsIn(WebSocketServer server) throws InterruptedException {
+        Thread wait = new Thread(() -> { try { server.awaitAllSeats(); } catch (InterruptedException e) { } }, "seats-in");
+        wait.setDaemon(true);
+        wait.start();
+        wait.join(60_000);
+        if (!wait.isAlive()) return;
+        wait.interrupt();
+        throw new AssertionError("a player of the test never got in within a minute: the connection was lost while joining");
+    }
+
     static void run(String name, List<String> only, Test t) {
         if (!only.isEmpty() && !only.contains(name)) return;
+        if (System.getenv("LIVETESTS_LIST") != null) { System.out.println("TEST " + name); return; }   // only the names a full run would do (to split one over two places)
         long start = System.currentTimeMillis();
         currentTest = name;
+        BoardNames.watch();   // 0.3.3: a board with a card Forge doesn't know fails its test (BoardNames)
         try {
-            t.run();
-            System.out.println("PASS " + name + " (" + (System.currentTimeMillis() - start) / 1000.0 + " s)");
+            Throwable error = null;
+            OrderLife.failed = null;
+            try { t.run(); } catch (Throwable e) { error = e; }
+            if (error == null && OrderLife.failed != null) error = new AssertionError("the check for a deadly order broke (the player only sees a question more)", OrderLife.failed);
+            AssertionError board = BoardNames.wrong();
+            if (board != null && error != null) board = new AssertionError(board.getMessage() + "; the test itself: " + error, error);
+            if (board != null) throw board;
+            if (error != null) throw error;
+            OUT.println("PASS " + name + " (" + (System.currentTimeMillis() - start) / 1000.0 + " s)");
         } catch (Throwable e) {
             failures++;
-            System.out.println("FAIL " + name + ": " + e);
-            e.printStackTrace(System.out);
+            failed.add(name);
+            OUT.println("FAIL " + name + ": " + e);
+            e.printStackTrace(OUT);
         }
+        try {
+            for (int i = 0; i < 20 && System.out != OUT; i++) Thread.sleep(50);   // a run that has just ended
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (System.out != OUT) OUT.println("  NOTE: the console is still off after " + name + ": a deck test goes on, and what the next tests print is lost (not PASS and FAIL)");
     }
 
     // ------------------------------------------------------------------ tests
@@ -591,19 +872,20 @@ public class LiveTests {
         }, "reconnect-client");
         client.setDaemon(true);
         client.start();
-        server.awaitAllSeats();
+        seatsIn(server);
 
         List<LiveGame.Seat> seats = new ArrayList<>();
         seats.add(new LiveGame.Seat("You", "mono-green.dck", seat));
         seats.add(new LiveGame.Seat("Opponent", "mono-red.dck", null));
         JsonObject result;
         try {
-            result = LiveGame.play(decksDir(), seats, 42, null);
+            result = LiveGame.play(decksDir(), seats, 42, null, forge.game.GameType.Constructed, 0, 600);
         } finally {
             server.stop();
         }
         client.join(5000);
         save(you, "seat1");
+        check(!result.has("timedOut"), "the game was stopped after ten minutes: stuck, or this PC is far too busy: " + result);
         check(pendingAtKill[0] != null, "client was killed in the middle of a decision");
         JsonObject welcome = firstAfterRejoin[0], again = firstAfterRejoin[1];
         check(welcome != null && "welcome".equals(ScriptPolicy.str(welcome, "type")) && welcome.has("rejoined"),
@@ -642,14 +924,14 @@ public class LiveTests {
         }, "quitter");
         quitter.setDaemon(true);
         quitter.start();
-        server2.awaitAllSeats();
+        seatsIn(server2);
         List<LiveGame.Seat> seats2 = new ArrayList<>();
         seats2.add(new LiveGame.Seat("You", "mono-green.dck", seat2));
         seats2.add(new LiveGame.Seat("Opponent", "mono-red.dck", null));
         long start = System.currentTimeMillis();
         JsonObject result2;
         try {
-            result2 = LiveGame.play(decksDir(), seats2, 42, null);
+            result2 = LiveGame.play(decksDir(), seats2, 42, null, forge.game.GameType.Constructed, 0, 600);
         } finally {
             server2.stop();
         }
@@ -672,7 +954,7 @@ public class LiveTests {
                 "mtgar.bridge.LiveGame", "--seat1", "ws", "--host", "127.0.0.1", "--port", String.valueOf(port),
                 "--decks", decksDir(), "--seed", "7");
         pb.redirectErrorStream(true).redirectOutput(log.toFile());
-        Process proc = pb.start();
+        Process proc = atMost(900, pb.start());
         try {
             WebSocketClientChannel ch = null;
             for (int i = 0; i < 100 && ch == null; i++) {   // wait until the server listens
@@ -682,13 +964,13 @@ public class LiveTests {
             List<JsonObject> game1 = untilGameOver(ch, null), game2;
             JsonObject hand1 = lastHandDecision;
             check(game1.stream().anyMatch(m -> "gameOver".equals(ScriptPolicy.str(m, "type"))), "game 1 ended");
-            JsonObject waiting = ch.receive();
+            JsonObject waiting = heard(ch);
             check("waiting".equals(ScriptPolicy.str(waiting, "type")), "server waits for a new game: " + waiting);
 
             JsonObject again = JsonParser.parseString("{'type':'newGame','decks':['mono-red.dck','mono-green.dck']}".replace('\'', '"')).getAsJsonObject();
             long asked = System.currentTimeMillis();
             ch.send(again);
-            JsonObject first2 = ch.receive();
+            JsonObject first2 = heard(ch);
             long took = System.currentTimeMillis() - asked;
             check("decision".equals(ScriptPolicy.str(first2, "type")) && first2.get("seq").getAsInt() == 1, "game 2 starts with decision seq 1: " + first2);
             game2 = untilGameOver(ch, first2);
@@ -698,9 +980,9 @@ public class LiveTests {
             check(game2.stream().anyMatch(m -> "gameOver".equals(ScriptPolicy.str(m, "type"))), "game 2 ended");
             check(took < 5000, "game 2's first state came " + took + " ms after newGame");
 
-            check("waiting".equals(ScriptPolicy.str(ch.receive(), "type")), "waits again after game 2");
+            check("waiting".equals(ScriptPolicy.str(heard(ch), "type")), "waits again after game 2");
             ch.send(JsonParser.parseString("{\"type\":\"newGame\",\"decks\":[\"No Such Deck Anywhere\"]}").getAsJsonObject());
-            JsonObject err = ch.receive();
+            JsonObject err = heard(ch);
             check("error".equals(ScriptPolicy.str(err, "type")), "unknown deck -> error: " + err);
             check(proc.isAlive(), "the server is still running");
             long loads = Files.readAllLines(log).stream().filter(l -> l.startsWith("Read cards") && !l.contains(" 864 ")).count();
@@ -709,7 +991,7 @@ public class LiveTests {
             ch.abort();
         } finally {
             proc.destroy();
-            proc.waitFor();
+            atMost(60, proc).waitFor();
         }
     }
 
@@ -722,7 +1004,7 @@ public class LiveTests {
         boolean conceded = false;
         lastHandDecision = null;
         JsonObject m = alreadyReceived;
-        while (m != null || (m = ch.receive()) != null) {
+        while (m != null || (m = heard(ch)) != null) {
             got.add(m);
             if ("decision".equals(ScriptPolicy.str(m, "type")) && !conceded) {
                 if (!hand(m, "You").isEmpty()) {
@@ -883,7 +1165,13 @@ public class LiveTests {
                 && mine.get("wins").getAsInt() == s.get("yourWins").getAsInt(), "your deck: 4 games");
         int h2hGames = 0;
         for (JsonElement e : s.getAsJsonArray("headToHead")) h2hGames += e.getAsJsonObject().get("games").getAsInt();
-        check(h2hGames == 12, "head-to-head covers 3 opponents x 4 games");
+        int met = 0;   // 0.3.3: a deck two opponents play in the same game counts once (this seed has such a game)
+        for (String row : rows.subList(1, rows.size())) {
+            String[] c = row.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", -1);
+            met += new java.util.HashSet<>(List.of(c[13], c[16], c[19])).size();
+        }
+        System.out.println("  different opponent decks met, over the 4 games: " + met + " of 12 seats; head-to-head games " + h2hGames);
+        check(h2hGames == met && met >= 8, "head-to-head covers every opponent deck of the 4 games once: " + h2hGames + " vs " + met);
         boolean fantastic = false;
         for (JsonElement e : s.getAsJsonArray("headToHead")) fantastic |= e.getAsJsonObject().get("opponent").getAsString().startsWith("The Fantastic Four");
         check(fantastic && s.getAsJsonArray("yourCards").size() > 0, "named precon seated; your spells counted");
@@ -1009,9 +1297,9 @@ public class LiveTests {
         server.start();
         try {
             WebSocketClientChannel ch = new WebSocketClientChannel("ws://127.0.0.1:" + port + "/", 1);
-            check("welcome".equals(ScriptPolicy.str(ch.receive(), "type")), "joined");
+            check("welcome".equals(ScriptPolicy.str(heard(ch), "type")), "joined");
             ch.send(JsonParser.parseString("{\"type\":\"lookup\",\"name\":\"Sol Rnig\",\"ref\":7}").getAsJsonObject());
-            JsonObject r = ch.receive();
+            JsonObject r = heard(ch);
             check("card".equals(ScriptPolicy.str(r, "type")) && "Sol Ring".equals(ScriptPolicy.str(r, "name")) && r.get("ref").getAsInt() == 7,
                     "WebSocket lookup answered: " + r);
             ch.abort();
@@ -1055,7 +1343,7 @@ public class LiveTests {
                 "mtgar.bridge.LiveGame", "--seat1", "stdio", "--seat2", "ai", "--seed", "42",
                 "--decks", decksDir(), "--state", bridge.resolve("scenarios").resolve("demo.state").toString());
         pb.redirectError(bridge.resolve("out").resolve("stdioSubprocess-forge.log").toFile());
-        Process proc = pb.start();
+        Process proc = atMost(900, pb.start());
         java.io.BufferedReader out = new java.io.BufferedReader(new java.io.InputStreamReader(proc.getInputStream(), "UTF-8"));
         java.io.Writer in = new java.io.OutputStreamWriter(proc.getOutputStream(), "UTF-8");
 
@@ -1674,7 +1962,7 @@ public class LiveTests {
         ProcessBuilder pb = new ProcessBuilder(java, "-cp", System.getProperty("java.class.path"),
                 "mtgar.bridge.SnapshotGame", decksDir(), "mono-green.dck", "mono-red.dck", "42", out.toString());
         pb.redirectErrorStream(true).redirectOutput(bridge.resolve("out").resolve("snapshotGame-forge.log").toFile());
-        check(pb.start().waitFor() == 0, "SnapshotGame exited cleanly");
+        check(atMost(600, pb.start()).waitFor() == 0, "SnapshotGame exited cleanly");
         List<JsonObject> lines = new ArrayList<>();
         for (String l : Files.readAllLines(out)) if (!l.isBlank()) lines.add(JsonParser.parseString(l).getAsJsonObject());
         int turn = 0;
@@ -1789,6 +2077,18 @@ public class LiveTests {
         QueueChannel[] pair = QueueChannel.pair();
         runClient(pair[1], policy);
         return pair[0];
+    }
+
+    /** The next message for a test that reads on its own thread, or null once the connection is closed. Two minutes of silence fail the test: a lost connection isn't always reported. */
+    static JsonObject heard(Channel c) {
+        JsonObject[] got = { null };
+        Thread t = new Thread(() -> got[0] = c.receive(), "heard");
+        t.setDaemon(true);
+        t.start();
+        try { t.join(120_000); } catch (InterruptedException e) { throw new AssertionError("interrupted while reading"); }
+        if (!t.isAlive()) return got[0];
+        t.interrupt();
+        throw new AssertionError("nothing came over this connection for two minutes: it was lost, or the game stands still");
     }
 
     /** Background "client" thread: read a message, let the policy answer, repeat until game over. */

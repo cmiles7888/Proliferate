@@ -1,16 +1,19 @@
 // Proliferate: Play setup (lobby). Your deck, format, opponents, options; validate with /api/check; start a game.
 // Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import { api, decks, get, post } from '../common/api.js';
-import { loadLobby, saveLobby, pushRecent } from '../common/store.js';
-import { h, esc, icon, deckTitle, isDeckFile, errorNotice, toast, confirmDialog, dialog } from '../common/ui.js';
-import { deckMeta, fillDeckMeta } from '../common/decksave.js';
+import { loadLobby, saveLobby, pushRecent, editedName, goOn, sameList, newLine, keepList, startsOver, rivalNames, renameRival } from '../common/store.js';
+import { EMBLEMS, rivalPic, setRivalPic, picHtml, shrink } from '../common/rivalpics.js';   // fb-0153
+import { h, esc, icon, deckTitle, isDeckFile, errorNotice, toast, confirmDialog, promptDialog, dialog, glyph } from '../common/ui.js';
+import { deckMeta, fillDeckMeta, belongsTo, keepPlayBox } from '../common/decksave.js';
 import { deckTile, keepTiles, tileBracket } from '../common/decktile.js';
 import { makePicker } from '../common/picker.js';
+import { savedDeckView, deckItems, goneLine, skipsLine, isGone } from '../common/saveddeck.js';
 import { makeDeckEditor } from '../common/deckeditor.js';
 import { startGame, gameState } from '../common/game.js';
-import { AI_NAMES, resumeButton } from './home.js';
+import { resumeButton } from './home.js';
 import { mountPractice } from './play-practice.js';   // R10 goldfish: Practice (goldfish) vs a dummy
-import { FORMATS, FORMAT_IDS, fullLabel, formatLife, generatesDecks, mountVariantOptions, variantBody, likelyFormat } from './formats.js';   // R10 formats; 2026-12-18 final QA (P-1): + likelyFormat
+import { legalInName, legalInBody, mountLegalIn } from '../common/legalin.js';   // fb-0024
+import { FORMATS, FORMAT_IDS, fullLabel, formatLife, archenemyLife, generatesDecks, mountVariantOptions, variantBody, likelyFormat } from './formats.js';   // R10 formats; 2026-12-18 final QA (P-1): + likelyFormat
 /** 2026-12-18 final QA (P-8): what a screen says when nothing answers (the app shell says the same). */
 const STOPPED = { message: "Proliferate's server has stopped. Close this window and start Proliferate again (or Try again if it was only restarting)." };
 
@@ -68,9 +71,13 @@ export async function render(view, params = {}) {
     file: saved.file || null,
     precon: saved.precon || null,
     text: saved.text || '',
+    // 0.3.3 (formats audit #11): the commander picked for a pasted list comes back with it (it "had no commander" next visit)
+    textCommanders: Array.isArray(saved.textCommanders) ? saved.textCommanders.filter(x => typeof x === 'string') : [],
+    textFrom: saved.textFrom && typeof saved.textFrom.file === 'string' ? saved.textFrom : null,   // 0.3.3: the saved deck the pasted list came from {file, text, base: what the file held}
+    textLine: { here: !!(saved.textLine || {}).here, ...goOn(saved.textLine || {}) },   // 0.3.3 (lost data): the mark of the list in the box: two lists with one commander are told apart in Recent decks
     oppCount: saved.oppCount || (saved.format === 'constructed' ? 1 : 3),
     opps: saved.opps || [],
-    seed: saved.seed ?? '',
+    seed: '',   // 0.3.3 (formats audit #11): a seed is for one setup (it stayed, so every later game had the same shuffles)
     strongAi: !!saved.strongAi,
     // R10 value pack: AI personality per rival, starting life, AI mulligans, bracket-matched random decks
     styles: Array.isArray(saved.styles) ? saved.styles.slice(0, 3) : [],
@@ -78,6 +85,8 @@ export async function render(view, params = {}) {
     customLife: Number(saved.customLife) > 0 ? Number(saved.customLife) : 25,
     aiMulligans: saved.aiMulligans !== false,
     matchBracket: !!saved.matchBracket,
+    tableBracket: [2, 3].includes(saved.tableBracket) ? saved.tableBracket : 0,   // 0.3.4 (fb-0124): the bracket picked for the table (0 = none)
+    spreadAttacks: saved.spreadAttacks === true,   // 0.3.4 (fb-0119, fb-0186): "AI attacks: Spread around"
     // R10 formats: variant (planechase / archenemy / team), the Archenemy's seat, planar and scheme decks
     variant: typeof saved.variant === 'string' ? saved.variant : '',
     archenemySeat: Number(saved.archenemySeat) || 0,
@@ -89,7 +98,7 @@ export async function render(view, params = {}) {
   // picked with 40 / 30 / 20 / Custom: it applies to a one-on-one game only (see dropDuel)
   let duelLife = st.format === 'commander' && st.oppCount === 1 && st.life === '20';
   for (let i = 0; i < 3; i++) st.styles[i] = st.styles[i] || 'Default';
-  for (let i = 0; i < 3; i++) st.opps[i] = Object.assign({ mode: 'random', precon: null, text: '' }, st.opps[i] || {});
+  for (let i = 0; i < 3; i++) st.opps[i] = Object.assign({ mode: 'random', precon: null, text: '', file: null, lost: null }, st.opps[i] || {});   // file = a deck of yours; lost = that deck when it is gone
 
   view.classList.add('wide');
   view.innerHTML = `
@@ -107,10 +116,12 @@ export async function render(view, params = {}) {
             <button type="button" role="tab" data-you="mine">My decks</button>
             <button type="button" role="tab" data-you="paste">Paste a list</button>
             <button type="button" role="tab" data-you="precon">Precon</button></div></div>
+        <div id="legalIn" hidden></div><!-- fb-0024 -->
         <div data-pane="mine"></div>
         <div data-pane="paste" hidden></div>
         <div data-pane="precon" hidden></div>
         <div id="fmtNote" class="small dim" style="margin-top:10px" hidden></div><!-- R15 shell-polish: Brawl / Oathbreaker with no fitting deck -->
+        <div id="savedNotes" hidden></div>
         <div id="youNote" style="margin-top:12px"></div>
       </section>
       <div class="setup-row">
@@ -128,14 +139,16 @@ export async function render(view, params = {}) {
               <input type="number" id="customLife" min="1" max="999" value="${esc(st.customLife)}" aria-label="Custom starting life" style="width:70px" hidden></div>
             <div class="opt-line opt-sw">
               <button type="button" class="btn sm" id="duelPreset" title="One rival, 20 life each: the Duel Commander setup">Duel Commander (20 life)</button><span class="sr-only" id="lifeNote" aria-live="polite"></span>
-              <label class="switch small" id="matchWrap"><input type="checkbox" id="matchBracket"><span class="track"></span><span>Match AI decks to my bracket</span></label>
+              <label class="small" id="matchWrap" style="display:inline-flex;align-items:center;gap:8px"><span class="opt-label">Bracket of random AI decks</span><select id="tableBracket"><option value="">Any</option><option value="mine">Same as my deck</option><option value="2">Bracket 2</option><option value="3">Bracket 3</option></select></label><!-- 0.3.4 (fb-0124): was the switch "Match AI decks to my bracket". 2 and 3 only: one precon reads as 4 and one as 5 -->
             </div>
             <p class="small dim opt-help" id="matchNote" hidden></p>
+            <div class="opt-line" id="spreadLine" hidden><span class="opt-label" id="spreadLbl">AI attacks</span><div class="seg" role="group" aria-labelledby="spreadLbl"><button type="button" data-spread="0">Strongest player</button><button type="button" data-spread="1">Spread around</button></div></div><!-- 0.3.4 (fb-0119, fb-0186) -->
+            <p class="small dim opt-help" id="spreadNote" hidden>AI opponents usually attack whoever has the strongest board. Now they look more at where their attack does something, so attacks are spread more. They can still attack you.</p>
             <div id="variantOpts"></div>
             <div class="opt-line ph-only m-ai-line"><span class="opt-label">AI difficulty</span><div class="seg" role="group" aria-label="AI difficulty"><button type="button" data-ai="std">Standard</button><button type="button" data-ai="strong">Strong</button></div></div><!-- R29 screens: on a phone the difficulty lives here (the start bar is one row) -->
             <details class="opt-more" id="optMore"><summary class="small">More options</summary>
               <div class="opt-line opt-sw">
-                <label class="opt-seedf" title="The same seed and decks give the same shuffles, so a game can be replayed."><span class="opt-label">Seed</span><input type="number" id="seed" placeholder="Random" value="${esc(st.seed)}" style="width:96px"></label>
+                <label class="opt-seedf" title="The same seed and decks give the same shuffles, so a game can be replayed."><span class="opt-label">Seed</span><input type="number" id="seed" placeholder="Random" value="${esc(st.seed)}" style="width:96px"></label><span class="small" id="seedNote" hidden>Same shuffles each time you use this number: empty the box for a random hand</span>
                 <label class="switch small" title="Off: the AI always keeps its opening hand (an easier game)."><input type="checkbox" id="aiMull"><span class="track"></span><span>AI mulligans</span></label>
               </div></details>
             <div class="opt-house" id="houseBox" role="group" aria-labelledby="hrLbl"><!-- 2026-12-17: house rules, per game, never remembered -->
@@ -157,6 +170,19 @@ export async function render(view, params = {}) {
     </div>`;
 
   const $ = s => view.querySelector(s);
+  // 0.3.3 (hunt): a format (or any other choice) clicked while this screen still loads did nothing: it is shown as chosen at
+  // once and applied as soon as the screen is ready (replayEarly, below)
+  const early = [];
+  let ready = false;
+  view.addEventListener('click', e => {
+    const b = ready ? null : e.target.closest('[data-format], [data-you], [data-count], [data-life], [data-ai]');
+    if (!b) return;
+    e.stopPropagation(); e.preventDefault();
+    early.push(b);
+    for (const x of b.parentElement.children) if (x !== b) x.removeAttribute(b.dataset.you ? 'aria-selected' : 'aria-pressed');
+    b.setAttribute(b.dataset.you ? 'aria-selected' : 'aria-pressed', 'true');
+  }, { capture: true });
+  const replayEarly = () => { ready = true; for (const b of early.splice(0)) if (b.isConnected) b.click(); };
   // R8: a game that is still running with you in it gets a slim "Resume" strip; finished games show nothing here
   const showGame = g => {
     const box = $('#gameResume');
@@ -164,7 +190,7 @@ export async function render(view, params = {}) {
     const b = resumeButton(g, 'sm');
     if (!b) { box.replaceChildren(); return; }
     b.classList.add('primary');
-    const strip = h(`<div class="resume-strip" role="status"><span class="grow"><b>Your game is still running${g.turn ? ` (turn ${g.turn})` : ''}.</b>
+    const strip = h(`<div class="resume-strip" role="status"><span class="grow"><b>${g.watch ? 'The game you were watching' : 'Your game'} is still running${g.turn ? ` (turn ${g.turn})` : ''}.</b>
       <span class="dim">Resume it, or set up a new one below (starting a new game asks before ending it).</span></span></div>`);
     strip.appendChild(b);
     box.replaceChildren(strip);
@@ -197,10 +223,44 @@ export async function render(view, params = {}) {
   const fmt = () => st.format;
   // 2026-12-17 house rules: "Allow banned cards" for this game only: OFF on every new Play setup, never saved with the lobby
   let houseRules = false;
-  const oppEds = [];
+  const oppEds = [], oppViews = [];
   let booted = false;
   let practice = null;   // R10 goldfish: views/play-practice.js
-  const persist = () => saveLobby({ ...st, text: youEd.text(), opps: st.opps.map((o, i) => ({ ...o, text: oppEds[i] ? oppEds[i].text() : o.text })) });
+  // 0.3.3 (lost data): what the app put in the box (a deck from the Lab, a deck to fix). Changed since = the player's own list (keepPlayBox)
+  const boxNow = () => JSON.stringify([youEd.text(), youEd.commanders || []]);
+  let given = saved.textOwn === false ? JSON.stringify([st.text, st.textCommanders]) : null;
+  const shownNow = () => (youEd.fresh() ? (youEd.result.commanders || []).filter(Boolean) : youEd.text() === st.text ? saved.textShown || [] : []);
+  /** A deck file's list takes the box, where its problems can be fixed; what was typed there goes to Recent decks. */
+  async function putInBox(file, text) {
+    persist();
+    await keepPlayBox(text);
+    setYouMode('paste');
+    st.textFrom = { file, text, base: text, ...goOn() }; st.textLine = goOn();
+    youEd.setText(text);
+    given = boxNow();
+    await youEd.check();
+  }
+  // 0.3.3 (lost data): two windows share this setup, and a click in one replaced a list typed in the other. The list that loses
+  // its place goes to Recent decks; not one that was there when this screen opened, nor one the app put there. win = whose setup it is
+  let other = false;
+  const win = newLine();
+  const boxes = l => [{ text: l.text, commanders: l.textCommanders, shown: l.textShown, file: l.textFrom && l.textFrom.file, format: l.format, own: l.textOwn !== false, line: (l.textLine || {}).line },
+    ...(l.opps || []).map(o => ({ text: (o || {}).text, commanders: (o || {}).commanders, format: l.format, own: true, line: (o || {}).line }))];
+  const opened = boxes(saved);
+  const putAside = (from, to) => boxes(from).forEach((b, i) => {
+    if (b.own && ![...boxes(to), ...opened].some(x => sameList(x.text, b.text))) keepList({ ...b, commanders: b.commanders || [], shown: b.shown || [] }, `${from.win || 'play'}-${i}/${b.line || ''}`);   // with the list's own mark: another list from there is no newer version
+  });
+  const theirs = e => { if (e.key === 'stackwise.lobby') other = true; };
+  window.addEventListener('storage', theirs);
+  const persist = () => {
+    const l = lobbyNow(), o = other ? loadLobby() : null;
+    other = false;
+    if (o && o.win !== win) putAside(o, l);
+    saveLobby(l);
+  };
+  const lobbyNow = () => ({ ...st, win, text: youEd.text(), textOwn: boxNow() !== given, textShown: shownNow(), textCommanders: [...(youEd.commanders || [])], opps: st.opps.map((o, i) => ({ ...o, ...oppList(i) })) });
+  // 0.3.3 (hunt): a rival's pasted list keeps the commander picked for it (only its text was kept)
+  const oppList = i => (oppEds[i] ? { text: oppEds[i].text(), commanders: [...(oppEds[i].commanders || [])] } : { text: st.opps[i].text, commanders: st.opps[i].commanders || [] });
 
   // ---------------------------------------------------------------- your deck
   let myFiles = (data.mine || []).filter(isDeckFile);
@@ -212,11 +272,12 @@ export async function render(view, params = {}) {
   // R14 shell: first run (no deck files, nothing chosen before): open on Precon so a new player can start at once
   if (!myFiles.length && !saved.youMode && precons.length) st.youMode = 'precon';
   const mineGrid = makeDeckGrid(view.querySelector('[data-pane="mine"]'), myFiles,
-    { selected: st.file, onPick: v => { st.file = v; persist(); summary(); } });
+    { selected: st.file, onPick: v => { st.file = v; drawSavedNotes(true); persist(); summary(); } });
   fillDeckMeta(myFiles, f => mineGrid.refresh(f), () => alive && view.isConnected);
   // R8: rename / delete / undo from a tile: list the folder again; the selection follows a renamed deck
   const onDecks = async e => {
     const { kind, file, to } = e.detail || {};
+    if (kind === 'rename') for (const o of st.opps) { if (o.file === file) o.file = to; if (o.lost === file) o.lost = to; }
     try { myFiles = ((await decks()).mine || []).filter(isDeckFile); } catch (err) { toast(err.message, 'bad'); return; }
     if (!alive || !view.isConnected) return;
     if (kind === 'rename' && st.file === file) st.file = to;
@@ -224,13 +285,31 @@ export async function render(view, params = {}) {
     if (!st.file && myFiles.length === 1) st.file = myFiles[0];   // R24 final: the one deck left
     mineGrid.setFiles(myFiles, st.file);
     fillDeckMeta(myFiles, f => mineGrid.refresh(f), () => alive && view.isConnected);
+    settleOpps(true);
+    oppViews.forEach(v => v && v.redraw());
+    drawSavedNotes(true);
     persist(); summary();
   };
+  /**
+   * 0.3.3: a rival's saved deck that is gone. Remembered from an earlier visit: a random precon and a line that says so, as in
+   * Test vs AI. Gone while this page is open: nothing is put in its place, the seat asks for another deck. Back (Undo): it
+   * is the seat's deck again.
+   */
+  function settleOpps(open = false) {
+    for (const o of st.opps) {
+      if (o.file && !myFiles.includes(o.file)) {
+        if (o.mode === 'mine') { o.lost = o.file; if (!open) o.mode = 'random'; }
+        o.file = null;
+      } else if (o.lost && !o.file && myFiles.includes(o.lost) && (o.mode === 'random' || o.mode === 'mine')) { o.file = o.lost; o.mode = 'mine'; o.lost = null; }
+    }
+  }
+  settleOpps();
   window.addEventListener('decks-changed', onDecks);
   // 2026-12-18 final QA (P-5): a pasted list is kept with the lobby as it changes (the Paste tab was remembered with an
   // empty box: the list was saved only when something else was changed, e.g. not after the pick-commander flow)
   const youEd = makeDeckEditor(view.querySelector('[data-pane="paste"]'), { format: fmt, rows: 14, label: 'Your deck list', onResult: () => { summary(); if (booted) persist(); } });
-  youEd.setText(st.text);
+  view.querySelector('[data-pane="paste"]').addEventListener('beforeinput', e => { if (e.target.matches('textarea.list') && startsOver(e)) { st.textLine = { here: true, ...goOn() }; if (st.textFrom) Object.assign(st.textFrom, { here: true, ...goOn() }); } });   // another list from here on
+  youEd.setText(st.text, st.textCommanders);
   if (st.text) youEd.check();
   const preconPane = view.querySelector('[data-pane="precon"]');
   preconPane.innerHTML = `<div class="deck-filters">${colourFilter()}</div><div class="precon-list"></div>`;
@@ -267,6 +346,46 @@ export async function render(view, params = {}) {
   fixNote(fixSetup());
 
   // ---------------------------------------------------------------- opponents
+  let AI_NAMES = rivalNames();
+  /** fb-0148: the pencil beside a rival's name. */
+  async function renameOpp(i) {
+    for (let v = AI_NAMES[i], why = ''; ;) {
+      v = await promptDialog('Rename this opponent', 'Name', v, 'Save', why || 'Leave it empty to get the first name back.');
+      if (v == null || !alive) return;
+      why = renameRival(i, v);
+      if (!why) break;
+    }
+    oppEds.forEach((e, j) => { if (e) Object.assign(st.opps[j], oppList(j)); });
+    AI_NAMES = rivalNames();
+    drawOpps(); summary(); varUi.redraw();
+    view.querySelectorAll('[data-rename]')[i]?.focus();
+  }
+  /** fb-0153: the round picture beside a rival's name: the letter, an emblem, or a picture from this PC. */
+  function pickPic(i) {
+    const now = rivalPic(i), own = now && !Object.keys(EMBLEMS).includes(now), letter = esc([...AI_NAMES[i]][0].toUpperCase());
+    const b = (v, label, html) => `<button type="button" data-v="${v}" style="background:${AVATAR[i]}" aria-pressed="${v === now}" title="${label}" aria-label="${label}">${html}</button>`;
+    dialog({
+      title: `A picture for ${AI_NAMES[i]}`,
+      body: `<div class="rv-pick">${b('', 'The first letter', letter)}${Object.keys(EMBLEMS).map(k => b(k, k, picHtml(k))).join('')}${own ? b(now, 'Your picture', picHtml(now)) : ''}</div>
+        <label class="btn sm">${icon('import', 'sm')} Choose a picture of your own…<input type="file" accept="image/*" hidden></label>
+        <p class="small dim" style="margin-top:10px">Your own picture stays on this device. Nobody else sees it.</p>`,
+      buttons: [{ label: 'Close', value: false, kind: 'primary' }],
+      onOpen: d => {
+        const use = v => {
+          setRivalPic(i, v); d.close();
+          if (!alive) return;
+          const a = view.querySelectorAll('[data-pic]')[i];
+          if (a) { a.innerHTML = picHtml(v) || letter; a.focus(); }
+        };
+        d.querySelectorAll('.rv-pick > button').forEach(x => x.onclick = () => use(x.dataset.v));
+        d.querySelector('[type=file]').onchange = async e => {
+          const f = e.target.files[0]; e.target.value = '';
+          if (!f) return;
+          try { use(await shrink(f)); } catch { toast('That file could not be read as a picture. Try a JPG or PNG.', 'bad'); }
+        };
+      },
+    });
+  }
   let varUi = { redraw() {} };   // R10 formats: the variant options (mounted below)
   function drawOpps() {
     const box = $('#opps');
@@ -275,17 +394,21 @@ export async function render(view, params = {}) {
     for (let i = 0; i < st.oppCount; i++) {
       const o = st.opps[i];
       const el = h(`<div class="opp">
-          <div class="opp-head"><span class="avatar" style="background:${AVATAR[i]}">${AI_NAMES[i][0]}</span><b class="nowrap">${AI_NAMES[i]} <span class="dim small">· AI</span></b>
-            <div class="seg" role="group" aria-label="${AI_NAMES[i]}'s deck">
-              <button type="button" data-m="random" title="A random precon">Random</button><button type="button" data-m="precon" title="Pick a precon">Precon</button><button type="button" data-m="paste" title="Paste a list">Paste</button></div></div>
-          <div class="opp-sub"><select data-style class="opp-style-sel" aria-label="${AI_NAMES[i]}'s personality">${styles.map(x => `<option value="${esc(x.id)}" ${x.id === st.styles[i] ? 'selected' : ''} title="${esc(x.about || '')}">${esc(x.name || x.id)}</option>`).join('')}</select>
+          <div class="opp-head"><button type="button" class="avatar" data-pic style="background:${AVATAR[i]}" title="Change the picture" aria-label="Change ${esc(AI_NAMES[i])}'s picture">${picHtml(rivalPic(i)) || esc([...AI_NAMES[i]][0].toUpperCase())}</button><b class="nowrap">${esc(AI_NAMES[i])} <button type="button" class="opp-rename" data-rename title="Rename" aria-label="Rename ${esc(AI_NAMES[i])}">${glyph('pencil', 'sm')}</button> <span class="dim small">· AI</span></b>
+            <div class="seg" role="group" aria-label="${esc(AI_NAMES[i])}'s deck">
+              <button type="button" data-m="random" title="A random precon">Random</button><button type="button" data-m="precon" title="Pick a precon">Precon</button><button type="button" data-m="mine" title="Pick one of your saved decks">My decks</button><button type="button" data-m="paste" title="Paste a list">Paste</button></div></div>
+          <div class="opp-sub"><select data-style class="opp-style-sel" aria-label="${esc(AI_NAMES[i])}'s personality">${styles.map(x => `<option value="${esc(x.id)}" ${x.id === st.styles[i] ? 'selected' : ''} title="${esc(x.about || '')}">${esc(x.name || x.id)}</option>`).join('')}</select>
           <div data-o="random" class="small dim">${icon('shuffle', 'sm')} <span data-randnote>A random precon (of ${precons.length}), picked at the start.</span></div>
           </div>
+          <p class="small opp-lost" role="status" style="color:var(--warn);margin:6px 0 0" hidden></p>
           <div data-o="precon" hidden></div>
+          <div data-o="mine" hidden><div class="opp-mine"></div><div class="opp-check"></div><p class="small dim opp-cmdr" style="margin:6px 0 0" hidden></p></div>
           <div data-o="paste" hidden></div>
         </div>`);
       box.appendChild(el);
       // 0.2.4 import audit: one line under the picked precon naming the cards Forge's AI never plays (AI:RemoveDeck:All)
+      el.querySelector('[data-rename]').onclick = () => renameOpp(i);
+      el.querySelector('[data-pic]').onclick = () => pickPic(i);
       const skipNote = document.createElement('div');
       skipNote.className = 'small dim ai-skips';
       skipNote.dataset.o = 'precon';   // shown with the precon picker only (setMode)
@@ -294,8 +417,8 @@ export async function render(view, params = {}) {
         skipNote.textContent = '';
         if (!v) return;
         api.deckFile('precon:' + v).then(f => {
-          if (o.precon !== v || !f || !Array.isArray(f.aiSkips) || !f.aiSkips.length) return;
-          skipNote.textContent = `${AI_NAMES[i]}'s AI never casts ${f.aiSkips.length === 1 ? 'this card' : `these ${f.aiSkips.length} cards`} of the precon: ${f.aiSkips.join(', ')}. Strong AI (slower) may still use ${f.aiSkips.length === 1 ? 'it' : 'them'}.`;
+          if (o.precon !== v || !f) return;
+          skipNote.textContent = skipsLine(AI_NAMES[i], f.aiSkips);
         }).catch(() => {});
       };
       const oppPicker = makePicker(el.querySelector('[data-o="precon"]'), preconItems, { selected: o.precon, placeholder: 'Search precons…', label: `Precon for ${AI_NAMES[i]}`, maxHeight: 190, choose: `Choose a precon for ${AI_NAMES[i]}`,
@@ -306,22 +429,53 @@ export async function render(view, params = {}) {
       sel.onchange = () => { st.styles[i] = sel.value; about(); persist(); summary(); };
       about();
       oppEds[i] = makeDeckEditor(el.querySelector('[data-o="paste"]'), { format: fmt, rows: 6, label: `${AI_NAMES[i]}'s deck list`, onResult: () => { summary(); if (booted) persist(); } });   // P-5
-      oppEds[i].setText(o.text);
+      el.querySelector('[data-o="paste"]').addEventListener('beforeinput', e => { if (e.target.matches('textarea.list') && startsOver(e)) o.line = newLine(); });   // another list from here on
+      oppEds[i].setText(o.text, o.commanders || []);
       if (o.mode === 'paste' && o.text) oppEds[i].check();
+      // 0.3.3 (players asked): one of your own saved decks. Its file is remembered and played, so it is always the deck as saved
+      const check = savedDeckView(el.querySelector('.opp-check'), { format: fmt });
+      let minePick = null, asks = 0;
+      const drawLost = () => {
+        const lost = el.querySelector('.opp-lost');
+        lost.textContent = !o.lost ? '' : o.mode === 'random' ? goneLine(deckTitle(o.lost), AI_NAMES[i]) : o.mode === 'mine' ? `${deckTitle(o.lost)} is not in your decks any more. Pick another deck for ${AI_NAMES[i]}.` : '';
+        lost.hidden = !lost.textContent;
+      };
+      // Constructed: said here in one line, where your own deck gets the question (commanderDeckOk)
+      const showCheck = async asked => {
+        const line = el.querySelector('.opp-cmdr'), my = ++asks; line.hidden = true;
+        const c = await asked;
+        if (st.format !== 'constructed' || !c || !c.result || !c.result.ok) return;
+        const r = await api.check(c.text, 'commander', []).catch(() => null);
+        if (!alive || my !== asks || o.mode !== 'mine' || st.format !== 'constructed' || !r || !(r.commanders || []).length) return;
+        line.textContent = `This is a Commander deck. In Constructed, ${AI_NAMES[i]} plays it with ${r.commanders.join(' and ')} shuffled into the deck.`;
+        line.hidden = false;
+      };
+      const drawMine = () => {
+        const box = el.querySelector('.opp-mine'), items = deckItems(myFiles);
+        drawLost();
+        if (!items.length) { minePick = null; box.innerHTML = '<p class="small dim" style="margin:6px 0 0">You have no saved decks yet. <a href="#/decks?new=1">Import a list</a> in the Deck Library, or choose Paste.</p>'; return; }
+        if (!minePick) minePick = makePicker(box, items, { selected: o.file, placeholder: `Search ${items.length} of your decks…`, label: `Your deck for ${AI_NAMES[i]}`, maxHeight: 190, choose: `Choose one of your decks for ${AI_NAMES[i]}`,
+          onPick: v => { o.file = v; o.lost = null; drawLost(); persist(); summary(); showCheck(check.show(v)); } });
+        else { minePick.setItems(items); minePick.set(o.file); }
+      };
+      oppViews[i] = { read: check.read, recheck: () => showCheck(check.recheck()), redraw: () => { drawMine(); if (el.querySelector('[data-m][aria-pressed="true"]')?.dataset.m !== o.mode) setMode(o.mode); else if (o.mode === 'mine') showCheck(check.show(o.file)); } };
       const setMode = (m, focus = false) => {
         o.mode = m;
+        drawMine();
+        if (m === 'mine') showCheck(check.show(o.file));
         el.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === m)));
         el.querySelectorAll('[data-o]').forEach(p => { p.hidden = p.dataset.o !== m; });
         persist(); summary();
         if (focus && m === 'precon' && !document.documentElement.classList.contains('touch')) oppPicker.input.focus();   // QA #32 (R23 shell: no keyboard pop-up on a touch screen)
+        if (focus && m === 'mine' && minePick && !document.documentElement.classList.contains('touch')) minePick.input.focus();
       };
-      el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => setMode(b.dataset.m, true));
+      el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { o.lost = null; setMode(b.dataset.m, true); });
       setMode(o.mode);
     }
     drawMatchNote();
   }
   view.querySelectorAll('[data-count]').forEach(b => b.onclick = () => {
-    oppEds.forEach((e, i) => { if (e) st.opps[i].text = e.text(); });
+    oppEds.forEach((e, i) => { if (e) Object.assign(st.opps[i], oppList(i)); });
     st.oppCount = +b.dataset.count;
     if (st.variant === 'team' && st.oppCount !== 3) { st.variant = ''; toast('Team battle needs 3 AI seats: the variant is off now.'); }   // R10 formats
     if (st.variant === 'archenemy' && st.archenemySeat > st.oppCount) st.archenemySeat = 0;   // R15 final-shell: that seat is gone
@@ -335,13 +489,15 @@ export async function render(view, params = {}) {
     st.format = f;
     view.querySelectorAll('[data-format]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.format === f)));
     if (youEd.text().trim()) youEd.check();
-    oppEds.forEach((e, i) => { if (e && st.opps[i].mode === 'paste' && e.text().trim()) e.check(); });
+    oppEds.forEach((e, i) => { if (e && st.opps[i].mode === 'paste' && e.text().trim()) e.check(); if (st.opps[i].mode === 'mine' && oppViews[i]) oppViews[i].recheck(); });
+    drawLegalIn();
     persist(); summary();
     if ($('#lifeSeg')) drawLife();
   }
+  const drawLegalIn = mountLegalIn($('#legalIn'), fmt, () => setFormat(st.format));   // fb-0024: the lists are checked again
   view.querySelectorAll('[data-format]').forEach(b => b.onclick = () => {
     if (b.dataset.format === st.format) return;
-    oppEds.forEach((e, i) => { if (e) st.opps[i].text = e.text(); });   // R15 final-shell: keep pasted rival lists
+    oppEds.forEach((e, i) => { if (e) Object.assign(st.opps[i], oppList(i)); });   // R15 final-shell: keep pasted rival lists
     const msgs = fixSetup(b.dataset.format);   // R15 final-shell: e.g. Team battle carried into Brawl
     // Commander defaults to 3 opponents, Constructed to 1
     st.oppCount = b.dataset.format === 'commander' || st.variant === 'team' ? 3 : 1;   // R10 formats: Team battle keeps 3
@@ -352,7 +508,7 @@ export async function render(view, params = {}) {
     varUi.redraw();
     fixNote(msgs);
   });
-  $('#seed').oninput = () => { st.seed = $('#seed').value; persist(); };
+  $('#seed').oninput = () => { st.seed = $('#seed').value; persist(); summary(); };
   const setAi = strong => {
     st.strongAi = strong;
     view.querySelectorAll('[data-ai]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.ai === 'strong') === strong)));
@@ -377,7 +533,11 @@ export async function render(view, params = {}) {
     view.querySelectorAll('[data-life]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.life === st.life)));
     $('#customLife').hidden = st.life !== 'custom';
     const life = startingLife();
-    $('#lifeNote').textContent = `Everyone starts at ${life || formatLife(st.format, st.variant, st.oppCount + 1)} life.`;   // R10 formats
+    const each = formatLife(st.format, st.variant, st.oppCount + 1), arch = archenemyLife(st.format, st.oppCount + 1);
+    // 0.3.3 (hunt): Archenemy: the one player with the schemes starts higher
+    $('#lifeNote').textContent = !life && st.variant === 'archenemy' && arch !== each
+      ? `${st.archenemySeat ? `${(practice && practice.on && practice.on()) ? 'The dummy' : AI_NAMES[st.archenemySeat - 1]} starts` : 'You start'} at ${arch} life as the Archenemy, everyone else at ${each}.`
+      : st.variant === 'team' ? `Each team starts at ${life || each} life.` : `Everyone starts at ${life || each} life.`;   // R10 formats
     $('#duelPreset').hidden = st.format !== 'commander';
     $('#duelPreset').setAttribute('aria-pressed', String(st.format === 'commander' && st.oppCount === 1 && life === 20));
   }
@@ -397,8 +557,16 @@ export async function render(view, params = {}) {
   $('#aiMull').checked = st.aiMulligans;
   if (!st.aiMulligans || st.seed !== '') $('#optMore').open = true;   // R14 final: a changed hidden option stays in view
   $('#aiMull').onchange = e => { st.aiMulligans = e.target.checked; persist(); summary(); };
-  $('#matchBracket').checked = st.matchBracket;
-  $('#matchBracket').onchange = e => { st.matchBracket = e.target.checked; persist(); drawMatchNote(); summary(); };
+  // 0.3.4 (fb-0119, fb-0186): whom the AIs attack. Only where an AI rival has two players or more to choose from (not with you as the Archenemy)
+  const canSpread = () => st.oppCount > 1 && !(practice && practice.on()) && !(st.variant === 'archenemy' && !st.archenemySeat);
+  function drawSpread() {
+    $('#spreadLine').hidden = !canSpread();
+    $('#spreadNote').hidden = !canSpread() || !st.spreadAttacks;
+    view.querySelectorAll('[data-spread]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.spread === '1') === st.spreadAttacks)));
+  }
+  view.querySelectorAll('[data-spread]').forEach(b => b.onclick = () => { st.spreadAttacks = b.dataset.spread === '1'; persist(); drawSpread(); });
+  $('#tableBracket').value = st.tableBracket ? String(st.tableBracket) : st.matchBracket ? 'mine' : '';
+  $('#tableBracket').onchange = e => { st.tableBracket = Number(e.target.value) || 0; st.matchBracket = e.target.value === 'mine'; persist(); drawMatchNote(); summary(); };
   drawLife();
 
   function startingLife() {
@@ -419,20 +587,24 @@ export async function render(view, params = {}) {
     if (v == null) bracketCache.delete(key);   // try again next time (the card database may still be loading)
     return v;
   }
+  /** 0.3.4 (fb-0124): the bracket random rivals get: the one picked for the table, your deck's ("Same as my deck"), or null. */
+  const rivalBracket = async () => st.format !== 'commander' ? null : st.tableBracket || (st.matchBracket ? await yourBracket() : null);
   let matchSeq = 0;
   async function drawMatchNote() {
     const wrap = $('#matchWrap');
     if (!wrap) return;
     wrap.hidden = st.format !== 'commander';
     const my = ++matchSeq;
-    const b = st.matchBracket && st.format === 'commander' ? await yourBracket() : null;
+    const b = await rivalBracket(), mine = st.tableBracket ? await yourBracket() : b;
     if (my !== matchSeq || !view.isConnected) return;
-    $('#matchNote').textContent = !st.matchBracket ? ''
+    $('#matchNote').textContent = st.tableBracket ? `Random rivals get precons of Bracket ${b} (estimated).${mine && mine !== b ? ` Your deck reads as Bracket ${mine}.` : ''}`
+      : !st.matchBracket ? ''
       : b ? `Your deck: Bracket ${b} (estimated). Random rivals get precons as close to it as there are.` : 'Pick a Commander deck to see its bracket.';
-    $('#matchNote').hidden = !st.matchBracket || st.format !== 'commander';
-    wrap.title = 'Random rivals get precons close to your deck\'s estimated Commander bracket.';
+    $('#matchNote').hidden = !(st.matchBracket || st.tableBracket) || st.format !== 'commander';
+    wrap.title = 'For every rival set to Random. Nearly all precons are Bracket 2 or 3 (estimated); for Bracket 4 or 5, give the rivals decks of your own.';
     view.querySelectorAll('[data-randnote]').forEach(n => {
       n.textContent = generatesDecks(st.format) ? `A random ${fullLabel(st.format)} deck, generated by Forge at the start.`   // R10 formats
+        : st.tableBracket ? `A random precon of Bracket ${b}, picked at the start.`
         : st.matchBracket && b ? `A random precon close to Bracket ${b}.`
         : st.format === 'constructed' ? `A random Commander precon (100 cards, of ${precons.length}), picked at the start.`   // 2026-12-18 QA m5
         : `A random precon (of ${precons.length}), picked at the start.`;
@@ -440,27 +612,64 @@ export async function render(view, params = {}) {
   }
 
   // ---------------------------------------------------------------- summary + start
+  // 0.3.3 (hunt): a saved deck with changes that are not saved played as "Pasted list": it keeps its name, for as long as the box
+  // still holds mostly that list (another list pasted over it is a pasted list again). Its games do not count for the saved deck
+  const editedFrom = () => {
+    const from = st.textFrom;
+    if (!from || !from.file) return null;
+    const lines = t => new Set(String(t || '').split('\n').map(l => l.trim().toLowerCase()).filter(Boolean));
+    const was = lines(from.text), now = lines(youEd.text());
+    let same = 0;
+    for (const l of was) if (now.has(l)) same++;
+    return same * 2 >= Math.max(was.size, now.size) && same ? from.file : null;
+  };
+  // the file has changed since (saved in the Deck Lab, replaced, gone): the list in the box is a pasted list from then on
+  const sourceSame = async () => {
+    const from = st.textFrom;
+    if (!from) return false;
+    const text = youEd.text(), b = await belongsTo(from.file, from.base, text, youEd.commanders, st.format);
+    // saved meanwhile: the list in the box is the saved deck, so the deck itself is played (and its games count for it)
+    if (b && b.same && st.textFrom === from && youEd.text() === text && st.youMode === 'paste' && myFiles.includes(from.file)) {
+      st.textFrom = null; st.file = from.file;
+      if (view.isConnected) { mineGrid.setFiles(myFiles, from.file); setYouMode('mine'); persist(); summary(); }
+      return false;
+    }
+    if (b) return true;
+    if (st.textFrom === from) { st.textFrom = null; if (booted && view.isConnected) { persist(); summary(); } }
+    return false;
+  };
   function youLabel() {
     if (st.youMode === 'mine') return st.file ? deckTitle(st.file) : null;
     if (st.youMode === 'precon') return st.precon;
-    return youEd.text().trim() ? 'Pasted list' : null;
+    return youEd.text().trim() ? (editedFrom() ? editedName(deckTitle(editedFrom())) : 'Pasted list') : null;
   }
   // R15 live-modes: a start error ("Team battle ... not Standard Brawl") stayed on screen after the setup was changed to one
   // it no longer applies to; it is cleared once format, variant, rivals or Practice change
   let errSig = null;
   // 2026-12-18 QA m2: ... and once your deck changes (another file or precon, the source tab, a pasted list that checks
   // out): "Your deck needs fixing first" stayed after a good deck was picked
-  const setupSig = () => [st.format, st.variant, st.oppCount, practice && practice.on && practice.on(),
-    st.youMode, st.file, st.precon, st.youMode === 'paste' && youEd.ok()].join('|');
+  const setupSig = () => [st.format, legalInName(st.format), st.variant, st.oppCount, practice && practice.on && practice.on(),
+    st.youMode, st.file, st.precon, st.youMode === 'paste' && youEd.ok(), ...st.opps.slice(0, st.oppCount).map(o => `${o.mode}|${o.file}|${o.precon}`)].join('|');   // + the rivals' decks: a deck that was gone is picked again
+  // 0.3.3: what the check reads out of a saved deck's file (cards under "Maybeboard" are not in the deck), as under a pasted
+  // list: a file put into the decks folder by hand, or saved from a paste, never said it
+  const savedNotes = savedDeckView($('#savedNotes'), { format: fmt, notesOnly: true });
+  let notesFor = '';
+  function drawSavedNotes(again = false) {
+    const file = st.youMode === 'mine' ? st.file : null, key = file ? `${st.format}|${file}` : '';
+    if (key === notesFor && !again) return;
+    notesFor = key;
+    savedNotes.show(file);
+  }
   function summary() {
     if (!booted) return;
+    drawSavedNotes();
     if (errSig != null && errSig !== setupSig()) { errSig = null; const e = $('#startErr'); if (e) e.textContent = ''; }
     const y = youLabel();
-    const opp = st.opps.slice(0, st.oppCount).map((o, i) => o.mode === 'random' ? 'random' : o.mode === 'precon' ? (o.precon || 'pick a precon') : (oppEds[i] && oppEds[i].text().trim() ? 'pasted' : 'paste a list'));
+    const opp = st.opps.slice(0, st.oppCount).map((o, i) => o.mode === 'random' ? 'random' : o.mode === 'precon' ? (o.precon || 'pick a precon') : o.mode === 'mine' ? (o.file ? deckTitle(o.file) : 'pick a deck') : (oppEds[i] && oppEds[i].text().trim() ? 'pasted' : 'paste a list'));
     // R30 screens: on a phone the one-row bar says it short ("vs 3 random"); the full line is the desktop's
     const short = document.documentElement.classList.contains('phone');
     const vs = list => short && list.length > 1 && list.every(x => x === list[0]) ? `${list.length} ${esc(list[0])}` : list.map(esc).join(', ');
-    $('#summary').innerHTML = `<b>${esc(fullLabel(st.format, st.variant))}</b> · ${st.oppCount + 1} players<br>You: <b>${esc(y || 'Choose a deck')}</b>
+    $('#summary').innerHTML = `<b>${esc(fullLabel(st.format, st.variant))}</b>${legalInName(st.format) ? ` · ${legalInName(st.format)}` : ''} · ${st.oppCount + 1} players<br>You: <b>${esc(y || 'Choose a deck')}</b>
       · ${st.variant === 'team' && st.oppCount === 3 ? `with ${esc(AI_NAMES[0])} (ally, ${esc(opp[0])}) vs ${vs(opp.slice(1))}` : `vs ${vs(opp)}`}`;   // R10 formats: Team battle
     const life = startingLife();
     if (life) $('#summary').insertAdjacentHTML('beforeend', ` · ${life} life`);
@@ -470,20 +679,22 @@ export async function render(view, params = {}) {
     const note = $('#oppNote');
     if (note) note.textContent = `${st.oppCount + 1} players`;   // R14 final: the count sits right here (it was "change the number below")
     drawMatchNote();
+    drawSpread();
     $('#start').disabled = !y;
     { const wb = $('#watchAi'); if (wb) { const pr = !!(practice && practice.on && practice.on()); wb.disabled = !y || pr; wb.title = pr ? 'A Practice game cannot be watched: switch Practice off' : wb.title.replace(/^A Practice.*$/, "Forge's AI plays this deck while you watch from behind its seat (its hand face up), against the same opponents."); } }   // R18 watch
     if (practice) practice.summary($('#summary'));   // R10 goldfish
+    drawSeed();
     // R15 shell-polish: rivals' precons are Commander decks; in Brawl / Brawl 100 / Oathbreaker say so in one line
     if (generatesDecks(st.format) && !(practice && practice.on && practice.on()) && st.opps.slice(0, st.oppCount).some(o => o.mode === 'precon'))
       $('#summary').insertAdjacentHTML('beforeend', ` · <span class="dim">Rivals' precons are Commander decks (a casual game for them)</span>`);
     // 2026-12-18 QA m5: in Constructed, random and precon rivals play 100-card Commander precons (there are no others)
-    else if (st.format === 'constructed' && !(practice && practice.on && practice.on()) && st.opps.slice(0, st.oppCount).some(o => o.mode !== 'paste'))
-      $('#summary').insertAdjacentHTML('beforeend', ` · <span class="dim">Rivals play 100-card Commander precons as Constructed decks</span>`);
+    else if (st.format === 'constructed' && !(practice && practice.on && practice.on()) && st.opps.slice(0, st.oppCount).some(o => o.mode !== 'paste' && o.mode !== 'mine'))
+      $('#summary').insertAdjacentHTML('beforeend', ` · <span class="dim">Rivals play 100-card Commander precons as Constructed decks${legalInName(st.format) ? `, not ${legalInName(st.format)} decks` : ''}</span>`);
     drawFmtNote();
     // R30b: Commander (e.g. Home's Duel) with one of your decks that has no commander: the bar says so and offers the
     // same game as Constructed (Forge would otherwise ask at Start whether to play it anyway)
     const m = st.format === 'commander' && st.youMode === 'mine' && st.file && !(practice && practice.on && practice.on()) ? deckMeta(st.file) : null;
-    if (m && (m.cards != null || m.top) && !m.commander && !(m.commanders || []).length) {
+    if (m && (m.cards > 0 || m.top) && !m.commander && !(m.commanders || []).length) {
       // 2026-12-18 owner: first offer to pick the commander (Start is blocked without one); Constructed stays a choice
       // for this game only (Play setup opens on Commander again next time)
       $('#summary').insertAdjacentHTML('beforeend', `<br><span class="sb-nocmd" style="color:var(--warn)">${esc(deckTitle(st.file))} has no commander.</span>
@@ -494,6 +705,16 @@ export async function render(view, params = {}) {
       const b = $('#summary [data-nocmd]');
       b.onclick = e => { e.stopPropagation(); const n = st.oppCount; view.querySelector('[data-format="constructed"]').click(); if (st.oppCount !== n) { st.oppCount = n; drawOpps(); persist(); summary(); } };   // R31 (N2): the same number of rivals
     }
+  }
+
+  /** PP, Discord Dec 23 ("my starting hand is always the same"): a number in the Seed box says what it does, beside it and next to Start (More options may be folded). */
+  function drawSeed() {
+    const on = st.seed !== '' && st.seed != null;
+    $('#seedNote').hidden = !on;
+    if (!on) return;
+    const says = `<span class="sb-house">Seed ${esc(st.seed)}: same shuffles each time</span>`;
+    if (document.documentElement.classList.contains('phone')) $('#summary').insertAdjacentHTML('afterbegin', `${says} · `);   // first: a phone's bar cuts its lines off
+    else $('#summary').insertAdjacentHTML('beforeend', ` · ${says}`);
   }
 
   // R15 shell-polish: Brawl / Brawl 100 / Oathbreaker out of the box: the decks and precons here are Commander decks, so
@@ -539,10 +760,8 @@ export async function render(view, params = {}) {
    */
   async function needCommander(file, text = null) {
     if (text == null) { const f = await api.deckFile(file); if (f.error) throw new Error(f.error); text = f.text; }
-    setYouMode('paste');
-    youEd.setText(text);
-    await youEd.check();
-    $('#youNote').innerHTML = `<div class="notice warn" data-nocmd-note>${icon('crown')}<div><b>${esc(deckTitle(file))} has no commander.</b> A ${esc(fullLabel(st.format))} game needs one: pick it in the Commander box under the list above, then press Start. To keep the choice, open the deck in the Deck Lab, pick it there and Save.</div></div>`;
+    await putInBox(file, text);
+    $('#youNote').innerHTML = `<div class="notice warn" data-nocmd-note>${icon('crown')}<div><b>${esc(deckTitle(file))} has no commander.</b> ${/^[AEIOU]/.test(fullLabel(st.format)) ? 'An' : 'A'} ${esc(fullLabel(st.format))} game needs one: pick it in the Commander box under the list above, then press Start. To keep the choice for later, pick it in the Deck Lab and Save there.</div></div>`;
     youEd.focus && youEd.focus();
   }
 
@@ -607,28 +826,28 @@ export async function render(view, params = {}) {
       if (await commanderDeckOk('p:' + st.precon, st.precon, null)) return validateYou();   // 2026-12-18 QA
       // R15 shell-polish: precons are Commander decks; in Brawl / Brawl 100 / Oathbreaker ask the same question as for
       // your own decks (a Commander precon started there silently, as a casual game). No answer from the check: play.
-      if (generatesDecks(st.format)) {
+      if (generatesDecks(st.format) || legalInName(st.format)) {
         let r = null;
-        try { const f = await api.deckFile('precon:' + st.precon); if (f && !f.error && f.text) r = await api.check(f.text, st.format, []); } catch { /* no check */ }
-        if (r && r.ok) await legalOk(r, st.precon, true);
+        try { const f = await api.deckFile('precon:' + st.precon); if (f && !f.error && f.text) r = await api.check(f.text, st.format, [], undefined, legalInBody(st.format)); } catch { /* no check */ }
+        if (r && r.ok) { bannedOk(r, st.precon); await legalOk(r, st.precon, true); }   // 0.3.3 (formats audit #11): banned first, then "Play it anyway?"
       }
       return { deck: { precon: st.precon }, name: st.precon, colors: (precons.find(p => p.name === st.precon) || {}).colors };
     }
     if (st.youMode === 'mine') {
       if (!st.file) throw new Error('Pick one of your decks.');
       const f = await api.deckFile(st.file);
+      if (isGone(f)) throw new Error(`${deckTitle(st.file)} is not in your decks any more: it was renamed or deleted. Pick another deck, then start again.`);
       if (f.error) throw new Error(f.error);
-      const r = await api.check(f.text, st.format, [], undefined, houseRules ? { houseRules: true } : {});
+      const r = await api.check(f.text, st.format, [], undefined, houseRules ? { houseRules: true } : legalInBody(st.format));
       if (!r.ok) {
         // 2026-12-18 owner: a Commander game never starts without a commander: the list goes into the paste box, where
         // the Commander box under it picks one (same place as for any other problem, but it says what is missing)
         if (lacksCommander(r)) { await needCommander(st.file, f.text); throw new Error(`${deckTitle(st.file)} has no commander. Pick it in the Commander box under the list, then start again.`); }
         // show the problems where they can be fixed: load the file into the paste box
-        setYouMode('paste');
-        youEd.setText(f.text);
-        await youEd.check();
+        await putInBox(st.file, f.text);
         $('#youNote').innerHTML = `<div class="notice warn">${icon('warn')}<div><b>${esc(deckTitle(st.file))}</b> has problems. It's loaded into the paste box above — fix the lines (click a suggestion), then start again. Save the fixed list from the Deck Lab to update the file.</div></div>`;
-        throw new Error('Your deck needs fixing first (see the list on the left).');
+        youEd.showProblems();
+        throw new Error('Your deck needs fixing first: see the problems under the list.');
       }
       if (await otherFormatOk('f:' + st.file, deckTitle(st.file), r)) return validateYou();   // 2026-12-18 final QA (P-1)
       if (await commanderDeckOk('f:' + st.file, deckTitle(st.file), f.text, [])) return validateYou();   // 2026-12-18 QA
@@ -639,13 +858,14 @@ export async function render(view, params = {}) {
     if (!youEd.text().trim()) throw new Error('Paste your deck list first.');
     const r0 = youEd.ok() ? youEd.result : await youEd.check();
     if (!r0 || !r0.ok) {
-      youEd.focus();
+      if (youEd.whyNot('')) throw new Error(youEd.whyNot(''));   // 0.3.3: no answer: not the list's fault
+      youEd.showProblems();
       if (lacksCommander(r0)) throw new Error('Your list has no commander. Pick it in the Commander box under the list (or mark it *CMDR*), then start again.');   // 2026-12-18
-      throw new Error('Your pasted list has problems — fix them on the left first.');
+      throw new Error('Your pasted list has problems. Fix them under the list, then start again.');
     }
     // 2026-12-17: the editor's check knows nothing of the house rule: ask once more with it (banned list, relaxed legality)
     let r = r0;
-    try { r = await api.check(youEd.text(), st.format, youEd.commanders || [], undefined, houseRules ? { houseRules: true } : {}); } catch { r = r0; }
+    try { r = await api.check(youEd.text(), st.format, youEd.commanders || [], undefined, houseRules ? { houseRules: true } : legalInBody(st.format)); } catch { r = r0; }
     if (!r || !r.ok) r = r0;
     if (await otherFormatOk('t:' + youEd.text(), 'Your pasted list', r)) return validateYou();   // 2026-12-18 final QA (P-1)
     if (await commanderDeckOk('t:' + youEd.text(), 'Your pasted list', youEd.text(), youEd.commanders)) return validateYou();   // 2026-12-18 QA
@@ -653,7 +873,13 @@ export async function render(view, params = {}) {
     await legalOk(r, 'Your pasted list');   // R15 screens-settings
     // R15 shell-polish: Recent decks names a pasted list after its commander(s) (every one read "Pasted list")
     const cmds = (r.commanders || []).filter(Boolean);
-    return { deck: { text: youEd.text(), commanders: youEd.commanders }, name: cmds.length ? cmds.join(' + ') : 'Pasted list', text: youEd.text(), commander: cmds[0] };
+    const from = await sourceSame() ? editedFrom() : null;
+    if (st.youMode === 'mine') return validateYou();   // it is the saved deck by now
+    // changed here, in the box: the list in the Deck Lab does not have these changes, so it is a line of its own from now on
+    if (from && !st.textFrom.here && !sameList(youEd.text(), st.textFrom.text)) st.textFrom = { ...st.textFrom, here: true, ...goOn(st.textFrom, true) };
+    if (from) return { line: st.textFrom.line, over: st.textFrom.over, deck: { name: editedName(deckTitle(from)), text: youEd.text(), commanders: youEd.commanders }, name: editedName(deckTitle(from)), from, base: st.textFrom.base, text: youEd.text(), commander: cmds[0], shown: cmds };
+    if (given && given !== boxNow() && !st.textLine.here) st.textLine = { here: true, ...goOn(st.textLine, true) };   // as above, for a list of no saved deck
+    return { line: st.textLine.line, over: st.textLine.over, deck: { text: youEd.text(), commanders: youEd.commanders }, name: cmds.length ? cmds.join(' + ') : 'Pasted list', text: youEd.text(), commander: cmds[0], shown: cmds };
   }
 
   /**
@@ -676,41 +902,92 @@ export async function render(view, params = {}) {
    * formatLegal false when the deck breaks the format's rules (a 100-card Commander deck in Standard Brawl, a commander
    * that is no planeswalker in Oathbreaker). Such a game used to start without a word. Forge does play it, so ask.
    */
-  async function legalOk(r, name, precon = false) {
+  /** 0.3.3 (hunt): every rule the deck breaks, not only Forge's first one ("" = the server listed none). */
+  const allIssues = r => {
+    const list = ((r && r.issues) || []).filter(i => i && (i.kind !== 'banned' || r.legalIn) && i.text).map(i => String(i.text).trim());
+    return list.length > (r && r.legalIn ? 0 : 1) ? `<ul style="margin:0 0 10px;padding-left:18px">${list.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
+  };
+  async function legalOk(r, name, precon = false, rival = '') {
+    // 0.3.3 (formats audit #5): Commander and Constructed too. A 6-card Constructed deck lost on turn 1 (empty library)
+    // and a 70-card or off-colour Commander deck started without a word: Forge's own reason ("legality"), same question.
+    // The banned list has its own check (bannedOk) and a precon is legal.
+    const label = r && r.legalIn || fullLabel(st.format);   // fb-0024: "Modern"
+    if (r && (!precon || r.legalIn) && (st.format === 'commander' || st.format === 'constructed') && r.legality && !((r.banned || []).length)) {
+      if (anyway === st.format) return;
+      const all = allIssues(r);
+      const d = await dialog({ title: `Not a legal ${label} deck`,
+        body: all ? `<p>${esc(name)} breaks these rules:</p>${all}<p>Forge can still play it as a casual game.</p>`
+          : `<p>${esc(`${name} ${String(r.legality).trim().replace(/[.!?]$/, '')}. Forge can still play it as a casual game.`)}</p>`,   // Forge: "should have at least 60 cards"
+        buttons: [{ label: 'Cancel', value: false }, { label: 'Play it anyway', value: true, kind: 'primary' }] });
+      const ok = !!(d && d.value);
+      if (!ok && rival) throw new Error(`${name} is not legal in ${label} yet: fix it, or give ${rival} another deck.`);
+      if (!ok) throw new Error(`${name} is not a legal ${label} deck${r.legalIn && precon ? ': pick another deck, or other Deck rules.' : ' yet: fix it in the Deck Lab, or pick another deck.'}`);
+      return;
+    }
     if (!r || r.formatLegal !== false || !r.formatNote) return;
     if (anyway === st.format) return;   // R15 shell-polish: "Play it anyway" already chosen under the deck picker
     const what = String(r.formatNote).replace(/^Not legal yet\.\s*/, '');
     const ok = await confirmDialog(`Not a legal ${fullLabel(st.format)} deck`,
       `${name} breaks this format's rules. ${what} Forge can still play it as a casual game.`, 'Play it anyway');
-    if (!ok) throw new Error(precon ? `${name} is a Commander precon, not ${/^[AEIOU]/.test(fullLabel(st.format)) ? 'an' : 'a'} ${fullLabel(st.format)} deck: pick another deck or format, or paste a list.`   // R15 shell-polish
+    if (!ok) throw new Error(rival ? `${name} is not legal in ${fullLabel(st.format)} yet: fix it, or give ${rival} another deck.` : precon ? `${name} is a Commander precon, not ${/^[AEIOU]/.test(fullLabel(st.format)) ? 'an' : 'a'} ${fullLabel(st.format)} deck: pick another deck or format, or paste a list.`   // R15 shell-polish
       : `${name} is not legal in ${fullLabel(st.format)}: pick another deck or format, or fix it in the Deck Lab.`);
   }
 
+  /** The server refuses a rival's own list with banned cards, whatever is answered here: said before any "Play it anyway". */
+  function rivalBanned(r, who, name) {
+    const b = st.format !== 'constructed' && r.banned || [];
+    if (b.length) throw new Error(`${who} contains ${b.length} banned card${b.length === 1 ? '' : 's'} (${b.join(', ')}). House rules cover only your own deck: give ${name} another deck.`);
+  }
+  const rivalOk = new Set();   // rival lists already answered "Play it anyway" on this visit
   async function validateOpp(i) {
     const o = st.opps[i];
     if (o.mode === 'random') {
-      const b = st.matchBracket && st.format === 'commander' ? await yourBracket() : null;
+      const b = await rivalBracket();
       return b ? { random: true, bracket: b } : { random: true };
     }
     if (o.mode === 'precon') {
       if (!o.precon) throw new Error(`Pick a precon for ${AI_NAMES[i]}.`);
       return { precon: o.precon };
     }
+    if (o.mode === 'mine') {
+      if (!o.file) throw new Error(`Pick one of your decks for ${AI_NAMES[i]}.`);
+      const file = o.file, who = `${AI_NAMES[i]}'s deck “${deckTitle(file)}”`;
+      const c = await oppViews[i].read();   // the file as it is now
+      if (c.gone) {
+        o.lost = file; o.file = null;
+        try { myFiles = ((await decks(true)).mine || []).filter(isDeckFile); } catch { /* the list as it was */ }
+        oppViews[i].redraw(); persist();
+        throw new Error(`${who} is not in your decks any more: it was renamed or deleted. Pick another deck, then start again.`);
+      }
+      if (c.stale) throw new Error(`${who} was still being checked. Press Start again.`);
+      if (c.error) throw new Error(`${who} could not be read: ${c.error}`);
+      if (lacksCommander(c.result)) throw new Error(`${who} has no commander. Pick one in the Deck Lab and save it, or give ${AI_NAMES[i]} another deck.`);
+      if (!c.result || !c.result.ok) throw new Error(`${who} has problems: fix them in the Deck Lab, or give ${AI_NAMES[i]} another deck.`);
+      rivalBanned(c.result, who, AI_NAMES[i]);
+      const key = `${st.format}|${legalInName(st.format)}|f:${file}|${c.text}`;
+      if (!rivalOk.has(key)) { await legalOk(c.result, who, false, AI_NAMES[i]); rivalOk.add(key); }
+      return { file };
+    }
     const ed = oppEds[i];
     if (!ed.text().trim()) throw new Error(`Paste a list for ${AI_NAMES[i]}.`);
     const r = ed.ok() ? ed.result : await ed.check();
-    if (!r || !r.ok) { ed.focus(); throw new Error(`${AI_NAMES[i]}'s list has problems — fix them first.`); }
+    if (!r || !r.ok) { if (r) ed.focus(); throw new Error(ed.whyNot(`${AI_NAMES[i]}'s list has problems — fix them first.`)); }
+    // 0.3.3 (formats audit): a 7-card rival list started and lost on turn 1 without a word: the same question as for yours
+    rivalBanned(r, `${AI_NAMES[i]}'s list`, AI_NAMES[i]);
+    const key = `${st.format}|${legalInName(st.format)}|${ed.text()}|${(ed.commanders || []).join('|')}`;
+    if (!rivalOk.has(key)) { await legalOk(r, `${AI_NAMES[i]}'s list`, false, AI_NAMES[i]); rivalOk.add(key); }
     return { text: ed.text(), commanders: ed.commanders };
   }
 
   let watchRun = false;   // R18 watch: the same start, with Forge's AI in your seat (see #watchAi)
   $('#watchAi').onclick = () => {
-    if (watchRun) return;
+    if (watchRun || view.querySelector(':is(#start, #watchAi) .spinner')) return;   // or Start is going on: its game stays a normal one
     watchRun = true;
     try { sessionStorage.setItem('stackwise.watchBack', '#/play'); } catch { /* blocked */ }   // results' Back comes here
     Promise.resolve($('#start').onclick()).finally(() => { watchRun = false; });
   };
   $('#start').onclick = async () => {
+    if (view.querySelector(':is(#start, #watchAi) .spinner')) return;   // a start is already going on (summary() can enable the button meanwhile)
     const btn = watchRun ? $('#watchAi') : $('#start'), err = $('#startErr');
     const label = btn.innerHTML;   // R18 watch: whichever button started it gets its label back
     err.textContent = '';
@@ -728,12 +1005,15 @@ export async function render(view, params = {}) {
       const seed = st.seed === '' || st.seed == null ? null : Number(st.seed);
       const body = { format: st.format, ...variantBody(st), you: { name: watchRun ? 'Your AI' : 'You', deck: you.deck }, opponents, seed, strongAi: st.strongAi, aiMulligans: st.aiMulligans };   // R10 formats: variant fields
       if (houseRules && st.format !== 'constructed') body.houseRules = true;   // 2026-12-17: banned cards allowed in your deck, this game only
+      if (st.spreadAttacks && canSpread()) body.spreadAttacks = true;   // 0.3.4 (fb-0119, fb-0186)
       if (startingLife()) body.startingLife = startingLife();
       if (watchRun) body.watch = true;   // R18 watch: Forge's AI plays your deck; you watch
       else practice.apply(body);   // R10 goldfish: practice = one dummy seat, never recorded
       const started = await startGame(body);
       if (!started) { gameState().then(showGame); return; }   // the player kept the running game
-      pushRecent({ file: you.deck.file, precon: you.deck.precon, text: you.text, name: you.name, format: st.format, commander: you.commander, colors: you.colors });
+      if (!practice.on()) for (const o of st.opps.slice(0, st.oppCount)) if (o.mode === 'random') o.lost = null;   // said once: the random precon was played
+      persist();
+      pushRecent({ file: you.deck.file, from: you.from, base: you.base, line: you.line, over: you.over, precon: you.deck.precon, text: you.text, commanders: you.deck.commanders || undefined, name: you.name, format: st.format, commander: you.commander, shown: you.shown, colors: you.colors });   // 0.3.3: + commanders
     } catch (e) {
       err.textContent = e.message;
       errSig = setupSig();   // R15 live-modes
@@ -741,6 +1021,8 @@ export async function render(view, params = {}) {
       btn.disabled = false;
       btn.innerHTML = label;
       summary();
+      // 0.3.3 (hunt): the disabled button lost the keyboard focus (e.g. Esc in "End the current game?"): give it back
+      if (alive && !btn.disabled && !document.documentElement.classList.contains('in-game') && (!document.activeElement || document.activeElement === document.body)) btn.focus({ preventScroll: true });
     }
   };
 
@@ -762,12 +1044,17 @@ export async function render(view, params = {}) {
   if (pBtn) pBtn.addEventListener('click', () => { const m = fixSetup(); if (m.length || st.variant === 'archenemy') { varUi.redraw(); persist(); summary(); drawLife(); fixNote(m); } });
   fixNote(fixSetup());   // a saved lobby with Practice on and Team battle (older versions allowed it)
   varUi.redraw();   // R15 final-shell: drawn before Practice was known (the Archenemy list named 3 AIs in Practice)
+  if (st.textFrom) Object.assign(st.textFrom, goOn(st.textFrom));   // another window may have the same box open
   booted = true;
+  sourceSame();
   setYouMode(st.youMode);
   drawOpps();
   setFormat(st.format);
+  replayEarly();
   // 2026-12-18: Home's quick start with a deck that has no commander comes here (?pickcmd=1): open the Commander box
   if (params.pickcmd === '1' && st.youMode === 'mine' && st.file && st.format !== 'constructed') needCommander(st.file).catch(() => {});
+  // 0.3.3: Home's quick start with a deck that breaks the rules comes here (?check=1): say why no game started
+  else if (params.check === '1') $('#youNote').innerHTML = `<div class="notice warn">${icon('warn')}<div>This deck is not a legal Commander deck. Press Start to see why, and play it anyway if you like.</div></div>`;
   // 2026-12-18 QA m3: when the Rivals + Options column is taller than Your deck (1366 x 768, Team battle, More options),
   // the deck grid stopped at its window-based height, cut mid-tile, above a large empty band in the panel. It now grows
   // into that band (never past its own content); otherwise the CSS height stays as it was.
@@ -789,7 +1076,13 @@ export async function render(view, params = {}) {
   const fitMut = new MutationObserver(fitSoon);
   { const g = view.querySelector('[data-pane="mine"] .cmd-grid'); if (g) { fitMut.observe(g, { childList: true }); g.addEventListener('load', fitSoon, true); } }   // card pictures change the tiles' text lines
   view.querySelectorAll('[data-you]').forEach(b => b.addEventListener('click', fitSoon));   // the My decks tab shown again
-  return () => { alive = false; window.removeEventListener('decks-changed', onDecks); if (fitObs) fitObs.disconnect(); fitMut.disconnect(); cancelAnimationFrame(fitRaf); };
+  // 0.3.3 (lost data): a list typed or pasted a moment ago (kept only once it was checked) when the window is closed or the screen left
+  const leave = () => {
+    if (other) putAside(lobbyNow(), loadLobby() || {});
+    else if (youEd.text() !== ((loadLobby() || {}).text || '')) persist();
+  };
+  window.addEventListener('pagehide', leave, true);
+  return () => { leave(); window.removeEventListener('pagehide', leave, true); window.removeEventListener('storage', theirs); alive = false; window.removeEventListener('decks-changed', onDecks); if (fitObs) fitObs.disconnect(); fitMut.disconnect(); cancelAnimationFrame(fitRaf); };
 }
 
 // ---------------------------------------------------------------- Round 6: deck tiles with commander art

@@ -43,8 +43,35 @@ import forge.game.GameType;
  * One game at a time; a new start ends the old game first.
  */
 public final class AppServer {
+
+    /**
+     * 0.3.3 (GitHub issue #1, MaloSoreau: "port 7779 is busy" when a game starts within ~60 s of the last one, on Linux):
+     * the game port check bound with SO_REUSEADDR off, so the last game's connections waiting in TIME_WAIT (~60 s on Linux
+     * and macOS) made a free port look busy for a minute, and the game gave up after 10 s. The check binds as the game
+     * server does: address reuse on, except on Windows (there it would let another program share the port).
+     */
+    static final boolean REUSE_ADDRESS = !System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows");
+
+    /** Can the game WebSocket server bind host:port right now (with the same address-reuse setting)? */
+    static boolean listenPortFree(String host, int port) {
+        try (java.net.ServerSocket probe = new java.net.ServerSocket()) {
+            probe.setReuseAddress(REUSE_ADDRESS);
+            probe.bind(new java.net.InetSocketAddress(host, port));
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
     /** 2026-12-18: started by the Proliferate launcher (--restartable true), which restarts the server on RESTART_EXIT. */
     static volatile boolean restartable;
+
+    /** 0.3.3: stops a running Test vs AI or tournament and saves its finished games (TesterServer.stopTestForExit); every
+     *  way the app ends itself (Restart now, Restart to update, Quit) calls it first. */
+    volatile Runnable stopTests = () -> { };
+
+    private void endTests() {
+        try { stopTests.run(); } catch (Throwable e) { System.err.println("stopping the test: " + e); }
+    }
 
     static final String WS_HOST = "127.0.0.1";
     static final int DEFAULT_WS_PORT = 7779;
@@ -98,12 +125,24 @@ public final class AppServer {
             serveGameLog(ex);
         } else if (path.equals("/api/prefs")) {   // Round 9: settings mirror (common/prefsync.js)
             JsonObject out;
+            byte[] body = null;
+            if (method.equals("POST")) {   // 0.3.3: read first: a page closed in the middle of a save is not a failed save
+                try {
+                    body = IoCompat.readUpTo(ex.getRequestBody(), Prefs.MAX_BODY + 1);   // R21 android: IoCompat (Android 8-12)
+                } catch (IOException e) {
+                    json(ex, error(e.getMessage() == null ? e.toString() : e.getMessage()));
+                    return true;
+                }
+            }
             try {
                 Prefs p = prefs;
                 if (p == null) out = error("the settings mirror is off (a --quiet test server without --prefs)");
-                else out = method.equals("POST") ? p.update(IoCompat.readUpTo(ex.getRequestBody(), Prefs.MAX_BODY + 1)) : p.get();   // R21 android: IoCompat (Android 8-12)
+                else out = body != null ? p.update(body) : p.get();
+                if (body != null) Notices.clear(Notices.SETTINGS);
             } catch (Exception e) {
                 out = error(e.getMessage() == null ? e.toString() : e.getMessage());
+                Prefs p = prefs;
+                if (p != null && e instanceof IOException) Notices.notSaved(Notices.SETTINGS, "Your settings were", p.file, e);   // 0.3.3: nobody was told
             }
             json(ex, out);
         } else if (path.equals("/api/app/restart") && method.equals("POST")) {
@@ -125,6 +164,7 @@ public final class AppServer {
                     }
                     stop("Proliferate is restarting.");
                 } finally {
+                    endTests();
                     System.out.println("App server: restart requested, exiting with " + ProliferateMain.RESTART_EXIT + ".");
                     Platform.exit(ProliferateMain.RESTART_EXIT);
                 }
@@ -145,6 +185,7 @@ public final class AppServer {
                     }
                     stop("The app was closed.");
                 } finally {
+                    endTests();
                     System.out.println("App server: quit requested, exiting.");
                     Platform.exit(0);   // R21 android: System.exit on the desktop; the phone closes its window instead
                 }
@@ -154,7 +195,7 @@ public final class AppServer {
             // R21 android: no self-update or card download on the phone (a new APK brings both; plan A13, 3.5)
             json(ex, error("On the phone, updates come with a new version of the app."));
         } else if (path.startsWith("/api/update/")) {   // automatic updates: AppUpdate (docs/APP-API.md "Automatic updates")
-            JsonObject out = AppUpdate.api(ex, path, method, () -> stop("Proliferate is restarting to update."));
+            JsonObject out = AppUpdate.api(ex, path, method, () -> { try { stop("Proliferate is restarting to update."); } finally { endTests(); } });
             if (out == null) return false;
             json(ex, out);
         } else if (path.startsWith("/api/online/") && !Release.onlineEnabled()) {
@@ -193,7 +234,7 @@ public final class AppServer {
             try {
                 out = api(ex, path, method);
             } catch (Exception e) {
-                out = error(e.getMessage() == null ? e.toString() : e.getMessage());
+                out = error(Notices.words(e, myDecks));   // 0.3.3: a refused save was only a file path
             }
             if (out == null) return false;
             json(ex, out);
@@ -211,6 +252,10 @@ public final class AppServer {
             return openDeckFolder();
         } else if (path.equals("/api/deck/rename") && method.equals("POST")) {
             return renameDeck(body(ex));
+        } else if (path.equals("/api/deck/compare") && method.equals("POST")) {   // fb-0045: see DeckUpdate
+            return DeckUpdate.compare(myDecks, body(ex));
+        } else if (path.equals("/api/deck/update") && method.equals("POST")) {
+            return updateDeck(body(ex));
         } else if (path.equals("/api/deck/delete") && method.equals("POST")) {
             return deleteDeck(body(ex));
         } else if (path.equals("/api/deck/restore") && method.equals("POST")) {
@@ -333,8 +378,10 @@ public final class AppServer {
     /**
      * 2026-12-17 (owner: "a non-intrusive way to download a log ... load it up into an AI or watch a play-by-play"):
      * GET /api/game/log = the current or just-finished game as one plain-text file: who played which deck, how and when
-     * each player went out, the spells each player cast, every deck list and the engine's whole play-by-play (the
+     * each player went out, the spells each player cast, the deck lists (deckLists) and the engine's whole play-by-play (the
      * table's own log keeps only its last 900 lines). Only on this computer (sameComputer, like every route).
+     * fb-0069: ?times=1 (the Save log button) puts the clock time in front of every line of the play-by-play. Without it the
+     * file is as before: the table reads that one back into its own log (gamelog.js).
      */
     private void serveGameLog(HttpCall ex) throws IOException {
         GameSession s = game;
@@ -343,7 +390,7 @@ public final class AppServer {
             send(ex, 404, "text/plain; charset=utf-8", "There is no game to save yet.".getBytes(StandardCharsets.UTF_8), "no-store");
             return;
         }
-        String text = gameLogText(s, g);
+        String text = logText(s, g, "1".equals(query(ex, "times")));
         String stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HHmm"));
         ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"Proliferate game " + stamp + ".txt\"");
         send(ex, 200, "text/plain; charset=utf-8", text.getBytes(StandardCharsets.UTF_8), "no-store");
@@ -351,10 +398,26 @@ public final class AppServer {
 
     private static final java.util.regex.Pattern LOG_TURN = java.util.regex.Pattern.compile("^Turn: Turn (\\d+) \\((.+)\\)\\s*$");
 
-    String gameLogText(GameSession s, Game g) {
+    /** 0.3.3 (D219): everyone who won (a team wins together, "winners"), else the one winner; empty = nobody (also a game left while others played on). */
+    static List<String> winners(JsonObject result) {
+        List<String> out = new ArrayList<>();
+        if (result != null && result.has("winners") && result.get("winners").isJsonArray()) {
+            for (JsonElement e : result.getAsJsonArray("winners")) out.add(e.getAsString());
+            return out;   // 0.3.3 (D210): an empty list means it
+        }
+        if (result != null && !str(result, "winner").isEmpty()) out.add(str(result, "winner"));
+        return out;
+    }
+
+    String gameLogText(GameSession s, Game g) { return logText(s, g, false); }
+
+    private static final java.time.format.DateTimeFormatter LOG_CLOCK = java.time.format.DateTimeFormatter.ofPattern("'['HH:mm:ss'] '");
+
+    private String logText(GameSession s, Game g, boolean times) {
         final String nl = "\r\n";
         StringBuilder b = new StringBuilder();
-        JsonObject r = "over".equals(s.status) ? s.lastResult : null;
+        // 0.3.3 (a finished game's log said "still going" once its session was stopped): the game itself knows it is over
+        JsonObject r = "over".equals(s.status) || g.isGameOver() ? s.lastResult : null;
         int turn = 0;
         try { turn = g.getPhaseHandler().getTurn(); } catch (RuntimeException e) { /* the game is changing */ }
         b.append("PROLIFERATE GAME LOG").append(nl);
@@ -364,11 +427,17 @@ public final class AppServer {
                 .append(s.watch ? " - watched: Forge's AI played seat 1" : "").append(s.practice ? " - practice" : "")
                 .append(s.houseRules ? " - house rules: banned cards allowed" : "").append(nl);
         if (r != null) {
-            JsonElement w = r.get("winner");
             int turns = r.has("turns") ? r.get("turns").getAsInt() : turn;
-            if (r.has("draw") && r.get("draw").getAsBoolean()) b.append("Result: a draw after ").append(turns).append(" turns");
-            else if (w == null || w.isJsonNull()) b.append("Result: no winner (the game ended early) after ").append(turns).append(" turns");
-            else b.append("Result: ").append(w.getAsString()).append(" won on turn ").append(turns);
+            List<String> won = winners(r);   // 0.3.3 (D219: a team win was "Ally won")
+            if (r.has("stuck") && r.get("stuck").getAsBoolean()) {
+                // 0.3.3 (E-1: a game stopped because it got stuck after somebody left was "a draw"): for those still in it is neither a draw nor a loss
+                b.append("Result: no winner, the game got stuck after a player left or was out and was stopped on turn ").append(turns);
+            } else if (r.has("draw") && r.get("draw").getAsBoolean()) {
+                b.append("Result: a draw after ").append(turns).append(" turns");
+                if (!str(r, "drawReason").isEmpty()) b.append(". ").append(str(r, "drawReason"));   // 0.3.3 (A8): why
+            } else if (won.size() > 1) b.append("Result: ").append(String.join(", ", won.subList(0, won.size() - 1))).append(" and ").append(won.get(won.size() - 1)).append(" won on turn ").append(turns);
+            else if (won.isEmpty()) b.append("Result: no winner (the game ended early) after ").append(turns).append(" turns");
+            else b.append("Result: ").append(won.get(0)).append(" won on turn ").append(turns);
             b.append(nl);
         } else {
             b.append("Result: the game was still going (turn ").append(turn).append(") when this was saved").append(nl);
@@ -405,8 +474,9 @@ public final class AppServer {
         for (int i = 0; i < s.names.size(); i++) {
             String n = s.names.get(i);
             Deck d = s.decks.get(i);
-            boolean ai = i > 0 || s.watch;
-            b.append(i + 1).append(". ").append(n).append(ai ? " (AI)" : " (you)").append(" - deck: ").append(deckNames.get(i));
+            boolean ai = !s.person(i);   // 0.3.3: a friend was "(AI)"
+            b.append(i + 1).append(". ").append(n).append(ai ? " (AI)" : i == 0 ? " (you)" : " (a friend)").append(" - deck: ")
+                    .append(i > 0 && !s.person(i) && !isOver(s, g) ? "named when the game is over" : deckNames.get(i));   // 0.3.3: a precon's name is its list; people's deck names are in the lobby
             List<forge.item.PaperCard> cmd = d.getCommanders();
             if (cmd != null && !cmd.isEmpty()) {
                 List<String> cn = new ArrayList<>();
@@ -420,16 +490,7 @@ public final class AppServer {
         // 2026-12-18 (QA F11e): commander damage each player took, per commander (only where 21 of it is a loss: ViewJson)
         try {
             if (g.getRules().hasAppliedVariant(GameType.Commander)) {
-                List<String> cdl = new ArrayList<>();
-                for (forge.game.player.Player pl : g.getRegisteredPlayers()) {
-                    for (Map.Entry<forge.game.card.Card, Integer> e : pl.getCommanderDamage()) {
-                        if (e.getValue() == null || e.getValue() <= 0) continue;
-                        String own = e.getKey().getOwner().getName();   // 2026-12-18 (QA): "your commander", not "You's commander"
-                        String whose = !s.watch && "You".equals(own) && own.equals(s.names.get(0)) ? "your commander" : own + "'s commander";
-                        cdl.add("- " + pl.getName() + " took " + e.getValue() + " from " + e.getKey().getName()
-                                + " (" + whose + ")" + (e.getValue() >= 21 ? ": lethal" : ""));
-                    }
-                }
+                List<String> cdl = CommanderTrack.savedDamage(g, s.names.get(0), s.watch, r != null);   // 0.3.3 (E-10)
                 b.append(nl).append("COMMANDER DAMAGE (21 from one commander and that player loses)").append(nl);
                 if (cdl.isEmpty()) b.append("None dealt.").append(nl);
                 for (String l : cdl) b.append(l).append(nl);
@@ -443,7 +504,9 @@ public final class AppServer {
                 b.append("- ").append(str(o, "player")).append(" on turn ").append(str(o, "turn"));
                 String why = str(o, "reason"), how = str(o, "how");
                 if (!why.isEmpty()) b.append(": ").append(why);
-                if (!how.isEmpty() && !how.equalsIgnoreCase(why)) b.append(" (").append(how).append(")");   // 2026-12-18 (QA): not "Conceded (conceded)"
+                String mate = str(o, "teammate");   // 0.3.3 (D218)
+                if (!mate.isEmpty()) b.append(" (").append(mate).append(how.equals("conceded") ? " conceded" : " drew from an empty library").append(")");
+                else if (!how.isEmpty() && !how.equalsIgnoreCase(why)) b.append(" (").append(how).append(")");   // 2026-12-18 (QA): not "Conceded (conceded)"
                 b.append(nl);
             }
         }
@@ -455,34 +518,25 @@ public final class AppServer {
                 b.append(e.getKey()).append(" (").append(names.size()).append("): ").append(String.join(", ", names)).append(nl);
             }
         }
-        b.append(nl).append("DECK LISTS").append(nl);
-        for (int i = 0; i < s.names.size(); i++) {
-            Deck d = s.decks.get(i);
-            b.append(nl).append("== ").append(s.names.get(i)).append(": ").append(deckNames.get(i)).append(" ==").append(nl);
-            for (forge.deck.DeckSection sec : List.of(forge.deck.DeckSection.Commander, forge.deck.DeckSection.Main)) {
-                forge.deck.CardPool pool = d.get(sec);
-                if (pool == null || pool.isEmpty()) continue;
-                b.append(sec == forge.deck.DeckSection.Commander ? "Commander" : "Deck").append(nl);
-                List<String> lines = new ArrayList<>();
-                for (Map.Entry<forge.item.PaperCard, Integer> e : pool) lines.add(e.getValue() + " " + e.getKey().getName());
-                java.util.Collections.sort(lines, (x, y) -> x.substring(x.indexOf(' ') + 1).compareToIgnoreCase(y.substring(y.indexOf(' ') + 1)));
-                for (String l : lines) b.append(l).append(nl);
-            }
-        }
+        b.append(deckLists(s, g, deckNames, s.watch ? -1 : 0));   // this computer's player asks: seat 1; watching, nobody has a seat
         // 2026-12-18 (QA F11): readable play-by-play: (a) no per-step "Phase:" lines, one "-- Combat --" marker before a
         // turn's attacks; (b) "Life: Life: ..." once; (c) an entry wrapped mid-sentence is one line; (d) no "restored
         // control over themself" / "Match Duration" noise; (g) a concession the engine did not log is noted at its turn
         List<forge.game.GameLogEntry> all = g.getGameLog().getAllEntries();
-        List<String> lines = new ArrayList<>();
-        for (forge.game.GameLogEntry e : all) {
+        List<String> lines = new ArrayList<>(), clock = new ArrayList<>();   // clock: what stands in front of each line
+        List<Long> written = new ArrayList<>();
+        int nth = 0;
+        for (String entry : ViewJson.logLines(g, all, 0, written)) {   // 0.3.3 (D135): one line for a Command Tower
+            String when = times ? LOG_CLOCK.format(java.time.Instant.ofEpochMilli(written.get(nth++)).atZone(java.time.ZoneId.systemDefault())) : "";
             String cur = null;
-            for (String part : Decider.cleanLog(e.toString()).split("\\R")) {
+            for (String part : entry.split("\\R")) {
                 part = part.trim();
                 if (part.isEmpty()) continue;
                 if (cur != null && !cur.matches(".*[.!?:)\\]]$")) cur = cur + " " + part;
                 else { if (cur != null) lines.add(cur); cur = part; }
             }
             if (cur != null) lines.add(cur);
+            while (clock.size() < lines.size()) clock.add(when);
         }
         java.util.TreeMap<Integer, List<String>> conceded = new java.util.TreeMap<>();
         if (r != null && r.has("eliminated") && r.get("eliminated").isJsonArray()) {
@@ -500,24 +554,25 @@ public final class AppServer {
                 conceded.computeIfAbsent(t, k -> new ArrayList<>()).add(who);
             }
         }
-        b.append(nl).append("PLAY-BY-PLAY (the rules engine's log, oldest first; the step-by-step \"Phase\" lines are left out)").append(nl);
+        b.append(nl).append("PLAY-BY-PLAY (the rules engine's log, oldest first; the step-by-step \"Phase\" lines are left out").append(times ? "; [hour:minute:second] on this computer's clock" : "").append(")").append(nl);
         boolean attacks = false;
-        for (String line : lines) {
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
             line = line.replaceFirst("^([A-Za-z][A-Za-z ]{0,24}): \\1: ", "$1: ").replace(" Token token", " token");   // QA F16: Forge's "Treasure Token token"
             java.util.regex.Matcher m = LOG_TURN.matcher(line);
             if (m.matches()) {
                 int t = Integer.parseInt(m.group(1));
                 while (!conceded.isEmpty() && conceded.firstKey() < t)
                     for (String who : conceded.pollFirstEntry().getValue()) b.append("Concession: ").append(who).append(" conceded").append(nl);
-                b.append(nl).append("--- Turn ").append(m.group(1)).append(" (").append(m.group(2)).append(") ---").append(nl);
+                b.append(nl).append(clock.get(i)).append("--- Turn ").append(m.group(1)).append(" (").append(m.group(2)).append(") ---").append(nl);
                 attacks = false;
                 continue;
             }
             if (line.startsWith("Phase:")) { attacks = line.contains("Declare Attackers"); continue; }
-            if (line.matches("^Control: .* restored control over (themself|themselves|himself|herself)\\.?$") || line.startsWith("Result: Match Duration")
+            if (line.matches("^Control: (.* restored control over (themself|themselves|himself|herself)|You have control over yourself again)\\.?$") || line.startsWith("Result: Match Duration")
                     || line.matches("^Result: Turn \\d+$")) continue;   // Forge's own count (not the game's turn: "Turn 26" after turn 51)
             if (attacks && line.startsWith("Combat:") && line.contains(" to attack ")) { b.append("-- Combat --").append(nl); attacks = false; }
-            b.append(line).append(nl);
+            b.append(clock.get(i)).append(line).append(nl);
         }
         for (List<String> whos : conceded.values()) for (String who : whos) b.append("Concession: ").append(who).append(" conceded").append(nl);
         if (r == null) {   // the game goes on: no result list yet; a player who conceded is noted at the end
@@ -530,6 +585,42 @@ public final class AppServer {
             }
         }
         return b.toString();
+    }
+
+    /**
+     * 0.3.3 (a log saved during the game had everyone's deck list; owner's rule): the log's DECK LISTS part for the player in
+     * seat "asker" (0 = seat 1; -1 = nobody, a watched game). While the game runs, also after that player is out of it: only
+     * their own list. After it: the AIs' lists too. Another person's list never: the app shows it to nobody, and a saved log
+     * can end up in a public bug report.
+     */
+    private String deckLists(GameSession s, Game g, List<String> deckNames, int asker) {
+        final String nl = "\r\n";
+        boolean over = isOver(s, g);
+        StringBuilder b = new StringBuilder(nl).append("DECK LISTS").append(nl);
+        for (int i = 0; i < s.names.size(); i++) {
+            boolean named = over || i == 0 || s.person(i);
+            b.append(nl).append("== ").append(s.names.get(i)).append(named ? ": " + deckNames.get(i) : "").append(" ==").append(nl);
+            if (i != asker && (!over || s.person(i))) {
+                b.append(s.person(i) ? "Not in this log: another player's list." : "Left out until the game is over.").append(nl);
+                continue;
+            }
+            Deck d = s.decks.get(i);
+            for (forge.deck.DeckSection sec : List.of(forge.deck.DeckSection.Commander, forge.deck.DeckSection.Main)) {
+                forge.deck.CardPool pool = d.get(sec);
+                if (pool == null || pool.isEmpty()) continue;
+                b.append(sec == forge.deck.DeckSection.Commander ? "Commander" : "Deck").append(nl);
+                List<String> lines = new ArrayList<>();
+                for (Map.Entry<forge.item.PaperCard, Integer> e : pool) lines.add(e.getValue() + " " + e.getKey().getName());
+                java.util.Collections.sort(lines, (x, y) -> x.substring(x.indexOf(' ') + 1).compareToIgnoreCase(y.substring(y.indexOf(' ') + 1)));
+                for (String l : lines) b.append(l).append(nl);
+            }
+        }
+        return b.toString();
+    }
+
+    /** The game is over, or broke off with an error: nothing in it is a secret of the AI's any more. */
+    private static boolean isOver(GameSession s, Game g) {
+        return g.isGameOver() || "over".equals(s.status) || "failed".equals(s.status);
     }
 
     /** R14 final: /pic misses (key -> when), at most 4096, oldest dropped first. */
@@ -567,6 +658,23 @@ public final class AppServer {
 
     // ------------------------------------------------------------------ decks and cards
 
+    /**
+     * 0.3.3 (lifecycle audit): saving over a deck emptied the file first, so a crash or a full disk at that moment lost the
+     * deck. The text goes to a hidden temp file beside it, then replaces the deck in one move (the old file stays whole
+     * until then). The temp name never looks like a deck (".name.txt.saving").
+     */
+    static void writeAtomic(Path file, String text) throws IOException {
+        Path tmp = file.resolveSibling("." + file.getFileName() + ".saving");
+        try {
+            Files.writeString(tmp, text, StandardCharsets.UTF_8);
+            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
+
     /** {"name","text","overwrite"} -> my-decks/<safe name>.txt (UTF-8). Refuses to replace a file unless overwrite. */
     JsonObject saveDeck(JsonObject req) throws IOException {
         String raw = str(req, "name");
@@ -584,10 +692,19 @@ public final class AppServer {
             return out;
         }
         myDecks.mkdirs();
-        Files.writeString(f.toPath(), text, StandardCharsets.UTF_8);
+        boolean fresh = !f.exists();
+        writeAtomic(f.toPath(), text);   // 0.3.3: see writeAtomic
+        if (fresh) setAside(f.getName(), newestTrash(f.getName()));   // 0.3.3 (D115): a new deck starts without games
         JsonObject out = new JsonObject();
         out.addProperty("ok", true);
         out.addProperty("file", f.getCanonicalFile().getName());   // R15 shell-polish: Windows keeps an existing file's case
+        return out;
+    }
+
+    /** fb-0045: a new list over a saved deck; the old version stays as a copy, which starts without games. */
+    synchronized JsonObject updateDeck(JsonObject req) throws IOException {
+        JsonObject out = DeckUpdate.update(myDecks, req);
+        if (out.has("copy")) setAside(str(out, "copy"), newestTrash(str(out, "copy")));
         return out;
     }
 
@@ -614,7 +731,7 @@ public final class AppServer {
     private static final String TRASH = ".trash";
 
     /** A plain file name directly inside dir, or null (folders, "..", drive letters, a leading dot are refused). */
-    private static File plainFileIn(File dir, String name) throws IOException {
+    static File plainFileIn(File dir, String name) throws IOException {
         if (name == null || name.isBlank() || name.startsWith(".") || name.contains("/") || name.contains("\\")
                 || name.contains(":") || name.contains("\0") || name.contains("..")) return null;
         File f = new File(dir, name);
@@ -622,7 +739,7 @@ public final class AppServer {
         return parent != null && parent.equals(dir.getCanonicalFile()) ? f : null;
     }
 
-    private static boolean isDeckName(String n) {
+    static boolean isDeckName(String n) {
         return n.matches("(?i).+\\.(txt|dck|dec)$") && !n.equalsIgnoreCase("README.txt");
     }
 
@@ -663,13 +780,17 @@ public final class AppServer {
         if (to.getName().equals(from.getName())) return error("the deck already has that name");
         boolean caseOnly = to.getName().equalsIgnoreCase(from.getName());
         if (!caseOnly && to.exists()) {
-            JsonObject out = error("a deck called \"" + to.getName() + "\" already exists; pick another name");
+            JsonObject out = error("a deck called \"" + name + "\" already exists; pick another name");   // 0.3.3 (D127): without ".txt"
             out.addProperty("exists", true);
             out.addProperty("file", to.getName());
             return out;
         }
         List<File> sides = sideFiles(myDecks, from.getName());
         moveFile(from, to);
+        // 0.3.3 (D115): the name of a deleted deck: its games move aside, unless this is that very deck, taken out of .trash by
+        // hand ("20261221-225500__Atraxa.txt") and now getting its name back
+        if (fromName.matches(TRASH_STAMP + "__" + java.util.regex.Pattern.quote(to.getName()))) recordBack(fromName, to.getName());
+        else if (!caseOnly) setAside(to.getName(), newestTrash(to.getName()));
         for (File s : sides) {
             File t = new File(myDecks, to.getName() + s.getName().substring(from.getName().length()));
             if (!t.exists() || caseOnly) {
@@ -677,6 +798,7 @@ public final class AppServer {
             }
         }
         value.renamed(from.getName(), to.getName());   // R10: the deck's win-loss history follows it
+        gameDeckMoved(from.getName(), to.getName());   // 0.3.3 (D130)
         JsonObject out = new JsonObject();
         out.addProperty("ok", true);
         out.addProperty("from", from.getName());
@@ -696,8 +818,10 @@ public final class AppServer {
         File trash = new File(myDecks, TRASH);
         if (!trash.isDirectory() && !trash.mkdirs()) return error("could not make the .trash folder");
         String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss").format(new java.util.Date());
-        String key = stamp + "__" + f.getName();
-        for (int i = 2; new File(trash, key).exists(); i++) key = stamp + "-" + i + "__" + f.getName();
+        String last = newestTrash(f.getName());   // 0.3.3 (D115): always after the one before it, also when an earlier one left .trash
+        int next = last != null && last.startsWith(stamp) ? trashNumber(last) + 1 : 1;
+        String key = stamp + (next > 1 ? "-" + next : "") + "__" + f.getName();
+        for (int i = next + 1; new File(trash, key).exists(); i++) key = stamp + "-" + i + "__" + f.getName();
         String prefix = key.substring(0, key.indexOf("__") + 2);
         List<File> sides = sideFiles(myDecks, f.getName());
         Files.move(f.toPath(), new File(trash, key).toPath());
@@ -705,6 +829,7 @@ public final class AppServer {
             try { Files.move(s.toPath(), new File(trash, prefix + s.getName()).toPath()); }
             catch (IOException e) { System.err.println("Deck delete: side file " + s.getName() + " stayed: " + e); }
         }
+        // its games stay on file under its name (it can come back, also by hand) until a new deck takes that name: setAside
         JsonObject out = new JsonObject();
         out.addProperty("ok", true);
         out.addProperty("file", f.getName());
@@ -721,13 +846,13 @@ public final class AppServer {
         File trash = new File(myDecks, TRASH);
         int cut = key.indexOf("__");
         File t = cut > 0 ? plainFileIn(trash, key) : null;
-        if (t == null || !key.substring(0, cut).matches("[0-9]{8}-[0-9]{6}(-[0-9]+)?")) return error("bad trash entry");
+        if (t == null || !key.substring(0, cut).matches(TRASH_STAMP)) return error("bad trash entry");
         if (!t.isFile()) return error("that deck is no longer in the trash");
         String orig = key.substring(cut + 2);
         File to = plainFileIn(myDecks, orig);
         if (to == null || !isDeckName(orig)) return error("bad deck file name");
         if (to.exists()) {
-            JsonObject out = error("a deck called \"" + orig + "\" exists again; rename it first");
+            JsonObject out = error("a deck called \"" + orig.replaceFirst("(?i)\\.(txt|dck|dec)$", "") + "\" exists again; rename it first, then undo");   // 0.3.3 (D127): without ".txt"
             out.addProperty("exists", true);
             out.addProperty("file", orig);
             return out;
@@ -735,6 +860,7 @@ public final class AppServer {
         String prefix = key.substring(0, cut + 2);
         List<File> sides = sideFiles(trash, key);
         Files.move(t.toPath(), to.toPath());
+        recordBack(key, orig);   // 0.3.3 (D115)
         for (File s : sides) {
             File back = new File(myDecks, s.getName().substring(prefix.length()));
             if (back.exists()) continue;
@@ -745,6 +871,82 @@ public final class AppServer {
         out.addProperty("ok", true);
         out.addProperty("file", orig);
         return out;
+    }
+
+    /** What a .trash key starts with, before "__" and the file name: the time, and -2, -3... for more in one second. */
+    private static final String TRASH_STAMP = "[0-9]{8}-[0-9]{6}(-[0-9]{1,6})?";
+
+    /** .trash keys in the order the decks were deleted. */
+    private static int compareTrash(String a, String b) {
+        String x = a.substring(0, 15), y = b.substring(0, 15);
+        return x.equals(y) ? Integer.compare(trashNumber(a), trashNumber(b)) : x.compareTo(y);
+    }
+
+    private static int trashNumber(String key) {
+        String n = key.substring(15, key.indexOf("__"));
+        return n.isEmpty() ? 1 : Integer.parseInt(n.substring(1));
+    }
+
+    /** The .trash key of the last deleted deck with this file name, or null. */
+    private String newestTrash(String file) {
+        String[] all = new File(myDecks, TRASH).list((d, n) -> n.matches(TRASH_STAMP + "__" + java.util.regex.Pattern.quote(file)));
+        return all == null ? null : java.util.Arrays.stream(all).max(AppServer::compareTrash).orElse(null);
+    }
+
+    /**
+     * 0.3.3 (D115: a new deck inherited the record of a deleted deck with the same name): records are filed under the file
+     * name, so when another deck takes that name the games on file there move to a name of their own (deletedName), and so does
+     * a game still being played with the deleted deck. key = the deleted deck they belong to (newestTrash). Not known, or it
+     * has its own games put aside already (its file was removed by hand)? Then the present time tells them apart.
+     */
+    private void setAside(String file, String key) {
+        String aside = key == null || value.hasRecords(deletedName(key))
+                ? deletedName(new java.text.SimpleDateFormat("yyyyMMdd-HHmmss").format(new java.util.Date()) + "__" + file) : deletedName(key);
+        value.renamed(file, aside);
+        gameDeckMoved(file, aside);
+    }
+
+    /** 0.3.3 (D115): the deck with this .trash key has its name back, so its games do too; those of a deck deleted later move aside. */
+    private void recordBack(String key, String file) {
+        String newest = newestTrash(file);   // without this deck: it has left .trash
+        boolean later = newest != null && compareTrash(newest, key) > 0;
+        if (later || value.hasRecords(deletedName(key))) setAside(file, later ? newest : null);
+        value.renamed(deletedName(key), file);
+        gameDeckMoved(deletedName(key), file);
+    }
+
+    /**
+     * 0.3.3 (D115): the name a deleted deck's games are filed under once a new deck has its name, from its .trash key ("20261221-225500__Atraxa.txt" ->
+     * "Atraxa (deleted 2026-12-21 22.55.00).txt"): the history list shows it, and no new deck gets that name by accident.
+     */
+    static String deletedName(String key) {
+        int cut = key.indexOf("__"), dot = key.lastIndexOf('.');
+        String when = key.substring(0, cut).replaceFirst("^(\\d{4})(\\d\\d)(\\d\\d)-(\\d\\d)(\\d\\d)(\\d\\d)", "$1-$2-$3 $4.$5.$6");
+        return key.substring(cut + 2, dot) + " (deleted " + when + ")" + key.substring(dot);
+    }
+
+    /**
+     * 0.3.3 (D130: a deck renamed during its own game had that game filed under the old name): the game being played (or
+     * waiting for a rematch) files its result under the file's new name.
+     */
+    private void gameDeckMoved(String from, String to) {
+        GameSession s = game;
+        JsonElement spec = s == null ? null : movedSpec(s.humanSpec, from, to);
+        if (spec != null) s.humanSpec = spec;
+    }
+
+    /** The deck spec with its file changed from -> to, or null when it isn't that file. Never changes the given one. */
+    static JsonElement movedSpec(JsonElement spec, String from, String to) {
+        if (spec == null || spec.isJsonNull()) return null;
+        if (spec.isJsonPrimitive()) return sameDeckFile(spec.getAsString(), from) ? new com.google.gson.JsonPrimitive(to) : null;
+        if (!spec.isJsonObject() || !sameDeckFile(str(spec.getAsJsonObject(), "file"), from)) return null;
+        JsonObject o = spec.getAsJsonObject().deepCopy();
+        o.addProperty("file", to);
+        return o;
+    }
+
+    private static boolean sameDeckFile(String spec, String file) {
+        return spec.trim().equalsIgnoreCase(file) || (spec.trim() + ".txt").equalsIgnoreCase(file);   // resolveDeck adds ".txt"
     }
 
     /**
@@ -796,12 +998,30 @@ public final class AppServer {
      * few precons widens to its neighbours instead of repeating). A repeat only when every precon in the pool is taken.
      */
     Deck resolveDeck(JsonElement spec, boolean commander, Random random, String seatName, java.util.Set<String> taken) throws IOException {
+        Deck deck = resolveDeck0(spec, commander, random, seatName, taken);
+        return commander ? deck : commanderIntoMain(deck);
+    }
+
+    /**
+     * 0.3.3 (formats audit #10: Mutant Menace played as Constructed had 99 cards and no Mothman): outside Commander a deck's
+     * Commander section is played as part of the main deck, as DeckImport.parse already does for text lists (.dck files and
+     * precons kept it apart). A copy: the cached deck is never changed.
+     */
+    static Deck commanderIntoMain(Deck deck) {
+        if (deck == null || !deck.has(forge.deck.DeckSection.Commander) || deck.get(forge.deck.DeckSection.Commander).isEmpty()) return deck;
+        Deck copy = new Deck(deck);
+        copy.getMain().addAll(copy.get(forge.deck.DeckSection.Commander));
+        copy.get(forge.deck.DeckSection.Commander).clear();
+        return copy;
+    }
+
+    private Deck resolveDeck0(JsonElement spec, boolean commander, Random random, String seatName, java.util.Set<String> taken) throws IOException {
         if (spec == null || spec.isJsonNull()) throw new IllegalArgumentException(seatName + ": no deck given");
         JsonObject d;
         if (spec.isJsonPrimitive()) {
             String s = spec.getAsString().trim();
             d = new JsonObject();
-            if (s.toLowerCase().startsWith("random")) d.addProperty("random", s.contains(":") ? s.substring(s.indexOf(':') + 1) : "");
+            if (DeckTester.isRandom(s)) d.addProperty("random", s.contains(":") ? s.substring(s.indexOf(':') + 1) : "");
             else if (s.startsWith("precon:")) d.addProperty("precon", s.substring(7));
             else d.addProperty("file", s);
         } else {
@@ -812,14 +1032,20 @@ public final class AppServer {
             File f = new File(myDecks, n);
             if (!f.isFile() && !n.contains(".")) f = new File(myDecks, n + ".txt");
             if (!f.isFile() || !f.getCanonicalFile().getParentFile().equals(myDecks.getCanonicalFile())) {
-                throw new IllegalArgumentException(seatName + ": no deck file my-decks/" + n);
+                throw new IllegalArgumentException(("You".equals(seatName) ? "Your deck" : seatName + "'s deck") + " \"" + n.replaceFirst("(?i)\\.(txt|dck|dec)$", "")
+                        + "\" is not in your decks any more: it was renamed or deleted. Pick another deck in Play setup.");
             }
             String key = "file:" + commander + ":" + f.getCanonicalPath();
             Deck cached = cachedDeck(key, f);
             if (cached != null) return cached;
+            String no = Notices.notADeck(f);   // 0.3.3: a picture named x.txt filled the message with raw characters
+            if (no != null) throw new IllegalArgumentException(seatName + ": " + f.getName() + ": " + no);
+            long at = f.lastModified(), size = f.length();   // 0.3.3: before reading: a file still being written is read again next time
             DeckImport.Result r = DeckImport.read(f, commander);
             if (!r.ok()) throw new IllegalArgumentException(seatName + ": " + f.getName() + ": " + String.join("; ", r.problems()));
-            return remember(key, f, r.deck());
+            if (deckCache.size() > 200) deckCache.clear();
+            deckCache.put(key, new CachedDeck(at, size, r.deck()));
+            return r.deck();
         }
         if (d.has("text")) {
             JsonObject req = d.deepCopy();
@@ -918,6 +1144,12 @@ public final class AppServer {
         return out;
     }
 
+    /** 0.3.3: the precons a list of the player's own (a file or pasted text) copies: read with its commander kept apart, also for Constructed. */
+    private java.util.Set<String> preconsCopiedBy(JsonElement spec, String seatName) {
+        try { return preconsLedBy(resolveDeck(spec, true, new Random(), seatName)); }
+        catch (IOException | RuntimeException e) { return java.util.Set.of(); }   // no commander, or not readable: said when its seat is dealt
+    }
+
     private static Map<String, java.util.Set<String>> preconCommanders;
 
     /** Precon name -> its commanders' names, read once from the .dck files' [Commander] sections (text only: fast). */
@@ -1005,9 +1237,16 @@ public final class AppServer {
             int startingLife = req.has("startingLife") && !req.get("startingLife").isJsonNull() ? req.get("startingLife").getAsInt() : 0;
             if (startingLife < 0 || startingLife > 999) return error("starting life must be between 1 and 999");
             boolean aiMulligans = !req.has("aiMulligans") || req.get("aiMulligans").isJsonNull() || req.get("aiMulligans").getAsBoolean();
-            AiStyles.Setup setup = new AiStyles.Setup(styles, startingLife, aiMulligans, houseRules);
+            boolean spreadAttacks = req.has("spreadAttacks") && req.get("spreadAttacks").isJsonPrimitive() && req.get("spreadAttacks").getAsBoolean();   // 0.3.4 (fb-0119, fb-0186)
+            AiStyles.Setup setup = new AiStyles.Setup(styles, startingLife, aiMulligans, houseRules, spreadAttacks);
             long t0 = System.currentTimeMillis();
             java.util.Set<String> taken = new java.util.HashSet<>();   // 2026-12-18 QA M2: no precon twice at one table
+            if (!practice) for (int i = 1; i < specs.size(); i++) {   // 0.3.3: P-6 for a rival's saved copy of a precon too
+                JsonElement sp = specs.get(i);
+                if (sp == null || !sp.isJsonObject() || !sp.getAsJsonObject().has("file")) continue;
+                taken.addAll(preconsCopiedBy(sp, names.get(i)));
+            }
+            if (!practice && !commander && HouseRules.ownList(specs.get(0))) taken.addAll(preconsCopiedBy(specs.get(0), names.get(0)));   // Constructed: its commander is in the main deck below
             if (!practice) reservePrecons(specs, taken);   // 2026-12-18 final QA (P-6, P-7)
             for (int i = 0; i < specs.size(); i++) {
                 decks.add(practice && i > 0 ? SandboxSupport.dummyDeck(commander)   // R10 goldfish
@@ -1031,7 +1270,8 @@ public final class AppServer {
             long t2 = System.currentTimeMillis();
             GameSession s = new GameSession(names, decks, fspec.isNew() ? fspec.baseType() : commander ? GameType.Commander : GameType.Constructed, seed, strongAi, aiThink);
             s.fspec = fspec;              // R10 formats
-            s.setup = setup;              // R10 value pack: AI styles, starting life, AI mulligans
+            s.setup = setup;              // R10 value pack: AI styles, starting life, AI mulligans; 0.3.4: spread attacks
+            s.specs = specs;              // 0.3.3: a rematch reads saved decks again
             s.humanSpec = specs.get(0);   // R10: which deck the win-loss record is filed under
             s.practice = practice;        // R10 goldfish: practice games are never recorded; Reset starts the next game at once
             s.watch = watch;              // R18 watch: never recorded either (not your game)
@@ -1118,10 +1358,17 @@ public final class AppServer {
         // QA #10/#25: "running" = a game is in progress (waiting for you to join, or being played). A finished game
         // (status "over": the result is shown, a rematch is possible) is NOT running; "over" + "winner" say how it
         // ended. "session" = the game socket is still open (Rejoin works: look at the board / rematch).
-        String st = s == null ? "none" : s.status;
+        // 0.3.3: both read once, and again when the status changed in between: a rematch that starts at that moment clears the
+        // result, and the answer was neither running nor over (a table that reconnects then says "The game was stopped.")
+        String st;
+        JsonObject last;
+        do {
+            st = s == null ? "none" : s.status;
+            last = s == null ? null : s.lastResult;
+        } while (s != null && !st.equals(s.status));
         boolean inProgress = s != null && s.running() && (st.equals("playing") || st.equals("waiting") || st.equals("starting"));
         o.addProperty("running", inProgress);
-        o.addProperty("over", s != null && st.equals("over") && s.lastResult != null);
+        o.addProperty("over", s != null && st.equals("over") && last != null);
         o.addProperty("session", s != null && s.running());
         if (s == null) {
             o.addProperty("status", "none");
@@ -1149,11 +1396,17 @@ public final class AppServer {
         if (g != null && inProgress) {
             try { o.addProperty("turn", g.getPhaseHandler().getTurn()); } catch (RuntimeException e) { /* game changing */ }
         }
-        if (s.lastResult != null && st.equals("over")) {   // "winner" only for the game that just ended
-            JsonElement w = s.lastResult.get("winner");
-            o.addProperty("winner", w == null || w.isJsonNull() ? null : w.getAsString());
-            if (s.lastResult.has("draw")) o.add("draw", s.lastResult.get("draw"));
-            if (s.lastResult.has("turns")) o.add("turns", s.lastResult.get("turns"));
+        if (last != null && st.equals("over")) {   // "winner" only for the game that just ended
+            JsonElement w = last.get("winner");
+            // 0.3.3 (D219: "Ally won" for a team win): you when you are among the winners, and everyone who won
+            List<String> won = winners(last);
+            o.addProperty("winner", !s.watch && won.contains(s.names.get(0)) ? s.names.get(0) : w == null || w.isJsonNull() ? null : w.getAsString());
+            JsonArray wa = new JsonArray();
+            won.forEach(wa::add);
+            o.add("winners", wa);
+            if (last.has("draw")) o.add("draw", last.get("draw"));
+            if (last.has("stuck")) o.add("stuck", last.get("stuck"));   // 0.3.3 (E-1): stopped because of a player who left
+            if (last.has("turns")) o.add("turns", last.get("turns"));
             o.addProperty("endedAt", s.endedAt);
         }
         o.addProperty("ws", "ws://" + WS_HOST + ":" + wsPort + "/");
@@ -1162,7 +1415,7 @@ public final class AppServer {
         if (s.practice) o.addProperty("practice", true);   // R10 goldfish
         if (s.watch) o.addProperty("watch", true);   // R18 watch: a game you are watching (Forge's AI plays every seat)
         if (s.houseRules) o.addProperty("houseRules", true);   // 2026-12-17: "Allow banned cards" in this game
-        if (s.lastResult != null) o.add("lastResult", s.lastResult);
+        if (last != null) o.add("lastResult", last);
         if (s.error != null) o.addProperty("error", s.error);
         if (s.error != null) o.addProperty("errorText", failText(s.error));   // R22 gamestart: what the table shows, in words
         return o;
@@ -1294,6 +1547,8 @@ public final class AppServer {
         /** R10 value pack: game-start options, seat 1's deck spec (for records), you were out before a stop. */
         volatile AiStyles.Setup setup = AiStyles.Setup.NONE;
         volatile JsonElement humanSpec;
+        /** 0.3.3: what each seat's deck was started from, seat 1 first (null = not kept: play with friends). */
+        volatile List<JsonElement> specs;
         volatile boolean outBeforeStop;
         /** R10 goldfish: a Practice (goldfish) session: never filed in the records; a sandbox Reset starts the next game. */
         volatile boolean practice;
@@ -1323,6 +1578,9 @@ public final class AppServer {
         }
 
         boolean running() { return !stopped && runner != null && runner.isAlive(); }
+
+        /** Seat i + 1 is played by a person: you, or a friend (R10). */
+        boolean person(int i) { return i == 0 ? !watch : tokens != null && i < tokens.size() && tokens.get(i) != null; }
 
         JsonArray playersJson() { return playersJson(null); }
 
@@ -1368,11 +1626,13 @@ public final class AppServer {
                         String tok = tokens != null && i < tokens.size() ? tokens.get(i) : null;
                         remotes.add(tok == null ? null : new StoppableChannel(s.seat(i + 1, names.get(i), tok)));
                     }
-                    if (tokens != null) s.setGraceSeconds(OnlineHost.GRACE_SECONDS);
+                    // 0.3.3: alone against the AI nobody is waiting, so the game waits for you (10 years = no limit; it conceded after 5 minutes away)
+                    s.setGraceSeconds(tokens != null ? OnlineHost.GRACE_SECONDS : 10L * 365 * 24 * 3600);
                     try {
                         s.start();
                         ws = s;
                         human = new StoppableChannel(seat);
+                        for (StoppableChannel r : remotes) if (r != null) r.host = human;
                         if (watch) WatchMode.register(human);   // R18 watch: before the runner starts (LiveGame reads it)
                         break;
                     } catch (Exception e) {
@@ -1390,13 +1650,7 @@ public final class AppServer {
         }
 
         private boolean portFree() {
-            try (java.net.ServerSocket probe = new java.net.ServerSocket()) {
-                probe.setReuseAddress(false);
-                probe.bind(new java.net.InetSocketAddress(WS_HOST, wsPort));
-                return true;
-            } catch (IOException e) {
-                return false;
-            }
+            return listenPortFree(WS_HOST, wsPort);
         }
 
         private void run() {
@@ -1406,6 +1660,7 @@ public final class AppServer {
                 else ws.awaitSeats(1, OnlineHost.JOIN_WAIT_MS);
                 for (int n = 1; !stopped; n++) {
                     status = "playing";
+                    lastResult = null;   // 0.3.3: the last game's result is not this one's (a rematch that is stopped or fails); after the status, so "over" always has one
                     gameStartedAt = System.currentTimeMillis();
                     List<LiveGame.Seat> seats = new ArrayList<>();
                     seats.add(new LiveGame.Seat(names.get(0), decks.get(0).getName(), human, decks.get(0)));
@@ -1481,7 +1736,15 @@ public final class AppServer {
                         String bp = bannedProblem(fmt, next, nspecs, names, houseRules, practice);
                         if (bp != null) throw new IllegalArgumentException(bp);
                         if (ds.size() > 0 && !ds.get(0).isJsonNull()) humanSpec = ds.get(0);   // R10: records follow your new deck
+                        if (specs != null) {   // 0.3.3: the next plain rematch reads these decks again, not the first ones
+                            List<JsonElement> now = new ArrayList<>(specs);
+                            for (int i = 0; i < ds.size() && i < now.size(); i++) if (!ds.get(i).isJsonNull()) now.set(i, ds.get(i));
+                            specs = now;
+                        }
+                    } else {
+                        readDeckFiles(next);
                     }
+                    human.game = null;   // 0.3.3: the finished game goes with its decks (its log would list the new ones, before the rematch began)
                     decks = next;
                     return true;
                 } catch (Exception e) {
@@ -1494,12 +1757,64 @@ public final class AppServer {
             return false;
         }
 
+        /**
+         * 0.3.3: a deck picked from your files (yours or a rival's) is played as it is now, not as it was when the first game started.
+         * Throws, in words, when it is gone, can't be read, has no commander or holds a banned card, or was changed and is
+         * not legal (Play setup asks about that); a deck nobody changed plays as before, and so does a pasted list.
+         * Your own deck that is gone (deleted or renamed meanwhile) or can't be read right now plays on as you just had it.
+         */
+        private void readDeckFiles(List<Deck> next) throws IOException {
+            if (specs == null || practice) return;
+            for (int i = 0; i < names.size() && i < specs.size(); i++) {
+                JsonElement sp = specs.get(i);
+                if (sp == null || !sp.isJsonObject() || !sp.getAsJsonObject().has("file")) continue;
+                if (i == 0) {
+                    String n = sp.getAsJsonObject().get("file").getAsString().trim();
+                    File f = new File(myDecks, n);
+                    if (!f.isFile() && !n.contains(".")) f = new File(myDecks, n + ".txt");
+                    if (!f.isFile() || f.length() == 0) continue;
+                }
+                String whose = "You".equals(names.get(i)) ? "Your deck" : names.get(i) + "'s deck";
+                boolean allow = i == 0 && houseRules;   // house rules cover your own deck only
+                String noCommander = whose + " has no commander any more. Pick one in the Deck Lab and save the deck.";
+                Deck d;
+                try {
+                    d = resolveFor(fspec, sp, new Random(), names.get(i));
+                } catch (IllegalArgumentException e) {   // the import refuses such a list first, in its own words
+                    String why = String.valueOf(e.getMessage());
+                    if (i == 0 && (why.contains("could not read")   // locked while it syncs, or only empty lines so far
+                            || why.contains("no cards in the deck yet") && (why.contains("no commander:") || fspec != null && !fspec.commanderDecks()))) continue;
+                    throw String.valueOf(e.getMessage()).contains(": no commander:") ? new IllegalArgumentException(noCommander) : e;
+                } catch (IOException e) {
+                    if (i == 0) continue;
+                    throw e;
+                }
+                if (fspec != null && fspec.commanderDecks() && d.getCommanders().isEmpty()) throw new IllegalArgumentException(noCommander);
+                String fmt = fspec != null ? fspec.format() : format == GameType.Commander ? "commander" : "constructed";
+                List<String> b = HouseRules.banned(fmt, d);
+                if (!b.isEmpty() && !allow) throw new IllegalArgumentException(i == 0 ? HouseRules.refusal(whose, b).replace("Allow banned cards", "Allow banned cards in Play setup") : HouseRules.rivalRefusal(names.get(i), b));
+                if (cardsOf(d).equals(cardsOf(next.get(i)))) { next.set(i, d); continue; }   // maybe another printing
+                String no = Formats.legality(fmt, d, allow);
+                if (no != null) throw new IllegalArgumentException(whose + " was changed and is not legal now: it " + no.trim().replaceAll(":\\s*\\n+\\s*", ": ").replaceAll("\\s*\\n+\\s*", ", ")
+                        + ". Go to Play setup to change it or play it anyway.");
+                next.set(i, d);
+            }
+        }
+
+        /** Every card of a deck with its count, per section. */
+        private static Map<String, Integer> cardsOf(Deck d) {
+            Map<String, Integer> m = new java.util.TreeMap<>();
+            for (Map.Entry<forge.deck.DeckSection, forge.deck.CardPool> s : d)
+                for (Map.Entry<forge.item.PaperCard, Integer> c : s.getValue()) m.merge(s.getKey() + "|" + c.getKey().getName(), c.getValue(), Integer::sum);
+            return m;
+        }
+
         /** R10 value pack: seat 1 has lost or conceded in the game being played (before any stop). */
         private boolean humanOut() {
             try {
                 Decider d = human == null ? null : Decider.forChannel(human);
-                if (d == null || d.player() == null) return false;
-                return d.hasConceded() || d.player().hasLost();
+                if (d == null || d.player() == null || d.inSubgame()) return false;
+                return d.hasConceded() || d.player().hasLost() || !stopped && human.takeConcede() != null;   // 0.3.3 (J-2): conceded, and the game hasn't read it yet
             } catch (RuntimeException e) {
                 return false;
             }
@@ -1536,7 +1851,7 @@ public final class AppServer {
                         runner.join(20000);
                         if (runner.isAlive() && g != null && !g.isGameOver()) {
                             System.err.println("App game: ending the old game from outside after 20 s");
-                            g.setGameOver(forge.game.GameEndReason.Draw);
+                            human.end(g);
                         }
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
@@ -1573,19 +1888,45 @@ public final class AppServer {
                 Game g = ViewJson.lastViewedGame();
                 if (g != null) game = g;
                 // stopped: end the game here, on the thread that runs it (see GameSession.stop)
-                if (stopped && g != null && !g.isGameOver()) g.setGameOver(forge.game.GameEndReason.Draw);
+                if (stopped && g != null && !g.isGameOver()) end(g);
             }
             if (!stopped) inner.send(message);
         }
 
+        volatile StoppableChannel host;   // a friend's seat: the seat of whoever may stop the game (null = this one)
+
+        /** 0.3.3 (J-1): the stop ends the game: whoever stopped it is out before a winner is named (it named you, or your ally). */
+        void end(Game g) {
+            Decider d = Decider.forChannel(host == null ? this : host);
+            if (d != null) d.outBeforeTheEnd(g);
+            g.setGameOver(forge.game.GameEndReason.Draw);
+        }
+
+        /**
+         * What this seat answers after the stop: it concedes. A friend's seat ends the game first, with whoever stopped it out: the friend
+         * conceded instead, and My stats filed a win for you. (Not "game": a friend may not have been sent a board yet.)
+         */
+        private JsonObject left() {
+            Decider d = host == null ? null : Decider.forChannel(host);
+            Game g = d == null ? null : d.game();
+            if (g != null && !g.isGameOver()) end(g);
+            return CONCEDE.deepCopy();
+        }
+
+        @Override
+        public JsonObject takeConcede() { return stopped ? left() : inner.takeConcede(); }   // 0.3.3 (J-2)
+
+        @Override
+        public JsonObject takeSaid() { return stopped ? left() : inner.takeSaid(); }   // 0.3.3 (J-1)
+
         @Override
         public JsonObject receive() {
-            if (stopped) return CONCEDE.deepCopy();
+            if (stopped) return left();
             waiting = Thread.currentThread();
             try {
-                if (stopped) return CONCEDE.deepCopy();
+                if (stopped) return left();
                 JsonObject m = inner.receive();
-                return stopped ? CONCEDE.deepCopy() : m;
+                return stopped ? left() : m;
             } finally {
                 waiting = null;
                 Thread.interrupted();   // don't leave a stop's interrupt on Forge's game thread

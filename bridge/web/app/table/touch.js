@@ -12,11 +12,37 @@
 // A lifted card never plays from a stray touch: a tap anywhere else only puts it back (the tap itself does nothing
 // more, except on another card of your hand, which lifts that one instead).
 
-import { el, esc, icon, manaPips, shortLabel } from './util.js';
+import { el, esc, icon, manaPips, priceHtml, shortLabel, taxWords, extraWords, manaIn, cleanForge } from './util.js';
+import { grantWords, whyCant, cardWhy, rowWhy, onlyNote } from './casting.js';
 import { cachedUrl, imageUrl, largeUrl } from './images.js';
 
 const CSS_HREF = new URL('./touch.css', import.meta.url).href;
 const HINT_KEY = 'tw.touch.hints';   // the "tap again or drag up" line shows for the first few lifts only
+
+/**
+ * What a lifted card's button says about the price: the cost and the commander tax in it. 0.3.3: the server sends the full
+ * price and marks the tax (commanderTax, commanderTaxLife): then nothing is added here (it was counted twice). Without a
+ * mark (an older server sends the printed cost) the tax of a commander in the command zone is added, as before.
+ */
+export function priceOf(o, c, tax) {
+  const cost = o.cost && o.cost !== 'no cost' ? String(o.cost) : '';
+  if (o.commanderTax || o.commanderTaxLife || o.costNow) return { cost, note: taxWords(o) };
+  if (!tax || o.kindOf !== 'spell' || o.altCost || o.altCostText || !cost) return { cost, note: '' };
+  const norm = x => String(x || '').replace(/\s+/g, '').toUpperCase();
+  if (c.manaCost && norm(c.manaCost) !== norm(cost)) return { cost, note: '' };   // the server already counts it
+  const m = /^\{(\d+)\}/.exec(cost);
+  return { cost: m ? `{${Number(m[1]) + tax}}${cost.slice(m[0].length)}` : `{${tax}}${cost}`, note: `with commander tax +${tax}` };
+}
+
+/** The words under a lifted card's button: which way to cast it this is, and what it costs besides the mana symbols. */
+export function optDetail(o, twins) {
+  if (o.kindOf === 'spell' || o.kindOf === 'land') {
+    const alt = o.altCostText ? `instead pay ${cleanForge(String(o.altCostText).replace(/^\s*pay\s+/i, '')).replace(/,\s*([A-Z])/g, (m, c) => `, ${c.toLowerCase()}`)}` : o.altCost ? String(o.altCost).replace(/([a-z])([A-Z])/g, '$1 $2') : '';
+    const from = o.zone && o.zone !== 'Hand' ? `from ${String(o.zone).toLowerCase() === 'command' ? 'the command zone' : String(o.zone).toLowerCase()}` : '';   // R29 (p5)
+    return [alt || (twins && !o.face ? (o.cost && o.cost !== 'no cost' && manaIn(o.costNow || o.cost).every(x => x === '{0}') ? 'no mana' : 'normal cost') : ''), extraWords(o), from].filter(Boolean).join(' · ');
+  }
+  return String(o.ability || shortLabel(o.label)).replace(/^\s*(?:\{[^}]+\}\s*,?\s*)+:\s*/, '');   // R30 (p3): the pips already say the cost
+}
 
 export function createTouch(ctx, { root, signal }) {
   if (!document.querySelector('link[data-tw-touch]')) {   // its own sheet, once per document (like holdup.css)
@@ -48,7 +74,7 @@ export function createTouch(ctx, { root, signal }) {
     : e.closest('.tw-stack') ? 'stack' : e.closest('.tw-field, .tw-opp, .tw-myfield') ? 'field' : 'other';
   const optsFor = (d, id) => !d || d.kind !== 'priority' ? [] : d.options.filter(o => o.card && (o.card.id === id || ctx.pileMembers(id).includes(o.card.id)));
   /** The options a lifted card offers (mana abilities only when auto-pay is off, as the desktop click). */
-  const realOpts = (d, id) => { const o = optsFor(d, id); return ctx.settings.autoPay ? o.filter(x => !x.mana && x.kindOf !== 'mana') : o; };
+  const realOpts = (d, id) => { const o = optsFor(d, id); return ctx.decide.handMana(d) ? o : o.filter(x => x.outlet || !x.mana && x.kindOf !== 'mana'); };   // outlet: fb-0151 (decide.js)
 
   /**
    * table.js activate(): a tap on a table card. Returns true when the touch model took it (lifted the card, played the
@@ -69,7 +95,7 @@ export function createTouch(ctx, { root, signal }) {
     if (zone === 'field' && d) {
       const c = ctx.findCard(id);
       // a mana source tapped by hand (auto-pay off) and its untap (Forge's undo of that tap): one tap, as on the desktop
-      if (!real.some(o => !o.mana && o.kindOf !== 'mana') && all.some(o => o.mana || o.kindOf === 'mana') && !ctx.settings.autoPay) return false;
+      if (!real.some(o => !o.mana && o.kindOf !== 'mana') && all.some(o => o.mana || o.kindOf === 'mana') && ctx.decide.handMana(d)) return false;
       if (c?.tapped && d.undo?.can && d.undo.label === `Tap ${c.name} for mana`) return false;
     }
     open(e, id);
@@ -83,7 +109,7 @@ export function createTouch(ctx, { root, signal }) {
     if (!d) { const id = lifted.id; close(); ctx.decide.onCardClick(id, {}); return; }   // waiting: queued like a desktop click
     const real = realOpts(d, lifted.id);
     const ok = real.filter(o => o.affordable !== false);
-    if (real.length === 1 && ok.length === 1) { play(real[0]); return; }
+    if (real.length === 1 && ok.length === 1 && !real[0].outlet) { play(real[0]); return; }
     if (!real.length) { close(); return; }                // just reading: a tap puts it back
     const acts = sheet.querySelector('.tw-lift-acts');    // several ways (or "not enough mana"): pick one of the buttons
     if (acts) { acts.classList.remove('tw-lift-nudge'); void acts.offsetWidth; acts.classList.add('tw-lift-nudge'); }
@@ -97,17 +123,8 @@ export function createTouch(ctx, { root, signal }) {
     ctx.pickOption(o.id, id);
   }
 
-  const optWhat = o => o.mana || o.kindOf === 'mana' ? 'Tap for mana' : o.kindOf === 'spell' ? (o.face ? `Cast ${o.face}` : 'Cast')
+  const optWhat = o => o.outlet ? 'Use for mana' : o.mana || o.kindOf === 'mana' ? 'Tap for mana' : o.kindOf === 'spell' ? (o.face ? `Cast ${o.face}` : 'Cast')
     : o.kindOf === 'land' ? (o.face ? `Play ${o.face}` : 'Play land') : 'Activate';
-  function optDetail(o, twins) {
-    if (o.kindOf === 'spell' || o.kindOf === 'land') {
-      const alt = o.altCostText ? `instead pay ${String(o.altCostText).replace(/^\s*pay\s+/i, '')}` : o.altCost ? String(o.altCost).replace(/([a-z])([A-Z])/g, '$1 $2') : '';
-      const from = o.zone && o.zone !== 'Hand' ? `from ${String(o.zone).toLowerCase() === 'command' ? 'the command zone' : String(o.zone).toLowerCase()}` : '';   // R29 (p5)
-      return [alt || (twins && !o.face ? 'normal cost' : ''), from].filter(Boolean).join(' · ');
-    }
-    return String(o.ability || shortLabel(o.label)).replace(/^\s*(?:\{[^}]+\}\s*,?\s*)+:\s*/, '');   // R30 (p3): the pips already say the cost
-  }
-
   function open(e, id) {
     const c = ctx.findCard(id) || e._card;
     if (!c) return;
@@ -132,7 +149,7 @@ export function createTouch(ctx, { root, signal }) {
     const zone = zoneOf(lifted.e);
     // why it can't be played now (decide.js data-why on hand / command zone cards, the tray's wrapper), or the server's reason
     const why = lifted.e.dataset.why || lifted.e.closest('.tw-pz-item')?.dataset.why
-      || (real.length && real.every(o => o.affordable === false) ? (real.find(o => o.reason)?.reason || 'Not enough mana') : '');
+      || (real.length && real.every(o => o.affordable === false) ? (cardWhy(real) || 'Not enough mana') : '');
     const url = cachedUrl(c);
     if (!url && c.name) imageUrl(c).then(u => { if (u && lifted?.id === id) { fill(); place(); } });
     const text = ctx.inspect?.textFor ? ctx.inspect.textFor(c) : (c.text || '');
@@ -140,25 +157,19 @@ export function createTouch(ctx, { root, signal }) {
       : `<div class="tw-lift-frame"><b>${esc(c.name || 'Face-down card')}</b>${manaPips(c.manaCost || '')}<i>${esc(ctx.cards.typeLine(c))}</i><p>${esc(text).slice(0, 400)}</p></div>`;
     const kinds = new Map();
     for (const o of real) kinds.set(o.kindOf, (kinds.get(o.kindOf) || 0) + 1);
-    // R29 (M15): your commander's Cast shows what it really costs: its mana cost plus the commander tax (the option's
-    // cost is the printed one; the box's tax caption is hidden on a phone)
-    const tax = zone === 'cmd' ? ((ctx.player(ctx.me)?.commanders || []).find(m => m.id === id)?.tax || 0) : 0;
-    const costOf = o => {
-      const cost = o.cost && o.cost !== 'no cost' ? String(o.cost) : '';
-      if (!tax || o.kindOf !== 'spell' || o.altCost || o.altCostText || !cost) return cost;
-      const norm = x => String(x || '').replace(/\s+/g, '').toUpperCase();
-      if (c.manaCost && norm(c.manaCost) !== norm(cost)) return cost;   // the server already counts it
-      const m = /^\{(\d+)\}/.exec(cost);
-      return m ? `{${Number(m[1]) + tax}}${cost.slice(m[0].length)}` : `{${tax}}${cost}`;
-    };
+    // R29 (M15): your commander's Cast shows what it really costs: its mana cost plus the commander tax (priceOf;
+    // the box's tax caption is hidden on a phone)
+    const cm = zone === 'cmd' ? (ctx.player(ctx.me)?.commanders || []).find(m => m.id === id) : null, tax = cm?.taxLife > 0 ? 0 : cm?.tax || 0;
+    const costOf = o => priceOf(o, c, tax).cost;
     const btns = real.map((o, i) => {
       const un = o.affordable === false;
       const det0 = optDetail(o, kinds.get(o.kindOf) > 1);
-      const det = tax && o.kindOf === 'spell' && costOf(o) !== (o.cost || '') ? [det0, `with commander tax +${tax}`].filter(Boolean).join(' · ') : det0;
+      const det = [det0, grantWords(o), priceOf(o, c, tax).note, un ? rowWhy(o, real, why) : ''].filter(Boolean).join(' · ');
       // R31 (8): a spell you can't pay for is not offered on the phone (it went through targeting, then failed): it says why
-      if (un && ctx.phone?.active) return `<div class="tw-lift-act tw-unaff tw-lift-cant" role="note"><span class="tw-lift-cost">${manaPips(costOf(o))}</span><b>${esc(optWhat(o))}: ${esc(o.reason || "can't pay now")}</b></div>`;
+      // 0.3.3: unless it may work after all (maybe): then it can be tried
+      if (onlyNote(o, ctx.phone?.active)) return `<div class="tw-lift-act tw-unaff tw-lift-cant" role="note"><span class="tw-lift-cost">${priceHtml(o, costOf(o))}</span><b>${esc(optWhat(o))}: ${esc(whyCant(o, real))}</b></div>`;
       return `<button type="button" class="tw-lift-act ${un ? 'tw-unaff' : 'tw-lift-go'}" data-i="${i}">`
-        + `<span class="tw-lift-cost">${manaPips(costOf(o))}</span>`
+        + `<span class="tw-lift-cost">${priceHtml(o, costOf(o))}</span>`
         + `<b>${esc(un ? `${optWhat(o)} anyway` : optWhat(o))}</b>${det ? `<span class="tw-lift-det">${esc(det)}</span>` : ''}</button>`;
     }).join('');
     // R30 (m6): only a card you may cast at instant speed (an instant, or flash) can have mana kept for it

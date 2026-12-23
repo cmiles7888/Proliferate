@@ -1,7 +1,8 @@
 // Card inspection in three tiers: hover preview, pinned detail panel, zone viewers. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 // Reading a card never pauses or blocks the game.
 
-import { el, esc, icon, manaPips, richText, isCreature, shortLabel } from './util.js';
+import { el, esc, icon, manaPips, richText, isCreature, shortLabel, priceHtml, readableTypes, taxWords, extraWords, taxTag } from './util.js';
+import { grantWords, whyCant } from './casting.js';
 import { cachedUrl, imageUrl, largeUrl } from './images.js';
 import { chosenLines } from './cards.js';   // R15 table-prompts2
 import { keywordHtml } from './keywords.js';   // R15 newcomer: Forge's keyword reminders in the details panel
@@ -20,7 +21,9 @@ export function createInspector(ctx) {
 
   /** Rules text: card.text, then a cached lookup, then the decision options' ability text. */
   function textFor(c) {
-    if (c.text) return c.text;
+    // 0.3.3 (hunt batch 2 #25: Ancient Tomb under Harbinger of the Seas kept its printed text): a permanent that lost its
+    // abilities has only what the server sends, never the printed text looked up by name
+    if (c.text || c.lostAbilities) return c.text || '';
     const o = c.token ? null : oracle.get(c.name);   // R8: a token's text comes only from the engine, never a name lookup
     if (o && o.oracleText) return o.oracleText;
     const opts = (ctx.decision?.options || []).filter(x => x.card?.id === c.id && x.ability && x.ability !== c.name && !/^Play land$/.test(x.ability));
@@ -28,7 +31,7 @@ export function createInspector(ctx) {
   }
   function costFor(c) { return c.manaCost || oracle.get(c.name)?.manaCost || ''; }
   function fetchOracle(c, then) {
-    if (!c.name || c.text || c.token || oracle.has(c.name)) return;
+    if (!c.name || c.picName != null || c.text || c.lostAbilities || c.token || oracle.has(c.name)) return;
     oracle.set(c.name, null);
     ctx.lookup(c.name).then(ans => { oracle.set(c.name, ans && ans.found ? ans : false); then && then(); });
   }
@@ -39,11 +42,24 @@ export function createInspector(ctx) {
     const parts = [];
     parts.push(`<div class="tw-ins-head"><b>${esc(c.name || 'Face-down card')}</b>${manaPips(costFor(c))}</div>`);
     parts.push(`<div class="tw-ins-type">${esc(ctx.cards.typeLine(c))}</div>`);
-    if (text) parts.push(`<div class="tw-ins-text">${richText(text)}</div>`);
+    if (text) parts.push(`<div class="tw-ins-text">${richText(readableTypes(text))}</div>`);   // 0.3.3 (H-9): "Sacrifice a Card.Self"
     // R15 live-modes: this "else" had come to hang on "if (full)" (the keyword line went in between), so every hover
     // preview read "No rules text." under the card's own rules text
-    else parts.push(`<div class="tw-ins-text tw-dim">${oracle.get(c.name) === null ? 'Rules text loading…' : 'No rules text.'}</div>`);
-    if (full) { const kw = keywordHtml(c, text); if (kw) parts.push(kw); }   // R15 newcomer: "Flying: This creature can't be blocked…"
+    else if (!c.lostAbilities && !c.lockedDoors) parts.push(`<div class="tw-ins-text tw-dim">${oracle.get(c.name) === null ? 'Rules text loading…' : 'No rules text.'}</div>`);
+    if (c.lostAbilities) parts.push(`<div class="tw-ins-text tw-dim">${text ? 'Lost its printed abilities.' : 'No abilities: it lost its printed ones.'}</div>`);
+    if (full) { const kw = keywordHtml(c, text); if (kw) parts.push(kw); }
+    // 0.3.3 (G-4): the doors of a Room that are still locked, with what unlocking costs
+    for (const d of Array.isArray(c.lockedDoors) ? c.lockedDoors : []) if (d) {
+      const line = `Locked door${d.name ? `: ${full ? `<b>${esc(d.name)}</b>` : esc(d.name)}` : ''} ${d.manaCost ? manaPips(d.manaCost, 'tw-inline') : ''}`;
+      parts.push(`<div class="tw-ins-sub ${full ? 'tw-ins-other' : 'tw-dim'}">${line}${full && d.text ? `<div class="tw-ins-text">${richText(d.text)}</div>` : ''}</div>`);
+    }
+    // 0.3.3 (new-cards audit #9): the other side of a double-faced / modal / adventure / meld card
+    if (c.otherFace?.name) {
+      const of = c.otherFace;
+      parts.push(full
+        ? `<div class="tw-ins-sub tw-ins-other"><span class="tw-dim">Other side:</span> <b>${esc(of.name)}</b>${of.type ? ` — ${esc(of.type)}` : ''}${of.power != null ? ` (${of.power}/${of.toughness})` : ''}${of.text ? `<div class="tw-ins-text">${richText(of.text)}</div>` : ''}</div>`
+        : `<div class="tw-ins-sub tw-dim">Other side: ${esc(of.name)}</div>`);
+    }   // R15 newcomer: "Flying: This creature can't be blocked…"
     const stats = [];
     if (creature && c.power != null) {
       const bp = c.basePower ?? c.power, bt = c.baseToughness ?? c.toughness;
@@ -57,7 +73,7 @@ export function createInspector(ctx) {
     if (c.token) stats.push(`<span class="tw-chip">Token</span>`);
     if (c.commander) {   // R15 live-modes: Oathbreaker games name the role ("Signature spell · Tax +2")
       const cm = ctx.findCommander(c.id);
-      stats.push(`<span class="tw-chip tw-chip-acc">${icon('crown')} ${esc(cm?.role || 'Commander')}${cm ? ` · Tax +${cm.tax || 0}${cm.timesCast ? ` · Cast ${cm.timesCast}×` : ''}` : ''}</span>`);
+      stats.push(`<span class="tw-chip tw-chip-acc">${icon('crown')} ${esc(cm?.role || 'Commander')}${cm ? ` · ${taxTag(cm)}${cm.timesCast ? ` · Cast ${cm.timesCast}×` : ''}` : ''}</span>`);
     }
     for (const l of chosenLines(c)) stats.push(`<span class="tw-chip tw-chip-acc" title="${esc(l.full)}">${esc(l.full)}</span>`);   // R15 table-prompts2: chosen / merged / face down
     if (stats.length) parts.push(`<div class="tw-ins-stats">${stats.join('')}</div>`);
@@ -90,17 +106,28 @@ export function createInspector(ctx) {
   }
 
   // ---------------------------------------------------------------- tier 1: hover
+  // 0.3.3 (hunt): after a click the board can move, and the card that slides under a still pointer opened its big preview over
+  // your creatures (paying by hand): such a card waits until the pointer really moves
+  let press = null;   // where the last mouse press was, until the pointer leaves that spot
+  const still = ev => { if (press && Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > 3) press = null; return !!press; };
   function bind(e) {
-    e.addEventListener('pointerenter', ev => {
+    e.addEventListener('pointerdown', ev => { if (ev.pointerType === 'mouse') press = { x: ev.clientX, y: ev.clientY }; });
+    const enter = ev => {
       if (ev.pointerType === 'touch') return;
       hovered = e; clearTimeout(timer);
+      if (still(ev)) {
+        const mv = m => { if (hovered !== e) { e.removeEventListener('pointermove', mv); return; } if (!still(m)) { e.removeEventListener('pointermove', mv); enter(m); } };
+        e.addEventListener('pointermove', mv);
+        return;
+      }
       prefetchLarge(e._card);   // 2026-12-18 perf: the big picture is on its way while the hover delay runs
       if (quiet(e)) return;
       const aiming = ctx.arrows.aiming && !e.closest('.tw-modal, .tw-pin, .tw-viewer');
       // 2026-12-18 perf: a preview already showing (or just left for this card) switches to this card at once
       if (!aiming && isWarm()) { show(e); return; }
       timer = setTimeout(() => show(e), aiming ? HOVER_MS * 2.2 : HOVER_MS);
-    });
+    };
+    e.addEventListener('pointerenter', enter);
     e.addEventListener('pointerleave', ev => {
       if (ev.pointerType === 'touch' || ev.pointerType === 'pen') return;   // R21 mtable: the finger lifting keeps the long-press preview
       if (hovered === e) hovered = null;
@@ -274,14 +301,14 @@ export function createInspector(ctx) {
     const meP = ctx.player?.(ctx.me);
     const mine = ctx.controllerOf(c.id) === ctx.me || ['graveyard', 'exile'].some(z => (meP?.[z] || []).some(x => x.id === c.id));
     // R30 (p3): the cost is drawn as pips in front of the label: the label does not say "{1}{U}{B}:" again
-    const optLabel = o => ctx.decision?.kind === 'target' ? 'Choose as the target' : esc(String(o.ability && o.kindOf === 'ability' ? o.ability : shortLabel(o.label)).replace(/^\s*(?:\{[^}]+\}\s*,?\s*)+:\s*/, ''));
+    const optLabel = o => ctx.decision?.kind === 'target' ? 'Choose as the target' : esc(String(o.ability && o.kindOf === 'ability' ? o.ability : shortLabel(o.label).replace(` (${o.cost})`, '')).replace(/^\s*(?:\{[^}]+\}\s*,?\s*)+:\s*/, ''));
     const yielded = ctx.settings.stops.yieldTo.includes(c.name);
     pin.innerHTML = `<button class="tw-x" title="Close (Esc)">${icon('close')}</button>
       <div class="tw-pin-img">${imgHtml(c, true) || `<div class="tw-prev-frame">${esc(c.name)}</div>`}</div>
       <div class="tw-pin-body">${detailsHtml(c, true)}
-        ${opts.length ? `<h4>Available now</h4><div class="tw-pin-opts">${opts.map(o => `<button data-oid="${o.id}" class="${o.affordable === false ? 'tw-unaff' : ''}">${manaPips(o.cost)}<span>${optLabel(o)}</span>${o.affordable === false ? (o.maybe === false ? '<i>Not enough mana now</i>' : '<i>May not be affordable</i>') : ''}</button>`).join('')}</div>` : ''}
+        ${opts.length ? `<h4>Available now</h4><div class="tw-pin-opts">${opts.map(o => `<button data-oid="${o.id}" class="${o.affordable === false ? 'tw-unaff' : ''}">${priceHtml(o)}<span>${optLabel(o)}${[extraWords(o, optLabel(o)), grantWords(o), taxWords(o)].filter(Boolean).map(t => ` <i class="tw-dim">${esc(t)}</i>`).join('')}</span>${o.affordable === false ? `<i>${esc(whyCant(o, opts))}</i>` : ''}</button>`).join('')}</div>` : ''}
         ${related.length ? `<h4>Related</h4><div class="tw-pin-rel"></div>` : ''}
-        ${!mine && c.name ? `<h4>Stops</h4><label class="tw-check"><input type="checkbox" class="tw-yield" ${yielded ? 'checked' : ''}> Always let ${esc(c.name)} resolve <i class="tw-dim">(still stops if it targets you)</i></label>` : ''}
+        ${!mine && c.name ? `<h4>Stops</h4><label class="tw-check"><input type="checkbox" class="tw-yield" ${yielded ? 'checked' : ''}> Always let ${esc(c.name)} resolve <i class="tw-dim">(in this game; still stops if it targets you)</i></label>` : ''}
         ${ctx.holdUp ? ctx.holdUp.detailsHtml(c, esc) : ''}
       </div>`;
     ctx.holdUp?.bindDetails(pin, c);   // R26 mana: "Keep mana open for <card>" (a card in your hand)

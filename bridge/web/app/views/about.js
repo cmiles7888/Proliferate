@@ -9,10 +9,11 @@ import { WALKTHROUGH_URL, YOUTUBE_CHANNEL_URL } from '../common/store.js';   // 
 
 export function render(view) {
   const droid = androidApp || document.documentElement.classList.contains('android');   // R29 screens (m05): no PC words in the phone app
+  const phone = droid || document.documentElement.classList.contains('phone');   // 0.3.3: a phone's browser is no desktop either
   const pc = document.documentElement.classList.contains('mac') ? 'Mac' : 'PC';   // 2026-12-20 Mac app
   view.innerHTML = `
     <div class="page-head about-brand"><img src="assets/brand/proliferate-bloom-lockup-stacked-color.svg" alt="Proliferate"><div><div class="eyebrow">About &amp; Help</div><h1>How Proliferate works</h1>
-      <p>Proliferate is ${droid ? 'a card table' : 'a desktop table'} for playing your decks against Forge's AI and testing them over many games. Forge runs every rule; Proliferate shows the game and asks you only when it matters.</p>
+      <p>Proliferate is ${phone ? 'a card table' : 'a desktop table'} for playing your decks against Forge's AI and testing them over many games. Forge runs every rule; Proliferate shows the game and asks you only when it matters.</p>
       <p class="dim small">Unofficial fan project, free to play.</p>
       <p style="margin-top:10px"><button type="button" class="btn sm" data-tour-replay title="A one-minute tour of the app's screens">${icon('info', 'sm')} Take the tour</button>
         <a class="btn sm" href="${WALKTHROUGH_URL}" target="_blank" rel="noopener" data-walkthrough title="A short video on YouTube">${icon('play', 'sm')} Watch the walkthrough</a></p><!-- R19 tutorial: common/tour.js; 2026-12-20: the video -->
@@ -46,7 +47,7 @@ export function render(view) {
     <section class="panel">
       <h2>${icon('play')} What you can do</h2>
       <div class="faq">
-        <details open><summary>Play</summary><p>Commander against up to three AI rivals, or a Constructed duel. Setup also has Brawl, Brawl 100 and Oathbreaker, plus Planechase, Archenemy and Team battle. Use one of your decks, a precon, or paste a list.</p></details>
+        <details open><summary>Play</summary><p>Commander against up to three AI rivals, or a Constructed duel (Deck rules there checks your deck for Standard, Pioneer, Modern, Pauper or Legacy). Setup also has Brawl, Brawl 100 and Oathbreaker, plus Planechase, Archenemy and Team battle. Use one of your decks, a precon, or paste a list.</p></details>
         <details><summary>Practice</summary><p>In Play setup, pick <b>Practice</b> to try your deck alone against a dummy that never acts: good for testing draws and combos. Practice games are not recorded.</p></details>
         ${onlineKnownOff() ? `<details><summary>Play with friends</summary><p>Coming soon: online play is being tested and will come in a free update.</p></details>` : `<details><summary>Play with friends</summary><p>One of you hosts and Forge runs the game on the host's ${droid ? 'phone or computer' : 'computer'}. Friends join with a room code (or, on the same home network, the host's address) and bring their own deck. Empty seats get an AI.</p></details>`}<!-- 2026-12-17: public build -->
         <details><summary>Your own decks</summary><p>In the Deck Library, <b>Import list</b> takes a list pasted from Moxfield, Archidekt, Arena, MTGO, TappedOut, Deckstats or plain text, and points out any name it does not know. ${droid ? 'Decks are saved inside the app, in your Deck Library; a deck file shared to Proliferate from another app opens in Import list.' : 'Decks are saved as plain .txt files in your My decks folder (<b>Open folder</b> shows it), so you can also copy files in.'}</p></details><!-- R15 screens-firstrun -->
@@ -74,7 +75,7 @@ export function render(view) {
     <section class="panel">
       <h2>${icon('star')} Credits</h2>
       <p><b>Original Proliferate by Smiles.</b> <span class="dim">Copyright © 2026 Smiles. Free software under the GNU GPL v3 or later; copies and changed versions must keep this line (see NOTICE.md in the source).</span></p>
-      <p class="dim">Rules engine and AI by the Forge project and its contributors. Card images from Scryfall. Interface, icons and logo drawn for Proliferate. Fonts are your system's own.</p>
+      <p class="dim">Rules engine and AI by the Forge project and its contributors. Many ideas for smarter AI opponents by RageOfAbyss. Card images from Scryfall. Interface, icons and logo drawn for Proliferate. Fonts are your system's own.</p>
       <p class="dim">Original music and sound effects made for this app: the tracks <i>Clash of Banners</i> (games), <i>Gathering Light</i> (menus) and <i>Last Stand</i> (low life), and every game and interface sound, are made for Proliferate by the app's own scripts (tools/audio): the music is composed and synthesised from scratch, and the sound effects are built from public-domain (CC0) recordings by Kenney, Freesound contributors and VSCO 2 CE.</p>
       <div class="divider"></div>
       <h3>Legal</h3>

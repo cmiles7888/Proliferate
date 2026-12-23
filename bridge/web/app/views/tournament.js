@@ -1,9 +1,10 @@
 // Proliferate: Deck Lab "Simulate a tournament" (0.3.2). Its own screen, opened only from the quiet link under Test vs AI's
 // Run buttons (owner: "available, but not forced"). Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
-import { decks, get, post } from '../common/api.js';
-import { esc, icon, toast, isDeckFile, deckTitle } from '../common/ui.js';
+import { decks, get, post, askAgainIn } from '../common/api.js';
+import { esc, icon, toast, isDeckFile, deckTitle, confirmDialog } from '../common/ui.js';
 import { makePicker } from '../common/picker.js';
 import { readJson, writeJson } from '../common/store.js';
+import { savedDeckLine } from '../common/saveddeck.js';
 
 const KEY = 'stackwise.tournamentOpts';
 const DEFAULTS = { decks: [], rounds: 3, gamesPerPod: 1, finalTable: true, strongAi: false, maxRounds: 25, maxMinutes: 20, threads: 2, seed: 1 };
@@ -68,8 +69,18 @@ export function tourTable(rows, { points = true, champion = '' } = {}) {
   </tbody></table>`;
 }
 
-function podsHtml(st) {
-  const pod = (p, title) => `<div class="pod"><b>${esc(title)}</b>${p.seats ? ' · ' + p.seats.map(s => `${esc(s.deck)} <span class="dim">${s.wins}W${s.draws ? ` ${s.draws}D` : ''}</span>`).join(' · ') : ' <span class="dim">playing…</span>'}</div>`;
+/** 0.3.3: what a pod's row says besides its results: failed games (left out of the points), why it stopped early. */
+export function podNotes(p) {
+  const bits = [];
+  if (p.errors) bits.push(`${gamesWord(p.errors)} failed (engine error), not counted`);
+  if (p.note) bits.push(String(p.note));
+  const again = p.replayed ? ` <span class="dim">· ${gamesWord(p.replayed)} failed once and ${p.replayed === 1 ? 'was' : 'were'} played again</span>` : '';
+  return again + (bits.length ? ` <span style="color:var(--warn)">· ${esc(bits.join('. '))}</span>` : '');
+}
+
+export function podsHtml(st) {
+  const active = st.status === 'running' || st.status === 'paused' || st.status === 'starting';
+  const pod = (p, title) => `<div class="pod"><b>${esc(title)}</b>${p.seats ? ' · ' + p.seats.map(s => `${esc(s.deck)} <span class="dim">${s.wins}W${s.draws ? ` ${s.draws}D` : ''}</span>`).join(' · ') : ` <span class="dim">${active ? 'playing…' : 'no game finished'}</span>`}${podNotes(p)}</div>`;
   const rounds = (st.roundsLog || []).map(r => `<div><div class="small" style="font-weight:600;margin-top:6px">Round ${r.round}</div><div class="pods">${(r.pods || []).map(p => pod(p, `Pod ${p.pod}`)).join('')}</div></div>`).join('');
   return rounds + (st.final ? `<div><div class="small" style="font-weight:600;margin-top:6px">Final table</div><div class="pods">${pod(st.final, 'Top 4')}</div></div>` : '');
 }
@@ -106,12 +117,15 @@ export async function render(view) {
     const n = o.decks.length;
     const ok = n >= MIN && n <= MAX && n !== 5;
     const games = plannedGames(n, o.rounds, o.gamesPerPod, o.finalTable);
-    const secs = estimateSeconds(n, o.rounds, o.gamesPerPod, o.finalTable, o.threads, basis.gameThreadSeconds);
+    const own = o.strongAi && basis.strongFromRuns;   // 0.3.3: Strong AI games are timed from your Strong AI runs
+    const perGame = own ? basis.strongGameThreadSeconds : basis.gameThreadSeconds, fromRuns = own ? basis.strongFromRuns : basis.fromRuns;
+    const secs = estimateSeconds(n, o.rounds, o.gamesPerPod, o.finalTable, o.threads, perGame);
     const pods = podSizes(n);
     body.innerHTML = `
       <div class="step"><div class="num">1</div><div class="grow">
         <h2>Pick the decks <span class="dim small" style="font-weight:400">· ${n} picked (${MIN} to ${MAX})</span></h2>
         <div class="chips" id="chips">${o.decks.map(s => `<span class="tchip" data-spec="${esc(s)}">${esc(nameOf(s))}<button type="button" aria-label="Remove ${esc(nameOf(s))}" data-rm>&times;</button></span>`).join('') || '<span class="small dim">No decks yet.</span>'}</div>
+        <div id="deckNotes" class="editor" style="display:flex;flex-direction:column;gap:6px;margin-top:10px" hidden></div>
         <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
           <button type="button" class="btn sm" data-add="mine"${mine.length ? '' : ' disabled title="No decks of your own yet"'}>+ My decks</button>
           <button type="button" class="btn sm" data-add="precon">+ Precons</button>
@@ -139,16 +153,29 @@ export async function render(view) {
         </div></details>
       <div class="est" style="margin-left:38px">${ok
         ? `<b>${n} decks · ${o.rounds} rounds × ${pods.length} pod${pods.length === 1 ? '' : 's'} × ${gamesWord(o.gamesPerPod)}${o.finalTable && n > 4 ? ' + final table 3 games' : ''} = ${gamesWord(games)}</b><br>
-           <span class="small dim">About <b style="color:var(--ink)">${minutes(secs)}</b> on this PC (${basis.fromRuns ? `from your last ${basis.fromRuns} test run${basis.fromRuns === 1 ? '' : 's'}` : 'measured on a typical PC'}: about <b style="color:var(--ink)">${Math.round(basis.gameThreadSeconds / Math.min(o.threads, 2))} s</b> per 4-player game with ${o.threads} at once; one long game can add a few minutes).</span>`
+           <span class="small dim">About <b style="color:var(--ink)">${minutes(secs)}</b> on this PC (${fromRuns ? `from your last ${fromRuns} ${own ? 'Strong AI ' : ''}test run${fromRuns === 1 ? '' : 's'}` : 'measured on a typical PC'}: about <b style="color:var(--ink)">${Math.round(perGame / Math.min(o.threads, 2))} s</b> per 4-player game with ${o.threads} at once; one long game can add a few minutes${o.strongAi && !own ? '; Strong AI takes longer than this' : ''}).</span>`
         : `<span class="small">${n === 5 ? 'Pick one more deck (or one fewer): 5 decks can\'t be split into pods of 3 or 4.' : `Pick at least ${MIN} decks to see how long it takes.`}</span>`}</div>
       <div class="row" style="margin:18px 0 0 38px"><button type="button" class="btn lg primary" id="start"${ok ? '' : ' disabled'}>${icon('flask')} Start tournament</button><span id="startErr" class="small" style="color:var(--bad)"></span></div>`;
+    drawNotes();
     bindSetup();
+  }
+
+  // 0.3.3: a short deck, or cards in its file that are not in the deck: said here, as in Play setup; it never blocks Start
+  const lines = new Map();
+  let notesRun = 0;
+  async function drawNotes() {
+    const my = ++notesRun, box = $('#deckNotes');
+    for (const f of o.decks.filter(s => !s.startsWith('precon:'))) {
+      if (!lines.has(f)) { const l = await savedDeckLine(f); if (l != null) lines.set(f, l); }   // not read: asked again at the next change
+      if (!alive || my !== notesRun) return;
+      if (lines.get(f)) { box.hidden = false; box.insertAdjacentHTML('beforeend', `<div class="problem soft">${icon('info', 'sm')}<span><b>${esc(nameOf(f))}</b>: ${esc(lines.get(f))}</span></div>`); }
+    }
   }
 
   function bindSetup() {
     body.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { o.decks = o.decks.filter(s => s !== b.parentElement.dataset.spec); save(); drawSetup(); });
     const pane = $('#pickpane');
-    const addSpec = s => { if (!o.decks.includes(s) && o.decks.length < MAX) { o.decks.push(s); save(); } };
+    const addSpec = s => { if (!o.decks.includes(s) && o.decks.length < MAX) { o.decks.push(s); lines.delete(s); save(); } };
     body.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
       const kind = b.dataset.add;
       if (kind === 'random4') {
@@ -196,6 +223,7 @@ export async function render(view) {
     const left = st.gamesDone > 0 ? Math.max(0, elapsed / st.gamesDone * (st.gamesTotal - st.gamesDone)) : 0;
     const where = st.phase === 'final' ? 'Final table' : `Round ${st.round || 1} of ${st.rounds} · pod ${Math.min((st.podsDone || 0) + 1, st.podsInRound || 1)} of ${st.podsInRound || 1}`;
     const champ = st.final && st.final.champion;
+    const empty = !active && !(st.gamesCounted ?? st.gamesDone);   // 0.3.3 (hunt): no game counted: decks ranked 1 to 4 meant nothing
     body.innerHTML = `
       ${active ? `
       <div class="row between"><b>${st.status === 'paused' ? 'Paused · ' : ''}${esc(where)}</b>
@@ -204,27 +232,44 @@ export async function render(view) {
           : `<button type="button" class="btn sm" data-pause title="The games in progress finish first">Pause</button>`}
           <button type="button" class="btn sm" data-cancel>${icon('close', 'sm')} Cancel</button></span></div>
       <div class="bar"><i style="width:${pct}%"></i></div>
-      <div class="small dim">${st.gamesDone} of ${gamesWord(st.gamesTotal)} · ${minutes(elapsed)} elapsed${st.gamesDone ? ` · about ${minutes(left)} left` : ''}. You can leave this screen; it keeps running.</div>`
+      <div class="small dim">${st.gamesDone} of ${gamesWord(st.gamesTotal)} · ${minutes(elapsed)} elapsed${st.gamesDone ? ` · about ${minutes(left)} left` : ''}. You can leave this screen; it keeps running. Closing Proliferate stops it and saves the finished games.</div>`
       : `
       ${champ ? `<div class="champ">${icon('star')}<div><div class="small dim">Tournament winner (final table)</div><b style="font-size:18px">${esc(champ)}</b></div></div>` : ''}
-      <div class="row between"><b>${st.status === 'cancelled' ? 'Cancelled' : st.status === 'error' ? 'Stopped by an error' : 'Finished'} · ${st.decks} decks · ${gamesWord(st.gamesDone)}</b>
+      <div class="row between"><b>${st.status === 'cancelled' ? 'Cancelled' : st.status === 'error' ? 'Stopped by an error' : 'Finished'} · ${st.decks} decks · ${st.status === 'done' ? gamesWord(st.gamesCounted ?? st.gamesDone) : `${st.gamesCounted ?? st.gamesDone} of ${gamesWord(st.gamesTotal)}`}</b>
         <button type="button" class="btn sm primary" data-new>New tournament</button></div>
       ${st.error ? `<p class="small" style="color:var(--bad)">${esc(st.error)}</p>` : ''}
-      <p class="small dim" style="margin:6px 0 0">Kept in Past runs (Test vs AI).</p>`}
-      <h2 style="margin:20px 0 8px">Standings${st.finalTable ? ' <span class="dim small" style="font-weight:400">(points from the rounds; Won/Lost include the final table)</span>' : ''}</h2>
+      ${st.warning ? '' : empty ? '<p class="small dim" style="margin:6px 0 0">No game finished, so there are no standings.</p>' : '<p class="small dim" style="margin:6px 0 0">Kept in Past runs (Test vs AI).</p>'}`}
+      ${st.gamesFailed ? `<p class="small" style="color:var(--warn);margin:6px 0 0">${gamesWord(st.gamesFailed)} failed (engine error) and ${st.gamesFailed === 1 ? 'is' : 'are'} not counted: no deck got points for ${st.gamesFailed === 1 ? 'it' : 'them'}. The pod is named below.</p>` : ''}
+      ${st.warning ? `<p class="small" style="color:var(--bad);margin:6px 0 0">${esc(st.warning)}</p>` : ''}
+      ${empty ? '' : `<h2 style="margin:20px 0 8px">Standings${st.finalTable ? ' <span class="dim small" style="font-weight:400">(points from the rounds; Won/Lost include the final table)</span>' : ''}</h2>
       ${tourTable(st.standings || [], { champion: champ || '' })}
-      <details style="margin-top:14px"${active ? '' : ' open'}><summary class="small dim" style="cursor:pointer">Rounds and pods (who played whom, each deck's wins)</summary>${podsHtml(st)}</details>`;
+      <details style="margin-top:14px"${active ? '' : ' open'}><summary class="small dim" style="cursor:pointer">Rounds and pods (who played whom, each deck's wins)</summary>${podsHtml(st)}</details>`}`;
     body.querySelector('[data-pause]')?.addEventListener('click', async () => { await post('/api/tournament/pause', {}); poll(); });
     body.querySelector('[data-resume]')?.addEventListener('click', async () => { await post('/api/tournament/resume', {}); poll(); });
-    body.querySelector('[data-cancel]')?.addEventListener('click', async () => { await post('/api/tournament/cancel', {}); toast('Tournament cancelled; the games played so far are kept.'); poll(); });
+    body.querySelector('[data-cancel]')?.addEventListener('click', async () => {
+      // 0.3.3 (hunt): one stray click ended hours of play
+      const n = st.gamesDone || 0;
+      if (!await confirmDialog('Cancel this tournament?', `It stops for good and cannot be continued. ${n ? `The ${n === 1 ? 'one game' : n + ' games'} played so far ${n === 1 ? 'is' : 'are'} kept in Past runs.` : 'No game has finished yet, so nothing is kept.'} Pause keeps your place instead.`, 'Cancel the tournament', 'danger', 'Keep it going')) return;
+      let last = null;
+      try { await post('/api/tournament/cancel', {}); last = await get('/api/tournament/status').catch(() => null); } catch (e) { toast(e.message, 'bad'); return; }
+      toast(((last && last.gamesDone) ?? n) ? 'Tournament cancelled. The games played so far are kept.' : 'Tournament cancelled.');
+      poll();
+    });
     body.querySelector('[data-new]')?.addEventListener('click', () => { o.seen = st.startedMs; save(); drawSetup(); });
   }
 
+  let missed = 0;   // looks in a row without an answer
   async function poll() {
     clearTimeout(timer);
     let st;
-    try { st = await get('/api/tournament/status'); } catch { if (alive) timer = setTimeout(poll, 3000); return; }
+    try { st = await get('/api/tournament/status'); } catch {
+      clearTimeout(timer);
+      if (alive) timer = setTimeout(poll, askAgainIn(missed++));   // 0.3.3: less often each time (every 3 s, for good)
+      return;
+    }
     if (!alive) return;
+    missed = 0;
+    clearTimeout(timer);
     const active = st.status === 'running' || st.status === 'paused' || st.status === 'starting';
     if (active || (st.standings && st.status !== 'idle' && o.seen !== st.startedMs)) drawRun(st);
     else drawSetup();

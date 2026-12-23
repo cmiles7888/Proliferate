@@ -502,13 +502,23 @@ public class ComputerUtilAbility {
                 }
             }
 
-            if (ApiType.DestroyAll == sa.getApi()) {
+            if (ApiType.DestroyAll == sa.getApi() || forge.ai.ability.DestroyAllAi.canWipeWithX(ai, sa, true)) {
                 // check boardwipe earlier
                 p += 4;
             } else if (sa.isManaAbility()) {
                 // keep mana abilities for paying
                 p -= 9;
             }
+
+            // Proliferate (smarter AI): Ghostly Prison before more creatures when a big attack threatens (idea by RageOfAbyss)
+            if (sa.isSpell() && source != null && SmartAi.on(ai, SmartAi.TAX) && SmartAi.taxesAttacks(source) && SmartAi.bigAttackThreatens(ai)) {
+                p += 5;
+            }
+            if (sa.isSpell() && source != null && SmartAi.rampsNow(ai, source)) {
+                p += 4; // Proliferate (smarter AI, idea by RageOfAbyss)
+            }
+
+            p += SmartPlan.priority(ai, sa); // Proliferate (smarter AI)
 
             // try to use mana ritual before casting spells to maximize potential mana
             if ("ManaRitual".equals(sa.getParam("AILogic"))) {

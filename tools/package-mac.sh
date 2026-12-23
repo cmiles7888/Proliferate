@@ -38,6 +38,8 @@ FORGE_JAR="$(ls "$ROOT"/engine/forge/forge-gui-desktop/target/*-jar-with-depende
 RES="$ROOT/engine/forge/forge-run/res"
 [ -n "$FORGE_JAR" ] || { echo "Forge is not built (engine/forge/forge-gui-desktop/target/*-jar-with-dependencies.jar)"; exit 1; }
 [ -f "$RES/cardsfolder/cardsfolder.zip" ] || { echo "No packed card database in engine/forge/forge-run. Run: java bridge/Launcher.java test"; exit 1; }
+# 0.3.3: a package never ships a card script older than engine/patches
+(cd "$ROOT" && "$JAVA_HOME/bin/java" bridge/Launcher.java packed-check) || { echo "The packed card files are older than engine/patches (listed above). Run: java bridge/Launcher.java setup"; exit 1; }
 [ -n "${JDK_ARM64:-}${JDK_X64:-}" ] || { echo "Give JDK_ARM64 and/or JDK_X64 (the target JDKs, with jmods)"; exit 1; }
 
 echo "== 1/6 build the bridge"
@@ -87,7 +89,7 @@ Your decks: Documents/Proliferate/decks   Test reports: Documents/Proliferate/re
 App data and logs: ~/Library/Application Support/Proliferate. If it does not start, a message shows the log.
 Updates: Settings > App updates tells you when a new version is out; get it from proliferatemtg.com/download.
 Proliferate checks for new cards by itself (Settings > Card updates).
-Proliferate is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards.
+Proliferate is a free, unofficial fan project. It is not approved or endorsed by Wizards of the Coast.
 Portions of the materials used are property of Wizards of the Coast. (c)Wizards of the Coast LLC.
 Card images are loaded from Scryfall at runtime and are not included.
 Licence: GNU GPL v3 (LICENSE-GPL3.txt). Bundled components and their licences: THIRD-PARTY-NOTICES.txt.
@@ -119,6 +121,9 @@ printf 'APPL????' > "$C/PkgInfo"
 # macOS clearing its quarantine flag) never meets "Permission denied"
 chmod -R u+w "$APP"
 xattr -cr "$APP" 2>/dev/null || true
+
+# 0.3.3: the same check as the Windows packages (engine fixes, card scripts, version, notes); stops here when it fails
+(cd "$ROOT" && "$JAVA_HOME/bin/java" tools/release/VerifyPackage.java "$APP") | grep -v '^OK ' || { echo "The app failed the check above; no disk image was made."; exit 1; }
 
 echo "== 6/6 sign + disk image"
 IDENTITY="${MAC_SIGN_IDENTITY:--}"   # "-" = ad-hoc (no Apple account): valid seal, macOS asks once to allow it

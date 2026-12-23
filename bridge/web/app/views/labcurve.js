@@ -3,7 +3,7 @@
 // Data: POST /api/curve (RealCurve.java static analysis + CurveStats.java measured games). Everything is estimated.
 // Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import { esc, icon, cardName, toast } from '../common/ui.js';
-import { api, post } from '../common/api.js';
+import { api, post, askAgainIn } from '../common/api.js';
 
 const GROUPS = [
   { id: 'proactive', label: 'Proactive', tip: 'Develops your board: creatures, equipment, engines, finishers.' },
@@ -19,6 +19,7 @@ export function renderCurve(body, ctx) {
   let alive = true, seq = 0, role = null, data = null;
   const ed = ctx.editor;
 
+  let waiting = 0;   // the server said its cards are still loading (1), plus the answers missed since
   async function load() {
     const my = ++seq;
     if (!ed.text().trim()) { body.innerHTML = `<div class="empty">${icon('decks', 'lg')}<h3>No deck yet</h3><p>Paste a list on the left to see its real curve.</p></div>`; return; }
@@ -26,13 +27,16 @@ export function renderCurve(body, ctx) {
     let r;
     try {
       r = await post('/api/curve', { text: ed.text(), commanders: ed.commanders || [], name: ctx.name(), format: ctx.format() });
-    } catch (e) { r = { ok: false, error: e.message }; }
+    } catch (e) { r = { ok: false, error: e.message, missed: waiting > 0 && waiting < 5 }; }   // 0.3.3: lost while the cards were loading: ask again
     if (!alive || my !== seq) return;
     if (!r || r.ok === false) {
       body.innerHTML = `<div class="notice ${r && r.loading ? '' : 'bad'}">${icon(r && r.loading ? 'info' : 'warn')}<div>${esc((r && r.error) || 'No answer from the server.')}</div></div>`;
-      if (r && r.loading) setTimeout(() => alive && my === seq && load(), 3000);
+      if (r && r.loading) { waiting = 1; setTimeout(() => alive && my === seq && load(), 3000); }
+      else if (r && r.missed) setTimeout(() => alive && my === seq && load(), askAgainIn(waiting++));
+      else waiting = 0;
       return;
     }
+    waiting = 0;
     data = r;
     draw();
   }
@@ -45,13 +49,15 @@ export function renderCurve(body, ctx) {
     const prac = (r.measured && r.measured.practice) || { games: 0 };
     // 2-4 lines: the turn-2 line, the biggest "plays more like" card, then role-count lines (vs the precons), then the rest
     const all = r.advice || [];
-    const pick = [all[0], all.find(a => / plays more like a /.test(a)), ...all.slice(1).filter(a => /bundled precons/.test(a)), ...all.slice(1)];
+    const pick = [all[0], all.find(a => / plays more like an? /.test(a)), ...all.slice(1).filter(a => /bundled precons/.test(a)), ...all.slice(1)];
     const advice = [...new Set(pick.filter(Boolean))].slice(0, 4);
     // R17 lab: the tiles already show the measured numbers; keep only the advice lines that add something (the precon
     // comparison, "only N games", the commander turn, the practice line)
     const mAdvice = (r.measuredAdvice || []).filter(a => !(/^(On turns 1–6 you spent|You used|First proactive play)/.test(a) && !/bundled precons/.test(a)) && !/ sat in hand .* turns on average/.test(a));
+    const leftOut = r.leftOut || [];   // 0.3.3 (lab audit): unrecognized lines were left out without a word
     body.innerHTML = `
       <div class="rc">
+        ${leftOut.length ? `<div class="notice warn" style="margin-bottom:10px">${icon('warn')}<div>Not counted: ${leftOut.length} line${leftOut.length === 1 ? '' : 's'} the game does not recognise (${leftOut.slice(0, 5).map(n => esc(n)).join(', ')}${leftOut.length > 5 ? '…' : ''}). Every number here leaves ${leftOut.length === 1 ? 'it' : 'them'} out.</div></div>` : ''}
         <div class="rc-head">
           <p class="dim small" style="margin:0">What each card really costs to do its thing (an equipment's cast plus its equip, X spells at a useful X, kicker when cheap) and what it does once it's out. <b class="rc-est">Estimated</b> from Forge's card scripts.</p>
           <div class="rc-chips">
@@ -97,7 +103,7 @@ export function renderCurve(body, ctx) {
   async function runQuick() {
     const btn = body.querySelector('#rcRun');
     const r = ed.ok() ? ed.result : await ed.check();
-    if (!r || !r.ok) { toast('Fix the problems in the list first (left side).', 'warn'); return; }
+    if (!r || !r.ok) { toast(ed.whyNot('Fix the problems in the list first (left side).'), 'warn'); return; }
     btn.disabled = true;
     try {
       const res = await api.run({

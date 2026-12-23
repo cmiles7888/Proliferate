@@ -111,6 +111,8 @@ final class ValuePack {
     /** The data in use: the bundled file, or a downloaded game-changers.json with a newer list. */
     synchronized BracketAnalyzer.Data data() throws IOException {
         Path dl = dataDir == null ? null : dataDir.resolve("game-changers.json");
+        // 0.3.3: the page showed only the file's path
+        if (!Files.isRegularFile(bundledData)) throw new IOException("One of Proliferate's own files is missing: " + bundledData.getFileName() + ". Install Proliferate again (no need to remove it first).");
         long stamp = Files.getLastModifiedTime(bundledData).toMillis() ^ (dl != null && Files.isRegularFile(dl) ? Files.getLastModifiedTime(dl).toMillis() * 31 : 0);
         if (data != null && stamp == dataStamp) return data;
         BracketAnalyzer.Data d = BracketAnalyzer.load(bundledData, "bundled");
@@ -156,6 +158,7 @@ final class ValuePack {
         } else if (req.has("text")) {
             if (!req.has("name")) req.addProperty("name", "Deck");
             DeckImport.Result r = TesterServer.parsePasted(req, true);
+            if (DeckImport.notADeck(r) != null) return AppServer.error(DeckImport.notADeck(r));
             deck = r.deck() != null ? r.deck() : r.parsed();
         } else {
             return AppServer.error("send \"file\", \"precon\" or \"text\"");
@@ -209,7 +212,7 @@ final class ValuePack {
         if (c == null || c.modified() != f.lastModified() || c.size() != f.length() || !c.listDate().equals(answerKey(d))) {
             DeckImport.Result r = DeckImport.read(f, true);
             Deck deck = r.deck() != null ? r.deck() : r.parsed();
-            JsonObject a = deck == null ? AppServer.error("could not read " + f.getName()) : withBanned(BracketAnalyzer.analyze(BracketAnalyzer.cardsOf(deck), d), deck);
+            JsonObject a = DeckImport.notADeck(r) != null ? AppServer.error(DeckImport.notADeck(r)) : deck == null ? AppServer.error("could not read " + f.getName()) : withBanned(BracketAnalyzer.analyze(BracketAnalyzer.cardsOf(deck), d), deck);
             if (deckCache.size() > 500) deckCache.clear();
             c = new Cached(f.lastModified(), f.length(), answerKey(d), a);
             deckCache.put(key, c);
@@ -456,10 +459,12 @@ final class ValuePack {
         RecordsStore r = records;
         if (r == null || result == null) return;
         if (stopped && !outBeforeStop) return;   // abandoned
+        if (result.has("stuck") && !result.get("eliminated").toString().contains("\"player\":" + new com.google.gson.JsonPrimitive(names.get(0)))) return;   // 0.3.3 (E-1): stopped because somebody else left
         try {
             r.add(buildRecord(names, deckNames, humanSpec, commander, result, seed, setup, stopped, startedAt));
         } catch (Exception e) {
             System.err.println("Records: could not save the game: " + e);
+            Notices.notSaved(Notices.GAME, "Your last game was", r.file, e);   // 0.3.3: only the log said so
         }
     }
 
@@ -471,7 +476,7 @@ final class ValuePack {
         if (humanSpec != null && humanSpec.isJsonPrimitive()) {
             String s = humanSpec.getAsString();
             if (s.startsWith("precon:")) spec.addProperty("precon", s.substring(7));
-            else if (!s.toLowerCase().startsWith("random")) spec.addProperty("file", s);
+            else if (!DeckTester.isRandom(s)) spec.addProperty("file", s);
         }
         if (spec.has("file")) {
             String f = spec.get("file").getAsString();
@@ -499,17 +504,30 @@ final class ValuePack {
             }
         }
         String res, how;
-        if (youOut != null && (stopped || !you.equals(winner))) {
+        String why = result.has("drawReason") ? result.get("drawReason").getAsString() : "";
+        if (youOut != null && youOut.has("drew") && winner == null) {
+            // 0.3.3: you and everyone still in died at the same moment: a draw (rule 104.4a), it was filed as a loss
+            res = "draw";
+            how = "Draw: everyone left lost at the same moment" + turnText(youOut);
+        } else if (youOut != null && !you.equals(winner)) {   // 0.3.3 (D210): left after you were out = a loss (nobody has won yet, Formats.decorateResult)
             res = "loss";
             String h = youOut.has("how") && !youOut.get("how").isJsonNull() ? youOut.get("how").getAsString() : "";
-            how = h.equals("conceded") ? "Conceded" + turnText(youOut) : "Lost to " + (h.isEmpty() ? "a card effect" : h) + turnText(youOut);
+            String mate = youOut.has("teammate") ? youOut.get("teammate").getAsString() : null;   // 0.3.3 (D218): the ally's loss took you along
+            how = mate != null ? "Lost: " + mate + (h.equals("conceded") ? " conceded" : " drew from an empty library") + turnText(youOut)
+                    : h.equals("conceded") ? "Conceded" + turnText(youOut) : h.equals("decked") ? "Lost by drawing from an empty library" + turnText(youOut)
+                    : "Lost to " + (h.isEmpty() ? "a card effect" : h) + turnText(youOut);
         } else if (you.equals(winner)) {
             res = "win";
             String h = lastOut != null && lastOut.has("how") && !lastOut.get("how").isJsonNull() ? lastOut.get("how").getAsString() : "";
-            how = h.isEmpty() ? "Won" : h.equals("conceded") ? "Won: the last rival conceded" : "Won: the last rival lost to " + h;
+            how = result.has("wonBy") ? "Won with " + result.get("wonBy").getAsString() : h.isEmpty() ? "Won"
+                    : h.equals("decked") ? "Won: the last rival drew from an empty library" : h.equals("conceded") ? "Won: the last rival conceded" : "Won: the last rival lost to " + h;
+        } else if (stopped && !draw && winner == null) {   // 0.3.3 (D210): you conceded and left before Forge took you out
+            res = "loss";
+            how = "Conceded";
         } else if (draw || winner == null) {
             res = "draw";
-            how = result.has("turnCapReached") && result.get("turnCapReached").getAsBoolean() ? "Draw: turn limit" : "Draw";
+            how = result.has("turnCapReached") && result.get("turnCapReached").getAsBoolean() ? "Draw: turn limit"
+                    : why.isEmpty() ? "Draw" : "Draw. " + why;   // 0.3.3: an endless loop, too big for the memory, a card
         } else {
             res = "loss";
             how = winner + " won";
@@ -523,24 +541,32 @@ final class ValuePack {
         if (result.has("format")) rec.add("format", result.get("format"));             // R10 formats: "brawl", "commander+planechase"...
         if (result.has("formatLabel")) rec.add("formatLabel", result.get("formatLabel"));   // "Standard Brawl · Planechase"
         rec.addProperty("you", you);
-        JsonArray opps = new JsonArray();
+        JsonArray opps = new JsonArray(), allies = new JsonArray();
+        JsonObject teams = result.has("teams") && result.get("teams").isJsonObject() ? result.getAsJsonObject("teams") : new JsonObject();
         for (int i = 1; i < names.size(); i++) {
             JsonObject o = new JsonObject();
             o.addProperty("name", names.get(i));
             o.addProperty("deck", deckNames.get(i));
             String style = setup == null ? "" : setup.style(names.get(i));
             if (!style.isEmpty()) o.addProperty("style", style);
-            opps.add(o);
+            // 0.3.3 (D224: your ally was listed among your opponents): Team battle and Archenemy say who is on which team
+            boolean ally = teams.has(you) && teams.has(names.get(i)) && teams.get(you).equals(teams.get(names.get(i)));
+            (ally ? allies : opps).add(o);
         }
         rec.add("opponents", opps);
+        if (!allies.isEmpty()) rec.add("allies", allies);
         rec.addProperty("result", res);
         rec.addProperty("turns", result.has("turns") ? result.get("turns").getAsInt() : 0);
         rec.addProperty("how", how);
-        if (winner != null) rec.addProperty("winner", winner);
+        // 0.3.3: a game you left after you were out was still being played: Forge names every survivor a winner, so no name
+        if (winner != null && (!stopped || winner.equals(you))) rec.addProperty("winner", winner);
         rec.addProperty("durationMs", startedAt > 0 ? Math.max(0, now - startedAt) : (result.has("durationMs") ? result.get("durationMs").getAsLong() : 0));
         rec.addProperty("seed", seed);
         int life = setup == null ? 0 : setup.startingLife();
         rec.addProperty("startingLife", life > 0 ? life : result.has("startingLife") ? result.get("startingLife").getAsInt() : commander ? 40 : 20);   // R10 formats: the format's own life
+        // 0.3.3 (F-27: a Duel Commander game was listed as plain Commander): one rival and 20 life is that format (Play's preset)
+        if (commander && names.size() == 2 && rec.get("startingLife").getAsInt() == 20 && (!rec.has("format") || "commander".equals(rec.get("format").getAsString())))
+            rec.addProperty("formatLabel", "Duel Commander");
         if (setup != null && !setup.aiMulligans()) rec.addProperty("aiMulligans", false);
         // 2026-12-17: a house-rules game (banned cards allowed): listed with a "House rules" badge, kept out of the
         // win-loss tallies (RecordsStore.count)
@@ -550,6 +576,12 @@ final class ValuePack {
 
     private static String turnText(JsonObject el) {
         return el.has("turn") ? " (turn " + el.get("turn").getAsInt() + ")" : "";
+    }
+
+    /** 0.3.3 (D115): games are on file for this deck file name. */
+    boolean hasRecords(String file) {
+        RecordsStore r = records;
+        return r != null && r.list("file:" + file, 1).get("total").getAsInt() > 0;
     }
 
     /** A deck file was renamed: its history follows. */

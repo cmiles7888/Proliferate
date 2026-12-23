@@ -217,7 +217,7 @@ final class BoardsAQaTests {
                     forge.game.GameType.Constructed, 0, 0);
             Thread.sleep(300);
             boolean notice = false;
-            synchronized (you) { for (JsonObject m : you.received()) if (ScriptPolicy.str(m, "text").contains("taking a long time") || ScriptPolicy.str(m, "text").contains("stopped responding")) notice = true; }
+            synchronized (you) { for (JsonObject m : you.received()) if (ScriptPolicy.str(m, "text").contains("taking a long time") || ScriptPolicy.str(m, "text").contains("still working") || ScriptPolicy.str(m, "text").contains("stopped responding")) notice = true; }
             System.out.println("  slow human: slept=" + slept[0] + " stoppedBy=" + r.get("stoppedBy") + " winner=" + r.get("winner") + " stallNotice=" + notice
                     + " in " + (System.currentTimeMillis() - t0) + " ms");
             check(slept[0], "the human did think 9 s");
@@ -250,7 +250,7 @@ final class BoardsAQaTests {
             protected JsonObject decide(JsonObject d) {
                 if ("priority".equals(str(d, "kind"))) {
                     int n = 0;
-                    for (JsonElement e : d.getAsJsonArray("options")) if (str(e.getAsJsonObject(), "label").contains("Planar Dice")) n++;
+                    for (JsonElement e : d.getAsJsonArray("options")) if (e.getAsJsonObject().has("card") && "Planar Dice".equals(str(e.getAsJsonObject().getAsJsonObject("card"), "name"))) n++;
                     most[0] = Math.max(most[0], n);
                     if (n > 0) seen[0]++;
                 }

@@ -3,6 +3,7 @@
 // Kept per game in sessionStorage (like the log), so a reload or rejoin keeps the history. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 
 import { esc } from './util.js';
+import { lifeFromLog, damageFromLog } from './gamelog.js';
 
 // the log's seat colours (table.css .tw-lp0-3), you in the accent colour
 const SEAT = ['#e98b7c', '#7fb7ea', '#9fd58a', '#d7a8ea', '#e6c36a', '#8fd3cf'];
@@ -10,12 +11,14 @@ const SEAT = ['#e98b7c', '#7fb7ea', '#9fd58a', '#d7a8ea', '#e6c36a', '#8fd3cf'];
 export function createRecap(key) {
   let data = fresh();
   function fresh() { return { sig: '', samples: [], hits: [] }; }
-  const sigOf = s => (s?.players || []).map(p => p.name).join('|') + '#' + (s?.you || '');
+  let seat = '';   // 0.3.3: which game this is: the seat's token, and data.at, when it began (the same players' next game had the last one's chart)
+  const sigOf = s => (s?.players || []).map(p => p.name).join('|') + '#' + (s?.you || '') + '#' + seat;
   let saveT = 0;
   const save = () => { if (!saveT) saveT = setTimeout(() => { saveT = 0; try { sessionStorage.setItem(key, JSON.stringify(data)); } catch { /* full */ } }, 900); };
 
   /** Pick up the saved history of this very game (same players, not ahead of the state). */
-  function restore(s) {
+  function restore(s, token) {
+    if (token) seat = token;
     if (data.samples.length) return;
     try {
       const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
@@ -44,6 +47,9 @@ export function createRecap(key) {
   function damage(u, s) {
     if (!(u?.amount > 0)) return;
     const owner = u.source != null ? controllerIn(s, u.source) : null;
+    // 0.3.3 (J-14): the server's log had this hit already (it was ahead of the table when it filled the list): not twice
+    const had = data.hits.find(h => h.f && h.t === (u.turn || s?.turn || 0) && (!u.sourceName || h.src === u.sourceName) && h.n === u.amount && String(h.to) === String(u.target ?? u.targetName ?? '?'));
+    if (had) { delete had.f; save(); return; }
     // R15 final-table: t = the turn it happened in (updates carry it), not the turn of the state it came with
     data.hits.push({ t: u.turn || s?.turn || 0, src: u.sourceName || 'Something', owner, to: u.target ?? u.targetName ?? '?', player: u.target != null, n: u.amount, c: !!u.combat });
     if (data.hits.length > 3000) data.hits.splice(0, data.hits.length - 3000);
@@ -53,6 +59,33 @@ export function createRecap(key) {
     for (const p of s?.players || []) for (const z of ['battlefield', 'command', 'graveyard', 'exile', 'hand']) if ((p[z] || []).some(c => c.id === id)) return p.name;
     const it = (s?.stack || []).find(x => x.source?.id === id);
     return it ? it.controller : null;
+  }
+  /** 0.3.3: this game began at v: a saved history of another game goes. */
+  function setGame(v, s) {
+    if (!v) return;
+    if (data.at && data.at !== v) { data = fresh(); if (s) record(s); }
+    data.at = v; save();
+  }
+  /** 0.3.3: the server's log has the whole game: fill what this window missed (left and came back, a lost connection). */
+  function fill(lines, s) {
+    if (!s?.players?.length) return;
+    const now = {}; for (const p of s.players) now[p.name] = p.life;
+    const life = lifeFromLog(lines, now);
+    if (life && life.length > data.samples.length) { data.samples = life.slice(-1500); if (!data.sig) data.sig = sigOf(s); }
+    const dmg = damageFromLog(lines);
+    if (dmg.length) {
+      const left = data.hits.slice(), names = new Set(s.players.map(p => p.name));
+      // the same hit: all alike; else the log calls the one who was hit something else; else its source (a face-down card)
+      const own = dmg.map(() => null);
+      for (const like of [(h, d) => h.src === d.src && String(h.to) === d.to, (h, d) => h.src === d.src, (h, d) => String(h.to) === d.to]) {
+        dmg.forEach((d, i) => { if (own[i]) return; const k = left.findIndex(h => h.t === d.t && h.n === d.n && like(h, d)); if (k >= 0) own[i] = left.splice(k, 1)[0]; });
+      }
+      data.hits = dmg.map((d, i) => {
+        if (own[i]) return own[i];
+        return { t: d.t, src: d.src, owner: d.id != null ? controllerIn(s, d.id) : null, to: d.to, player: names.has(d.to), n: d.n, c: d.c, f: 1 };
+      }).concat(left).slice(-3000);   // left: hits the log words in a way we don't read: they stay
+    }
+    save();
   }
   function reset() {
     data = fresh();
@@ -131,5 +164,5 @@ export function createRecap(key) {
     return `<div class="tw-rc-lists"><div><h4>Biggest hits</h4><ol>${hitRows}</ol></div><div><h4>Damage by source</h4><ol>${srcRows}</ol></div></div>`;
   }
 
-  return { restore, record, damage, reset, html, get data() { return data; } };
+  return { restore, setGame, fill, record, damage, reset, html, get data() { return data; } };
 }

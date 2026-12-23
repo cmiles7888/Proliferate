@@ -76,6 +76,28 @@ final class CurveStats {
         Tracker(Game game, Player only) {
             this.game = game;
             this.only = only;
+            // 0.3.3 (undo audit #6): an undone and recast spell counts once (the records are kept in place: callers hold them)
+            UndoSupport.journal(game, new UndoSupport.Journal() {
+                public Object save() {
+                    Map<Player, Object[]> m = new HashMap<>();
+                    for (Map.Entry<Player, PS> e : players.entrySet()) {
+                        PS s = e.getValue();
+                        m.put(e.getKey(), new Object[] {s.o.deepCopy(), s.own, s.mainSeen, s.fp});
+                    }
+                    return new Object[] {m, opened};
+                }
+                @SuppressWarnings("unchecked")
+                public void restore(Object saved) {
+                    Object[] all = (Object[]) saved;
+                    Map<Player, Object[]> m = (Map<Player, Object[]>) all[0];
+                    opened = (Boolean) all[1];
+                    for (Map.Entry<Player, PS> e : players.entrySet()) {
+                        Object[] v = m.get(e.getKey());
+                        e.getValue().restore(v == null ? new PS().o : (JsonObject) v[0], v == null ? 0 : (Integer) v[1],
+                                v != null && (Boolean) v[2], v != null && (Boolean) v[3]);
+                    }
+                }
+            });
         }
 
         private static final class PS {
@@ -96,6 +118,23 @@ final class CurveStats {
             }
 
             void add(JsonArray a, int i, int n) { a.set(i, new com.google.gson.JsonPrimitive(a.get(i).getAsInt() + n)); }
+
+            /** 0.3.3 (undo audit #6): back to a saved copy, in place (o, avail, spent and held stay the same objects). */
+            void restore(JsonObject from, int own, boolean mainSeen, boolean fp) {
+                JsonArray fa = from.getAsJsonArray("avail"), fs = from.getAsJsonArray("spent");
+                for (int i = 0; i < TURNS; i++) {
+                    avail.set(i, fa.get(i).deepCopy());
+                    spent.set(i, fs.get(i).deepCopy());
+                }
+                for (String k : new java.util.ArrayList<>(held.keySet())) held.remove(k);
+                for (Map.Entry<String, com.google.gson.JsonElement> e : from.getAsJsonObject("held").entrySet()) held.add(e.getKey(), e.getValue().deepCopy());
+                for (String k : new java.util.ArrayList<>(o.keySet())) if (!k.equals("avail") && !k.equals("spent") && !k.equals("held") && !from.has(k)) o.remove(k);
+                for (Map.Entry<String, com.google.gson.JsonElement> e : from.entrySet())
+                    if (!e.getKey().equals("avail") && !e.getKey().equals("spent") && !e.getKey().equals("held")) o.add(e.getKey(), e.getValue().deepCopy());
+                this.own = own;
+                this.mainSeen = mainSeen;
+                this.fp = fp;
+            }
         }
 
         private PS ps(Player p) {
@@ -429,6 +468,7 @@ final class CurveStats {
         JsonObject d = all.has(fp) ? all.getAsJsonObject(fp) : new JsonObject();
         if (!d.has("games")) d.add("games", new JsonArray());
         d.addProperty("name", deck.getName() == null ? "Deck" : deck.getName());
+        d.add("commanders", commanders(deck));
         d.addProperty("updated", System.currentTimeMillis());
         JsonArray arr = d.getAsJsonArray("games");
         long now = System.currentTimeMillis();
@@ -470,17 +510,33 @@ final class CurveStats {
         return c;
     }
 
-    /** The stored games of a deck: exact list first, else the newest list with the same name ("olderList"). */
+    /** The deck's commanders, sorted: part of what makes two lists versions of one deck. */
+    private static JsonArray commanders(Deck deck) {
+        JsonArray a = new JsonArray();
+        deck.getCommanders().stream().map(c -> c.getName()).sorted().forEach(a::add);
+        return a;
+    }
+
+    /** Names the app gives a deck by itself ("New deck", "My deck", "Untitled deck", "Deck"): they say nothing about which deck it is. */
+    private static final java.util.regex.Pattern DEFAULT_NAME = java.util.regex.Pattern.compile("(?i)\\s*(?:(?:new|my|untitled|pasted) )?deck(?:\\s*\\(?\\d+\\)?)?\\s*");
+
+    /**
+     * The stored games of a deck: exact list first, else the newest list with the same name ("olderList"). 0.3.3 (lab
+     * audit): never by a default name, and only with the same commanders where they were recorded: a second "New deck"
+     * showed the first one's games as "an older version of this list". Games stored before 0.3.3 have no commander on
+     * record: they still show for the very same list, but no longer by name alone for a deck that has a commander.
+     */
     static synchronized JsonObject measured(Deck deck) {
         JsonObject all = load().getAsJsonObject("decks");
         String fp = fingerprint(deck);
         JsonObject d = all.has(fp) ? all.getAsJsonObject(fp) : null;
         boolean older = false;
-        if (d == null && deck.getName() != null) {
+        if (d == null && deck.getName() != null && !DEFAULT_NAME.matcher(deck.getName()).matches()) {
+            JsonArray mine = commanders(deck);
             long best = -1;
             for (Map.Entry<String, JsonElement> e : all.entrySet()) {
                 JsonObject x = e.getValue().getAsJsonObject();
-                if (x.has("name") && x.get("name").getAsString().equalsIgnoreCase(deck.getName()) && x.get("updated").getAsLong() > best) {
+                if (x.has("name") && x.get("name").getAsString().equalsIgnoreCase(deck.getName()) && (x.has("commanders") ? x.get("commanders").equals(mine) : mine.isEmpty()) && x.get("updated").getAsLong() > best) {
                     best = x.get("updated").getAsLong();
                     d = x;
                 }
@@ -570,6 +626,7 @@ final class CurveStats {
             return o;
         }
         Deck deck;
+        JsonArray leftOut = new JsonArray();
         boolean commander = !req.has("format") || !"constructed".equalsIgnoreCase(req.get("format").getAsString());
         if (req.has("file")) {
             String n = req.get("file").getAsString();
@@ -578,6 +635,8 @@ final class CurveStats {
             if (!f.isFile()) return AppServer.error("no deck file my-decks/" + n);
             DeckImport.Result r = DeckImport.read(f, commander);
             deck = r.deck() != null ? r.deck() : r.parsed();
+            leftOut = Optimizer.leftOut(r);
+            if (DeckImport.notADeck(r) != null) return AppServer.error(DeckImport.notADeck(r));
             if (deck != null) deck.setName(n.replaceFirst("(?i)\\.(txt|dck|dec)$", ""));
         } else if (req.has("precon")) {
             File pf = LiveGame.precon(req.get("precon").getAsString());
@@ -586,17 +645,32 @@ final class CurveStats {
         } else if (req.has("text")) {
             DeckImport.Result r = TesterServer.parsePasted(req, commander);
             deck = r.deck() != null ? r.deck() : r.parsed();
+            leftOut = Optimizer.leftOut(r);
+            if (DeckImport.notADeck(r) != null) return AppServer.error(DeckImport.notADeck(r));
         } else {
             return AppServer.error("send \"text\", \"file\" or \"precon\"");
         }
         if (deck == null) return AppServer.error("could not read that deck");
-        return answer(deck);
+        JsonObject out = answer(deck, !req.has("format") || "commander".equalsIgnoreCase(req.get("format").getAsString()));
+        out.add("leftOut", leftOut);
+        return out;
     }
 
-    /** Static analysis + measured games + baseline, for one deck. */
-    static JsonObject answer(Deck deck) {
-        JsonObject base = baseline();
+    static JsonObject answer(Deck deck) { return answer(deck, true); }
+
+    /** Fewer cards than this and a Commander list is still being built: "only 0 ramp pieces" would say nothing about it. */
+    static final int COMPARE_MIN = 90;
+
+    /**
+     * Static analysis + measured games + baseline, for one deck. 0.3.3 (lab audit): the baseline is 100-card Commander
+     * precons, so only a (nearly) complete Commander list is compared with it.
+     */
+    static JsonObject answer(Deck deck, boolean commanderFormat) {
+        int size = deck.getMain().countAll() + deck.getCommanders().size();
+        JsonObject base = commanderFormat && size >= COMPARE_MIN ? baseline() : null;
         JsonObject o = RealCurve.analyze(RealCurve.linesOf(deck), base);
+        if (commanderFormat && size < COMPARE_MIN)
+            o.getAsJsonArray("advice").add("This list has " + size + " of 100 cards, so it is not compared with the bundled precons yet.");
         JsonObject m = measured(deck);
         o.add("measured", m);
         o.add("measuredAdvice", measuredAdvice(m, base));
@@ -653,8 +727,8 @@ final class CurveStats {
             }
             JsonObject c = t.getAsJsonObject("commander");
             double[] bc = q(games, "deckCommanderTurn");
-            if (c.get("games").getAsInt() > 0 && !c.get("avg").isJsonNull() && bc != null) {
-                a.add("Commander first cast on turn " + f1(c.get("avg").getAsDouble()) + " on average (bundled precons: median " + f1(bc[1]) + ").");
+            if (c.get("games").getAsInt() > 0 && !c.get("avg").isJsonNull()) {
+                a.add("Commander first cast on turn " + f1(c.get("avg").getAsDouble()) + " on average" + (bc == null ? "." : " (bundled precons: median " + f1(bc[1]) + ")."));
             }
             if (n < 20) a.add("Only " + n + " games so far: these numbers will move as more games come in.");
         }

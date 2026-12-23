@@ -107,7 +107,8 @@ kbd {
 .tiny { font-size: 12px; }
 .mono { font-family: var(--mono); }
 .nowrap { white-space: nowrap; }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sr-only:focus-visible { position: fixed !important; left: 12px; top: 12px; z-index: 300; width: auto !important; height: auto !important; clip: auto !important; padding: 10px 16px; border-radius: 8px; background: var(--bg1); color: var(--ink); }   /* 0.3.3 (hunt): "Skip to content" shows when Tab reaches it */
+.sr-only:not(:focus-visible) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .ico { width: 20px; height: 20px; flex: none; display: inline-block; vertical-align: -4px; }
 .ico.sm { width: 16px; height: 16px; vertical-align: -3px; }
 .ico.lg { width: 28px; height: 28px; }
@@ -448,6 +449,18 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .opp-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .opp-head .avatar { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; color: #0b0f1c; }
 .opp-head b { flex: 1; }
+/* fb-0153: an AI opponent's picture; the round one is the button that changes it */
+button.avatar { padding: 0; border: 0; font-family: inherit; cursor: pointer; position: relative; }
+button.avatar:hover, button.avatar:focus-visible { box-shadow: 0 0 0 2px var(--ink); }
+.rv-pic { display: block; }
+svg.rv-pic { width: 66%; height: 66%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+img.rv-pic { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.rv-pick { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.rv-pick > button { width: 52px; height: 52px; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 0; color: #0b0f1c; font: 800 20px var(--font); cursor: pointer; }
+.rv-pick > button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--ink); }
+.rv-pick > button:hover, .rv-pick > button:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
+.opp-rename { padding: 4px; margin: -4px 0; border: 0; background: none; color: var(--ink-dim); cursor: pointer; vertical-align: middle; line-height: 0; }
+.opp-rename:hover, .opp-rename:focus-visible { color: var(--ink); }
 .start-bar {
   position: sticky; bottom: 0; z-index: 5; margin-top: 22px;
   display: flex; align-items: center; gap: 16px; padding: 14px 18px; border-radius: 16px;
@@ -570,6 +583,25 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
   --w: 250px;
 }
 .preview.on { opacity: 1; transform: none; }
+/* fb-0136: the Lab's Cards tab (views/labcards.js) */
+.lc-bar { display: flex; justify-content: flex-end; margin: -6px 0 8px; }
+.lc-group { margin-bottom: 22px; }
+.lc-group h4 { margin: 0 0 8px; }
+.lc-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+.lc-card { position: relative; aspect-ratio: 63 / 88; border-radius: 4.75% / 3.4%; background: rgba(255, 255, 255, .04); }
+.lc-card .card-img { --w: 100%; width: 100%; height: 100%; border-radius: inherit; }
+.lc-card .card-img .frame .t { font-size: 11px; }
+.lc-card .card-img .frame .ty { font-size: 10px; }
+.lc-n { position: absolute; right: 5px; top: 14%; z-index: 1; padding: 1px 7px; border-radius: 9px; font-size: 13px; background: rgba(8, 12, 18, .9); color: var(--ink); box-shadow: 0 0 0 1px var(--line); pointer-events: none; }
+.lc.stacks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; align-items: start; }
+.lc.stacks .lc-group { margin: 0; }
+.lc.stacks .lc-cards { display: block; }
+.lc.stacks .lc-card + .lc-card { margin-top: -120%; }   /* a card is 140% as high as wide: 20% shows, its name */
+.lc.stacks .lc-card:hover, .lc.stacks .lc-card:focus-within { z-index: 2; }
+.lc-card .card-img:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+.lc.stacks .lc-n { top: 1.5%; }
+.lc.stacks .card-img .frame { inset: 0; padding-top: 5px; border-top: 1px solid var(--line-2, var(--line)); }   /* no picture (yet): the name fits the strip that shows */
+.lc.stacks .card-img .frame .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .preview .card-img { box-shadow: 0 30px 70px -14px rgba(0,0,0,.9), 0 0 0 1px rgba(255,255,255,.1); }
 
 /* sample hand */
@@ -656,7 +688,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; font-vari
 @keyframes toast-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }
 
 dialog.modal {
-  border: 1px solid var(--line-strong); border-radius: 18px; padding: 0; width: min(520px, calc(100vw - 40px));
+  border: 1px solid var(--line-strong); border-radius: 18px; padding: 0; width: min(520px, calc(100vw / var(--a11y-zoom, 1) - 40px));   /* 0.3.3: larger text (common/a11y.css) enlarges the whole dialog, a width in vw or vh with it: shared out again, so it stays on the screen */
   background: linear-gradient(180deg, #172039, #0f1528); color: var(--ink); box-shadow: 0 40px 120px -20px rgba(0,0,0,.9);
 }
 dialog.modal[open] { animation: modal-in var(--med) var(--ease-out); }
@@ -665,7 +697,7 @@ dialog.modal .m-body { padding: 24px 26px 8px; }
 dialog.modal .m-body h2 { margin-bottom: 10px; }
 dialog.modal .m-body p { color: var(--ink-dim); }
 dialog.modal .m-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 16px 26px 22px; }   /* 2026-12-18 final QA (P-3): three long buttons wrap instead of leaving the dialog */
-dialog.modal.wide { width: min(760px, calc(100vw - 40px)); }
+dialog.modal.wide { width: min(760px, calc(100vw / var(--a11y-zoom, 1) - 40px)); }
 @keyframes modal-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }
 
 /* ---------------------------------------------------------------- responsiveness */
@@ -1066,6 +1098,9 @@ body:has(#tableLayer:not([hidden])) #updateNotices { display: none !important; }
 .setup2 .opp { padding: 10px 14px; }
 .setup2 .opp + .opp { margin-top: 8px; }
 .setup2 .opp-head { margin-bottom: 6px; }
+.setup2 .opp-head > .seg { flex-wrap: wrap; max-width: 100%; }   /* a very narrow window or large text: a second row, never cut off */
+.opp-mine { margin-top: 8px; }   /* 0.3.3: a rival with one of your decks */
+.opp-check:not([hidden]) { margin-top: 8px; }
 .setup2 .divider { margin: 12px 0; }
 .setup2 .deck-filters { margin-bottom: 10px; }
 .cmd-grid.dgrid { grid-template-columns: repeat(auto-fill, minmax(clamp(118px, 13vh, 150px), 1fr)); gap: 12px 12px; max-height: max(300px, calc(100vh - 412px)); }
@@ -1209,6 +1244,9 @@ html.phone .bk-table td { white-space: normal; }
 .opt-seedf { display: inline-flex; align-items: center; gap: 8px; }
 .opt-label { font-size: 13px; color: var(--ink-dim); }
 .opt-help { margin: -2px 0 0; }
+.legal-in { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin-bottom: 12px; }   /* fb-0024: Deck rules (common/legalin.js) */
+.legal-in[hidden] { display: none; }
+.legal-in select { margin-left: 6px; }
 .opt-sw { gap: 8px 22px; }
 
 /* R10 (owner: "not intrusive"): the support message is one slim line under the decks, not a banner on top */
@@ -1394,6 +1432,8 @@ html.phone .bk-table td { white-space: normal; }
 /* 2026-12-18 QA F1: the deck editor's list of rule problems */
 .editor .problem.soft { flex-wrap: nowrap; align-items: flex-start; }   /* the icon beside the text, not above it */
 .editor .problem.soft > span { flex: 1 1 0; min-width: 0; }
+.editor .problem.soft:has(> [data-leave-out]) { flex-wrap: wrap; }   /* 0.3.3: the button under the text when both do not fit (one word per line on a phone) */
+.editor .problem.soft:has(> [data-leave-out]) > span { flex-basis: 150px; }
 .editor .problem.soft > svg, .editor .problem.soft > .icon { flex: none; margin-top: 2px; }
 /* 2026-12-18 QA F20: Overview's line for a deck with banned cards (instead of the bracket estimate) */
 #insLine .ins-illegal { color: var(--warn); }
@@ -1427,3 +1467,58 @@ html.phone .bk-table td { white-space: normal; }
 .home .hero-videos .btn { gap: 8px; }
 .home .hero-videos .ico { width: 16px; height: 16px; }
 .home .hero-videos .hv-short { display: none; }   /* phone labels (mobile.css) */
+
+/* ================================================================ 0.3.3 (second hunt): keyboard, contrast, small windows */
+/* a focus ring on every button and chosen option: the gold button's and the segment's own shadows came later and hid it */
+.btn:focus-visible, .btn.primary:focus-visible, .seg button:focus-visible, .seg button[aria-pressed="true"]:focus-visible, .seg button[aria-selected="true"]:focus-visible,
+.tabs button:focus-visible { box-shadow: 0 0 0 2px var(--bg1), 0 0 0 4px var(--sel); outline: none; }
+/* what Tab reaches never sits under the Start bar (Play setup) */
+.main:has(.start-bar:not([hidden])) { scroll-padding-bottom: 110px; }
+/* ... and no notice lies over Start: notices sit above the bar */
+html:not(.in-game):not(.phone):has(.start-bar:not([hidden])) :is(.toasts, .back-hint) { bottom: 108px; }
+html.phone:not(.in-game):has(.start-bar:not([hidden])) .toasts { bottom: 78px; }
+html.phone.portrait:not(.in-game):has(.start-bar:not([hidden])) .toasts { bottom: calc(var(--tabbar-h) + var(--safe-b) + 82px); }
+/* a message in the Start bar has a row of its own above the buttons, at most four lines high (then it scrolls): the bar never covers
+   the page, however narrow the window or large the text */
+html:not(.phone) #startErr:not(:empty) { order: -1; flex: 1 1 100%; max-width: none !important; min-width: 0; max-height: calc(4 * 1.35em); overflow-y: auto; line-height: 1.35; overflow-wrap: anywhere; }
+html:not(.phone) .main:has(#startErr:not(:empty)) { scroll-padding-bottom: 260px; }
+/* short, narrow windows (1024 x 640): the Start bar stays one row; the Deck Lab's list box is not pushed out of sight */
+@media (max-width: 1100px) and (max-height: 800px) {
+  html:not(.phone) .start-bar { flex-wrap: nowrap; gap: 10px; padding: 6px 12px; }
+  html:not(.phone) .start-bar .summary { min-width: 0; font-size: 12.5px; line-height: 1.3; }
+  html:not(.phone) .start-bar .sb-label { display: none; }
+  html:not(.phone) .start-bar .btn.lg { min-height: 44px; padding: 8px 14px; font-size: 14.5px; white-space: nowrap; }
+  html:not(.phone) .start-bar .sb-group, html:not(.phone) .start-bar .btn { flex: none; }
+  html:not(.phone) .lab .editor .problems { max-height: 116px; }
+  html:not(.phone) .start-bar:has(#startErr:not(:empty)), html[data-text-size]:not(.phone) .start-bar { flex-wrap: wrap; row-gap: 6px; }
+}
+/* the bar is taller in a narrow window and with large text: notices stay above it there too */
+@media (max-width: 1239px) { html:not(.in-game):not(.phone):has(.start-bar:not([hidden])) :is(.toasts, .back-hint) { bottom: 200px; } }
+html[data-text-size]:not(.in-game):not(.phone):has(.start-bar:not([hidden])) .back-hint { bottom: 250px; }
+html[data-text-size]:not(.in-game):not(.phone):has(.start-bar:not([hidden])) .toasts { bottom: 195px; }   /* (enlarged with the text) */
+html.phone #startErr:not(:empty) { max-height: calc(6 * 1.35em); overflow-y: auto; line-height: 1.35; }
+/* ... in a wide window (at the normal text size) Start and the summary keep their row and width under it; from 1600 px on it fits beside them */
+@media (min-width: 1240px) {
+  html:not(.phone):not([data-text-size]) .start-bar:has(#startErr:not(:empty)) { row-gap: 6px; }
+  html:not(.phone):not([data-text-size]) .start-bar:has(#startErr:not(:empty)) > :is(.sb-group, .btn) { flex: none; }
+  html:not(.phone):not([data-text-size]) .start-bar:has(#startErr:not(:empty)) .summary { min-width: 0; flex: 1 1 200px; }
+  /* the bar is taller then: notices stay above it */
+  html:not(.phone):not([data-text-size]):not(.in-game):has(.start-bar #startErr:not(:empty)) .toasts { bottom: 240px; }
+}
+@media (min-width: 1600px) {
+  html:not(.phone):not([data-text-size]) .start-bar:has(#startErr:not(:empty)) { flex-wrap: nowrap; }
+  html:not(.phone):not([data-text-size]) #startErr:not(:empty) { order: 0; flex: 1 1 200px; max-width: 560px !important; max-height: calc(6 * 1.35em); }
+}
+/* the "right-click" tip never lies on the message */
+html:has(.start-bar #startErr:not(:empty)) .back-hint { display: none; }
+
+/* 0.3.3: what the server must tell the player (common/updates.js): lines above the screen, in the page's flow */
+#appNotices { max-width: 1840px; margin: 0 auto; padding: 14px clamp(18px, 2.2vw, 44px) 0; display: grid; gap: 8px; }
+#appNotices .notice { align-items: flex-start; }
+#appNotices .an-words { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+#appNotices .btn { flex: none; }
+#appNotices .an-update { flex-wrap: wrap; align-items: center; border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+#appNotices .an-update .an-words { flex: 1 1 240px; }
+#appNotices .an-update b { font-size: 15px; }
+html.in-game #appNotices { display: none; }
+html.phone #appNotices { padding: 10px 14px 0; }

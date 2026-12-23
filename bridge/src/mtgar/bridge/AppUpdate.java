@@ -71,6 +71,13 @@ final class AppUpdate {
         return Files.exists(root.resolve("Proliferate.exe")) && Files.isDirectory(root.resolve("app")) ? root : null;
     }
 
+    /** 0.3.3: an installed app, not a run from the project: also the Mac app, which has no Proliferate.exe (Settings said "running from the project"). */
+    static boolean packaged() {
+        if (packagedRoot() != null) return true;
+        String r = System.getProperty("proliferate.root");
+        return manualInstall() && r != null && !r.isBlank() && Files.isRegularFile(Path.of(r).resolve("app").resolve("bridge.jar"));
+    }
+
     static JsonObject readJson(Path f) {
         try {
             if (!Files.isRegularFile(f)) return new JsonObject();
@@ -246,7 +253,7 @@ final class AppUpdate {
             Path root = packagedRoot();
             if (root != null && stagedVersion(root) != null && stagedVersion(root).equals(latest.version)) {
                 state = "ready";
-                message = "Proliferate " + latest.version + " is ready. Restart to update.";
+                message = "Proliferate " + latest.version + READY;
             }
         } else if (outcome != null) {
             state = outcome.equals("available") ? "upToDate" : outcome;
@@ -267,6 +274,9 @@ final class AppUpdate {
         };
     }
 
+    /** fb-0185 ("I restart the app and it is still in the older version asking for a restart"): only the button installs it. */
+    static final String READY = " is ready. Press \"Restart to update\". Closing and opening Proliferate yourself doesn't install it.";
+
     /** The version waiting in <root>/.update-new (complete and newer than this one), or null. */
     static String stagedVersion(Path root) {
         Path dir = root.resolve(Updater.NEW_DIR);
@@ -277,7 +287,13 @@ final class AppUpdate {
     }
 
     /** Fetches latest.json (direct link, then the GitHub API). Sets state; persists the time unless offline. */
-    static void check() {
+    static void check() { check(false); }
+
+    /**
+     * quiet = the daily check while an update is already waiting ("ready"): only a newer version than the waiting one changes
+     * anything (0.3.3: the check stopped as soon as one was waiting); a failed or empty answer leaves the waiting one on offer.
+     */
+    static void check(boolean quiet) {
         if (Release.storeBuild()) {   // 2026-12-18: the Microsoft Store installs this build's updates
             state = "store";
             message = messageFor("store");
@@ -294,8 +310,13 @@ final class AppUpdate {
             busy = true;
         }
         String before = state;
-        state = "checking";
+        boolean keep = quiet && before.equals("ready");
+        if (!keep) state = "checking";
         try {
+            if (keep) {
+                checkForNewer(c);
+                return;
+            }
             Manifest m;
             try {
                 m = fetchManifest(c);
@@ -308,11 +329,11 @@ final class AppUpdate {
             } catch (NotAvailable e) {
                 finishCheck("notAvailable", null, e.getMessage());
                 return;
-            } catch (IOException | InterruptedException e) {
+            } catch (IOException | InterruptedException | RuntimeException e) {   // 0.3.3: + an answer that is not JSON (a blocked or filtered GitHub): it said "Checking..." for ever
                 System.out.println("[update] check failed (offline?): " + e);
                 if (latest != null && Release.isNewer(latest.version, Release.current())) {   // keep offering what we already know
                     state = before.equals("ready") ? "ready" : "available";
-                    message = "Proliferate " + latest.version + (state.equals("ready") ? " is ready. Restart to update." : " is available.");
+                    message = "Proliferate " + latest.version + (state.equals("ready") ? READY : " is available.");
                 } else {
                     state = "offline";
                     message = messageFor("offline");
@@ -328,6 +349,27 @@ final class AppUpdate {
         } finally {
             busy = false;
         }
+    }
+
+    /** See check(quiet): a newer version than the one that waits is offered instead of it; anything else changes nothing. */
+    private static void checkForNewer(Release.Config c) {
+        Manifest m;
+        try {
+            m = fetchManifest(c);
+        } catch (IOException | InterruptedException | RuntimeException e) {
+            System.out.println("[update] daily check: " + e);
+            return;
+        }
+        Manifest waiting = latest;
+        if (!state.equals("ready")) return;   // "Restart to update" was pressed meanwhile
+        if (waiting != null && Release.isNewer(m.version, waiting.version) && Release.verify(c.publicKey(), m.version, m.sha256, m.signature)) {
+            finishCheck("available", m, null);
+            return;
+        }
+        lastCheck = Instant.now().toString();
+        JsonObject s = readJson(stateFile());
+        s.addProperty("lastCheck", lastCheck);
+        writeJson(stateFile(), s);
     }
 
     private static void finishCheck(String outcome, Manifest m, String detail) {
@@ -346,7 +388,7 @@ final class AppUpdate {
         Path root = packagedRoot();
         if (outcome.equals("available") && root != null && m.version.equals(stagedVersion(root))) {
             state = "ready";
-            message = "Proliferate " + m.version + " is ready. Restart to update.";
+            message = "Proliferate " + m.version + READY;
         } else {
             state = outcome;
             message = outcome.equals("available") ? "Proliferate " + m.version + " is available." : messageFor(outcome);
@@ -370,17 +412,28 @@ final class AppUpdate {
         Got api = get(c.apiLatestUrl());
         if (api.statusCode() == 404) throw new NotAvailable("no public release in " + c.repo() + " (private repository or nothing released yet)");
         if (api.statusCode() != 200) throw new IOException("GitHub API answered " + api.statusCode());
-        JsonObject rel = JsonParser.parseString(new String(api.body(), StandardCharsets.UTF_8)).getAsJsonObject();
-        if (rel.has("assets")) for (JsonElement a : rel.getAsJsonArray("assets")) {
-            JsonObject asset = a.getAsJsonObject();
-            if (!"latest.json".equals(str(asset, "name"))) continue;
-            String u = str(asset, "browser_download_url");
-            if (u == null || !u.startsWith("https://")) break;
-            Got m = get(u);
-            if (m.statusCode() == 200) return parseManifest(new String(m.body(), StandardCharsets.UTF_8));
-            throw new NotAvailable("latest.json asset answered " + m.statusCode());
+        String u = latestJsonAsset(new String(api.body(), StandardCharsets.UTF_8));
+        if (u == null) throw new NotAvailable("the latest release of " + c.repo() + " has no latest.json");
+        Got m = get(u);
+        if (m.statusCode() == 200) return parseManifest(new String(m.body(), StandardCharsets.UTF_8));
+        throw new NotAvailable("latest.json asset answered " + m.statusCode());
+    }
+
+    /** latest.json's address in the GitHub API's answer, or null. 0.3.3: an answer that is not that JSON (a web page from
+     *  a filter) is an IOException like being offline; it used to leave the state at "Checking..." for ever. */
+    static String latestJsonAsset(String answer) throws IOException {
+        try {
+            JsonObject rel = JsonParser.parseString(answer).getAsJsonObject();
+            if (rel.has("assets")) for (JsonElement a : rel.getAsJsonArray("assets")) {
+                JsonObject asset = a.getAsJsonObject();
+                if (!"latest.json".equals(str(asset, "name"))) continue;
+                String u = str(asset, "browser_download_url");
+                return u == null || !u.startsWith("https://") ? null : u;
+            }
+            return null;
+        } catch (RuntimeException e) {
+            throw new IOException("GitHub's answer is not a release description: " + e.getMessage());
         }
-        throw new NotAvailable("the latest release of " + c.repo() + " has no latest.json");
     }
 
     /** R21 android: a small answer read whole (status + body). */
@@ -483,12 +536,79 @@ final class AppUpdate {
         Updater.writeProps(dir.resolve(Updater.INFO), p);
     }
 
+    /**
+     * 0.3.3 (IN-3): app.freeBytes for the page's "not enough disk space" before the download. Left out when it can't be read or
+     * is 0 (File.getUsableSpace says 0 on an error too). The zip and the updater's copy go to the data folder, the unpacked
+     * version into the install folder: on two drives, the tighter one counts, with app.needBytes = what goes on that one.
+     */
+    static void space(JsonObject app, Path root, Path updates, long zip) {
+        try {
+            Path a = existing(root), b = existing(updates);
+            boolean same = a != null && b != null && Files.getFileStore(a).equals(Files.getFileStore(b));
+            space(app, a == null ? 0 : a.toFile().getUsableSpace(), b == null ? 0 : b.toFile().getUsableSpace(), same, zip);
+        } catch (IOException | RuntimeException e) {
+            // not known: the page asks nothing
+        }
+    }
+
+    static void space(JsonObject app, long atRoot, long atUpdates, boolean same, long zip) {
+        if (atRoot <= 0 || atUpdates <= 0) return;
+        if (same) {
+            app.addProperty("freeBytes", atRoot);   // needBytes: the page's own rule (everything on one drive)
+            return;
+        }
+        if (zip <= 0) {
+            app.addProperty("freeBytes", Math.min(atRoot, atUpdates));
+            return;
+        }
+        // 0.3.2: zip 119 MB, unpacked about 250, the updater's copy 116; and 50 MB to spare
+        long needRoot = zip * 22 / 10 + (50L << 20), needUpdates = zip * 2 + (50L << 20);
+        boolean rootTighter = atRoot - needRoot <= atUpdates - needUpdates;
+        app.addProperty("freeBytes", rootTighter ? atRoot : atUpdates);
+        app.addProperty("needBytes", rootTighter ? needRoot : needUpdates);
+    }
+
+    /** The folder itself, or the nearest one above it that is there. */
+    private static Path existing(Path p) {
+        for (Path q = p.toAbsolutePath(); q != null; q = q.getParent()) if (Files.isDirectory(q)) return q;
+        return null;
+    }
+
+    /** Why this install folder cannot be updated, or null when it can be written. */
+    static String cannotUpdateHere(Path root) {
+        Path probe = root.resolve(".write-test");
+        try {
+            Files.writeString(probe, "x");
+            Files.delete(probe);
+            return null;
+        } catch (IOException e) {
+            return "Proliferate cannot write to its folder (" + root + "), so it cannot update itself there. "
+                    + "Download the new zip from the releases page and unzip it instead.";
+        }
+    }
+
+    /** 0.3.3: a download or unpacking error in words ("closed" and a bare path said nothing). */
+    static String plain(Throwable e, Path folder) {
+        String m = e.getMessage() == null ? "" : e.getMessage();
+        if (ProliferateMain.diskFull(folder) || m.matches("(?is).*(not enough space|no space left).*")) return "the disk is full (about 500 MB are needed)";
+        if (e instanceof java.nio.file.FileSystemException f)
+            return e instanceof java.nio.file.AccessDeniedException ? "Proliferate cannot write to " + f.getFile() : Updater.reason(f) + " (" + f.getFile() + ")";
+        if (e instanceof java.net.UnknownHostException || e instanceof java.net.SocketException || e.getClass().getSimpleName().matches("HttpTimeoutException|HttpConnectTimeoutException")
+                || e instanceof java.io.EOFException
+                || m.matches("(?is)closed|.*(connection reset|connection (was )?closed|forcibly closed|connection aborted|GOAWAY|timed out|EOF reached|end of (file|stream)|premature|stopped early|stream .*(reset|cancel)).*"))
+            return "the connection was lost";
+        return m.isEmpty() ? e.toString() : m;
+    }
+
     static void startDownload() {
         if (Release.storeBuild()) throw new IllegalStateException(messageFor("store"));
         if (manualInstall()) throw new IllegalStateException("Get the new version from " + DOWNLOAD_PAGE + " (the Mac app is replaced, not updated in place).");
         Manifest m = latest;
         Release.Config c = Release.config();
         if (m == null || !Release.isNewer(m.version, Release.current())) throw new IllegalStateException("No newer version to download. Check for updates first.");
+        Path here = packagedRoot();   // 0.3.3: tested before the 119 MB download, not only when it is installed
+        String no = here == null ? null : cannotUpdateHere(here);
+        if (no != null) throw new IllegalStateException(no);
         synchronized (LOCK) {
             if (busy) throw new IllegalStateException("An update check or download is already running.");
             busy = true;
@@ -496,8 +616,9 @@ final class AppUpdate {
         state = "downloading";
         message = "Downloading Proliferate " + m.version + "...";
         Thread t = new Thread(() -> {
+            Path zip = null;
             try {
-                Path zip = downloadVerified(m, c.publicKey(), Release.updatesDir());
+                zip = downloadVerified(m, c.publicKey(), Release.updatesDir());
                 Path root = packagedRoot();
                 if (root == null) {
                     state = "verified";
@@ -506,12 +627,23 @@ final class AppUpdate {
                 }
                 message = "Unpacking Proliferate " + m.version + "...";
                 extract(zip, root, m.version, m.sha256);
-                Files.deleteIfExists(zip);   // the unpacked copy in .update-new is what gets installed
+                try {
+                    Files.deleteIfExists(zip);
+                } catch (IOException held) {
+                    // still open in a virus scanner: tidy() deletes it at a later start
+                }   // the unpacked copy in .update-new is what gets installed
                 state = "ready";
-                message = "Proliferate " + m.version + " is ready. Restart to update.";
+                message = "Proliferate " + m.version + READY;
             } catch (Throwable e) {
+                Path root = packagedRoot();
+                String why = plain(e, zip != null && root != null ? root : Release.updatesDir());   // before the clean-up frees the disk
+                try {
+                    if (zip != null) Files.deleteIfExists(zip);   // 0.3.3: 119 MB stayed after an unpacking that failed
+                } catch (IOException left) {
+                    // tidy() tries again at a later start
+                }
                 state = "error";
-                message = "The update was not installed: " + (e.getMessage() == null ? e.toString() : e.getMessage()) + ". Nothing was changed.";
+                message = "The update was not installed: " + why + ". Nothing was changed.";
                 System.out.println("[update] " + message);
             } finally {
                 busy = false;
@@ -522,22 +654,16 @@ final class AppUpdate {
     }
 
     /** "Restart to update": starts the Updater from a copy of the runtime, then quit (stops the game) ends this server. */
-    static JsonObject apply(Runnable quit) throws IOException {
+    static synchronized JsonObject apply(Runnable quit) throws IOException {
         if (Release.storeBuild()) return AppServer.error(messageFor("store"));
         if (manualInstall()) return AppServer.error("Get the new version from " + DOWNLOAD_PAGE + ".");
         Path root = packagedRoot();
         if (root == null) return AppServer.error("Installing updates works in the packaged app only.");
         String v = stagedVersion(root);
         if (v == null) return AppServer.error("No downloaded update is ready. Download it first.");
-        Path probe = root.resolve(".write-test");
-        try {
-            Files.writeString(probe, "x");
-            Files.delete(probe);
-        } catch (IOException e) {
-            return AppServer.error("Proliferate cannot write to its folder (" + root + "), so it cannot update itself there. "
-                    + "Download the new zip from the releases page and unzip it instead.");
-        }
-        Path upd = Release.updatesDir(), helper = upd.resolve("updater");
+        String no = cannotUpdateHere(root);
+        if (no != null) return AppServer.error(no);
+        Path upd = Release.updatesDir(), helper = helperDir(root, upd);
         if (!Files.isDirectory(root.resolve("runtime")) || !Files.isRegularFile(root.resolve("app/bridge.jar"))) {
             return AppServer.error("This Proliferate folder is incomplete (no runtime or app\\bridge.jar), so it cannot update itself. "
                     + "Download the new zip from the releases page and unzip it instead.");
@@ -547,18 +673,35 @@ final class AppUpdate {
             Updater.copyTree(root.resolve("runtime"), helper.resolve("runtime"));
             Files.copy(root.resolve("app/bridge.jar"), helper.resolve("bridge.jar"), StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
-            return AppServer.error("Could not prepare the updater in " + helper + ": " + e + ". Nothing was changed.");
+            String why = plain(e, upd);
+            try {
+                Updater.deleteTree(helper);   // 0.3.3: a full disk kept up to 116 MB of a half copy
+            } catch (IOException left) {
+                // tidy() tries again at a later start
+            }
+            return AppServer.error("Could not prepare the updater: " + why + ". Nothing was changed.");
         }
         Path java = helper.resolve("runtime/bin/java.exe");
         if (!Files.exists(java)) java = helper.resolve("runtime/bin/java");
+        // 0.3.3 (lifecycle audit): the class path goes as it is (java.exe can read it, see helperDir); every other path with
+        // letters outside the code page (a user name like "Paweł") goes by environment (ArgsEnv)
         List<String> cmd = new ArrayList<>(List.of(java.toString(), "-cp", helper.resolve("bridge.jar").toString(), "mtgar.bridge.Updater",
                 "--root", root.toString(), "--port", String.valueOf(port), "--from", Release.current(), "--to", v,
                 "--result", Release.resultFile().toString(), "--log", upd.resolve("updater.log").toString(),
                 "--wait-pid", String.valueOf(ProcessHandle.current().pid())));
+        String sockets = System.getProperty(ProliferateMain.SOCKET_DIR_PROPERTY);   // 0.3.3 (issue #5): the updater checks the new version over HTTP
+        if (sockets != null) cmd.add(1, "-D" + ProliferateMain.SOCKET_DIR_PROPERTY + "=" + sockets);
         String launcher = System.getProperty("proliferate.launcherPid");
         if (launcher != null && launcher.matches("\\d+")) cmd.addAll(List.of("--wait-pid", launcher));
         Files.deleteIfExists(Release.resultFile());
-        new ProcessBuilder(cmd).directory(upd.toFile()).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        Files.deleteIfExists(root.resolve(Updater.JOURNAL + ".pid"));   // a stopped updater's: updaterStarted waits for the new one
+        ProcessBuilder upb = new ProcessBuilder();
+        upb.command(ArgsEnv.wrap(cmd, upb.environment()));
+        Process updater = upb.directory(upd.toFile()).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        if (!updaterStarted(updater, root, 30_000)) {
+            return AppServer.error("The updater could not start on this PC, so nothing was changed. "
+                    + "Download the new zip from the releases page and unzip it instead.");
+        }
         state = "applying";
         message = "Restarting to update to " + v + "...";
         Thread q = new Thread(() -> {
@@ -580,6 +723,171 @@ final class AppUpdate {
         return o;
     }
 
+    /**
+     * 0.3.3 (lifecycle audit): where the updater's copy of the runtime goes: %LOCALAPPDATA%\\Proliferate\\updates\\updater as
+     * before, unless java.exe cannot start from there (a Windows user name outside the code page: "could not find
+     * java.dll"; the app then closed for the update and never came back). Then it goes into the install folder, where
+     * this server's own Java runs. Tidied at a later start (tidy).
+     */
+    static Path helperDir(Path root, Path updates) {
+        Path usual = updates.resolve("updater");
+        return ArgsEnv.javaCanRead(usual) ? usual : root.resolve(Updater.HELPER_DIR);
+    }
+
+    /**
+     * The updater runs once it has written its process id into the install folder (Updater.main, before it waits for this
+     * server to end). False = it ended without getting that far: the app must then stay open. Still starting after millis
+     * (a slow PC): true, as before this check.
+     */
+    static boolean updaterStarted(Process p, Path root, long millis) {
+        long until = System.currentTimeMillis() + millis;
+        try {
+            while (System.currentTimeMillis() < until) {
+                if (String.valueOf(p.pid()).equals(Updater.readProps(root.resolve(Updater.JOURNAL + ".pid")).getProperty("pid"))) return true;
+                if (p.waitFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)) return false;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return p.isAlive();
+    }
+
+    /**
+     * 0.3.3 (lifecycle audit): deletes what a finished update leaves behind and nothing uses again: the updater's copy of
+     * the runtime (~116 MB) and a version that was rolled back (.update-failed, ~250 MB; its logs stay, for a report).
+     * Never previous-version\\, a waiting update, or anything while an updater works. A folder still in use cannot be
+     * renamed, so it is left whole for a later start.
+     */
+    static synchronized void tidy(Path root, Path updates) throws IOException {
+        if ("applying".equals(state) || Files.exists(root.resolve(Updater.JOURNAL)) || Updater.working(root)) return;
+        for (Path helper : List.of(updates.resolve("updater"), root.resolve(Updater.HELPER_DIR))) {
+            Path old = helper.resolveSibling(helper.getFileName() + ".old");
+            try {
+                Updater.deleteTree(old);
+                if (!Files.isDirectory(helper)) continue;
+                Files.move(helper, old);
+                Updater.deleteTree(old);
+                System.out.println("[update] removed " + helper);
+            } catch (IOException e) {
+                System.out.println("[update] left " + helper + " for later: " + e);
+            }
+        }
+        tidyDownloads(root, updates);
+        Path failed = root.resolve(Updater.FAILED_DIR);
+        if (!Files.isDirectory(failed)) return;
+        for (String item : Updater.PROGRAM) {
+            if (!item.equals("home")) Updater.deleteTree(failed.resolve(item));
+        }
+        for (String item : List.of("web", "forge-run", "decks-seed")) Updater.deleteTree(failed.resolve("home").resolve(item));
+        try {
+            Files.deleteIfExists(failed);   // 0.3.3: only when nothing is left in it
+        } catch (IOException notEmpty) {
+            // logs stay
+        }
+    }
+
+    /**
+     * 0.3.3: what a download that never finished leaves: a .part or .zip in the updates folder (the app was closed while it
+     * downloaded or unpacked) and a .update-new that is incomplete, or not newer than this version (unzipped by hand
+     * meanwhile). Not while a check or a download runs: the leftovers are renamed under the same lock, then deleted.
+     */
+    private static void tidyDownloads(Path root, Path updates) {
+        List<Path> gone = new ArrayList<>();
+        Path old = root.resolve(Updater.NEW_DIR + ".old");
+        synchronized (LOCK) {
+            if (busy) return;
+            try {
+                Path waiting = root.resolve(Updater.NEW_DIR);
+                Updater.deleteTree(old);
+                if (Files.isDirectory(waiting) && stagedVersion(root) == null) {
+                    Files.move(waiting, old);
+                    gone.add(old);
+                }
+            } catch (IOException e) {
+                System.out.println("[update] left " + Updater.NEW_DIR + " for later: " + e);
+            }
+            try (java.nio.file.DirectoryStream<Path> s = Files.isDirectory(updates) ? Files.newDirectoryStream(updates, "Proliferate-*-windows.{zip,zip.part}") : null) {
+                if (s != null) for (Path p : s) {
+                    Files.deleteIfExists(p);
+                    System.out.println("[update] removed " + p);
+                }
+            } catch (IOException | java.nio.file.DirectoryIteratorException e) {
+                System.out.println("[update] left a download for later: " + e);
+            }
+        }
+        for (Path p : gone) {
+            try {
+                Updater.deleteTree(p);
+                System.out.println("[update] removed an unfinished or old " + Updater.NEW_DIR);
+            } catch (IOException e) {
+                System.out.println("[update] left " + p + " for later: " + e);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ card updates of an older version
+
+    /** In forge-run: the version whose start last looked after the old card-update files (dropOldCardState). */
+    static final String CARDS_STAMP = "cards-of-version.txt";
+
+    /** First thing at a start, before Forge opens the card zips: old card-update files away, then a staged update goes in. */
+    static void cardsAtStart(Path run, java.util.function.Consumer<String> log) {
+        if (packagedRoot() == null || dropOldCardState(run, Release.current(), log)) CardSync.applyPending(run, log);
+    }
+
+    /**
+     * 0.3.3: a new version unzipped over the old folder (the README's "Updating by hand") brings a new card zip, but what the
+     * old version had staged or backed up stays, and each holds the old version's WHOLE card zip: the staged one replaced the
+     * new zip at the first start, Undo did later. So once per version: staged and loose files go (they are downloads); backups\\
+     * gets another name, where Undo does not look (it may hold cards someone added by hand). Each step on its own; if one
+     * fails, the next start tries again.
+     * What this version staged itself always stays (CardSync writes "app" into apply.json; the old ones have none): a step
+     * that keeps failing does not stop it, and an old update staged after going back and forth between versions still goes.
+     *
+     * @return false when an old staged update is still there: it must not be applied
+     */
+    static boolean dropOldCardState(Path run, String version, java.util.function.Consumer<String> log) {
+        Path stamp = run.resolve(CARDS_STAMP), staged = run.resolve("cardsync-pending/apply.json");
+        boolean waiting = Files.exists(staged), own = waiting && version.equals(str(readJson(staged), "app"));
+        try {
+            if ((own || !waiting) && Files.exists(stamp) && version.equals(Files.readString(stamp).trim())) return true;
+        } catch (IOException e) {
+            log.accept("Card updates: could not read " + stamp + ": " + e);
+        }
+        boolean ok = true;
+        // apply.json first: without it nothing is applied, even when the rest of the folder is in use
+        for (String old : own ? List.<String>of() : List.of("cardsync-pending/apply.json", "cardsync-pending", "cardsync-staging", "res/cardsfolder/" + CardSync.OVERLAY,
+                "res/tokenscripts/" + CardSync.OVERLAY, "cardsync-auto.json", "res/cardsync-check.json")) {   // the last two: what the old version's check found (Settings said "up to date")
+            Path p = run.resolve(old);
+            try {
+                if (!Files.exists(p)) continue;
+                Updater.deleteTree(p);
+                log.accept("Card updates: removed " + old + " of an older version.");
+            } catch (IOException | RuntimeException e) {
+                ok = false;
+                log.accept("Card updates: could not remove " + old + " of an older version: " + e);
+            }
+        }
+        Path backups = run.resolve("backups");
+        try {
+            if (Files.isDirectory(backups)) {
+                Path to = run.resolve("cards-before-" + version);
+                for (int i = 2; Files.exists(to); i++) to = run.resolve("cards-before-" + version + "-" + i);
+                Files.move(backups, to);
+                log.accept("Card updates: the backups of an older version are now in " + to.getFileName() + ".");
+            }
+        } catch (IOException | RuntimeException e) {
+            ok = false;
+            log.accept("Card updates: could not rename the backups of an older version: " + e);
+        }
+        try {
+            if (ok) Files.writeString(stamp, version);
+        } catch (IOException e) {
+            log.accept("Card updates: could not write " + stamp + ": " + e);
+        }
+        return own || !Files.exists(staged);
+    }
+
     // ------------------------------------------------------------------ automatic card updates
 
     static Path cardAutoFile() { return CardSync.shared().run.resolve("cardsync-auto.json"); }
@@ -587,13 +895,14 @@ final class AppUpdate {
     static volatile String cardsError;
 
     /** Card scripts the last update left out (most need a newer engine): they are not counted in the notice, or it
-     *  would offer the same unusable scripts every day. They are still tried whenever an update installs. */
+     *  would offer the same unusable scripts every day. They are still tried whenever an update installs.
+     *  0.3.3: not the ones whose download failed: those are offered again. */
     static Set<String> needsNewerEngine(JsonObject manifest) {
         Set<String> out = new HashSet<>();
         JsonObject last = CardSync.obj(manifest, "lastUpdate");
         if (last.has("failed")) for (JsonElement e : last.getAsJsonArray("failed")) {
             JsonObject f = e.getAsJsonObject();
-            if (str(f, "file") != null) out.add(str(f, "file"));
+            if (str(f, "file") != null && !String.valueOf(str(f, "error")).startsWith("download failed")) out.add(str(f, "file"));
         }
         return out;
     }
@@ -712,6 +1021,18 @@ final class AppUpdate {
         if (started) return;
         started = true;
         loadState();
+        Thread tidy = new Thread(() -> {
+            try {
+                Thread.sleep(60_000);   // an updater that just started this version is done by then
+                Path root = packagedRoot();
+                if (root != null) tidy(root, Release.updatesDir());
+            } catch (Exception e) {
+                System.out.println("[update] tidy: " + e);
+            }
+        }, "update-tidy");
+        tidy.setDaemon(true);
+        tidy.setPriority(Thread.MIN_PRIORITY);
+        tidy.start();
         if (System.getenv("PROLIFERATE_NO_AUTO_UPDATE") != null) return;
         long delay = 45;
         try {
@@ -724,7 +1045,7 @@ final class AppUpdate {
             try {
                 Thread.sleep(wait * 1000);
                 checkCards(false);
-                if (Release.config().configured() && dueForCheck() && !Release.storeBuild()) check();
+                if (Release.config().configured() && dueForCheck() && !Release.storeBuild()) check(true);
             } catch (Throwable e) {
                 System.out.println("[update] background check stopped: " + e);
             }
@@ -735,7 +1056,7 @@ final class AppUpdate {
     }
 
     static boolean dueForCheck() {
-        if (state.equals("ready") || state.equals("downloading")) return false;
+        if (state.equals("downloading")) return false;
         try {
             return lastCheck == null || System.currentTimeMillis() - Instant.parse(lastCheck).toEpochMilli() >= DAY_MS;
         } catch (RuntimeException e) {
@@ -758,7 +1079,7 @@ final class AppUpdate {
         o.addProperty("configured", c.configured());
         if (!c.configured()) o.addProperty("notConfiguredReason", c.notReady());
         Path root = packagedRoot();
-        o.addProperty("packaged", root != null);
+        o.addProperty("packaged", packaged());
         JsonObject app = new JsonObject();
         app.addProperty("state", Release.storeBuild() ? "store" : state);
         app.addProperty("message", Release.storeBuild() ? messageFor("store") : message);
@@ -778,6 +1099,7 @@ final class AppUpdate {
             app.addProperty("total", downloadTotal);
         }
         app.addProperty("canApply", state.equals("ready") && root != null);
+        if (root != null && !Release.storeBuild() && !manualInstall()) space(app, root, Release.updatesDir(), m == null ? 0 : m.size);
         Properties r = Updater.readProps(Release.resultFile());
         if (r.getProperty("id") != null) {
             JsonObject res = new JsonObject();
@@ -786,6 +1108,8 @@ final class AppUpdate {
             app.add("lastResult", res);
         }
         o.add("app", app);
+        FilesReplaced.look();
+        o.add("notices", Notices.json());   // 0.3.3: things to tell the player once (Notices)
         try {
             o.add("cards", cardsJson());
         } catch (RuntimeException e) {

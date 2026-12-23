@@ -2,9 +2,10 @@
 import { api } from './common/api.js';
 import { loadAppSettings, countSession } from './common/store.js';
 import { installCardPreview, toast, esc, icon, dialog } from './common/ui.js';
+import { startLeaveGuard, allowLeave } from './common/leaveguard.js';
 import { gameMounted, unmountGame, gameState, mountGame, lastWs } from './common/game.js';
 import { scene as musicScene } from './common/audio.js';   // R6 audio: menu music (starts after the first click/key)
-import { startUpdateNotices } from './common/updates.js';   // quiet notices: new cards from Forge, new app versions
+import { startUpdateNotices, noticesRestart } from './common/updates.js';   // quiet notices: new cards from Forge, new app versions
 import { markPlatform } from './common/platform.js';   // R21 android: <html class="android"> in the Android app
 import { markFeatures } from './common/features.js';   // 2026-12-17: <html class="online-off"> in the public build (Coming soon)
 
@@ -86,6 +87,7 @@ async function serverGone() {
 
 let reloadChecked = false;
 async function route() {
+  const from = appIdx;   // the depth of the screen we come from: tells Forward from Back below
   // QA #38: "#/game" = the table is open. Any other address while it is open closes the table (the game keeps
   // running on the server; Home/Play offer Rejoin). "#/game" without a table (a reload) shows Home.
   if (/^#\/?game(?![a-z])/.test(location.hash)) {
@@ -96,7 +98,9 @@ async function route() {
     try { friendGame = !!(JSON.parse(sessionStorage.getItem('online.guest') || 'null') || {}).url; } catch { /* none */ }
     history.replaceState(history.state, '', friendGame ? '#/online' : '#/home');   // R9: keeps the entry's app depth for Back
     // R6 QA: a reload (F5) during a game you are still in goes straight back to the table (it used to stop at Home)
-    if (!reloadChecked) {
+    // 0.3.3 (hunt): so does the browser's Forward (it stayed on Home); Back from Home still goes on to the screen before
+    const forward = !!history.state && history.state.appIdx > from;
+    if (!reloadChecked || forward) {
       reloadChecked = true;
       gameState().then(g => { if (g.kind === 'running' && !g.out && !gameMounted() && /^#\/?home/.test(location.hash)) mountGame(lastWs()); });
     }
@@ -127,7 +131,7 @@ async function route() {
     // R24 final: a friendly state with Retry (the same screen again, fresh URLs) instead of a dead end until a reload
     main.innerHTML = `<div class="view"><div class="notice warn" role="alert">${icon('warn')}<div><b>Couldn't load this screen.</b> The app was busy for a moment; try again.<div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button type="button" class="btn sm primary" id="viewRetry" data-retry>Retry</button><button type="button" class="btn sm" data-reload>Reload the app</button></div><div class="small dim" style="margin-top:8px">${esc(e && e.message || String(e))}</div></div></div></div>`;
     main.querySelector('[data-retry]').addEventListener('click', () => { if (token === navToken) route(); });
-    main.querySelector('[data-reload]').addEventListener('click', () => location.reload());
+    main.querySelector('[data-reload]').addEventListener('click', () => { allowLeave(); location.reload(); });
     return;
   }
   if (token !== navToken) return;
@@ -250,7 +254,7 @@ async function pollServer() {
     pollFails = 0;
     // 0.3.1 (owner: a dead end saying "server has stopped"): it answers again (Proliferate was started again, or it
     // restarted): reload, so every screen reconnects to it
-    if (wasOffline) { location.reload(); return; }
+    if (wasOffline) { allowLeave(); noticesRestart(); location.reload(); return; }
     markPlatform(s.platform, s.os);   // R21 android: "android" hides the PC-only items (mobile.css)
     markFeatures(s);   // 2026-12-17: online play on / off (public build: Play with friends is "Coming soon")
     if (s.ready) { dot.className = 'server-dot ok'; dot.textContent = s.status === 'running' ? `Testing ${s.done}/${s.total}` : 'Server ready'; }
@@ -316,6 +320,13 @@ installCardPreview();
     }).finally(() => { open = false; });
   });
 })();
+// 0.3.3 (lost data): the browser's storage is full or blocked (common/store.js): said, at most every five minutes
+let saidFull = 0;
+window.addEventListener('not-stored', e => {
+  if (!/^stackwise\.(labDraft|lobby|recent)$/.test(e.detail) || Date.now() - saidFull < 300000) return;
+  saidFull = Date.now();
+  toast('The browser\'s storage is full, so lists you haven\'t saved are only kept until you close this window or Proliferate restarts. Save your deck to keep it.', 'bad', 15000);
+});
 window.addEventListener('hashchange', route);
 document.getElementById('skip').addEventListener('click', e => { e.preventDefault(); main.focus(); });
 window.addEventListener('storage', e => { if (e.key === 'app.settings') applyAppSettings(); });
@@ -334,6 +345,7 @@ window.addEventListener('pagehide', e => {
   try { navigator.sendBeacon('/api/app/closed', ''); } catch { /* the server may already be gone */ }
 });
 startUpdateNotices();
+startLeaveGuard();
 // 2026-12-18 QA m4: outside links (Ko-fi, GitHub, Scryfall, EDHREC, stores...) open in the default browser. They opened
 // inside the app window's own browser profile, and a window left open that way also kept the server running after the
 // app closed. The server opens only https links to the sites the app links to (TesterServer.outsideUrl); anything else,
@@ -382,10 +394,11 @@ lateModule('./common/mobile.js', m => m.initMobile());   // R21 mscreens: phone 
  */
 window.proliferateBack = () => {
   const esc = target => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
-  const dlg = document.querySelector('dialog[open]');
+  // 0.3.3 (lost data): what Esc does, to the dialog on top: "cancel" first, so Import asks before a pasted list is thrown
+  // away (it was closed at once), and a second Back answers that question. A key something else used (a card preview) stops there
+  const dlg = [...document.querySelectorAll('dialog[open]')].pop();
   if (dlg) {
-    esc(dlg);
-    if (dlg.open) dlg.close();
+    if (esc(dlg) && dlg.open && dlg.dispatchEvent(new Event('cancel', { cancelable: true })) && dlg.open) dlg.close();
     return true;
   }
   const sheet = document.querySelector('.more-sheet.open, .m-sheet.open');

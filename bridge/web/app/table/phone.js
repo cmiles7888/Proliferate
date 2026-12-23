@@ -143,20 +143,26 @@ export function createPhone(ctx, { root, signal }) {
   }
 
   // ------------------------------------------------------------------ long press on a chip: that board (or sheet)
-  let lpTimer = 0, lpDone = 0, lpStart = null;
+  let lpTimer = 0, lpDone = 0, lpHeld = false, lpStart = null;   // lpHeld: the finger that pressed long has not started a new press (held longer than 0.8 s, its click still targeted the player)
   root.addEventListener('pointerdown', ev => {
+    lpHeld = false;
     if (!on() || ev.pointerType === 'mouse') return;
-    const chip = ev.target.closest?.('.tw-otab[data-name], .tw-me-chip');
+    const chip = ev.target.closest?.('.tw-otab[data-name], .tw-me-chip, .tw-opp-head');   // 0.3.3: + a lone opponent's chip, which has no tab
     if (!chip || chip.closest('.tw-p2-sheeted')) return;
-    const name = chip.classList.contains('tw-me-chip') ? ctx.me : chip.dataset.name;
+    const name = chip.classList.contains('tw-me-chip') ? ctx.me : chip.dataset.name || chip.closest('.tw-opp')?.dataset.name;
+    if (!name) return;
     lpStart = { x: ev.clientX, y: ev.clientY };
     clearTimeout(lpTimer);
-    lpTimer = setTimeout(() => { lpTimer = 0; lpDone = Date.now(); chipTap(name, true); try { navigator.vibrate?.(10); } catch { /* not allowed */ } }, 480);
+    lpTimer = setTimeout(() => { lpTimer = 0; lpDone = Date.now(); lpHeld = true; chipTap(name, true); try { navigator.vibrate?.(10); } catch { /* not allowed */ } }, 480);
   }, { capture: true, signal });
   // R30 (B2): the click that ends a long press on a chip does nothing more (the arrow's own click handler on the table
   // would pick the player: on window, capture, so it runs first)
+  // 0.3.3 (N1): it lands on the scrim that came up under the finger, and closed the sheet as you let go. Only that click: the
+  // next press on the screen ends lpHeld, so a tap on the scrim closes it, also on a phone that sends no click after a long press
   addEventListener('click', ev => {
-    if (!on() || Date.now() - lpDone > 800 || !ev.target.closest?.('.tw-otab[data-name], .tw-me-chip, .tw-opp-head')) return;
+    if (on() && lpHeld && ev.target === scrim) { lpHeld = false; ev.stopImmediatePropagation(); ev.preventDefault(); return; }
+    if (!on() || !lpHeld && Date.now() - lpDone > 800 || !ev.target.closest?.('.tw-otab[data-name], .tw-me-chip, .tw-opp-head')) return;
+    lpHeld = false;
     ev.stopImmediatePropagation(); ev.preventDefault();
   }, { capture: true, signal });
   addEventListener('contextmenu', ev => { if (on() && ev.target.closest?.('.tw-otab[data-name], .tw-me-chip, .tw-opp-head')) ev.preventDefault(); }, { capture: true, signal });
@@ -236,7 +242,9 @@ export function createPhone(ctx, { root, signal }) {
       if (!k.classList.contains('tw-tapped')) untapped += m;
     }
     const many = on() && total > 1;
-    const stack = many && !openLands.has(field) && !landsNeeded(land, paying);
+    // fb-0121: "Show each of my lands on its own" keeps your own row open, as while you pay
+    const apart = ctx.settings.landsApart && !field.classList.contains('tw-oppfield');
+    const stack = many && !apart && !openLands.has(field) && !landsNeeded(land, paying);
     land.classList.toggle('tw-p2-lstack', stack);
     land.classList.toggle('tw-p2-lopen', many && !stack);
     if (many) {
@@ -258,7 +266,7 @@ export function createPhone(ctx, { root, signal }) {
     if (!d) return false;
     const ids = new Set();
     for (const k of land.children) { const id = Number(k.dataset.cid); if (Number.isFinite(id)) { ids.add(id); for (const m of ctx.pileMembers(id)) ids.add(m); } }
-    if (d.kind === 'priority') return !ctx.settings.autoPay && (d.options || []).some(o => (o.mana || o.kindOf === 'mana') && o.card && ids.has(o.card.id));
+    if (d.kind === 'priority') return ctx.decide.handMana(d) && (d.options || []).some(o => (o.mana || o.kindOf === 'mana') && o.card && ids.has(o.card.id));
     return (d.options || []).some(o => o.card && ids.has(o.card.id)) || (d.options || []).some(o => o.attacker && ids.has(o.attacker.id));
   }
   // a tap on a stacked row opens it; its "Fold" button (or a tap on the open row's free space) folds it again

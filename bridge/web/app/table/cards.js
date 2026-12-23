@@ -2,7 +2,8 @@
 // The image is never altered; every highlight is drawn around or over it (ring, corner ticks, badges).
 
 import { el, esc, icon, manaPips, isCreature, fmtNum } from './util.js';
-import { imageUrl, cachedUrl } from './images.js';
+import { imageUrl, cachedUrl, isScriptToken } from './images.js';
+import { cardWords } from './spoken.js';
 
 const BADGES = `<span class="tw-badge tw-b-spark" title="Playable">${icon('spark')}</span>`
   + `<span class="tw-badge tw-b-q" title="Playable, but maybe not affordable">?</span>`
@@ -32,7 +33,13 @@ export function chosenLines(c) {
     if (names.length) out.push({ short: `Named: ${names.join(', ')}`, full: `Chosen card name${names.length > 1 ? 's' : ''}: ${names.join(', ')}` });
     if (ch.type) out.push({ short: ch.type2 ? `${ch.type} / ${ch.type2}` : ch.type, full: `Chosen type: ${ch.type}${ch.type2 ? ' and ' + ch.type2 : ''}` });
     if (Array.isArray(ch.colors) && ch.colors.length) { const n = ch.colors.map(x => COLOUR_NAMES[String(x).toUpperCase()] || (String(x).charAt(0).toUpperCase() + String(x).slice(1).toLowerCase())).join(', '); out.push({ short: n, full: `Chosen colour: ${n}` }); }
-    if (ch.player) out.push({ short: `Player: ${ch.player}`, full: `Chosen player: ${ch.player}` });
+    // 0.3.3: a Siege's chosen player is the one who protects it
+    if (ch.player && (c.types || []).includes('Battle')) out.push({ short: `Protector: ${ch.player}`, full: `${ch.player} protects this battle: the others may attack it` });
+    else if (ch.player) out.push({ short: `Player: ${ch.player}`, full: `Chosen player: ${ch.player}` });
+    if (ch.direction === 'left' || ch.direction === 'right') {   // 0.3.3 (F-11: Mystic Barrier); left = the next player in turn order
+      const t = `Direction: ${ch.direction}${ch.nextPlayer ? ` (towards ${ch.nextPlayer})` : ''}`;
+      out.push({ short: ch.direction === 'left' ? 'Left' : 'Right', full: t });   // (the whole line doesn't fit on a small card)
+    }
     if (ch.number != null) out.push({ short: `Number: ${ch.number}`, full: `Chosen number: ${ch.number}` });
     if (ch.mode) out.push({ short: String(ch.mode), full: `Chosen: ${ch.mode}` });
   }
@@ -42,8 +49,25 @@ export function chosenLines(c) {
   if (c && c.shields > 0) out.push({ short: c.shields > 1 ? `Regenerates ×${c.shields}` : 'Regenerates', full: `Regeneration shield${c.shields > 1 ? 's: ' + c.shields : ''}: the next time it would be destroyed this turn, it is tapped and removed from combat instead`, cls: 'tw-st-state' });
   if (c && Array.isArray(c.goadedBy) && c.goadedBy.length) out.push({ short: 'Goaded', full: `Goaded by ${c.goadedBy.join(', ')}: it attacks each combat if able, and a player other than ${c.goadedBy.join(' or ')} if able`, cls: 'tw-st-state' });
   if (c && c.detained) out.push({ short: 'Detained', full: "Detained: it can't attack or block, and its activated abilities can't be activated, until its detainer's next turn", cls: 'tw-st-state' });
+  // 0.3.3: a Class's level, a solved Case, a saddled Mount, an exerted creature (server fields, absent on older servers)
+  if (c && c.classLevel > 1)   // (a Class always starts at level 1)
+    out.push({ short: `Level ${c.classLevel}`, full: `Class level ${c.classLevel}: it has the abilities up to this level`, cls: 'tw-st-state' });
+  if (c && c.solved) out.push({ short: 'Solved', full: 'Solved: this Case has its "Solved" ability', cls: 'tw-st-state' });
+  if (c && c.saddled) out.push({ short: 'Saddled', full: 'Saddled until the end of the turn', cls: 'tw-st-state' });
+  if (c && c.exerted) out.push({ short: 'Exerted', full: "Exerted: it doesn't untap during its controller's next untap step", cls: 'tw-st-state' });
+  if (c && c.suspected) out.push({ short: 'Suspected', full: "Suspected: it has menace and can't block", cls: 'tw-st-state' });
+  if (c && c.renowned) out.push({ short: 'Renowned', full: 'Renowned: it already became renowned, so its renown doesn\'t happen again', cls: 'tw-st-state' });
+  if (c && c.monstrous) out.push({ short: 'Monstrous', full: "Monstrous: it can't become monstrous again", cls: 'tw-st-state' });
+  if (c && c.preventNext > 0) out.unshift({ short: `Prevents ${c.preventNext}`, full: `The next ${c.preventNext} damage to it is prevented`, cls: 'tw-st-state' });
   return out;
 }
+
+/**
+ * fb-0191 ("I could not figure out which was the token"): the word "Token" on a card's picture. A token that copies a card has that
+ * card's own picture, so it is marked everywhere; a plain token (Treasure, Soldier) shows what it is, and is marked only where you
+ * choose between cards (always).
+ */
+export const tokenChip = (c, always) => c.token && (always || !isScriptToken(c)) ? '<span class="tw-st tw-st-token" title="A token, not a card">Token</span>' : '';
 
 function typeLine(c) {
   const left = [...(c.supertypes || []), ...(c.types || [])].join(' ');
@@ -64,10 +88,11 @@ export function createCards(ctx) {
 
   function build(c, tracked) {
     const e = el('div', 'tw-card');
-    e.dataset.cid = c.id;
+    if (c.id != null) e.dataset.cid = c.id; else delete e.dataset.cid;
     e.innerHTML = `<div class="tw-face"><div class="tw-frame"></div><img alt="" draggable="false" decoding="async"><i class="tw-ring"></i></div>`
       + `<div class="tw-tuck"></div><div class="tw-ov">${BADGES}<div class="tw-stats"></div></div>`;
     e._tracked = tracked;
+    e.setAttribute('role', 'group');   // fb-0160: a name and a description need a role to be read out
     if (tracked) ctx.bindCard(e);
     return e;
   }
@@ -143,13 +168,22 @@ export function createCards(ctx) {
     const sig = [c.tapped, c.power, c.toughness, c.basePower, c.baseToughness, c.damage, c.loyalty, JSON.stringify(c.counters || {}),
       c.summoningSick && creature, (c.attachments || []).length, c.commander, c.text ? 1 : 0,
       JSON.stringify(c.chosen || null), (c.merged || []).join('/'), !!c.faceDown,   // R15 table-prompts2
-      c.shields || 0, (c.goadedBy || []).join('/'), !!c.detained].join('|');   // R15 table-polish
+      c.shields || 0, (c.goadedBy || []).join('/'), !!c.detained,   // R15 table-polish
+      c.classLevel || 0, (c.lockedDoors || []).map(x => x?.name).join('/'), !!c.solved, !!c.saddled, !!c.exerted, !!c.suspected, !!c.renowned, !!c.monstrous, c.preventNext || 0].join('|');   // 0.3.3
+    // fb-0160: what is on the picture, for screen readers: built again only when something in it changed. (A pile of tokens is
+    // one element here, so one text.)
+    const said = [sig, c.name === '(hidden)', c.text, c.manaCost, c.pt, (c.types || []).join(), (c.subtypes || []).join(), (c.supertypes || []).join(), !!c.token, !!c.lostAbilities, c.otherFace?.name, (c.attachments || []).map(a => a.name).join()].join('|');
+    if (e._said !== said) {
+      e._said = said;
+      const words = cardWords(c, chosenLines(c));
+      if (words) e.setAttribute('aria-description', words); else e.removeAttribute('aria-description');
+    }
     if (e._sig === sig) return e;
     e._sig = sig;
     e.classList.toggle('tw-tapped', !!c.tapped);
     e.classList.toggle('tw-sick', !!c.summoningSick && creature);
     e.classList.toggle('tw-cmdr', !!c.commander);
-    let s = '';
+    let s = tokenChip(c, e._markTok);
     if (c.summoningSick && creature) s += `<span class="tw-st tw-st-sick" title="Summoning sick">${icon('sleep')}</span>`;
     if (c.counters) {
       // loyalty already has its own badge (QA #33)
@@ -177,8 +211,9 @@ export function createCards(ctx) {
   }
 
   /** An untracked copy for dialogs, viewers and the stack's ability items. */
-  function copy(c, { inspect = true } = {}) {
+  function copy(c, { inspect = true, markToken = false } = {}) {
     const e = build(c, false);
+    e._markTok = markToken;
     update(e, c);
     if (inspect) ctx.bindInspect(e);
     return e;

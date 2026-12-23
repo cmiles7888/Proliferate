@@ -4,11 +4,12 @@
 // colour pips sit under the card. Deck files also get Rename / Delete: small icon buttons that appear on hover at the
 // top of the tile, a "..." menu (also right-click, Shift+F10 or the context-menu key) for the keyboard, and the keys
 // F2 (rename) and Delete on a focused tile.
-import { h, esc, pips, identityGradient, deckTitle, icon, glyph } from './ui.js';
-import { deckMeta, renameDeckFlow, deleteDeckFlow, saveDeckFlow } from './decksave.js';
-import { removeRecent, recentSaved } from './store.js';
+import { h, esc, pips, identityGradient, deckTitle, icon, glyph, toast } from './ui.js';
+import { textWithCommanders, pickLost } from './deckeditor.js';
+import { deckMeta, renameDeckFlow, deleteDeckFlow, saveDeckFlow, belongsTo } from './decksave.js';
+import { removeRecent, recentSaved, recentEditSaved, looseName } from './store.js';
 import { cardImage } from './images.js';
-import { get } from './api.js';
+import { get, decksSnapshot } from './api.js';
 import { longPress } from './mobile.js';   // R21 mscreens: a long-press on a tile opens its menu (phones have no hover or right-click)
 
 // pictures load when a tile comes near the screen (Library and Play can list a hundred decks)
@@ -60,7 +61,8 @@ function commandersOf(text) {
 
 /** The deck's picture cards: commanders (up to 2), else the most-played card; [] = placeholder. */
 export function tileCards(d) {
-  const cmd = (d.commanders && d.commanders.length ? d.commanders : d.commander ? [d.commander] : []).filter(Boolean);
+  // shown: a recent list's commanders as they were played (commanders = only the ones picked in the box)
+  const cmd = (d.commanders && d.commanders.length ? d.commanders : d.shown && d.shown.length ? d.shown : d.commander ? [d.commander] : []).filter(Boolean);
   if (cmd.length) return { names: cmd.slice(0, 2), extra: Math.max(0, cmd.length - 2), kind: 'commander' };
   if (d.top) return { names: [d.top], extra: 0, kind: 'top' };
   return { names: [], extra: 0, kind: 'none' };
@@ -71,8 +73,14 @@ export function deckInfo(d) {
   const o = typeof d === 'string' ? { file: d } : { ...d };
   if (o.file) {   // a file is always called by its file name, and fresh metadata wins over an old recent entry
     o.name = deckTitle(o.file);
+    // 0.3.3 (channel: a .dck saved from the Deck Lab becomes a .txt copy beside it): two files with one name show their type
+    try {
+      const mine = (decksSnapshot() || {}).mine || [];
+      const low = o.name.toLowerCase();
+      if (mine.some(f => f !== o.file && deckTitle(f).toLowerCase() === low)) o.name += ` (.${String(o.file).split('.').pop().toLowerCase()})`;
+    } catch { /* plain name */ }
     const m = deckMeta(o.file) || {};
-    for (const k of ['commander', 'commanders', 'colors', 'cards', 'top']) if (m[k] !== undefined && m[k] !== null) o[k] = m[k];
+    for (const k of ['commander', 'commanders', 'colors', 'cards', 'top', 'sixty']) if (m[k] !== undefined && m[k] !== null) o[k] = m[k];
   }
   return o;
 }
@@ -92,7 +100,8 @@ export function deckTile(input, opts = {}) {
   const recentOnly = !manage && !!opts.recent;
   // 2026-12-18 owner: a deck file known to have no commander says so plainly (it showed a bare letter and looked
   // broken); on Home and in the Library a click opens it in the Deck Lab, where the Commander box picks one
-  const noCmd = !!d.file && pic.kind !== 'commander' && (d.cards > 0 || !!d.top);
+  // 0.3.3 (hunt): not on a 60-card Constructed list (several copies of its most-played card): it needs no commander
+  const noCmd = !!d.file && pic.kind !== 'commander' && (d.cards > 0 || !!d.top) && !d.sixty;
   // 2026-12-18 final QA (6, P-4): such a tile shows the neutral letter placeholder (no card art: it was some random card,
   // e.g. a sorcery) and says "No commander set" once, in the placeholder (a second chip used to sit on top of it)
   // 2026-12-18 final QA (w10): ... and its line under the name shows the card count (it said "No commander set" again)
@@ -119,14 +128,14 @@ export function deckTile(input, opts = {}) {
         <button type="button" class="dtile-act" data-act="menu" title="More" aria-label="Actions for ${esc(name)}" aria-haspopup="menu" aria-expanded="false">${glyph('more', 'sm')}</button>
       </div>` : recentOnly ? `<div class="dtile-acts">
         ${d.text ? `<button type="button" class="dtile-act" data-act="save" tabindex="-1" title="Save to my decks" aria-label="Save ${esc(name)} to my decks">${icon('save', 'sm')}</button>` : ''}
-        <button type="button" class="dtile-act" data-act="forget" tabindex="-1" title="Remove from Recent decks (nothing is deleted)" aria-label="Remove ${esc(name)} from Recent decks">${icon('close', 'sm')}</button>
+        <button type="button" class="dtile-act" data-act="forget" tabindex="-1" title="Remove from Recent decks (${d.text ? 'this list is not saved in your decks' : 'nothing is deleted'})" aria-label="Remove ${esc(name)} from Recent decks">${icon('close', 'sm')}</button>
         <button type="button" class="dtile-act" data-act="menu" title="More" aria-label="Actions for ${esc(name)}" aria-haspopup="menu" aria-expanded="false">${glyph('more', 'sm')}</button>
       </div>` : ''}
     </div>`);
   if (d.file) el.dataset.file = d.file;
   const key = d.file ? 'file:' + d.file : d.precon ? 'precon:' + d.precon : null;   // R10: bracket + win-loss badges
   if (key) { el.dataset.key = key; paintBadges(el); ensureExtras(); }
-  el.dataset.sig = JSON.stringify([d.file, name, pic.names, d.colors, d.cards, !!opts.selected]);
+  el.dataset.sig = JSON.stringify([d.file, name, pic.names, d.colors, d.cards, !!opts.selected, d.file ? undefined : d.text]);
   const main = el.querySelector('.dtile-main');
   main.title = pic.kind === 'commander' ? `${name} · ${pic.names.join(' + ')}` : noCmd ? `${name} · No commander set${fixHint ? `: ${fixHint.toLowerCase()}` : ''}` : name;
   main.setAttribute('aria-label', opts.label ? opts.label(d) : `Open ${name} in the Deck Lab`);
@@ -169,12 +178,18 @@ function wireRecent(el, d, opts) {
 
 async function recentRun(el, d, opts, m) {
   if (m === 'save') {
-    const file = await saveDeckFlow(d.text, d.name || 'My deck');
-    if (file) { recentSaved(d, file); opts.onChange && opts.onChange(); }
+    // 0.3.3 (hunt): the commander picked for this list was saved nowhere, so the new deck had none
+    const c = await textWithCommanders(d.text, d.commanders);
+    // 0.3.3: the deck's own name is offered only while its file is what these changes started from
+    const file = await saveDeckFlow(c.text, d.from ? (await belongsTo(d.from, d.base, d.text, d.commanders) ? deckTitle(d.from) : looseName(deckTitle(d.from))) : d.name || 'My deck');
+    if (file && !c.kept) toast(pickLost(d.commanders), 'bad', 9000);
+    if (file) { if (d.from === file) recentEditSaved(file, deckTitle(file), { text: d.text, line: d.line }); else recentSaved(d, file); opts.onChange && opts.onChange(); }
   } else if (m === 'forget') {
-    removeRecent(d);
+    const back = removeRecent(d);
     el.remove();
     opts.onChange && opts.onChange();
+    // 0.3.3 (lost data): a list that was never saved was gone at once, with no way back
+    if (d.text) toast(`Removed “${d.name}” from Recent decks.`, '', 15000, { label: 'Undo', run: () => { back(); opts.onChange && opts.onChange(); } });
   }
 }
 
@@ -227,10 +242,13 @@ function openMenu(el, btn, d, recent = null) {
   const name = d.name || deckTitle(d.file);
   const menu = h(recent ? `<div class="dmenu" role="menu" aria-label="Actions for ${esc(name)}">
       <button type="button" role="menuitem" data-m="open">${icon('lab', 'sm')} Open in Deck Lab</button>
+      <button type="button" role="menuitem" data-m="cards">${glyph('cards', 'sm')} See the cards</button>
       ${d.text ? `<button type="button" role="menuitem" data-m="save">${icon('save', 'sm')} Save to my decks…</button>` : ''}
       <button type="button" role="menuitem" data-m="forget">${icon('close', 'sm')} Remove from Recent decks</button>
     </div>` : `<div class="dmenu" role="menu" aria-label="Actions for ${esc(name)}">
       <button type="button" role="menuitem" data-m="open">${icon('lab', 'sm')} Open in Deck Lab</button>
+      <button type="button" role="menuitem" data-m="cards">${glyph('cards', 'sm')} See the cards</button>
+      <button type="button" role="menuitem" data-m="paste">${icon('import', 'sm')} Paste a new list…</button>
       <button type="button" role="menuitem" data-m="share">${icon('external', 'sm')} Share deck</button>
       <button type="button" role="menuitem" data-m="rename">${glyph('pencil', 'sm')} Rename… <kbd>F2</kbd></button>
       <button type="button" role="menuitem" data-m="delete" class="danger">${icon('trash', 'sm')} Delete… <kbd>Del</kbd></button>
@@ -244,9 +262,10 @@ function openMenu(el, btn, d, recent = null) {
   btn.setAttribute('aria-expanded', 'true');
   const items = [...menu.querySelectorAll('[role="menuitem"]')];
   const run = m => {
-    closeMenu(m === 'open' ? false : true);
-    if (m === 'open') import('../views/home.js').then(x => x.openInLab(d));
+    closeMenu(m === 'open' || m === 'cards' ? false : true);
+    if (m === 'open' || m === 'cards') import('../views/home.js').then(x => x.openInLab(d, m === 'cards' ? 'cards' : ''));   // fb-0136: + the deck as pictures
     else if (recent) recentRun(el, d, recent, m);
+    else if (m === 'paste') import('./pastelist.js').then(x => x.pasteNewList(d.file));   // fb-0045
     else if (m === 'share') import('./share.js').then(x => x.shareDeckFile(d.file, name));   // R21 connect
     else if (m === 'rename') renameDeckFlow(d.file);
     else del(el, d);
@@ -329,6 +348,8 @@ export function ensureExtras(force = false) {
     if (r.status === 'fulfilled' && r.value && r.value.ok) extras.records = r.value.decks || {};
     if (p.status === 'fulfilled' && p.value && p.value.ok) { if (p.value.ready) extras.precons = p.value.precons || {}; else waiting = true; }
     for (const el of document.querySelectorAll('.dtile[data-key]')) paintBadges(el);
+    // 0.3.3: an answer missed in the middle of that wait ended it, and the brackets never came
+    if (retries && [b, r, p].some(x => x.status === 'rejected' && x.reason && x.reason.kind !== 'missing')) waiting = true;
     // the card database (or the one-time precon analysis) is still loading: look again in a few seconds
     if (waiting && retries++ < 20) setTimeout(() => { extrasAt = 0; ensureExtras(); }, 4000);
     return extras;

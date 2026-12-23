@@ -20,6 +20,11 @@ const SVG = {
   rad: '<circle cx="12" cy="12" r="1.7"/><path d="M10.5 9.4 7.6 4.5a8.4 8.4 0 0 0-4 6.8h5.7"/><path d="M14.7 11.3h5.7a8.4 8.4 0 0 0-4-6.8l-2.9 4.9"/><path d="M10.6 14.6l-2.9 4.9a8.4 8.4 0 0 0 8.6 0l-2.9-4.9"/>',
   tickets: '<path d="M3.5 7h17v3.2a1.8 1.8 0 0 0 0 3.6V17h-17v-3.2a1.8 1.8 0 0 0 0-3.6z"/><path d="M14.5 7.6v1.6M14.5 11.2v1.6M14.5 14.8v1.6"/>',
 };
+// 0.3.3 (split B #15): Storied's enduring story: an open book
+SVG.story = '<path d="M12 6.6C10 5 7.2 4.4 3.6 4.6v13.2c3.6-.2 6.4.4 8.4 2 2-1.6 4.8-2.2 8.4-2V4.6C16.8 4.4 14 5 12 6.6z"/><path d="M12 6.6v13.2"/>';
+// 0.3.3: a shield (damage prevented, protection) and a heart held in place (life can't change)
+SVG.guard = '<path d="M12 3.2l7 2.6v5.4c0 4.4-2.8 7.6-7 9.6-4.2-2-7-5.2-7-9.6V5.8z"/>';
+SVG.lifelock = '<path d="M12 20C6.4 15.8 3.6 12.8 3.6 9.3A4.3 4.3 0 0 1 12 7.8a4.3 4.3 0 0 1 8.4 1.5c0 3.5-2.8 6.5-8.4 10.7z"/><path d="M4 20.4 20 3.6"/>';
 const svg = k => `<svg class="tw-ic tw-mark-ic" viewBox="0 0 24 24" aria-hidden="true">${SVG[k] || ''}</svg>`;
 
 /** The Ring's abilities by level (one line each, shortened), for the tooltip. */
@@ -55,6 +60,7 @@ export function marksOf(p) {
     out.push({ key: 'ring', badge: lvl, title: `The Ring has tempted them ${n(s.ring.tempted || lvl, 'time', 'times')} (level ${lvl} of 4). ${bearer}: ${RING.slice(0, lvl).join('; ')}.` });
   }
   if (s.blessing) out.push({ key: 'blessing', title: "The city's blessing: they once controlled ten permanents; their Ascend cards are switched on for the rest of the game." });
+  if (s.enduringStory) out.push({ key: 'story', title: 'An enduring story: they once controlled three or more artifacts, legendaries and Sagas; their Storied cards are switched on for the rest of the game.' });
   if (s.speed) {
     const max = s.maxSpeed || s.speed >= 4;
     out.push({ key: 'speed', badge: max ? 'MAX' : s.speed, cls: max ? 'tw-mark-max' : '', title: max ? 'Max speed (4): their "Max speed" abilities are on.' : `Speed ${s.speed} of 4: goes up by 1 (once per turn) when an opponent loses life during their turn. At 4, "Max speed" abilities turn on.` });
@@ -63,6 +69,12 @@ export function marksOf(p) {
   if (s.experience) out.push({ key: 'experience', badge: s.experience, title: `${n(s.experience, 'experience counter', 'experience counters')}: some cards grow stronger with them.` });
   if (s.rad) out.push({ key: 'rad', badge: s.rad, cls: 'tw-mark-bad', title: `${n(s.rad, 'rad counter', 'rad counters')}: at the start of their main phase they mill that many; each nonland milled costs 1 life and 1 rad counter.` });
   if (s.tickets) out.push({ key: 'tickets', badge: s.tickets, title: `${n(s.tickets, 'ticket counter', 'ticket counters')}: spent on Attractions and similar effects.` });
+  // 0.3.3: prevention, protection and life that can't change (server fields on the player, absent on older servers)
+  const kw = Array.isArray(p?.keywords) ? p.keywords.filter(k => typeof k === 'string' && k) : [];
+  const guard = [...(p?.preventNext > 0 ? [`The next ${p.preventNext} damage to them is prevented`] : []), ...kw];
+  if (guard.length) out.push({ key: 'guard', badge: p.preventNext > 0 ? p.preventNext : null, title: guard.join('. ') + '.' });
+  const cant = Array.isArray(p?.lifeCant) ? ['lose', 'gain'].filter(x => p.lifeCant.includes(x)) : [];
+  if (cant.length) out.push({ key: 'lifelock', title: `They can't ${cant.join(' or ')} life.` });
   return out;
 }
 

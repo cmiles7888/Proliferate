@@ -59,7 +59,14 @@ final class R19RulesTests {
         game("r19-autoadvance-owner.state", you, policy("{'concede':true,'if':{'turn':4}}"));
         List<String> stops = mainStops(you, 1, "Plains");
         System.out.println("  turn 1 main stops=" + stops + " caption=" + idleCaption(you, 1));
-        check(stops.equals(List.of("MAIN1+land")), "only the land drop was asked on turn 1: " + stops);
+        // 0.3.3 (undo audit #1, on purpose): Command Tower is still in hand, so the Plains could be a misclick: one more question
+        // ("You played Plains. Pass, or press Z to take it back") before the turn passes by itself
+        check(stops.equals(List.of("MAIN1+land", "MAIN1")), "the land drop, then one 'take it back?' question on turn 1: " + stops);
+        boolean misclickAsk = false;
+        synchronized (you.received()) {
+            for (JsonObject m : you.received()) if (isDecision(m, "priority") && ScriptPolicy.str(m, "stop").startsWith("You played Plains")) misclickAsk = true;
+        }
+        check(misclickAsk, "that question says the Plains can be taken back");
         check(idleCaption(you, 1), "a calm 'Nothing to play: turn passed' caption was sent");
         // the "?" marker: none of these can be paid with one Plains, so none is "maybe"; the reasons name red
         JsonObject first = firstPriority(you, 1);
@@ -277,6 +284,23 @@ final class R19RulesTests {
     static void same(String got, String want) {
         System.out.println("  " + got);
         check(want.equals(got), "expected: " + want + " / got: " + got);
+    }
+
+    static void subgameWords() {
+        // 0.3.3: the end of a subgame (Shahrazad): players in seat order, what Forge says, what the table says
+        for (String[] w : new String[][] {
+                { "You|Rival", "Rival wins. You loses.", "Rival wins. You lose." },
+                { "You|Rival", "You wins. Rival loses.", "You win. Rival loses." },
+                { "Alice|You|Bob", "Bob wins. Alice, You loses.", "Bob wins. You and Alice lose." },
+                { "You|Alice|Bob|Carol", "You wins. Alice, Bob, Carol loses.", "You win. Alice, Bob and Carol lose." },
+                { "Alice|Bob", "Alice wins. Bob loses.", "Alice wins. Bob loses." },
+                { "You|Ann, who wins. Often", "Ann, who wins. Often wins. You loses.", "Ann, who wins. Often wins. You lose." },
+                { "A|A, B|B|C", "C wins. A, A, B, B loses.", "C wins. A, A, B and B lose." },
+                { "A|B|A, B|C", "A, B wins. A, B, C loses.", "A, B wins. A, B, C loses." },   // read in two ways: as it is
+                { "You|Rival", "in a draw.", "in a draw." } }) {
+            String s = w[1].startsWith("in") ? "Subgame ended " : "Subgame ended. ";
+            same(LiveGame.Subgames.words(List.of(w[0].split("\\|")), s + w[1]), s + w[2]);
+        }
     }
 
     static void logWords() {

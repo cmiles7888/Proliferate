@@ -7,7 +7,7 @@
 // Turned on by the first state that carries "watch" (so a reload or Resume finds it again). Controls travel as
 // {"type":"settings","smartStops":{"watch":{...}}} (docs/PROTOCOL.md, "Watch the AI").
 
-import { el, esc, icon } from './util.js';
+import { el, esc, icon, outHow, drawText, appDialogOpen } from './util.js';
 
 const PREFS = 'tw.watch';
 const SPEEDS = [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']];
@@ -41,7 +41,7 @@ export function createWatch(ctx, { root, signal, send, exit, addLog }) {
     bar.innerHTML = `
       <div class="tw-wrow">
         <label class="tw-check tw-whands" title="Show every player's hand (normally only the watched seat's hand is face up)"><input type="checkbox"> Show all hands</label>
-        <button class="tw-btn tw-wleave" title="Stop watching: this game ends">${icon('exit')}<span>Leave</span></button>
+        <button class="tw-btn tw-wleave" title="Leave the table: the game goes on, and Resume watching on Home opens it again">${icon('exit')}<span>Leave</span></button>
       </div>`;
     actions.append(capBox, bar);
     if (typeof ResizeObserver === 'function') { capRO?.disconnect(); capRO = new ResizeObserver(() => fitCaps()); capRO.observe(capBox); }   // R18 finish
@@ -142,9 +142,11 @@ export function createWatch(ctx, { root, signal, send, exit, addLog }) {
   }
   // 2026-12-18 (QA F18): Leave and the result's Back both go back to where the watch started (Deck Lab or Play), Home
   // when that is not known (Leave went Home, Back to Play)
-  async function leave() { await back(); }
-  async function back() {
-    await stopGame();
+  // 0.3.3 (owner): leaving keeps the game running, like the browser's Back; Resume watching opens it again. Back on the results
+  // closes the finished game.
+  async function leave() { goBack(); }
+  async function back() { await stopGame(); goBack(); }
+  function goBack() {
     let to = null;
     try { to = sessionStorage.getItem(BACK_KEY) || null; } catch { /* blocked */ }
     exit();
@@ -160,9 +162,9 @@ export function createWatch(ctx, { root, signal, send, exit, addLog }) {
     const round = turns ? Math.ceil(turns / n) : 0;
     const winner = m.winner || (Array.isArray(m.winners) && m.winners.length ? m.winners.join(' & ') : null);
     const mine = winner && (winner === ctx.me || (Array.isArray(m.winners) && m.winners.includes(ctx.me)));
-    const title = left ? 'You left the game' : m.draw ? (m.turnCapReached ? 'Turn limit reached' : 'Draw') : `${winner} wins`;
-    const sub = left ? 'The game was stopped.' : m.draw ? 'Nobody won this one.'
-      : mine ? `The AI won with your deck${round ? ` in round ${round}` : ''}.` : `${winner} won${round ? ` in round ${round}` : ''}.`;
+    const title = left ? 'You left the game' : m.stuck ? 'The game was stopped' : m.draw ? (m.turnCapReached ? 'Turn limit reached' : 'Draw') : `${winner} wins`;
+    const sub = left ? 'The game was stopped.' : m.draw ? drawText(m)
+      : mine ? `The AI won with your deck${m.wonBy ? ` and ${m.wonBy}` : ''}${round ? ` in round ${round}` : ''}.` : `${winner} won${m.wonBy ? ` with ${m.wonBy}` : ''}${round ? ` in round ${round}` : ''}.`;
     over.innerHTML = `<div class="tw-over-box tw-wover ${mine ? 'tw-won' : ''}">
       <div class="tw-over-icon">${icon(mine ? 'crown' : m.draw || left ? 'shield' : 'sword')}</div>
       <h2>${esc(title)}</h2>
@@ -172,7 +174,8 @@ export function createWatch(ctx, { root, signal, send, exit, addLog }) {
         <div title="Turns of the game, all players"><b>${turns || '?'}</b><span>Turns</span></div>
         <div><b>${n}</b><span>Players</span></div>
       </div>
-      ${(m.eliminated || []).length ? `<h4 class="tw-over-elim-h">Out of the game, in order</h4><ul class="tw-over-elim">${m.eliminated.map(e => `<li><b>${esc(e.player)}</b> — ${esc(e.how || e.reason || 'out')}${e.turn ? `, turn ${e.turn}` : ''}</li>`).join('')}</ul>` : ''}
+      ${(m.eliminated || []).length ? `<h4 class="tw-over-elim-h">Out of the game, in order</h4><ul class="tw-over-elim">${m.eliminated.map(e => `<li><b>${esc(e.player)}</b> — ${esc(outHow(e, ctx.me))}${e.turn ? `, turn ${e.turn}` : ''}</li>`).join('')}</ul>` : ''}
+      <p class="tw-dim tw-over-note"></p>
       <div class="tw-over-btns"><button class="tw-btn tw-over-board">${icon('eye')} View board</button><button class="tw-btn tw-wback">${icon('exit')} Back</button><button class="tw-primary-btn tw-ready tw-wagain">Rematch</button></div>
     </div>`;
     over.hidden = false;
@@ -183,7 +186,7 @@ export function createWatch(ctx, { root, signal, send, exit, addLog }) {
     over.querySelector('.tw-wback').onclick = () => back();
     const again = over.querySelector('.tw-wagain');
     if (left) { again.disabled = true; again.title = 'This game was stopped: start a new one from Play'; }
-    again.onclick = () => { send({ type: 'newGame' }); again.textContent = 'Starting…'; again.disabled = true; caps.length = 0; drawCaps(); };
+    again.onclick = () => { send({ type: 'newGame' }); over.querySelector('.tw-over-note').textContent = ''; again.textContent = 'Starting…'; again.disabled = true; caps.length = 0; drawCaps(); };
   }
 
   // ---------------------------------------------------------------- state
@@ -192,6 +195,7 @@ export function createWatch(ctx, { root, signal, send, exit, addLog }) {
     if (!on) {
       on = true; ctx.watching = true;
       root.classList.add('tw-watching');
+      paused = !!s.watch.paused;   // 0.3.3: a reload sent "not paused" before the server's word was read
       build();
       push();   // this window's speed and Show all hands apply to the game (also after a rematch or reload)
     }
@@ -207,11 +211,11 @@ export function createWatch(ctx, { root, signal, send, exit, addLog }) {
 
   // ---------------------------------------------------------------- input: nothing reaches the game
   addEventListener('keydown', e => {
-    if (!on || !root.isConnected || e.target.closest?.('input, textarea, select')) return;
-    if (e.key === ' ' && $('.tw-over').hidden) { e.preventDefault(); e.stopPropagation(); setPaused(!paused); return; }
+    if (!on || !root.isConnected || appDialogOpen() || e.target.closest?.('input, textarea, select')) return;
+    if (e.key === ' ' && $('.tw-over').hidden && !ctx.windowOpen?.()) { e.preventDefault(); e.stopPropagation(); setPaused(!paused); return; }
     if (/^[ehrzmc0-9]$/i.test(e.key) || e.key === 'Enter') { e.stopPropagation(); }   // the decision keys of a normal game
   }, { capture: true, signal });
-  // the top bar's Leave: in a watch game it ends the game (there is no seat to come back to)
+  // the top bar's Leave: back to where the watching started; the game goes on
   root.addEventListener('click', e => {
     if (!on || !e.target.closest?.('.tw-b-exit')) return;
     e.stopPropagation(); e.preventDefault();

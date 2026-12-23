@@ -90,6 +90,7 @@ public class AiController {
     private final Player player;
     private final Game game;
     private final AiCardMemory memory;
+    private final RepeatedTriggers repeatedTriggers; // Proliferate (fb-0162)
     private Combat predictedCombat;
     private Combat predictedCombatNextTurn;
     private AIOption simMode;
@@ -153,6 +154,7 @@ public class AiController {
         player = computerPlayer;
         game = game0;
         memory = new AiCardMemory();
+        repeatedTriggers = new RepeatedTriggers(player, game);
         simPicker = new SpellAbilityPicker(player);
     }
 
@@ -191,6 +193,10 @@ public class AiController {
     }
 
     private StormSolver stormSolver;
+    /** Proliferate (smarter AI): the turn, and how many abilities blinked in it (SmartBlink). */
+    final int[] blinks = new int[2];
+    /** Proliferate (smarter AI): what SmartPlan remembers. */
+    final int[] plan = new int[3];
 
     /** Whether Flat Monte Carlo is switched on for this player. */
     public boolean flatMonteCarloActive() {
@@ -965,7 +971,7 @@ public class AiController {
         try {
             sa.setActivatingPlayer(player);
             return !hasFailedToCast(sa) && sa.canPlay() && ComputerUtilCost.canPayCost(sa, player, false)
-                    && game.getStack().hasLegalTargeting(sa);
+                    && ComputerUtil.hasLegalTargetsAsCast(sa);
         } catch (final RuntimeException e) {
             return false;
         }
@@ -1077,6 +1083,9 @@ public class AiController {
         if (DredgeLine.mustWait(player, deckPlan(player).combos, sa)) {
             return AiPlayDecision.AnotherTime; // Breakthrough without the Diamond and a dredger only empties the hand
         }
+        if (SmartTiming.mustWait(player, sa)) {
+            return AiPlayDecision.AnotherTime;
+        }
         if (!checkAiSpecificRestrictions(sa)) {
             return AiPlayDecision.CantPlayAi;
         }
@@ -1112,7 +1121,10 @@ public class AiController {
             Sentry.setExtra("Card", card.getName());
             Sentry.setExtra("SA", sa.toString());
 
-            boolean canPlay = SpellApiToAi.Converter.get(sa).canPlayWithSubs(player, sa).willingToPlay();
+            final Boolean overload = SmartOverload.decide(player, sa);
+            final Boolean blink = overload != null ? overload : SmartBlink.decideSelf(player, sa);
+            final Boolean smart = blink != null ? blink : SmartPlan.decide(player, sa);
+            boolean canPlay = smart != null ? smart : SpellApiToAi.Converter.get(sa).canPlayWithSubs(player, sa).willingToPlay();
 
             // remove added extra
             Sentry.removeExtra("Card");
@@ -1185,6 +1197,9 @@ public class AiController {
     }
 
     private AiPlayDecision saSideEffects(final Card card, final SpellAbility sa) {
+        if (!sa.isLandAbility() && LegalityGuard.killsOwnSide(player, sa)) {
+            return AiPlayDecision.CurseEffects; // Proliferate: each player loses life, and the AI or its team would be dead
+        }
         if (usesFullSimulation()) {
             return AiPlayDecision.WillPlay;
         }
@@ -1307,8 +1322,20 @@ public class AiController {
                 return forCombo;
             }
             // and no deck throws away its win card while something else will do
-            final CardCollection safe = deckPlan(player).commander.withoutProtected(player,
-                    combos.withoutProtected(validCards));
+            final CardCollection safe = new CardCollection(deckPlan(player).commander.withoutProtected(player,
+                    combos.withoutProtected(validCards))); // a copy: without combos it is validCards itself
+            if (SmartAi.on(player, SmartAi.TAX) && SmartAi.bigAttackThreatens(player)
+                    && safe.removeIf(SmartAi::taxesAttacks) // Proliferate (smarter AI): Ghostly Prison is not what to throw away now
+                    && safe.size() < min) {
+                // too few others: all of those, and only the rest from what it would keep (two Prisons and a Bear: one Prison stays)
+                final CardCollection kept = new CardCollection(validCards);
+                kept.removeAll(safe);
+                final CardCollection rest = chooseCardsToDiscard(min - safe.size(), max - safe.size(), kept, sa);
+                if (rest != null) {
+                    safe.addAll(rest);
+                    return safe;
+                }
+            }
             if (safe.size() >= min && safe.size() < validCards.size()) {
                 return chooseCardsToDiscard(min, max, safe, sa);
             }
@@ -1695,6 +1722,7 @@ public class AiController {
             final Map<Card, GameEntity> committed = commitAttackers(attacker, combat);
             refineAttackWithFlatMonteCarlo(attacker, combat);
             restoreCommittedAttackers(combat, committed);
+            aiAtk.attackOthersWithLeftOut(combat); // Proliferate: creatures that can't attack the chosen player
         } catch (AITimeoutTracker.Expired e) {
             // out of time: attack with what was decided so far; the validity check below repairs an illegal declaration
         } finally {
@@ -1765,12 +1793,18 @@ public class AiController {
             if (SimAudit.ENABLED) {
                 SimAudit.checkpoint(game, player);
             }
+            // Proliferate (fb-0162): one more of a pile of the same trigger, and nothing has changed for this AI: the same pass
+            if (repeatedTriggers.passAgain()) {
+                return null;
+            }
             final List<SpellAbility> chosen = chooseSpellAbilityToPlayImpl();
+            repeatedTriggers.decided(chosen == null);
             if (SimAudit.ENABLED) {
                 SimAudit.afterChoice(game, player, chosen);
             }
             return chosen;
         } catch (AITimeoutTracker.Expired e) {
+            repeatedTriggers.decided(true);
             return null; // out of time: pass priority
         } finally {
             AITimeoutTracker.disarm(limit);
@@ -2155,7 +2189,9 @@ public class AiController {
             final Card h = spellAbility.getHostCard();
             // Proliferate: the commander is cast even when its script says AI:RemoveDeck:All (Winter, Ghoulcaller Gisa)
             return h != null && ((ComputerUtilCard.isCardRemAIDeck(h) && !flatMc
-                    && !ComputerUtilAbility.isCommanderCastFromCommandZone(spellAbility)) || ComboAssembly.deadOnArrival(player, spellAbility)
+                    && !ComputerUtilAbility.isCommanderCastFromCommandZone(spellAbility)
+                    && !(SmartAi.on(player, SmartAi.BLINK) && SmartBlink.mayPlay(player, spellAbility))
+                    && !SmartPlan.frees(player, spellAbility)) || ComboAssembly.deadOnArrival(player, spellAbility)
                     || (flatMc && LoopRunner.held(player, spellAbility))
                     || (flatMc && SurpriseEntry.isEntryAbility(spellAbility) && !SurpriseEntry.offered(player, spellAbility))
                     || (flatMc && FlatMonteCarloPicker.needlessTrick(player, spellAbility))
@@ -2224,6 +2260,15 @@ public class AiController {
                 return assembly; // a catalogued combo whose other cards are all in play or in hand: put it together
             }
         }
+        if (!flatMc && game.getStack().isEmpty() && game.getPhaseHandler().isPlayerTurn(player)
+                && game.getPhaseHandler().getPhase().isMain() && SmartAi.on(player, SmartAi.COMBOS)) {
+            // Proliferate (smarter AI, idea by RageOfAbyss): a combo of the list whose cards are all there, without rollouts
+            final SpellAbility finish = ComboAssembly.finish(player, saList, this::assemblyApproved);
+            final SpellAbility piece = finish != null ? finish : ComboAssembly.next(player, saList, this::assemblyApproved);
+            if (piece != null) {
+                return piece;
+            }
+        }
         if (flatMc && game.getStack().isEmpty()) {
             // Stiflenought: the Dreadnought is cast as soon as its Stifle can be paid for as well, without rollouts
             final SpellAbility sureStifle = StifleCombo.sureCast(player, saList);
@@ -2268,12 +2313,16 @@ public class AiController {
             try {
                 chosenSa = refineWithFlatMonteCarlo(approved, extras, mcCfg, FlatMonteCarloPicker.Mode.MAIN);
             } catch (final AITimeoutTracker.Expired e) {
-                throw e;
+                // Proliferate: out of time while comparing: the first play in the AI's own order (or the one the rollouts chose), not a pass
+                chosenSa = playAfterFailedComparison(approved);
+                if (chosenSa == null) {
+                    throw e;
+                }
             } catch (final RuntimeException e) {
                 // Monte Carlo is a refinement: never let it break a turn, fall back to the heuristic choice.
                 noteFlatMcOutcome("error");
                 FlatMonteCarloStats.noteFailure("controller: " + e);
-                chosenSa = approved.isEmpty() ? null : approved.get(0);
+                chosenSa = playAfterFailedComparison(approved); // Proliferate: through the guard, as when out of time
             }
         } else {
             chosenSa = chooseSpellAbilityToPlayFromList(saList, true);
@@ -2284,6 +2333,38 @@ public class AiController {
         }
 
         return chosenSa;
+    }
+
+    /**
+     * Proliferate: the play to make when time ran out while plays were compared: the one the rollouts chose if they had finished, else
+     * the first the heuristics approved. Only one that is still castable and has all its targets, in every part (asking again may have
+     * cleared them), and that {@link #guardProblem} accepts: the list comes from before the guard. Null: none.
+     */
+    private SpellAbility playWhenOutOfTime(final List<SpellAbility> approved) {
+        final List<SpellAbility> order = new ArrayList<>(approved);
+        final FlatMonteCarloPicker.Result compared = lastFlatMcResult;
+        if (compared != null && compared.choice != null
+                && (compared.target == null || FlatMonteCarloPicker.applyTarget(compared.choice, compared.target))) {
+            order.remove(compared.choice);
+            order.add(0, compared.choice);
+        }
+        final boolean saveCantrips = ComboGuard.winLikelySoon(player, deckPlan(player).combos);
+        for (final SpellAbility sa : order) {
+            if (loopApproved(sa) && guardProblem(sa, null, saveCantrips) == null) {
+                return sa;
+            }
+        }
+        return null;
+    }
+
+    /** Proliferate: {@link #playWhenOutOfTime} after an error in the comparison or out of time. Another error in here means pass: never thrown on. */
+    private SpellAbility playAfterFailedComparison(final List<SpellAbility> approved) {
+        try {
+            return playWhenOutOfTime(approved);
+        } catch (final RuntimeException e) {
+            FlatMonteCarloStats.noteFailure("controller fallback: " + e);
+            return null;
+        }
     }
 
     private SpellAbility chooseSpellAbilityToPlayFromList(final List<SpellAbility> all, boolean skipCounter) {
@@ -2348,7 +2429,9 @@ public class AiController {
                                           final SpellAbility heuristicCounter, final CardCollection cards, final SpellAbility top) {
         final FlatMonteCarloPicker.Config cfg = flatMonteCarloConfig();
         if (cfg == null || !cfg.reactive) {
-            return heuristicCounter != null ? heuristicCounter : chooseSpellAbilityToPlayFromList(saList, true);
+            // Proliferate: the turn's time for comparing is used up: the guard still counts, as in the main phase
+            final SpellAbility first = heuristicCounter != null ? heuristicCounter : chooseSpellAbilityToPlayFromList(saList, true);
+            return first == null || guardProblem(first, null, ComboGuard.winLikelySoon(player, deckPlan(player).combos)) != null ? null : first;
         }
         if (mode == FlatMonteCarloPicker.Mode.END_STEP) {
             // each sample plays a whole turn on (untap, draw, main phase, combat), several times a main phase rollout
@@ -2439,11 +2522,21 @@ public class AiController {
             }
             return chosen;
         } catch (final AITimeoutTracker.Expired e) {
-            throw e;
+            // Proliferate: out of time while comparing: the first play in the AI's own order, not a pass (holding returned before)
+            final SpellAbility chosen = playAfterFailedComparison(shown);
+            for (final SpellAbility extra : extras) {
+                if (extra != chosen && extra.getApi() == ApiType.Counter) {
+                    extra.resetTargets();
+                }
+            }
+            if (chosen == null) {
+                throw e;
+            }
+            return chosen;
         } catch (final RuntimeException e) {
             noteFlatMcOutcome("error");
             FlatMonteCarloStats.noteFailure("reactive: " + e);
-            return shown.isEmpty() ? null : shown.get(0);
+            return playAfterFailedComparison(shown); // Proliferate: shown comes from before the guard
         }
     }
 
@@ -2542,7 +2635,8 @@ public class AiController {
         if (approved.isEmpty() && extras.isEmpty()) {
             return null;
         }
-        if (cfg == null) { // out of budget
+        // Proliferate: also when the time is up: the first play in the AI's own order. Comparing would lose them all
+        if (cfg == null || AITimeoutTracker.remainingNanos() <= 0) { // out of budget
             return approved.isEmpty() ? null : approved.get(0); // out of budget
         }
         if (mode == FlatMonteCarloPicker.Mode.MAIN && extras.isEmpty() && approved.size() < 2
@@ -2579,11 +2673,12 @@ public class AiController {
         if (extras.contains(result.choice)) {
             // A discovered play: the heuristics never approved it, so there is nothing for them to re-check. Make sure
             // it is still aimed where the rollouts liked it, and that it can still be paid for.
+            // Proliferate: the rollouts may have cleared or changed the targets of the approved plays, so those are looked at again
             if (result.target != null && !FlatMonteCarloPicker.applyTarget(result.choice, result.target)) {
-                return approved.isEmpty() ? null : approved.get(0);
+                return playAfterFailedComparison(approved);
             }
             if (guardProblem(result.choice, null, saveCantrips) != null) {
-                return approved.isEmpty() ? null : approved.get(0);
+                return playAfterFailedComparison(approved);
             }
             result.choice.setActivatingPlayer(player);
             return result.choice;
@@ -2997,6 +3092,11 @@ public class AiController {
                 final boolean isLifeInDanger = massReanimation && ComputerUtil.aiLifeInDanger(player, true, 0);
                 for (final SpellAbility sa : ComputerUtilAbility.getOriginalAndAltCostAbilities(all, player)) {
                     AITimeoutTracker.check();
+                    // Proliferate: with a play in hand, don't spend the second half of the time looking for more to compare it
+                    // with: when time runs out in here the AI passes and the plays already found are lost
+                    if (!approvedPlays.isEmpty() && AITimeoutTracker.remainingNanos() < timeoutNanos / 2) {
+                        break;
+                    }
 
                     // Don't add Counterspells to the "normal" playcard lookups
                     if (skipCounter && sa.getApi() == ApiType.Counter) {
@@ -3111,6 +3211,17 @@ public class AiController {
                 }
                 System.out.println(sb);
             }
+            boolean interrupted = false;
+            if (e instanceof TimeoutException) {
+                try {
+                    final List<SpellAbility> late = playsFoundInTime(future);
+                    if (late != null) {
+                        return late;
+                    }
+                } catch (InterruptedException ie) {
+                    interrupted = true; // set again after the wait below, which it would cut short
+                }
+            }
             // ask the eval thread to exit at the next SpellAbility check first: a brutal
             // Thread.stop() mid-evaluation can leave partially mutated shared state behind
             future.cancel(true);
@@ -3121,6 +3232,9 @@ public class AiController {
                 // running next to the game thread
                 t.join(2000); // 2 seconds wait
             } catch (InterruptedException ie) {
+                interrupted = true;
+            }
+            if (interrupted) {
                 Thread.currentThread().interrupt();
             }
             if (t.isAlive()) {
@@ -3136,6 +3250,20 @@ public class AiController {
             return Collections.emptyList();
         } finally {
             AITimeoutTracker.end(aiId);
+        }
+    }
+
+    /**
+     * Proliferate: the eval thread stops at the same deadline as the thread waiting for it, which gave up first and passed with
+     * plays already found. A moment more for its answer: the plays that can still be made, or null when it isn't done.
+     */
+    private List<SpellAbility> playsFoundInTime(final FutureTask<List<SpellAbility>> future) throws InterruptedException {
+        try {
+            final List<SpellAbility> found = new ArrayList<>(future.get(100, TimeUnit.MILLISECONDS));
+            found.removeIf(sa -> !loopApproved(sa));
+            return found;
+        } catch (final ExecutionException | TimeoutException e) {
+            return null;
         }
     }
 

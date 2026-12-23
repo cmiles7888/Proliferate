@@ -233,6 +233,7 @@ final class BracketAnalyzer {
     // 2026-12-17 review: an extra turn given to an opponent (Perch Protection's "Gift an extra turn (... they take an
     // extra turn after this one.)") is not you taking extra turns
     private static final Pattern NO_EXTRA = Pattern.compile("(?i)can(?:'|no)t take extra turns|skips? (?:that|their|the) extra turn"
+            + "|after that turn, that player takes an extra turn"   // 0.3.3 (lab audit): Emrakul, the Promised End gives it to the opponent
             + "|gift an extra turn\\s*\\([^)]*\\)|\\b(?:an|target|each|that) opponent takes? (?:an?|one|two) extra turns?(?: after this one)?");
     private static final Pattern TUTOR = Pattern.compile(
             "(?i)search(?:es)? (?:your|their|his or her|its owner's) library for (?:a|an|one|two|three|up to \\w+|any number of|x)\\b([^.]*?)\\bcards?\\b");
@@ -402,7 +403,8 @@ final class BracketAnalyzer {
             reasons.add("Two-card combo: " + String.join(" + ", c.cards()) + " (" + c.what() + "): Brackets 1-3 allow none, so at least Bracket 4");
         if (f.extra.size() >= 2)
             reasons.add(f.extra.size() + " extra-turn cards: " + String.join(", ", f.extra) + ". More than one reads as intending to take several extra turns: Bracket 4 and up");
-        if (reasons.isEmpty()) reasons.add("No Game Changers, two-card combos, mass land denial or more than one extra-turn card");
+        // 0.3.3 (lab audit): only the well-known pairs in data/commander-brackets.json are checked: say so, not "no combos"
+        if (reasons.isEmpty()) reasons.add("No Game Changers, mass land denial or more than one extra-turn card, and none of the well-known two-card combos we check");
 
         if (f.extra.size() == 1) notes.add("One extra-turn card (" + f.extra.iterator().next() + ") is fine in Brackets 1-3, as long as you don't plan to take it again and again (heavy recursion of instants and sorceries).");
         if (f.solRing) notes.add("Sol Ring is not a Game Changer: every deck may have one.");

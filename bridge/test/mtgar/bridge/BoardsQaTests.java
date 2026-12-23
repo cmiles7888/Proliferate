@@ -186,6 +186,15 @@ final class BoardsQaTests {
         return pick(d, ids.stream().mapToInt(Integer::intValue).toArray());
     }
 
+    /** The option that rolls the planar die, by its card's name (its label changes), or -1. */
+    static int planarDie(JsonObject d) {
+        for (JsonElement e : d.getAsJsonArray("options")) {
+            JsonObject o = e.getAsJsonObject();
+            if (o.has("card") && "Planar Dice".equals(ScriptPolicy.str(o.getAsJsonObject("card"), "name"))) return o.get("id").getAsInt();
+        }
+        return -1;
+    }
+
     static JsonObject pick(JsonObject d, int... ids) {
         JsonObject r = new JsonObject();
         r.addProperty("seq", d.get("seq").getAsInt());
@@ -372,14 +381,16 @@ final class BoardsQaTests {
             return;
         }
         check("Opponent".equals(ScriptPolicy.str(r, "winner")), "the human conceded on turn 2 (the loop stopped when asked)");
+        check(left == 1, "every token was sacrificed at the end step (1 Conscripts left): " + left);
         // R15 boards-b (B-7): undo pauses on a huge board instead of a full snapshot before every click (536 s -> about 40 s at 300)
         if (target >= 200 && UndoSupport.ENABLED) {
             // the pause starts where snapshots get slower than 400 ms: about 300 cards on the test PC, so it is only
             // required on bigger runs; the time bound always holds
             if (target >= 500) check(lastUndo[0] != null && lastUndo[0].contains("paused"), "undo paused on the huge board: " + lastUndo[0]);
-            check(secs < target / 2, "the loop stays fast: " + secs + " s for " + target + " tokens");
+            // 300 tokens: 536 s with the old fault on the test PC; without it 66 to 96 s on GitHub's Windows and 149 to 159 s on its slower Intel Mac
+            int limit = System.getProperty("os.name", "").startsWith("Mac") ? target : target / 2;
+            check(secs < limit, "the loop stays fast: " + secs + " s for " + target + " tokens (limit " + limit + ")");
         }
-        check(left == 1, "every token was sacrificed at the end step (1 Conscripts left): " + left);
     }
 
     static final JsonObject[] biggestState = { null };

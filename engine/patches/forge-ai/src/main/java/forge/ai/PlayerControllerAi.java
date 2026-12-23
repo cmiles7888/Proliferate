@@ -904,10 +904,11 @@ public class PlayerControllerAi extends PlayerController {
         if (isBasicLandDeckVariant()) {
             return true; // Momir Basic / MoJhoSto: the deck is all basic lands and the avatar does the work, there is nothing to mulligan for
         }
-        if (brains.useSmartMulligan()) {
+        if (brains.useSmartMulligan() || SmartAi.on(player, SmartAi.HANDS)) {
             try {
                 return OpeningHand.keep(player, player.getCardsIn(ZoneType.Hand), cardsToReturn,
-                        firstPlayer == player, brains.deckPlan(player), brains.getIntProperty(AiProps.MULLIGAN_THRESHOLD));
+                        firstPlayer == player, brains.deckPlan(player), brains.getIntProperty(AiProps.MULLIGAN_THRESHOLD))
+                        && !(cardsToReturn == 0 && SmartAi.on(player, SmartAi.HANDS) && SmartAi.deadHand(player, player.getCardsIn(ZoneType.Hand)));
             } catch (final RuntimeException e) {
                 // fall back to the standard rule below
             }
@@ -917,7 +918,7 @@ public class PlayerControllerAi extends PlayerController {
 
     @Override
     public CardCollectionView tuckCardsViaMulligan(CardCollectionView hand, int cardsToReturn) {
-        if (brains.useSmartMulligan()) {
+        if (brains.useSmartMulligan() || SmartAi.on(player, SmartAi.HANDS)) {
             try {
                 return CardCollection.getView(OpeningHand.toBottom(player, hand, cardsToReturn,
                         player.getGame().getStartingPlayer() == player,
@@ -1718,10 +1719,36 @@ public class PlayerControllerAi extends PlayerController {
         return losses;
     }
 
+    /** Proliferate (0.3.3): every untapped creature / artifact but those that can make mana now (they pay as mana sources). */
+    private Map<Card, ManaCostShard> everythingAPersonCouldTap(SpellAbility sa, ManaCost manaCost, CardCollectionView untappedCards, boolean artifacts, boolean creatures, Integer maxReduction) {
+        final boolean tapsHost = sa.getPayCosts() != null && sa.getPayCosts().hasTapCost();
+        final List<Card> all = Lists.newArrayList();
+        for (final Card c : untappedCards) {
+            boolean makesMana = tapsHost && c.equals(sa.getHostCard());
+            for (final SpellAbility ma : c.getManaAbilities()) {
+                ma.setActivatingPlayer(player);
+                makesMana |= ma.canPlay();
+            }
+            if (!makesMana) {
+                all.add(c);
+            }
+        }
+        // creatures of one color first, so the ones with more colors are left for what only they can pay
+        all.sort(Comparator.comparingInt((Card c) -> c.getColor().isColorless() ? 9 : c.getColor().countColors()));
+        return ComputerUtilMana.getConvokeOrImproviseFromList(manaCost,
+                maxReduction == null || maxReduction >= all.size() ? all : Lists.newArrayList(all.subList(0, Math.max(0, maxReduction))), artifacts, creatures);
+    }
+
     @Override
     public Map<Card, ManaCostShard> chooseCardsForConvokeOrImprovise(SpellAbility sa, ManaCost manaCost, CardCollectionView untappedCards, boolean artifacts, boolean creatures, Integer maxReduction) {
         final Player ai = sa.getActivatingPlayer();
         final PhaseHandler ph = ai.getGame().getPhaseHandler();
+        // Proliferate (0.3.3, A-103 and ST-11): this controller also answers "could this person pay for it?" for a human
+        // seat. A person may tap any creature, so no AI block planning (it hid castable convoke spells, and took 10 to 20
+        // seconds a step on a big board).
+        if (!(lobbyPlayer instanceof LobbyPlayerAi)) {
+            return everythingAPersonCouldTap(sa, manaCost, untappedCards, artifacts, creatures, maxReduction);
+        }
         // Filter out mana sources that will interfere with payManaCost()
         CardCollection untapped = CardLists.filter(untappedCards, c -> c.getManaAbilities().isEmpty());
 
@@ -1957,6 +1984,9 @@ public class PlayerControllerAi extends PlayerController {
 
     @Override
     public List<OptionalCostValue> chooseOptionalCosts(SpellAbility chosen, List<OptionalCostValue> optionalCostValues) {
+        if (SmartPlan.frees(player, chosen)) {
+            return new ArrayList<>(); // Proliferate (smarter AI): Demonic Collusion without throwing two cards away for its buyback
+        }
         return SpellApiToAi.Converter.get(chosen).chooseOptionalCosts(player, chosen, optionalCostValues);
     }
 

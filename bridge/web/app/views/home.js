@@ -1,9 +1,9 @@
 // Proliferate: Home screen. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import { api, decks, decksSnapshot } from '../common/api.js';
-import { loadAppSettings, sessionCount, bannerDismissed, dismissBanner, recentDecks, pushRecent, pruneRecent, linkIsSet, KOFI_PLACEHOLDER, saveDraft, loadDraft, loadLobby, saveLobby, WALKTHROUGH_URL, YOUTUBE_CHANNEL_URL } from '../common/store.js';
+import { loadAppSettings, sessionCount, bannerDismissed, dismissBanner, recentDecks, pushRecent, pruneRecent, linkIsSet, KOFI_PLACEHOLDER, saveDraft, loadDraft, loadLobby, saveLobby, recentEditSaved, looseName, WALKTHROUGH_URL, YOUTUBE_CHANNEL_URL, rivalNames } from '../common/store.js';
 import { h, esc, icon, toast, timeAgo, deckTitle, isDeckFile, dialog } from '../common/ui.js';   // 2026-12-18 QA F19: + dialog
-import { fillDeckMeta, deckMeta, saveDeckFlow } from '../common/decksave.js';   // 2026-12-18 QA F19: + saveDeckFlow
-import { markCommanders } from '../common/deckeditor.js';   // 2026-12-18 QA F19
+import { fillDeckMeta, deckMeta, saveDeckFlow, fileHolds, belongsTo, sameList, keepPlayBox } from '../common/decksave.js';   // 2026-12-18 QA F19: + saveDeckFlow
+import { textWithCommanders, pickLost } from '../common/deckeditor.js';   // 2026-12-18 QA F19
 import { deckTile, newDeckTile, keepTiles } from '../common/decktile.js';
 import { likelyFormat } from './formats.js';   // 2026-12-18 final QA (P-1)
 import { startGame, mountGame, lastWs, gameState } from '../common/game.js';
@@ -11,7 +11,6 @@ import * as nudge from '../common/supportnudge.js';   // R10: when (not) to ment
 
 const MAX_TILES = 15;   // R9: enough recent decks to fill one row on a wide window
 
-export const AI_NAMES = ['Ashling', 'Brannoc', 'Corvina'];
 
 // Round 6: the mode grid. Only modes we can run, plus at most one "Coming soon".
 const MODES = [
@@ -74,10 +73,10 @@ export async function render(view) {
       </div>
     </section>
 
-    <div class="section-title"><h2>Choose your game</h2><span class="dim small">Every seat but yours is played by the AI of Forge, the free rules engine inside Proliferate</span></div>
+    <div class="section-title"><h2>Choose your game</h2><span class="dim small home-forge">Rules and AI by <a href="https://github.com/Card-Forge/forge" target="_blank" rel="noopener">Forge</a>, the free open-source engine</span></div>
     <div class="modes" id="modes">${MODES.map(modeTile).join('')}</div>
 
-    <div class="section-title"><h2 id="recentTitle">${recent.length ? 'Recent decks' : 'Your decks'}</h2>${showBanner ? `<span class="support-banner support-line" role="note" aria-label="Support Proliferate"><span class="heart" aria-hidden="true">♥</span><span class="txt">Enjoying Proliferate? It's free; tips keep it growing.</span><button class="btn sm ghost" data-donate>Support it ›</button><button class="btn sm ghost already" data-already title="Tell Proliferate you've tipped: this line won't come back">I already do</button><button class="btn icon sm ghost" data-dismiss aria-label="${nudge.dismissLabel()}" title="${nudge.dismissLabel()}">${icon('close', 'sm')}</button></span>` : ''}<a href="#/decks" class="small">Open library ›</a></div>
+    <div class="section-title"><h2 id="recentTitle">${recent.length ? 'Recent decks' : 'Your decks'}</h2>${showBanner ? `<span class="support-banner support-line" role="note" aria-label="Support Proliferate"><span class="heart" aria-hidden="true">♥</span><span class="txt">Enjoying Proliferate? It's free; tips keep it growing.</span><button class="btn sm ghost" data-donate>Support it ›</button><button class="btn sm ghost already" data-already title="Tell Proliferate you've tipped: this line won't come back">I already do</button><button class="btn icon sm ghost" data-dismiss aria-label="${nudge.dismissLabel()}" title="${nudge.dismissLabel()}">${icon('close', 'sm')}</button></span>` : ''}<button type="button" class="btn sm ghost" id="recentAll" style="margin:0 12px 0 auto" aria-controls="recent" hidden></button><a href="#/decks" class="small">Open library ›</a></div>
     <div class="dgrid one-row" id="recent">${'<div class="skeleton"></div>'.repeat(6)}</div>
 `;
 
@@ -134,16 +133,20 @@ export async function render(view) {
       // opens on it and its Start asks which format (views/play.js otherFormatOk)
       if (last.file || last.text) {
         let r = null;
-        try { const text = last.file ? (await api.deckFile(last.file)).text : last.text; r = text ? await api.check(text, 'commander', []) : null; } catch { r = null; }
+        try { const text = last.file ? (await api.deckFile(last.file)).text : last.text; r = text ? await api.check(text, 'commander', last.file ? [] : last.commanders || []) : null; } catch { r = null; }   // 0.3.3: with the picked commander
         if (likelyFormat(r)) { openSetup(last); return; }
+        // 0.3.3 (hunt): a deck that breaks the rules started here without a word; Play setup asks first, as for any deck
+        if (r && r.legality && r.ok && !(r.banned || []).length) { openSetup(last, '?check=1'); return; }
       }
-      const deck = last.file ? { file: last.file } : last.precon ? { precon: last.precon } : { text: last.text };
+      const deck = last.file ? { file: last.file } : last.precon ? { precon: last.precon } : { text: last.text, commanders: last.commanders || [] };   // 0.3.3: the picked commander
+      const lobby = loadLobby() || {};
       const r = await startGame({
         format: 'commander',
         you: { name: 'You', deck },
         // R15 screens-firstrun: a deck last played in a Duel gets a duel again (it used to start a 4-player Constructed game)
-        opponents: AI_NAMES.slice(0, quickRivals(last)).map(name => ({ name, deck: { random: true } })),
-        seed: null, strongAi: false,
+        // 0.3.3: the AI difficulty and personalities picked in Play setup count here too
+        opponents: rivalNames().slice(0, quickRivals(last)).map((name, i) => ({ name, deck: { random: true }, style: (lobby.styles || [])[i] || 'Default' })),
+        seed: null, strongAi: !!lobby.strongAi, ...(lobby.spreadAttacks ? { spreadAttacks: true } : {}),   // 0.3.4: "AI attacks" too
       });
       if (r) pushRecent(last);
     } catch (e) {
@@ -165,14 +168,16 @@ export async function render(view) {
 
   // recent decks first, topped up with library decks; drawn once the folder is known (no flicker, no stale files)
   const grid = view.querySelector('#recent');
+  let recents = 0, showAll = false;   // 0.3.3 (lost data): a list that was put aside can be reached also when it is not in the row
   const draw = async (force = false, snap = null) => {
     let mine = null, err = null, data = null;
     try { data = snap || await decks(force); mine = (data.mine || []).filter(isDeckFile); } catch (e) { err = e; }
     if (!alive || !view.isConnected) return;
-    const rec = (mine ? pruneRecent(mine) : recentDecks()).slice(0, MAX_TILES);
+    const rec = mine ? pruneRecent(mine) : recentDecks();
+    recents = rec.length;
     if (data) drawCounts(data);
     drawLast();
-    const have = new Set(rec.map(x => x.file).filter(Boolean));
+    const have = new Set(rec.map(x => x.file || x.from).filter(Boolean));
     const more = (mine || []).filter(f => !have.has(f)).slice(0, Math.max(0, MAX_TILES - rec.length)).map(f => ({ file: f }));
     const list = [...rec, ...more];
     view.querySelector('#recentTitle').textContent = rec.length ? 'Recent decks' : 'Your decks';
@@ -187,7 +192,18 @@ export async function render(view) {
     }, () => alive && view.isConnected);
   };
   // R9: one row of tiles. Tiles that would start a second row are hidden (the "new deck" tile always stays).
+  const allBtn = view.querySelector('#recentAll');
+  allBtn.onclick = () => { showAll = !showAll; fitRow(); };
   const fitRow = () => {
+    if (showAll) [...grid.children].filter(c => c.matches('.dtile')).forEach((c, i) => { const last = c.classList.contains('new'), room = i < recents || last; if (c.hidden === room) c.hidden = !room; if (last) c.classList.toggle('m-wide', recents % 2 === 0); });
+    else fitOne();
+    const cut = [...grid.children].filter(c => c.matches('.dtile')).slice(0, recents).some(c => c.hidden);
+    const label = showAll ? 'Show fewer' : `Show all ${recents}`;
+    if (allBtn.textContent !== label) allBtn.textContent = label;
+    allBtn.setAttribute('aria-expanded', String(showAll));
+    allBtn.hidden = !showAll && !cut;
+  };
+  const fitOne = () => {
     const kids = [...grid.children];
     // R31 screens (M7): an upright phone shows a 2-column grid: up to 4 decks, then "Import a list" (a full-width row
     // when the decks fill their rows), so no slot is left empty
@@ -224,22 +240,36 @@ export async function render(view) {
 /** R15 screens-firstrun (a Constructed deck played as a duel) until 2026-12-18. 2026-12-18 owner: the quick start is always a four-player Commander game (the deck's last format is not remembered). */
 const quickRivals = () => 3;
 
+/** 0.3.3: the saved deck a recent list with unsaved changes belongs to, for Play setup; null once that deck's file has changed. */
+async function editedOf(d) {
+  const b = d.from ? await belongsTo(d.from, d.base, d.text, d.commanders) : null;
+  return b && { file: d.from, text: d.text, base: b.base, line: d.line };
+}
+
+/** A recent list as Play setup's box takes it. 0.3.3: + the picked commander, the mark of its line of changes */
+const inBox = (last, textFrom) => ({ youMode: 'paste', text: last.text, textOwn: false, textShown: last.shown || [], textLine: { line: last.line }, textCommanders: last.commanders || [], textFrom });
+
 /** 2026-12-18 final QA (P-1): open Play setup (Commander, as always) on the last deck; its Start asks about the format. */
-function openSetup(last) {
+async function openSetup(last, query = '') {
+  const textFrom = await editedOf(last);
+  if (!last.file && last.text) await keepPlayBox(last.text);
   const lobby = loadLobby() || {};
   if (last.file) Object.assign(lobby, { youMode: 'mine', file: last.file });
-  else if (last.text) Object.assign(lobby, { youMode: 'paste', text: last.text });
+  else if (last.text) Object.assign(lobby, inBox(last, textFrom));
   lobby.practice = false;
   saveLobby(lobby);
-  location.hash = '#/play';
+  location.hash = '#/play' + query;
 }
 
 /** 2026-12-18 owner: the last deck has no commander: say so and open Play setup on it with the Commander box. */
-function noCommander(last) {
-  toast(`${last.name || 'This deck'} has no commander, so it cannot start a Commander game. Pick its commander in Play setup.`, 'bad', 8000);
+async function noCommander(last) {
+  const textFrom = await editedOf(last);
+  // 0.3.3 (hunt): the notice lay over Start for 8 seconds. Play setup's own note says it for a deck file (?pickcmd=1)
+  if (!last.file) toast(`Pick a commander for ${last.name || 'this deck'} first.`, 'bad', 3500);
+  if (!last.file && last.text) await keepPlayBox(last.text);
   const lobby = loadLobby() || {};
   if (last.file) Object.assign(lobby, { youMode: 'mine', file: last.file });
-  else if (last.text) Object.assign(lobby, { youMode: 'paste', text: last.text });
+  else if (last.text) Object.assign(lobby, inBox(last, textFrom));
   lobby.practice = false;
   saveLobby(lobby);
   location.hash = '#/play?pickcmd=1';
@@ -251,8 +281,8 @@ const quickLabel = d => `Play my last deck vs ${quickRivals(d)} AI`;
  * finished game, or you are out and only the AIs play on). size: '' | 'sm' | 'lg'.
  */
 export function resumeButton(g, size = '') {
-  if (!g || g.kind !== 'running' || g.out) return null;
-  const b = h(`<button type="button" class="btn ${size} resume" title="Go back to the table"><span class="dot" aria-hidden="true"></span> Resume game${g.turn ? ` <span class="dim">· turn ${g.turn}</span>` : ''}</button>`);
+  if (!g || g.kind !== 'running' || (g.out && !g.watch)) return null;
+  const b = h(`<button type="button" class="btn ${size} resume" title="Go back to the table"><span class="dot" aria-hidden="true"></span> ${g.watch ? 'Resume watching' : 'Resume game'}${g.turn ? ` <span>· turn ${g.turn}</span>` : ''}</button>`);
   b.onclick = () => mountGame(lastWs());
   return b;
 }
@@ -260,20 +290,20 @@ export function resumeButton(g, size = '') {
 /**
  * 2026-12-18 QA F19: before the Deck Lab's draft is replaced (open another deck, New deck, Import), ask when it holds
  * unsaved work: its text (or a commander picked in the box) differs from its saved file, or it is a list never saved.
- * Save / Discard / Cancel. Returns true when the draft may be replaced (saved, discarded or nothing to lose).
+ * Save / Discard / Cancel. next = the list about to open, if it is known. Returns true when the draft may be replaced (saved, discarded or nothing to lose).
  */
-export async function confirmReplaceDraft() {
-  const draft = loadDraft();
+export async function confirmReplaceDraft(next = null) {
+  const draft = loadDraft(), at = location.hash;
   if (!draft || !String(draft.text || '').trim()) return true;
-  const picks = ['commander', 'brawl', 'brawl100'].includes(draft.format) && (draft.commanders || []).length;
-  const text = picks ? markCommanders(draft.text, draft.commanders) : draft.text;
-  const norm = t => String(t || '').replace(/\r/g, '').split('\n').map(l => l.trimEnd()).join('\n').trim();
-  if (draft.file) {
-    try {
-      const r = await api.deckFile(draft.file);
-      if (r && !r.error && norm(r.text) === norm(text)) return true;
-    } catch { /* the file is gone or unreadable: the draft is the only copy, so ask */ }
-  }
+  const picks = ['commander', 'brawl', 'brawl100', 'oathbreaker'].includes(draft.format) && (draft.commanders || []).length;
+  // 0.3.3 (player report): the server's reading of the list goes in too, or a pick spelled another way (a curly
+  // apostrophe, a missing accent) was dropped here while Save said "Saved"
+  const c = picks ? await textWithCommanders(draft.text, draft.commanders, draft.format) : { text: draft.text, kept: true };
+  const text = c.text;
+  if (draft.file && c.kept && await fileHolds(draft.file, text)) return true;   // (a file that is gone: the draft is the only copy, so ask)
+  // 0.3.3: the list about to open is the very list in the Lab: nothing is lost
+  if (next && next.text && sameList(text, (await textWithCommanders(next.text, (next.commanders || []).filter(Boolean), draft.format)).text)) return true;
+  if (location.hash !== at) return false;   // 0.3.3 (lost data): on another screen by now (a slow answer): not asked there, nothing replaced
   const name = String(draft.name || '').trim() || (draft.file ? deckTitle(draft.file) : 'this list');
   const r = await dialog({
     title: `Discard changes to “${name}”?`,
@@ -283,23 +313,55 @@ export async function confirmReplaceDraft() {
   });
   if (!r || !r.value) return false;
   if (r.value === 'discard') return true;
-  const file = await saveDeckFlow(text, draft.file ? deckTitle(draft.file) : name, draft.file || null, { askName: !draft.file });
+  const file = await saveDeckFlow(text, draft.file ? deckTitle(draft.file) : name, draft.file || null, { askName: !draft.file, base: draft.base });
+  // 0.3.3 (lost data): its Recent tile went on saying "with unsaved changes" and held the list from before this save
+  if (file && file === draft.file) {
+    let led = null;
+    try { led = (await api.check(text, draft.format || 'commander', [])).commanders || []; } catch { /* not known */ }
+    recentEditSaved(file, deckTitle(file), { text, line: draft.line, over: draft.over, commanders: led }); saveDraft({ ...draft, text, base: text, line: undefined, over: undefined });
+  }
+  if (file && !c.kept) toast(pickLost(draft.commanders), 'bad', 9000);
   return !!file;
 }
 
-export async function openInLab(d) {
+/** 0.3.3 (lost data): the question again while the draft it was asked about changes meanwhile (another window). */
+export async function mayReplaceDraft(next = null) {
+  const at = location.hash;
+  for (;;) {
+    const asked = JSON.stringify(loadDraft());
+    if (!await confirmReplaceDraft(next)) return false;
+    if (location.hash !== at) return false;
+    if (JSON.stringify(loadDraft()) === asked) return true;
+  }
+}
+
+/** tab (fb-0136): the Lab tab to open, 'cards' for the deck's pictures. */
+export async function openInLab(d, tab = '') {
+  // 0.3.3 (lost data): everything the server has to answer comes before the question, and the deck is opened right after it.
+  // A late answer replaced what was typed in the Deck Lab meanwhile. On another screen by then: the deck is not opened.
+  const at = location.hash, here = () => location.hash === at;
   try {
-    if (!await confirmReplaceDraft()) return;   // 2026-12-18 QA F19
     if (d.file) {
       const r = await api.deckFile(d.file);
       if (r.error) throw new Error(r.error);
-      saveDraft({ name: r.name || deckTitle(d.file), file: d.file, text: r.text, format: 'commander', commanders: [] });   // 2026-12-18: the Lab opens on Commander anyway
+      if (!here() || !await mayReplaceDraft()) return;   // 2026-12-18 QA F19
+      saveDraft({ name: r.name || deckTitle(d.file), file: d.file, base: r.text, text: r.text, format: 'commander', commanders: [] });   // 2026-12-18: the Lab opens on Commander anyway
     } else {
-      saveDraft({ name: d.name, text: d.text || '', format: 'commander', commanders: [] });
+      // 0.3.3 (hunt): a recent list kept its picked commander only in the Recent entry, so the Lab opened without one; a
+      // recent precon opened as an empty list
+      const r = !d.text && d.precon ? await api.deckFile('precon:' + d.precon) : null;
+      if (r && r.error) throw new Error(r.error);
+      // 0.3.3: a saved deck's list with unsaved changes opens as that deck, so Save puts the changes into it. Only while the
+      // file is what the changes started from: later it would put an old list over a newer deck, so it opens on its own
+      const own = d.from ? await belongsTo(d.from, d.base, d.text, d.commanders) : null;
+      const name = own ? deckTitle(d.from) : d.from ? looseName(deckTitle(d.from)) : d.name;
+      if (!here() || !await mayReplaceDraft(d)) return;   // 2026-12-18 QA F19
+      if (d.from && !own) toast(`The saved deck “${deckTitle(d.from)}” has changed since, and stays as it is. This list opens as “${name}”.`, '', 8000);
+      saveDraft({ ...(own ? { file: d.from, base: own.base } : {}), line: d.line, name, text: r ? r.text : d.text || '', format: 'commander', commanders: (d.commanders || []).filter(Boolean) });
     }
-    location.hash = '#/lab';
+    location.hash = '#/lab' + (tab ? '?tab=' + tab : '');
   } catch (e) {
-    toast(e.message, 'bad');
+    toast(e.message, 'bad', 10000);
   }
 }
 

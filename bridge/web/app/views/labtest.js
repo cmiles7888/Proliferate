@@ -7,6 +7,7 @@ import { lineChart } from '../common/charts.js';
 import { deckTile, keepTiles } from '../common/decktile.js';   // R14 final: the deck choice before a test
 import { fillDeckMeta } from '../common/decksave.js';
 import { makePicker } from '../common/picker.js';
+import { deckItems, goneLine, skipsLine, savedDeckView } from '../common/saveddeck.js';
 import * as nudge from '../common/supportnudge.js';   // 2026-12-17: a finished test counts as using the app (Home's quiet support line)
 import { bindWatchButton, noCommanderText } from './labwatch.js';   // R18 watch: "Watch a game" next to Run test
 // R15 final-shell: "1 games ended early" and friends
@@ -49,6 +50,7 @@ export function renderTestChooser(body, { openName = '', onPick }) {
   return () => { alive = false; };
 }
 
+const MAX_GAMES = 10000;   // the most the server runs in one test (TesterServer)
 const OPTS_KEY = 'stackwise.testOpts';
 const QUICK_GAMES = [1, 5, 10, 25];   // 0.3.2 (Savon): quick game counts next to "Games to run"
 // QA3 N5: a round cap this low stops nearly every game as a draw before anyone can win (a saved cap of 2 gave 4
@@ -105,11 +107,11 @@ export function renderTest(body, ctx) {
 
   body.innerHTML = `
     <div id="form">
-      ${ctx.deck ? `<div class="row between tdeck"><span>Testing <b>${esc(ctx.deck.label)}</b></span><button type="button" class="btn sm" id="changeDeck">Change deck</button></div>` : ''}
+      ${ctx.deck ? `<div class="row between tdeck"><span>Testing <b>${esc(ctx.deck.label)}</b></span><button type="button" class="btn sm" id="changeDeck">Change deck</button></div><div id="savedNotes" hidden></div>` : ''}
       <p class="dim" style="margin-top:-4px">Forge's AI plays your deck and every opponent, many times over. You get a win rate with an honest range, how games ended, and how your mana developed.</p>
       <div class="grid c2" style="margin-top:14px">
         <div class="stack">
-          <label class="field">Games to run<input type="number" id="games" min="1" max="10000" value="${o.games}"></label>
+          <label class="field">Games to run<input type="number" id="games" min="1" max="10000" value="${Math.min(MAX_GAMES, o.games)}"></label>
           <div class="seg tgames" role="group" aria-label="Quick game counts" style="align-self:flex-start;margin-top:-4px">${QUICK_GAMES.map(n => `<button type="button" data-games="${n}" aria-pressed="${+o.games === n}">${n}</button>`).join('')}</div><!-- 0.3.2 -->
           <label class="field">Threads <span class="tiny dim" style="font-weight:400">Games at the same time; 2 is fastest on most PCs</span><input type="number" id="threads" min="1" max="${maxThreads}" value="${Math.min(o.threads, maxThreads)}"></label>
           <div class="test-ai" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-size:13px;color:var(--ink-dim);font-weight:550"><span>AI difficulty</span><!-- R19 screens: the same Standard / Strong control as Play setup and Play with friends (was a "Strong AI (slower)" switch) -->
@@ -142,12 +144,14 @@ export function renderTest(body, ctx) {
     <div id="progress" hidden></div>
     <div id="results"></div>
     <details id="pastRuns" style="margin-top:22px"><summary class="small" style="cursor:pointer;font-weight:600">Past runs</summary><!-- 0.3.2 (Savon: save the result history) -->
-      <p class="tiny dim" style="margin:8px 0">Every Test vs AI run is kept on this computer. Open one to see its standings again.</p>
+      <p class="tiny dim" style="margin:8px 0">The newest 60 runs and tournaments saved on this computer. Open one to see its standings again. Older test reports are deleted once there are more than 200; tournaments are never deleted.</p>
       <div id="pastList" class="stack" style="gap:4px"></div></details>`;
   const $ = s => body.querySelector(s);
   if (ctx.deck && ctx.onChangeDeck) $('#changeDeck').onclick = () => ctx.onChangeDeck();   // R14 final
+  // 0.3.3: cards in a saved deck's file that are not in the deck (a maybeboard): said here too, as in the Deck Lab
+  if (ctx.deck && ctx.deck.spec !== 'lab' && !/^(precon:|random)/.test(ctx.deck.spec)) savedDeckView($('#savedNotes'), { format: ctx.format, notesOnly: true }).show(ctx.deck.spec);
 
-  let precons = [], mine = [];   // 0.3.2: mine = your deck files, offered for every seat
+  let precons = [], mine = [], loaded = false;   // 0.3.2: mine = your deck files, offered for every seat
   function drawOpps() {
     const n = o.oppCount || (ctx.format() === 'commander' ? 3 : 1);
     body.querySelectorAll('[data-n]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.n === n)));
@@ -156,26 +160,32 @@ export function renderTest(body, ctx) {
     for (let i = 0; i < n; i++) {
       // 0.3.2 (owner: "pick which one plays the other"): your own decks can sit in any seat too, mirrors included
       const sel = h(`<select aria-label="Opponent ${i + 1} (seat ${i + 2})"><option value="random">Random precon (new each game)</option>
-        ${mine.length ? `<optgroup label="My decks">${mine.map(f => `<option value="${esc(f)}">${esc(deckTitle(f))}</option>`).join('')}</optgroup>` : ''}
+        ${mine.length ? `<optgroup label="My decks">${deckItems(mine).map(f => `<option value="${esc(f.value)}">${esc(f.label)}</option>`).join('')}</optgroup>` : ''}
         <optgroup label="Precons">${precons.map(p => `<option value="precon:${esc(p.name)}">${esc(p.name)}${p.colors ? ' · ' + esc(p.colors) : ''}</option>`).join('')}</optgroup></select>`);
       sel.value = o.opps[i] || 'random';
+      // 0.3.3 (hunt): a deck that is gone showed "Random precon" while the test still asked for the old file
+      const gone = sel.value || !(String(o.opps[i]).startsWith('precon:') ? precons.length : loaded) ? '' : deckTitle(String(o.opps[i]).replace(/^precon:/, ''));
       if (!sel.value) sel.value = 'random';
+      if (gone) { sel.value = 'random'; o.opps[i] = 'random'; save(); }
       // 0.2.4 import audit: under a chosen precon, the cards Forge's AI never plays (AI:RemoveDeck:All), as Play setup shows
       const skipNote = document.createElement('div');
       skipNote.className = 'small dim ai-skips';
+      const noteBox = document.createElement('div'), notes = savedDeckView(noteBox, { format: ctx.format, notesOnly: true });
       const showSkips = () => {
         const v = sel.value;
-        skipNote.textContent = ''; skipNote.hidden = true;
+        notes.show(mine.includes(v) ? v : null);
+        skipNote.textContent = gone && v === 'random' ? goneLine(gone) : ''; skipNote.hidden = !skipNote.textContent;
         if (!v.startsWith('precon:')) return;
         api.deckFile(v).then(f => {
           if (!alive || sel.value !== v || !f || !Array.isArray(f.aiSkips) || !f.aiSkips.length) return;
-          skipNote.textContent = `Opponent ${i + 1}'s AI never casts ${f.aiSkips.length === 1 ? 'this card' : `these ${f.aiSkips.length} cards`} of the precon: ${f.aiSkips.join(', ')}. Strong AI (slower) may still use ${f.aiSkips.length === 1 ? 'it' : 'them'}.`;
+          skipNote.textContent = skipsLine(`Opponent ${i + 1}`, f.aiSkips);
           skipNote.hidden = false;
         }).catch(() => {});
       };
       sel.onchange = () => { o.opps[i] = sel.value; save(); showSkips(); };
       box.appendChild(sel);
       box.appendChild(skipNote);
+      box.appendChild(noteBox);
       showSkips();
     }
   }
@@ -183,20 +193,24 @@ export function renderTest(body, ctx) {
 
   // 0.3.2: Past runs (results/<time>_<deck>/summary.json, read by GET /api/test-history)
   const when = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+  // 0.3.3 (player report): the run's full report, only when the server says its file is still there (run.report). A new
+  // window, as the button in the results: the app stays open behind it (the phone app shows it with its own Back).
+  const pastReport = run => run.report ? `<p style="margin:8px 0 0"><a class="btn sm" data-past-report href="${esc(url(run.report))}" target="_blank" rel="noopener">${icon('external', 'sm')} Full report</a></p>` : '';
   async function drawPast() {
     const list = $('#pastList');
     if (!list) return;
+    resCss();   // 0.3.3: Past runs opened before any result was drawn had none of its styles
     list.innerHTML = '<div class="skeleton" style="height:32px"></div>';
     let r;
     try { r = await api.testHistory(); } catch (e) { list.innerHTML = `<p class="small" style="color:var(--bad)">${esc(e.message)}</p>`; return; }
     if (!alive) return;
-    const runs = (r && r.runs) || [];
+    const runs = ((r && r.runs) || []).filter(run => !(run.kind === 'tournament' && !run.games && run.status !== 'running'));   // 0.3.3 (hunt): a tournament stopped before any game ended has nothing to show
     if (!runs.length) { list.innerHTML = '<p class="small dim">No runs yet.</p>'; return; }
     list.innerHTML = '';
     for (const run of runs) {
       const tour = run.kind === 'tournament';   // 0.3.2: an AI tournament (Simulate a tournament…)
       const names = tour ? [`Tournament · ${run.decks || (run.standings || []).length} decks${run.champion ? ` · winner ${run.champion}` : ''}`] : (run.seats || []).map(x => x.deck);
-      const btn = h(`<button type="button" class="btn sm ghost tpast-row" aria-expanded="false"><span>${esc(when(run.when))} · ${esc(nGames(run.games || 0))}</span>
+      const btn = h(`<button type="button" class="btn sm ghost tpast-row" aria-expanded="false"><span>${esc(when(run.when))} · ${esc(pastGames(run))}${pastState(run) ? ` · <span style="color:var(--warn)">${esc(pastState(run))}</span>` : ''}</span>
         <span class="dim" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(names.length ? names.join(', ') : run.yourDeck || '')}</span></button>`);
       const panel = h('<div class="tpast-run" hidden></div>');
       btn.onclick = async () => {
@@ -206,28 +220,35 @@ export function renderTest(body, ctx) {
         if (!open || panel.dataset.done) return;
         if (tour) {
           const { tourTable } = await import('./tournament.js');
-          panel.innerHTML = (run.standings || []).length ? tourTable(run.standings, { champion: run.champion || '' }) : '<p class="small dim">No standings saved for this event.</p>';
+          panel.innerHTML = ((run.standings || []).length ? tourTable(run.standings, { champion: run.champion || '' }) + (run.gamesFailed ? `<p class="tiny" style="color:var(--warn);margin:6px 0 0">${nGames(run.gamesFailed)} failed (engine error), not counted.</p>` : '') : '<p class="small dim">No standings saved for this event.</p>') + pastReport(run);
           panel.dataset.done = '1';
           return;
         }
-        let seats = run.seats;
+        let seats = run.seats, full = run;
         if (!seats) {   // a run saved before 0.3.2: its per-deck rows (no seat numbers)
           try {
             const m = await api.testHistory(run.id);
+            full = { report: run.report || m.report };
             seats = (m.decks || []).map((d, i) => ({ ...d, seat: i + 1 }));
           } catch { seats = []; }
         }
-        panel.innerHTML = seats.length ? standingsTable(seats, run.games) + (run.seats ? '' : '<p class="tiny dim" style="margin:6px 0 0">Saved before 0.3.2: one row per deck, not per seat.</p>') : '<p class="small dim">No standings saved for this run.</p>';
+        panel.innerHTML = (seats.length ? standingsTable(seats, run.games) + (run.seats ? '' : '<p class="tiny dim" style="margin:6px 0 0">Saved before 0.3.2: one row per deck, not per seat.</p>') : '<p class="small dim">No standings saved for this run.</p>') + pastReport(full);
         panel.dataset.done = '1';
       };
       list.append(btn, panel);
     }
   }
   $('#pastRuns').addEventListener('toggle', () => { if ($('#pastRuns').open) drawPast(); });
-  decks().then(d => { precons = d.precons || []; mine = (d.mine || []).filter(isDeckFile); if (alive) drawOpps(); }).catch(e => { if (alive) $('#opps').innerHTML = `<p class="small" style="color:var(--bad)">${esc(e.message)}</p>`; });
+  decks().then(d => { loaded = true; precons = d.precons || []; mine = (d.mine || []).filter(isDeckFile); if (alive) drawOpps(); }).catch(e => { if (alive) $('#opps').innerHTML = `<p class="small" style="color:var(--bad)">${esc(e.message)}</p>`; });
 
   const markGames = () => body.querySelectorAll('[data-games]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.games === +o.games)));
-  for (const id of ['games', 'threads', 'maxRounds', 'maxMinutes', 'seed', 'aiThinkSeconds']) $('#' + id).oninput = () => { o[id] = +$('#' + id).value; save(); checkCaps(); if (id === 'games') markGames(); };
+  for (const id of ['games', 'threads', 'maxRounds', 'maxMinutes', 'seed', 'aiThinkSeconds']) $('#' + id).oninput = () => {
+    o[id] = +$('#' + id).value;
+    if (id === 'games') o.games = Math.min(MAX_GAMES, Math.max(1, Math.round(o.games) || 1));   // 0.3.3 (hunt): the box took 100000 while the server runs 10000
+    if (id === 'games' && +$('#games').value > MAX_GAMES) $('#games').value = MAX_GAMES;
+    save(); checkCaps(); if (id === 'games') markGames();
+  };
+  $('#games').onchange = () => { $('#games').value = o.games; };   // an empty box, 0 or 2.5 shows what will run
   body.querySelectorAll('[data-games]').forEach(b => b.onclick = () => { o.games = +b.dataset.games; $('#games').value = o.games; save(); checkCaps(); markGames(); });
   for (const id of ['strongAi', 'earlyEnd', 'concede']) $('#' + id).onchange = () => { o[id] = $('#' + id).checked; save(); checkCaps(); };
   body.querySelectorAll('.test-ai [data-ai]').forEach(b => b.onclick = () => {   // R19 screens: the Standard / Strong control drives #strongAi
@@ -260,8 +281,14 @@ export function renderTest(body, ctx) {
   }
   checkCaps();
 
-  bindWatchButton($('#watchGame'), ctx, () => ({ ...o, houseRules: !!($('#houseRules') && $('#houseRules').checked) }), $('#runErr'));   // R18 watch; 2026-12-17: + house rules
+  const going = { on: false };   // Run test or Watch was clicked and has not started yet: one click, one start
+  bindWatchButton($('#watchGame'), ctx, () => ({ ...o, houseRules: !!($('#houseRules') && $('#houseRules').checked) }), $('#runErr'), going);   // R18 watch; 2026-12-17: + house rules
   $('#run').onclick = async () => {
+    if (going.on) return;
+    going.on = true;
+    try { await runTest(); } finally { going.on = false; }
+  };
+  async function runTest() {
     const err = $('#runErr');
     err.textContent = '';
     const ed = ctx.editor;
@@ -269,7 +296,8 @@ export function renderTest(body, ctx) {
     if (!picked) {
       if (!ed.text().trim()) { err.textContent = 'Paste a deck list first.'; return; }
       const r = ed.ok() ? ed.result : await ed.check();
-      if (!r || !r.ok) { err.textContent = noCommanderText(r, ctx.format()) || 'Fix the problems in the list first (left side).'; ed.focus(); return; }
+      if (!alive) return;   // another tab was opened meanwhile
+      if (!r || !r.ok) { err.textContent = ed.whyNot(noCommanderText(r, ctx.format()) || 'Fix the problems in the list first (left side).'); if (r) ed.focus(); return; }
     }
     const n = o.oppCount || (ctx.format() === 'commander' ? 3 : 1);
     const caps = checkCaps();
@@ -293,21 +321,32 @@ export function renderTest(body, ctx) {
         throw new Error(res.error.replace('Turn on House rules > Allow banned cards', 'Turn on "House rules: allow banned cards" under Advanced'));
       }
       if (res.error) throw new Error(res.error);
+      if (!alive) return;   // the test runs; this tab is gone
       $('#results').innerHTML = '';
       ctx.onResultSummary && ctx.onResultSummary();
-      poll();
+      await poll();   // until the progress is on screen
     } catch (e) {
       err.textContent = e.message;
     } finally {
-      $('#run').disabled = false;
+      const run = $('#run');   // gone when another tab was opened meanwhile
+      if (run) run.disabled = false;
     }
-  };
+  }
 
+  let missed = 0;   // status calls in a row without an answer
   async function poll(initial = false) {
     clearTimeout(timer);
     let s;
-    try { s = await api.status(); } catch (e) { if (alive && !initial) toast(e.message, 'bad'); return; }
+    try { s = await api.status(); } catch (e) {
+      // 0.3.3 (hunt): one missed answer froze the progress for good: ask again (2 s, 4 s ... 15 s), said once per outage
+      if (!alive) return;
+      if (!missed && !initial) toast(e.message, 'bad');
+      clearTimeout(timer);   // (Cancel polls too: never two loops)
+      timer = setTimeout(poll, Math.min(15000, 2000 * 2 ** Math.min(missed++, 3)), initial);
+      return;
+    }
     if (!alive) return;
+    missed = 0;
     const prog = $('#progress');
     if (s.status === 'running' || s.status === 'starting' || s.status === 'cancelling') {
       $('#form').hidden = true;
@@ -335,10 +374,12 @@ export function renderTest(body, ctx) {
       // QA R2-17: the games that finished before the cancel still have a report; show it
       if (s.summary) {
         showResults(s, initial);
+        if ($('#pastRuns') && $('#pastRuns').open) drawPast();   // 0.3.3: a stopped run is listed too
         const m = s.summary;
         $('#results').insertAdjacentHTML('afterbegin', `<div class="notice" style="margin-top:18px">${icon('info')}<div><b>Test cancelled after ${m.games} of ${nGames(m.gamesPlanned || s.total)}.</b> The results below cover the ${m.games} finished game${m.games === 1 ? '' : 's'}; fewer games mean a wider range.${s.error ? ` ${esc(s.error)}` : ''}</div></div>`);   // R21 coordinator: a run stopped for memory says why
       } else if (!initial) {
-        $('#results').innerHTML = `<div class="notice" style="margin-top:18px">${icon('info')}<div><b>Test cancelled</b> before any game finished, so there is no report. Change the settings and run it again whenever you like.</div></div>`;
+        $('#results').innerHTML = s.error && s.done ? `<div class="notice bad" style="margin-top:18px">${icon('warn')}<div><b>Test cancelled.</b> ${esc(s.error)}</div></div>`   // 0.3.3: finished games that could not be written
+          : `<div class="notice" style="margin-top:18px">${icon('info')}<div><b>Test cancelled</b> before any game finished, so there is no report. Change the settings and run it again whenever you like.</div></div>`;
       }
       return;
     }
@@ -419,7 +460,7 @@ export function renderTest(body, ctx) {
     const secs = s.ms != null ? s.ms / 1000 : s.seconds;
     set('[data-line]', `${s.done} of ${nGames(s.total)} · ${fmtClock(secs)} elapsed${left != null ? ` · ${left}` : ''}.`);
     set('[data-hint]', stopping ? 'Games already being played are being stopped; finished games keep their results.'
-      : 'You can leave this screen — the test keeps running.');
+      : 'You can leave this screen; the test keeps running. Closing Proliferate stops it and saves the finished games.');
     const cancel = p.querySelector('[data-cancel]');
     if (stopping) cancel.disabled = true;
     else if (!cancel.dataset.busy) cancel.disabled = false;
@@ -428,6 +469,14 @@ export function renderTest(body, ctx) {
   poll(true);
   return () => { alive = false; clearTimeout(timer); cleanupObs.forEach(f => f()); };
 }
+
+/** 0.3.3: a run that did not play all its games says so in Past runs ("" = complete, or saved before 0.3.3). */
+export function pastState(run) {
+  const s = { cancelled: 'stopped early', error: 'stopped by an error', unfinished: 'unfinished: Proliferate closed during it', running: 'running now' }[run.status] || '';
+  return s || (run.kind !== 'tournament' && run.partial ? 'stopped early' : '');
+}
+/** "60 games", or "10 of 60 games" for a run that did not get to its end. */
+const pastGames = run => (pastState(run) && run.gamesPlanned > (run.games || 0) ? `${run.games || 0} of ${nGames(run.gamesPlanned)}` : nGames(run.games || 0));
 
 const fmtTime = s => s >= 90 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`;
 /** Elapsed time as a steady clock: 0:07, 1:32, 12:05, 1:02:10 (QA R2-17: no "2 min" at 92 s). */
@@ -472,7 +521,7 @@ function table(head, rows, numeric = []) {
 
 /** R18 lab: the settings a run really used (from its summary), e.g. "50 games · 3 random precons · round cap 8 · 2 min per game · seed 1". */
 function settingsLine(m) {
-  const opp = (m.seatSpecs || []).slice(1), rnd = opp.filter(x => /^random/i.test(String(x))).length;
+  const opp = (m.seatSpecs || []).slice(1), rnd = opp.filter(x => /^\s*random\s*(:|$)/i.test(String(x))).length;
   const nOpp = opp.length || Math.max(0, (m.players || 1) - 1);
   const oppTxt = opp.length && rnd === opp.length ? `${nOpp} random precon${nOpp === 1 ? '' : 's'}` : `${nOpp} opponent${nOpp === 1 ? '' : 's'}`;
   const planned = m.gamesPlanned || (m.games + (m.errors || 0));
@@ -517,6 +566,8 @@ const RES_CSS = `
 .tstand td { padding: 7px 8px; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
 .tstand .n { text-align: right; font-variant-numeric: tabular-nums; }
 .tpast-row { display: flex; width: 100%; text-align: left; justify-content: space-between; gap: 12px; }
+html.phone .tpast-row { flex-wrap: wrap; justify-content: flex-start; gap: 2px 12px; height: auto; white-space: normal; }   /* 0.3.3: the whole row can be read */
+html.phone .tpast-row > span { min-width: 0; overflow-wrap: anywhere; }
 .tpast-run { margin: 6px 0 12px; }
 @container labpanel (max-width: 640px) {
   .tres-tiles, .tres-tiles.c4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -539,14 +590,23 @@ export function standingsTable(seats, games) {
     ${games && games < 10 ? `<p class="tiny dim" style="margin:6px 0 0">${nGames(games)} is a small sample: one lucky draw moves these numbers a lot.</p>` : ''}`;
 }
 
+function resCss() {
+  if (document.getElementById(RES_CSS_ID)) return;
+  const st = document.createElement('style');
+  st.id = RES_CSS_ID;
+  st.textContent = RES_CSS;
+  document.head.appendChild(st);
+}
+
+/** Games stopped without a winner count as draws. 0.3.3 (K-1): said below 20 percent too, when the server counted them. */
+function capNote(m, atCap, limit) {
+  const many = atCap * 5 >= m.games;
+  return many || m.gamesAtCap ? `<p class="small${many ? '' : ' dim'}" style="${many ? 'color:var(--warn);' : ''}margin:6px 0 0">${atCap} of ${nGames(m.games)} stopped at ${limit} as a draw, so the win rate ${many ? 'reads' : 'can read'} a little low.</p>` : '';
+}
+
 /** The results block. opt: {form: {rounds, minutes}, opps, games, seed, onRerun(summary)} = the form's settings now. */
 function resultsView(s, opt = {}) {
-  if (!document.getElementById(RES_CSS_ID)) {
-    const st = document.createElement('style');
-    st.id = RES_CSS_ID;
-    st.textContent = RES_CSS;
-    document.head.appendChild(st);
-  }
+  resCss();
   const m = s.summary, x = m.yourMana || {};
   // 2026-12-19: m.you = your seat alone, so Won + Lost + Draw = the games played. The per-deck row (older summaries only)
   // also counted opponent seats that played the same deck: 101 + 105 + 1 = 207 tiles for a 200-game run.
@@ -585,7 +645,7 @@ function resultsView(s, opt = {}) {
       <div class="stat rate"><div class="k">Win rate</div><div class="v">${rate}<small>%</small></div><div class="tiny dim">an average deck: ${m.fairShare}%</div></div>${tiles}
     </div>
     <p class="small dim" style="margin:0">${range ? `Your true win rate is likely between <b style="color:var(--ink)">${range[0]}%</b> and <b style="color:var(--ink)">${range[1]}%</b> (95% range; more games narrow it). ` : ''}An average deck in this ${m.players}-player game wins <b style="color:var(--ink)">${m.fairShare}%</b>.</p>
-    ${atCap * 5 >= m.games ? `<p class="small" style="color:var(--warn);margin:6px 0 0">${atCap} of ${nGames(m.games)} stopped at ${limit} as a draw, so the win rate reads a little low.</p>` : ''}`
+    ${capNote(m, atCap, limit)}`
     : `
     <div class="notice warn tres-none">${icon('warn')}<div style="flex:1;min-width:0"><b>Not enough finished games to judge.</b>
       ${m.games ? `${atCap === m.games ? `All ${nGames(m.games)}` : `${atCap} of ${nGames(m.games)}`} stopped at ${limit} before anyone won, so a win rate would mean nothing.` : 'No game finished.'}
@@ -597,7 +657,7 @@ function resultsView(s, opt = {}) {
 
     <div class="tres-sec" data-m-fold><h3 style="margin:24px 0 10px">How your games ended</h3>
     <p class="small dim" style="margin:0 0 6px">${Object.keys(you.lossesBy || {}).length ? `How you lost or drew: ${by(you.lossesBy)}` : 'You never lost or drew.'}</p><!-- R19 screens: was "How you lost or drew: –" -->
-    <p class="small dim" style="margin:0">${nGames(m.gamesEndedEarly)} ended early (a "likely win" for whoever was clearly ahead); ${+m.concessions ? `${+m.concessions === 1 ? 'once' : `${m.concessions} times`} a player conceded with no outs` : 'no one conceded'}. A round = one turn for each player.</p></div>
+    <p class="small dim" style="margin:0">${nGames(m.gamesEndedEarly)} ended early (a "likely win" for whoever was clearly ahead); ${+m.concessions ? `${+m.concessions === 1 ? 'once' : `${m.concessions} times`} a player conceded with no outs` : 'no one conceded'}. Rounds count the deck's own turns.</p></div>
 
     <div class="tres-sec" data-m-fold><h3 style="margin:24px 0 12px">Lands and mana per turn <span class="dim small">(${nGames(x.games || 0)}, end of your turns)</span></h3>
     <div id="manaChart"></div>

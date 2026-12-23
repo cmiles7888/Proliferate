@@ -19,6 +19,7 @@ export const icon = (name, cls = '') => `<svg class="ico ${cls}" aria-hidden="tr
 // R8: two small glyphs the sprite doesn't have (rename, tile menu); same 24-unit stroke style as assets/icons.svg
 const INLINE = {
   pencil: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>',
+  cards: '<rect x="4" y="3" width="7" height="8" rx="1"/><rect x="13" y="3" width="7" height="8" rx="1"/><rect x="4" y="13" width="7" height="8" rx="1"/><rect x="13" y="13" width="7" height="8" rx="1"/>',
   more: '<circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/>',
 };
 export const glyph = (name, cls = '') =>
@@ -135,8 +136,8 @@ export function dialog({ title, body = '', buttons = [{ label: 'OK', value: true
   });
 }
 
-export async function confirmDialog(title, text, okLabel = 'OK', kind = 'primary') {
-  const r = await dialog({ title, body: `<p>${esc(text)}</p>`, buttons: [{ label: 'Cancel', value: false }, { label: okLabel, value: true, kind }] });
+export async function confirmDialog(title, text, okLabel = 'OK', kind = 'primary', noLabel = 'Cancel') {
+  const r = await dialog({ title, body: `<p>${esc(text)}</p>`, buttons: [{ label: noLabel, value: false }, { label: okLabel, value: true, kind }] });
   return !!(r && r.value);
 }
 
@@ -228,8 +229,9 @@ export function timeAgo(ms) {
 }
 
 /** Deck display name from a file name ("firesong-v6b.txt" -> "firesong-v6b"). */
-/** Deck files only (my-decks may also hold notes and tool output). */
-export const isDeckFile = f => /\.(txt|dck|dec)$/i.test(f) && !/\.(sf|json)\./i.test(f);
+/** Deck files only (my-decks may also hold notes and tool output such as "x.txt.sf.json"). 0.3.3: by the ending alone: a
+ *  deck called "x.json.y" saved but was hidden. */
+export const isDeckFile = f => /\.(txt|dck|dec)$/i.test(f);
 
 export const deckTitle = file => String(file || '').replace(/\.(txt|dck|dec)$/i, '');
 

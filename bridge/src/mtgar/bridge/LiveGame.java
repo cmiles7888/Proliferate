@@ -16,7 +16,6 @@ import com.google.gson.JsonObject;
 
 import forge.GuiDesktop;
 import forge.deck.Deck;
-import forge.deck.io.DeckSerializer;
 import forge.game.Game;
 import forge.game.GameOutcome;
 import forge.game.GameRules;
@@ -47,6 +46,19 @@ import forge.util.ThreadUtil;
  */
 public class LiveGame {
 
+    /**
+     * 0.3.3 (lifecycle audit): a player who also uses Forge got Forge's own settings inside Proliferate (FModel reads
+     * %APPDATA%\\Forge): German prompts broke our text matching (surveil, commander tax), "load cards lazily" made card
+     * lookups fail (Heroic Intervention "not found"), and the mulligan rule and hand smoothing could change the game. The
+     * settings are Forge's defaults here, in memory only (never saved to their file). All of them: Forge's own "auto-pass
+     * when there is nothing to do" and "decline optional triggers" settings live there too and are read by the player
+     * controller ours extends; a PC without Forge always ran on the defaults.
+     */
+    static Void pinForgePrefs(forge.localinstance.properties.ForgePreferences p) {
+        p.reset();   // forgets what was read from their file; every setting then answers its default
+        return null;
+    }
+
     /** One seat at the table. channel == null means Forge's AI plays it. */
     public record Seat(String name, String deckFile, Channel channel, Deck deck) {
         public Seat(String name, String deckFile, Channel channel) { this(name, deckFile, channel, null); }
@@ -67,7 +79,7 @@ public class LiveGame {
         if (forgeLoaded) return;
         System.setProperty("java.awt.headless", "true");
         GuiBase.setInterface(Platform.forgeGui(GuiDesktop::new));   // R21 arch: GuiDesktop unless a host (Android) set its own
-        FModel.initialize(null, null);
+        FModel.initialize(null, LiveGame::pinForgePrefs);   // 0.3.3: see pinForgePrefs
         forgeLoaded = true;
     }
 
@@ -129,6 +141,22 @@ public class LiveGame {
     public static JsonObject play(String deckDir, List<Seat> seats, long seed, List<String> scenario, GameType format,
                                   int maxTurns, int maxSeconds, Shortcuts.Options options, AiStyles.Setup setup,
                                   Formats.Spec spec) throws Exception {
+        Game[] made = { null };
+        try {
+            return playGame(deckDir, seats, seed, scenario, format, maxTurns, maxSeconds, options, setup, spec, made);
+        } finally {
+            // 0.3.3 (channel review: a memory leak): maps keyed by this game whose values hold it. They were cleared only after a
+            // normal end, so each timed-out, cancelled or failed game (~110 MB in a pod) stayed until the app closed.
+            UndoSupport.closeJournals(made[0]);
+            SandboxSupport.forget(made[0]);
+            Formats.forget(made[0]);
+        }
+    }
+
+    /** made: gets the game as soon as it exists (play() cleans up after it, however this ends). */
+    private static JsonObject playGame(String deckDir, List<Seat> seats, long seed, List<String> scenario, GameType format,
+                                       int maxTurns, int maxSeconds, Shortcuts.Options options, AiStyles.Setup setup,
+                                       Formats.Spec spec, Game[] made) throws Exception {
         if (spec != null && !spec.isNew()) spec = null;   // R10 formats: the old path for plain Commander/Constructed
         if (spec != null) format = spec.baseType();
         if (setup == null) setup = AiStyles.Setup.NONE;
@@ -143,7 +171,7 @@ public class LiveGame {
             Deck deck = seat.deck();
             if (deck == null) {
                 File f = deckFile(deckDir, seat.deckFile());
-                if (f.getName().toLowerCase().endsWith(".dck")) deck = DeckSerializer.fromFile(f);
+                if (f.getName().toLowerCase().endsWith(".dck")) deck = DeckImport.readDck(f);   // 0.3.3: a byte order mark, UTF-16, "[Metadata]"
                 else {   // a text list (Moxfield/Arena/MTGO export, e.g. my-decks/*.txt)
                     DeckImport.Result r = DeckImport.read(f, Formats.commanderDeck(format));   // R10 formats: Brawl/Oathbreaker decks have a commander too
                     if (!r.ok()) throw new IllegalArgumentException("Could not load deck " + seat.deckFile() + ": " + r.problems());
@@ -178,6 +206,9 @@ public class LiveGame {
                 pause.add(decider, seat.channel());   // R19 pause
                 seat.channel().onSettings(s -> {
                     pause.apply(decider, s);   // R19 pause: {"pause":true|false} (host only)
+                    // 0.3.3 (a Mac player "couldn't get back out of End turn"): stopping End turn needs no game thread, and no
+                    // question comes while it runs, so {"endTurn":false} applies at once (starting it still waits for a question)
+                    if (s.has("endTurn") && s.get("endTurn").isJsonPrimitive() && !s.get("endTurn").getAsBoolean()) decider.stops.stopPassing();
                     JsonObject c = s.deepCopy(); c.remove("endTurn"); c.remove("pause"); decider.stops.apply(c, null);
                 });
                 rp.setPlayer(new BridgeLobbyPlayer(seat.name(), decider));
@@ -190,13 +221,23 @@ public class LiveGame {
         rules.setAppliedVariants(spec != null ? spec.variants() : EnumSet.of(format));   // R10 formats: + Planechase/Archenemy/2HG
         Match match = new Match(rules, players, "mtg-ar live game");
         Game game = match.createGame();
+        made[0] = game;
+        if (!deciders.isEmpty()) UndoSupport.openJournals(game);   // before anything registers a journal
         if (spec != null) Formats.watch(game);   // R10 formats: planar die / planeswalk / scheme log lines (before the seats)
         SandboxSupport.attach(game);   // R10 goldfish: a practice game (a dummy seat) counts damage etc.; before the seats' updates
         if (setup.houseRules()) HouseRules.attach(game);   // 2026-12-17: "Allow banned cards": log line, state.houseRules (table chip)
+        if (setup.spreadAttacks() && seats.size() > 2) forge.ai.SmartAi.turnOn(game, forge.ai.SmartAi.TARGET);   // 0.3.4 (fb-0119, fb-0186): "AI attacks: Spread around", this game only
         for (Decider d : deciders.values()) game.subscribeToEvents(d);   // pushes "update" messages
+        List<Decider> inOrder = new ArrayList<>(deciders.values());
+        inOrder.sort(Decider.BY_SEAT);
+        game.getPhaseHandler().beforePriority = () -> {
+            for (Decider d : inOrder) d.leaveSubgame(game, null);   // 0.3.3 (SG-1): a subgame that broke off half-way
+            Decider.takeOut(inOrder);   // 0.3.3 (J-2)
+        };
         pause.bind(game);   // R19 pause
         GameWatchdog watchdog = new GameWatchdog(game, deciders.values());   // R14 engine: AI stalls / endless loops never freeze a game
         game.subscribeToEvents(watchdog);
+        match.subscribeToEvents(new Subgames(inOrder, watchdog));   // 0.3.3 (SG-1)
         Watcher watcher = new Watcher(game, maxTurns);
         watcher.seats = deciders;   // 2026-12-18 final QA (8): the turn a seat conceded on
         game.subscribeToEvents(watcher);
@@ -231,7 +272,7 @@ public class LiveGame {
         // only used as deep as the game really goes. -Dmtgar.gameStackMb changes it (0 = Forge's pool thread, as before).
         Runnable gameBody = () -> {
             try {
-                match.startGame(game, fixedStart == null ? null : () -> fixedStart.applyToGame(game));
+                GoneSeat.run(game, () -> match.startGame(game, fixedStart == null ? null : () -> fixedStart.applyToGame(game)));   // 0.3.3 (E-1)
                 done.complete(null);
             } catch (Throwable t) {
                 done.completeExceptionally(t);
@@ -242,9 +283,11 @@ public class LiveGame {
         else {
             Thread gt = new Thread(null, gameBody, "Game-live-" + GAME_THREADS.incrementAndGet(), stackMb << 20);
             gt.setDaemon(true);   // like Forge's pool threads: never keeps the app alive
+            watchdog.gameThread = gt;   // 0.3.3 (E-1)
             gt.start();
         }
         boolean timedOut = false;
+        boolean leftBehind = false;   // 0.3.3 (E-1): the game is over, its thread still busy
         try {
         if (maxSeconds > 0) {
             try {
@@ -265,15 +308,32 @@ public class LiveGame {
         } else {
             // R14 engine: wait for the game, but stop waiting if the watchdog ended a game whose thread no longer moves
             watchdog.start();
+            long overSince = 0;
             while (true) {
                 try {
-                    done.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                    done.get(1, java.util.concurrent.TimeUnit.SECONDS);
                     break;
                 } catch (java.util.concurrent.TimeoutException e) {
                     if (watchdog.abandoned()) { timedOut = true; break; }
+                    // 0.3.3 (E-1): over, but the game's thread doesn't come back: nobody waits for it with the end screen
+                    if (watchdog.endedBecause != null || game.getAge() != forge.game.GameStage.GameOver) continue;
+                    if (overSince == 0) overSince = System.currentTimeMillis();
+                    else if (System.currentTimeMillis() - overSince > 3000) {
+                        System.err.println("[game] over, but its thread is still busy: the result goes out without it");
+                        leftBehind = true;
+                        break;
+                    }
                 }
             }
         }
+        } catch (InterruptedException e) {
+            // 0.3.3: a cancelled Test vs AI / tournament game: nobody waits for it any more, so end this one game (it used to
+            // play on in the background to its natural end, slowing the PC). Forge stops at its next check.
+            if (maxSeconds > 0) {   // only the tester's games have a time limit: a real game is never touched here
+                watcher.cancelled = true;
+                game.setGameOver(forge.game.GameEndReason.Draw);
+            }
+            throw e;
         } catch (java.util.concurrent.ExecutionException e) {
             // R14 engine: an internal Forge error ended the game: say so to every bridge seat (never a silent stop)
             watchdog.stop();
@@ -297,7 +357,7 @@ public class LiveGame {
         watchdog.stop();
         pause.finish();   // R19 pause: a game that ended while paused is not paused any more (every seat is told)
         if (watchdog.endedBecause != null) System.err.println("[watchdog] game ended: " + watchdog.endedBecause);
-        if (!timedOut) UndoSupport.release(game);   // R14 engine (perf): free the finished game's undo snapshots now
+        if (!timedOut && !leftBehind) UndoSupport.release(game);   // R14 engine (perf): free the finished game's undo snapshots now
         // R21 memory: Forge's AI keeps its last decision's results in a static cache (forge.ai.AiCache, cleared only when an AI
         // next decides), and those hold this game's Players and Cards: the whole finished game (~110 MB live in a 4-player pod)
         // stayed in memory until the next game's first AI decision. Clearing it costs nothing (it is a per-decision cache).
@@ -311,7 +371,10 @@ public class LiveGame {
                 || watchdog.endedBecause != null   // R14 engine: stopped by the watchdog (endless loop / AI stall) = a draw
                 || deciders.values().stream().anyMatch(d -> d.watch != null && d.watch.leaving);   // R18 watch: the viewer left
         boolean early = shortcuts.likelyWinner != null;   // stopped early by the deck tester's rule: not a real win
-        result.addProperty("winner", draw || early ? null : outcome.getWinningLobbyPlayer().getName());
+        // 0.3.3 (D210: "Alice won on turn 5" about a game you had left): stopped while others played on. Forge ends it as its
+        // "Draw" and marks everyone still in as a winner, so nobody has won (not a draw either: you were out)
+        boolean left = !draw && !early && outcome.getWinCondition() == forge.game.GameEndReason.Draw;
+        result.addProperty("winner", draw || early || left ? null : outcome.getWinningLobbyPlayer().getName());
         if (early) {
             draw = false;
             result.addProperty("likelyWinner", shortcuts.likelyWinner);
@@ -323,6 +386,21 @@ public class LiveGame {
             shortcuts.conceded.forEach(c::add);
             result.add("conceded", c);   // players who conceded by the "no outs" rule
         }
+        // 0.3.3: everyone left died at the same moment (you and the last opponent in one Earthquake): a draw for them
+        // (rule 104.4a), a loss for whoever was out before
+        if (outcome != null && outcome.getWinCondition() == forge.game.GameEndReason.Draw && watchdog.endedBecause == null
+                && !watcher.capReached && !timedOut) watcher.markDrew();
+        if (draw) {
+            String why = drawReason(watchdog.endedBecause, watcher);
+            if (why != null) result.addProperty("drawReason", why);
+        } else if (outcome != null && !early) {
+            for (Player p : game.getRegisteredPlayers()) {   // won by a card (Thassa's Oracle): the end screen names it
+                if (p.getOutcome() != null && p.getOutcome().hasWon() && p.getOutcome().altWinSourceName != null) {
+                    result.addProperty("wonBy", p.getOutcome().altWinSourceName);
+                    break;
+                }
+            }
+        }
         com.google.gson.JsonArray survivors = new com.google.gson.JsonArray();
         for (Player p : game.getRegisteredPlayers()) if (!p.hasLost()) survivors.add(p.getName());
         result.add("survivors", survivors);
@@ -331,6 +409,7 @@ public class LiveGame {
         result.add("eliminated", watcher.eliminated);   // [{"player","reason","how","turn"}] in order
         if (timedOut) result.addProperty("timedOut", true);
         if (watchdog.endedBecause != null) result.addProperty("stoppedBy", watchdog.endedBecause);   // R14 engine
+        if (watchdog.stuck) result.addProperty("stuck", true);   // 0.3.3 (E-1): stopped because of a player who left: no draw for the others
         result.add("cast", watcher.cast);               // {"player":["Sol Ring",...]} spells each player cast
         result.add("stats", mana.stats);                // {"player":{openingHand, turns[], drawn[], commanderCast}}
         // QA R2-5: counters kept on the server, so a client that reloaded or rejoined still shows the right numbers.
@@ -357,9 +436,10 @@ public class LiveGame {
             JsonObject msg = result.deepCopy();
             msg.remove("stats");   // only the deck tester uses these
             Player p = e.getValue().player();
-            if (p != null) msg.add("state", ViewJson.view(game, p));
+            try { if (p != null) msg.add("state", ViewJson.view(game, p)); }
+            catch (RuntimeException x) { System.err.println("[game] the result goes out without the board: " + x); }   // 0.3.3 (E-1): an effect broke off half-way, or still runs
             if (msg.has("houseRules") && msg.get("state") != null && msg.get("state").isJsonObject()) msg.getAsJsonObject("state").addProperty("houseRules", true);   // 2026-12-17: the chip stays on the final board
-            e.getValue().send(msg);
+            e.getValue().finish(msg, leftBehind || timedOut);
         }
         HouseRules.forget(game);   // 2026-12-17
         return result;
@@ -379,6 +459,57 @@ public class LiveGame {
         return precon(name);
     }
 
+    /** 0.3.3 (SG-1): Shahrazad and the like. Forge plays a subgame inside the spell and tells the match when it begins and ends. */
+    static final class Subgames {
+        private final List<Decider> seats;
+        private final GameWatchdog watchdog;
+
+        Subgames(List<Decider> seats, GameWatchdog watchdog) { this.seats = seats; this.watchdog = watchdog; }
+
+        @com.google.common.eventbus.Subscribe
+        public void began(forge.game.event.GameEventSubgameStart e) {
+            Game sub = e.subgame();
+            List<Decider> here = seats.stream().filter(d -> d.game() == sub).toList();   // the others are out of the main game, or only watch
+            sub.getPhaseHandler().beforePriority = () -> {
+                for (Game g = sub.getMaingame(); g != null; g = g.getMaingame()) {
+                    if (g.getAge() == forge.game.GameStage.GameOver) sub.setGameOver(forge.game.GameEndReason.Draw);   // nobody waits for it any more
+                }
+                for (Decider d : here) d.leaveSubgame(sub, null);
+                Decider.takeOut(here);
+            };
+            sub.subscribeToEvents(watchdog.new InSubgame());
+            for (Decider d : here) {
+                sub.subscribeToEvents(d.new SubgameUndo(sub));
+                d.note("info", e.message());
+            }
+        }
+
+        @com.google.common.eventbus.Subscribe
+        public void ended(forge.game.event.GameEventSubgameEnd e) {
+            String text = words(e.maingame().getPlayers().stream().map(Player::getName).toList(), e.message());
+            for (Decider d : seats) d.leaveSubgame(e.maingame(), text);
+        }
+
+        /** "Subgame ended. Rival wins. You loses." -> "... You lose.": Forge's sentence built again from the names; unknown or not clear = as it is. */
+        static String words(List<String> names, String text) {
+            String better = null;
+            for (int won = 1; won < 1 << Math.min(names.size(), 10); won++) {
+                List<String> win = new ArrayList<>(), lose = new ArrayList<>();
+                for (int i = 0; i < names.size(); i++) ((won >> i & 1) == 1 ? win : lose).add(names.get(i));
+                if (!text.equals("Subgame ended. " + String.join(", ", win) + " wins. " + String.join(", ", lose) + " loses.")) continue;
+                if (better != null) return text;   // names with commas: it could be read in two ways
+                better = "Subgame ended. " + side(win, "win", "wins") + (lose.isEmpty() ? "" : " " + side(lose, "lose", "loses"));
+            }
+            return better == null ? text : better;
+        }
+
+        private static String side(List<String> who, String many, String one) {
+            if (who.remove("You")) who.add(0, "You");
+            int last = who.size() - 1;
+            return (last == 0 ? who.get(0) : String.join(", ", who.subList(0, last)) + " and " + who.get(last)) + " " + (last > 0 || who.get(0).equals("You") ? many : one) + ".";
+        }
+    }
+
     /** Watches the game: records who gets knocked out (and why, and when), and applies the turn cap. */
     public static class Watcher {
         private final Game game;
@@ -386,15 +517,60 @@ public class LiveGame {
         final com.google.gson.JsonArray eliminated = new com.google.gson.JsonArray();
         private final java.util.Set<String> seen = new java.util.HashSet<>();
         boolean capReached = false;
+        volatile boolean cancelled = false;   // 0.3.3: see play(): a cancel during the mulligans is applied when turn 1 begins
         final Map<String, Integer> turnsTaken = new java.util.concurrent.ConcurrentHashMap<>();   // turns each player began
         final JsonObject cast = new JsonObject();   // player -> names of spells they cast (for per-card stats)
-        // the last damage each player took: {turn, combat} - to tell combat deaths from other life loss
+        // the last life each player lost: {turn, combat damage?} - to tell combat deaths from other life loss
         private final Map<String, int[]> lastDamage = new HashMap<>();
+        // 0.3.3: players dealt damage whose loss of life is still to come (Forge reports the damage first, then the life)
+        // 0.3.3 (D217): player -> the damaged players of their team whose loss is still to come (Team battle: one shared life
+        // total, so damage to either head is a loss of life for both, and each head hit is a loss of its own)
+        private final Map<String, java.util.Set<String>> damaged = new HashMap<>();
+        private int lastOutFrom = 0;    // 0.3.3: where in "eliminated" the players who went out last (together) start
+        private String drawCard = null; // 0.3.3: the card that made the game a draw (Divine Intervention)
+        private boolean enginesDraw = false, stackFull = false;   // 0.3.3: Forge itself called a draw (an endless loop, a huge stack)
         Map<String, Decider> seats = Map.of();   // 2026-12-18 final QA (8): bridge seats by player name
 
         Watcher(Game game, int maxTurns) {
+            // 0.3.3 (undo audit #6): a spell cast and undone is not listed (its recast is)
+            UndoSupport.journal(game, new UndoSupport.Journal() {
+                public Object save() { synchronized (cast) { return cast.deepCopy(); } }
+                public void restore(Object saved) {
+                    synchronized (cast) {
+                        for (String k : new java.util.ArrayList<>(cast.keySet())) cast.remove(k);
+                        for (var e : ((com.google.gson.JsonObject) saved).entrySet()) cast.add(e.getKey(), e.getValue().deepCopy());
+                    }
+                }
+            });
             this.game = game;
             this.maxTurns = maxTurns;
+        }
+
+        /** The loss of life just reported belongs to damage dealt before it (each damaged player of the team counts once). */
+        private boolean damageLoss(String who) {
+            java.util.Set<String> of = damaged.get(who);
+            if (of == null || of.isEmpty()) return false;
+            of.remove(of.iterator().next());
+            return true;
+        }
+
+        /**
+         * 0.3.3 (D218: "you lost by drawing from an empty library" when the ally's library ran out): in a Team battle a player
+         * who loses takes the team along (CR 810.8a) and Forge copies the reason. The team mate it was really about, or null:
+         * they ran out of cards and you didn't, or they conceded and you didn't.
+         */
+        private String teammateLost(Player p, String how) {
+            if (!"decked".equals(how) && !"conceded".equals(how)) return null;
+            for (Player mate : game.getRegisteredPlayers()) {
+                if (mate == p || !mate.sharesTeamWith(p)) continue;
+                if ("decked".equals(how)) {
+                    if (!p.getCardsIn(forge.game.zone.ZoneType.Library).isEmpty() && mate.getCardsIn(forge.game.zone.ZoneType.Library).isEmpty()) return mate.getName();
+                } else {
+                    Decider mine = seats.get(p.getName()), theirs = seats.get(mate.getName());
+                    if (mine != null && mine.concededTurn() == 0 && theirs != null && theirs.concededTurn() > 0) return mate.getName();
+                }
+            }
+            return null;
         }
 
         private String how(Player p) {
@@ -403,13 +579,20 @@ public class LiveGame {
 
         @com.google.common.eventbus.Subscribe
         public void onGameEvent(forge.game.event.GameEvent event) {
+            int out = eliminated.size();
             for (Player p : game.getRegisteredPlayers()) {
                 if (p.hasLost() && seen.add(p.getName())) {
+                    if ("IntentionalDraw".equals(ViewJson.lossReason(p))) {   // 0.3.3: a draw called for the whole table: nobody was knocked out
+                        noteEnginesDraw();
+                        continue;
+                    }
                     JsonObject e = new JsonObject();
                     e.addProperty("player", p.getName());
                     e.addProperty("reason", ViewJson.lossReason(p));
                     String how = how(p);
                     e.addProperty("how", how);
+                    String mate = teammateLost(p, how);
+                    if (mate != null) e.addProperty("teammate", mate);
                     // 2026-12-18 final QA (8): a concession made in another player's turn is applied by Forge later
                     // (the conceding player's next turn): file it under the turn it was made on
                     Decider d = seats.get(p.getName());
@@ -417,19 +600,33 @@ public class LiveGame {
                     if ("conceded".equals(how) && d != null && d.concededTurn() > 0) turn = d.concededTurn();
                     e.addProperty("turn", turn);
                     eliminated.add(e);
+                    lastOutFrom = out;
                 }
             }
             if (event instanceof forge.game.event.GameEventTurnBegan tb && tb.turnOwner() != null) {
                 turnsTaken.merge(tb.turnOwner().getName(), 1, Integer::sum);
             }
             if (event instanceof forge.game.event.GameEventPlayerDamaged d && d.amount() > 0) {
-                lastDamage.put(d.target().getName(), new int[] {game.getPhaseHandler().getTurn(), d.combat() ? 1 : 0});
+                for (Player p : game.getRegisteredPlayers()) {
+                    if (p.getId() != d.target().getId() && !p.sharesTeamWith(game.getPlayer(d.target()))) continue;
+                    lastDamage.put(p.getName(), new int[] {game.getPhaseHandler().getTurn(), d.combat() ? 1 : 0});
+                    if (!d.infect()) damaged.computeIfAbsent(p.getName(), k -> new java.util.LinkedHashSet<>()).add(d.target().getName());
+                }
             }
+            // 0.3.3: life lost without damage (Gray Merchant's drain after combat) was still called "combat damage"
+            if (event instanceof forge.game.event.GameEventPlayerLivesChanged lc && lc.newLives() < lc.oldLives()
+                    && !damageLoss(lc.player().getName())) {
+                lastDamage.put(lc.player().getName(), new int[] {game.getPhaseHandler().getTurn(), 0});
+            }
+            if (event instanceof forge.game.event.GameEventSpellResolved || event instanceof forge.game.event.GameEventTurnPhase) damaged.clear();
             if (event instanceof forge.game.event.GameEventSpellAbilityCast c && c.sa().isSpell()
                     && c.si() != null && c.si().getActivatingPlayer() != null && c.sa().getHostCard() != null) {
                 String who = c.si().getActivatingPlayer().getName();
                 if (!cast.has(who)) cast.add(who, new com.google.gson.JsonArray());
                 cast.getAsJsonArray(who).add(c.sa().getHostCard().getName());
+            }
+            if (cancelled && event instanceof forge.game.event.GameEventTurnBegan && !game.isGameOver()) {
+                game.setGameOver(forge.game.GameEndReason.Draw);
             }
             if (maxTurns > 0 && event instanceof forge.game.event.GameEventTurnBegan t && t.turnNumber() > maxTurns
                     && !game.isGameOver()) {
@@ -437,12 +634,47 @@ public class LiveGame {
                 game.setGameOver(forge.game.GameEndReason.Draw);   // same way Forge's simulator stops a long game
             }
         }
+
+        /** 0.3.3: Forge ended the game as a draw for everyone (rule 104.4b, or a card): find out which, while it still shows. */
+        private void noteEnginesDraw() {
+            if (enginesDraw) return;
+            enginesDraw = true;
+            stackFull = game.getStack().size() > 999;   // MagicStack.stackLimit
+            for (forge.game.spellability.SpellAbility sa = game.getStack().getResolvingAbility(); sa != null; sa = sa.getSubAbility()) {
+                if (sa.getApi() == forge.game.ability.ApiType.GameDrawn && sa.getHostCard() != null) drawCard = sa.getHostCard().getName();
+            }
+        }
+
+        /** 0.3.3: the players who went out last went out together and nobody was left: "drew" (not those who conceded). */
+        void markDrew() {
+            if (enginesDraw) return;
+            for (Player p : game.getRegisteredPlayers()) if (!p.hasLost()) return;
+            for (int i = lastOutFrom; i < eliminated.size(); i++) {
+                JsonObject e = eliminated.get(i).getAsJsonObject();
+                if (!"Conceded".equals(e.get("reason").getAsString())) e.addProperty("drew", true);
+            }
+        }
+
+        boolean someoneDrew() {
+            for (com.google.gson.JsonElement e : eliminated) if (e.getAsJsonObject().has("drew")) return true;
+            return false;
+        }
+    }
+
+    /** 0.3.3: why a game was a draw, in a plain sentence for the end screen and the records; null = nothing more to say. */
+    static String drawReason(String stoppedBecause, Watcher w) {
+        if (stoppedBecause != null) return stoppedBecause + ".";
+        if (w.drawCard != null) return w.drawCard + " made the game a draw.";
+        if (w.stackFull) return "More than 1,000 spells and abilities were waiting on the stack, so the game was ended as a draw.";
+        if (w.enginesDraw) return "An endless loop that no player can stop: by the rules, the game is a draw.";
+        if (w.someoneDrew()) return "Everyone still in the game lost at the same moment.";
+        return null;
     }
 
     /**
      * How a player lost, in plain words: "combat damage", "noncombat damage or life loss", "commander damage",
-     * "poison", "decked", "alternate win", "conceded", or Forge's reason. Forge only says "life reached zero";
-     * we call it combat when the last damage they took was combat damage in that same turn.
+     * "poison", "decked", "conceded", the card that did it ("Thassa's Oracle"), or Forge's reason. Forge only says "life
+     * reached zero"; we call it combat when the last life they lost was to combat damage in that same turn.
      */
     static String howLost(Player p, int[] lastDamage, int turn) {
         String r = ViewJson.lossReason(p);
@@ -453,7 +685,8 @@ public class LiveGame {
             case "CommanderDamage" -> "commander damage";
             case "Poisoned" -> "poison";
             case "Milled" -> "decked";
-            case "OpponentWon", "SpellEffect" -> "alternate win / card effect";
+            case "OpponentWon", "SpellEffect" -> p.getOutcome().loseConditionSpell == null || p.getOutcome().loseConditionSpell.isBlank()
+                    ? "alternate win / card effect" : p.getOutcome().loseConditionSpell;   // 0.3.3: the card's name
             case "Conceded" -> "conceded";
             default -> r;
         };
@@ -494,6 +727,7 @@ public class LiveGame {
 
         @Override
         public Player createIngamePlayer(Game game, int id) {
+            decider.enterSubgame(game);   // 0.3.3 (SG-1)
             Player player = new Player(getName(), game, id);
             BridgeController controller = new BridgeController(game, player, this, decider);
             controller.setGui(HeadlessGui.create(controller, decider));

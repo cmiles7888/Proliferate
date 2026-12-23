@@ -53,6 +53,12 @@ final class CardLookup {
         return out;
     }
 
+    /** 0.3.3: the card whose name matches up to case, spacing and punctuation, or null (an index lookup, no typo search). */
+    static String exactName(String query) {
+        if (nameByKey == null) ensureIndex();
+        return nameByKey.get(key(query));
+    }
+
     static JsonObject lookup(String query) {
         if (nameByKey == null) ensureIndex();
         JsonObject out;
@@ -147,6 +153,7 @@ final class CardLookup {
         j.addProperty("found", true);
         j.addProperty("name", rules.getName());   // e.g. "Fire // Ice" for split cards
         j.add("colors", colors(rules.getColor()));
+        j.add("identity", colors(rules.getColorIdentity()));   // 0.3.3 (lab audit): the real colour identity (common/cards.js guessed it from the text)
         j.addProperty("manaValue", rules.getManaCost().getCMC());
         j.addProperty("set", paper.getEdition());
         j.addProperty("collectorNumber", paper.getCollectorNumber());

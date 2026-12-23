@@ -13,6 +13,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
@@ -82,7 +83,21 @@ final class OnlineTests {
         check(LiveTests.has(b, m -> faceDownNamed(m, "Ben", "battlefield", "Icefeather Aven")), "Ben sees his own face-down Icefeather Aven");
         check(LiveTests.has(b, m -> hasFaceDown(m, "Ann", "battlefield")), "Ben sees that Ann has a face-down permanent");
         check(!benAll.contains("\"set\":\"KTK\"") || !benAll.contains("Ainok"), "no printing of Ann's morph for Ben");
+        // fb-0160: "pt" (a creature that isn't in play) is on your own hand's cards and never on a card that is hidden or face down
+        check(annAll.contains("\"pt\":\"6/6\""), "Ann's own Colossal Dreadmaw in hand has its power and toughness");
+        check(!benAll.contains("\"pt\":\"6/6\""), "and Ben is never sent them");
+        for (ScriptPolicy s : List.of(a, b)) check(!LiveTests.has(s, OnlineTests::hiddenSaysMore), "no hidden or face-down card carries \"pt\", \"text\" or \"manaCost\"");
         System.out.println("  hidden info: Ann " + a.received().size() + " messages, Ben " + b.received().size() + " messages, result " + result.get("turns"));
+    }
+
+    /** Is there a hidden or face-down card anywhere in this message that says more than that? */
+    private static boolean hiddenSaysMore(JsonElement e) {
+        if (e.isJsonArray()) { for (JsonElement x : e.getAsJsonArray()) if (hiddenSaysMore(x)) return true; return false; }
+        if (!e.isJsonObject()) return false;
+        JsonObject o = e.getAsJsonObject();
+        if ((o.has("faceDown") || "(hidden)".equals(ScriptPolicy.str(o, "name"))) && (o.has("pt") || o.has("text") || o.has("manaCost"))) return true;
+        for (var x : o.entrySet()) if (hiddenSaysMore(x.getValue())) return true;
+        return false;
     }
 
     static boolean inHand(JsonObject m, String player, String name) {
@@ -447,6 +462,10 @@ final class OnlineTests {
             check(Ws.tryOpen(lanBase + "/r/WRONG2") == null, "wrong room code: no WebSocket");
             check(httpStatus(http + "/api/decks", "GET") == 404 && httpStatus(http + "/api/app/quit", "POST") == 405
                     && httpStatus(http + "/api/deckfile?name=x.txt", "GET") == 404, "no /api on the friends' port");
+            // the old table (bridge/web/play) and the test window: on the game's own port only, which is bound to this computer
+            for (String old : new String[] { "/play", "/play/", "/play/play.js", "/window", "/" })
+                check(httpStatus(http + old, "GET") == 404, "a friend can't load " + old);
+            check("127.0.0.1".equals(AppServer.WS_HOST), "the game's own port is for this computer only: " + AppServer.WS_HOST);
             check(httpStatus(http + "/app/views/settings.js", "GET") == 404 && httpStatus(http + "/app/%2e%2e/%2e%2e/LICENSE", "GET") == 404
                     && httpStatus(http + "/app/table/fixtures/index.json", "GET") == 404, "only the table's static files");
             check(httpStatus(http + "/app/table/table.js", "GET") == 200 && httpStatus(http + "/r/" + code, "GET") == 200

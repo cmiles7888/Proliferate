@@ -31,7 +31,30 @@ New-Item -ItemType Directory -Force "$stage\lib", "$stage\classes" | Out-Null
 $forgeJar = Get-ChildItem "$root\engine\forge\forge-gui-desktop\target\*-jar-with-dependencies.jar" | Select-Object -First 1
 # R14 release: say what is missing on a clean checkout instead of failing later with an odd error
 if (-not $forgeJar) { throw "Forge is not built (no engine\forge\forge-gui-desktop\target\*-jar-with-dependencies.jar). Run setup.bat first." }
+# 0.3.3 (hunt: a Forge jar built before the current engine\patches would ship without the engine fixes; the bridge's own test
+# builds hide it, because they put the patched classes in front): the jar must carry today's patch fingerprint (written by
+# "java bridge/Launcher.java setup" when it builds Forge). CI builds Forge from the patched sources every time (its cache key
+# is the patches' hash), so a missing file there is only a warning.
+$fpFile = Join-Path $forgeJar.DirectoryName "proliferate-patches.sha256"
+Push-Location $root   # Launcher.java wants to be run from the project folder; this script may be started from anywhere
+try { $fpNow = "$(& "$jdk\bin\java.exe" "$root\bridge\Launcher.java" patches-fingerprint | Select-Object -Last 1)".Trim() } finally { Pop-Location }
+if ($fpNow -notmatch '^[0-9a-f]{64}$') { throw "Could not compute the engine\patches fingerprint (java bridge/Launcher.java patches-fingerprint)." }
+if (Test-Path $fpFile) {
+    $fpJar, $shaJar = @(Get-Content $fpFile | ForEach-Object { $_.Trim() })
+    if ($fpJar -ne $fpNow) { throw "The Forge jar was built from older engine\patches (fingerprint $fpJar, now $fpNow). Run: java bridge/Launcher.java setup (it rebuilds Forge), then package again." }
+    # the second line is the SHA-256 of the jar that was built then: an old jar put back beside this file is not that jar
+    if ("$shaJar" -ne (Get-FileHash $forgeJar.FullName -Algorithm SHA256).Hash.ToLower()) {
+        throw "The Forge jar is not the one that was built from today's engine\patches (its SHA-256 differs from proliferate-patches.sha256). Run: java bridge/Launcher.java setup (it rebuilds Forge), then package again." }
+} elseif ($env:GITHUB_ACTIONS) {
+    Write-Warning "No patch fingerprint next to the Forge jar (CI builds it from the patched sources)."
+} else {
+    throw "The Forge jar has no engine\patches fingerprint, so it may be missing Proliferate's engine fixes. Run: java bridge/Launcher.java setup (it rebuilds Forge), then package again."
+}
 if (-not (Test-Path "$root\engine\forge\forge-run\res\cardsfolder\cardsfolder.zip")) { throw "No packed card database in engine\forge\forge-run. Run: java bridge/Launcher.java test (it packs the cards)." }
+# 0.3.3: the same for the card scripts (they are data, so the fingerprint above doesn't cover them)
+Push-Location $root
+try { & "$jdk\bin\java.exe" "$root\bridge\Launcher.java" packed-check; $old = $LASTEXITCODE } finally { Pop-Location }
+if ($old) { throw "The packed card files are older than engine\patches (listed above). Run: java bridge/Launcher.java setup, then package again." }
 $sources = Get-ChildItem "$root\bridge\src" -Recurse -Filter "*.java" | ForEach-Object { '"' + ($_.FullName -replace '\\', '/') + '"' }
 Set-Content "$stage\sources.txt" $sources -Encoding ascii
 & "$jdk\bin\javac.exe" -d "$stage\classes" -cp $forgeJar.FullName -encoding UTF-8 -nowarn "@$stage\sources.txt"
@@ -73,8 +96,8 @@ robocopy "$root\bridge\web" "$home2\web" /E /XD "$root\bridge\web\app\table\fixt
 # installed by hand stay as they are"): res\cardsync-check.json = the last "Check now" result and its GitHub date cache
 # (the first check on the user's PC writes it again; until then Settings says "Not checked yet"), and
 # res\cardsfolder\_cardsync + res\tokenscripts\_cardsync = loose files of a card update waiting for a restart.
-# res\cardsync.json (the manifest: which Forge commit the shipped cards are at) MUST ship, or the first check would take
-# every card the last update installed for one installed by hand. Proliferate's own card fixes (engine\patches\...\
+# res\cardsync.json MUST ship, always (0.3.3: a fresh packing writes a new one). Without it the first check would take every
+# card the last update installed for one installed by hand, and unzipping over an old version would keep that version's record. Proliferate's own card fixes (engine\patches\...\
 # cardsfolder: the "installed by hand" scripts) are inside cardsfolder.zip and ship as before. backups\,
 # cardsync-pending\, cardsync-auto.json, cardsync.lock, PACKED_FROM.txt and results\ are in forge-run\, not res\, so
 # they are never copied.
@@ -95,19 +118,19 @@ Copy-Item "$root\NOTICE.md" "$out\NOTICE.txt"   # 2026-12-18: credits and the GP
 $repoLine = Get-Content (Join-Path $root "release.properties") | Where-Object { $_ -match '^\s*repo\s*=' } | Select-Object -First 1
 $repo = ($repoLine -replace '^\s*repo\s*=\s*', '').Trim()
 $forgeCommit = (Get-Content (Join-Path $root "engine\FORGE_COMMIT") -Raw).Trim()
-# R15 release: the Fan Content Policy notice in its required wording (it said only "not affiliated" before)
+# 0.3.3: the unofficial notice; it no longer says the Fan Content Policy permits the app (rule 4: not for other games)
 # 2026-12-18 final QA (7): online rooms are named only in the friends build (the public build has no online play)
 $onlineNote = if ($Friends) { ", online rooms (only when you host or join one)" } else { "" }
 @"
 Proliferate $Version - free, unofficial fan-made card game table (rules engine: Forge, GPL-3.0).
 Original Proliferate by Smiles. Copyright (C) 2026 Smiles; credits and the attribution term: NOTICE.txt.
 Double-click Proliferate.exe. The first start reads the card database (up to a minute).
-$(if ($Store) { "Installed from the Microsoft Store." } else { 'Windows may say "Windows protected your PC" (the app is not code-signed): click More info > Run anyway.' })
+$(if ($Store) { "Installed from the Microsoft Store." } else { 'Windows may say "Windows protected your PC" (the app is not code-signed): click More info > Run anyway.' + "`nIf nothing happens at all: move this folder to a plain path such as C:\Proliferate (Windows cannot start it from a folder`nwhose name has a semicolon, or letters your Windows language does not use, for example inside some user folders)." })
 Your decks: Documents\Proliferate\decks   Test reports: Documents\Proliferate\results   Logs: home\logs
 (or %LOCALAPPDATA%\Proliferate\logs if this folder is read-only). If it does not start, a message shows the log.
-$(if ($Store) { "Updates: the Microsoft Store installs new versions; Proliferate checks for new cards by itself (Settings > Card updates)." } else { "Updates: Proliferate checks for new versions and new cards by itself (Settings > App updates / Card updates).`nThe previous version is kept in previous-version\ after an update.`nUpdating by hand: close Proliferate, wait about 20 seconds, then unzip the new version over this folder." })
+$(if ($Store) { "Updates: the Microsoft Store installs new versions; Proliferate checks for new cards by itself (Settings > Card updates)." } else { "Updates: Proliferate checks for new versions and new cards by itself (Settings > App updates / Card updates).`nThe previous version is kept in previous-version\ after an update.`nUpdating by hand: close every Proliferate window, wait half a minute, then unzip the new version`nto the same place as before and let Windows replace the files.`nIf you had added new cards, install them once more." })
 Upgrading from Stackwise: your old Documents\Stackwise folder is copied (not moved) to Documents\Proliferate.
-Proliferate is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards.
+Proliferate is a free, unofficial fan project. It is not approved or endorsed by Wizards of the Coast.
 Portions of the materials used are property of Wizards of the Coast. (c)Wizards of the Coast LLC.
 Card images are loaded from Scryfall at runtime and are not included.
 Licence: GNU GPL v3 (LICENSE-GPL3.txt). Bundled components and their licences: THIRD-PARTY-NOTICES.txt.
@@ -124,5 +147,15 @@ if ($Zip) {
     $zipPath = Join-Path $dist ("Proliferate-$Version-windows" + $(if ($Friends) { "-friends" } else { "" }) + ".zip")
     Remove-Item $zipPath -ErrorAction SilentlyContinue
     Compress-Archive -Path $out -DestinationPath $zipPath -CompressionLevel Optimal
+    # 0.3.3: the finished file is checked, not the folders it came from; a zip that fails keeps another name, so nothing can ship it
+    Write-Host "== check the zip (tools\release\VerifyPackage.java)"
+    $check = @("$root\tools\release\VerifyPackage.java", $zipPath)
+    if ($Friends) { $check += "--friends" } elseif ($Store) { $check += "--store" }
+    Push-Location $root
+    try { & "$jdk\bin\java.exe" @check | Where-Object { $_ -notmatch '^OK ' } | Out-Host; $code = $LASTEXITCODE } finally { Pop-Location }
+    if ($code) {
+        Move-Item $zipPath "$zipPath.NOT-OK" -Force
+        throw "The finished zip failed the check above, so it was renamed to $zipPath.NOT-OK. Do not publish it."
+    }
     Write-Host "zip: $zipPath"
 }

@@ -5,10 +5,11 @@ import { loadPlaySettings, savePlaySettings, PLAY_DEFAULTS, loadAppSettings, sav
   linkIsSet, KOFI_PLACEHOLDER, SPONSORS_PLACEHOLDER } from '../common/store.js';
 import { esc, icon, toast, confirmDialog } from '../common/ui.js';
 import { applyAppSettings } from '../shell.js';
-import { get, post } from '../common/api.js';
+import { get, post, askAgainIn } from '../common/api.js';
 import { mountAudioControls } from '../common/audioui.js';
 import { resetAudio } from '../common/audio.js';
 import { mountAppUpdates, mountAutoCards, restartApp } from '../common/updates.js';
+import { cardFailText, failedCardsKey } from '../common/cardfail.js';
 import { insightsOn, setInsights } from '../common/insights.js';   // R13 online deck insights
 import { reenable as reenableNudge } from '../common/supportnudge.js';   // R15 screens-settings
 import { beginnerTipsOn, setBeginnerTips } from '../table/tips.js';   // R15 newcomer
@@ -37,10 +38,12 @@ export function render(view, params = {}) {
   const owner = ownerMode(params);
   const play = loadPlaySettings();
   const app = loadAppSettings();
-  const remembered = Object.keys(play.remembered || {}).length + Object.keys(play.rememberedOrders || {}).length;
+  // 0.3.3 (formats audit #8): "Always target X" is a remembered answer too; "Always let X resolve" is for one game only (A-72)
+  const remembered = Object.keys(play.remembered || {}).length + Object.keys(play.rememberedOrders || {}).length
+    + Object.keys(play.rememberedTargets || {}).length;
 
   view.innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Settings</div><h1>Make it yours</h1><p>Changes save instantly and apply to the next game (the table also reads them live).</p></div>
+    <div class="page-head"><div><div class="eyebrow">Settings</div><h1>Make it yours</h1><p>Changes are saved and apply at once.</p></div>
       <div class="actions"><button type="button" class="btn" data-tour-replay title="A one-minute tour of the app's screens">${icon('info', 'sm')} Take the tour</button></div></div><!-- R19 tutorial: common/tour.js -->
     <div class="settings">
       <nav aria-label="Settings sections">
@@ -51,15 +54,15 @@ export function render(view, params = {}) {
         <section class="panel" data-m-fold id="s-stops" aria-labelledby="h-stops">
           <h2 id="h-stops">Stops</h2>
           <p class="dim small">A stop is a moment where the game waits for you. Fewer stops = faster games; smart stops still catch the moments that matter.</p>
-          ${sw('stopsEnabled', 'Smart stops', 'Skip moments where you have nothing useful to do; stop when something needs your attention.', play.stops.enabled)}
+          ${sw('stopsEnabled', 'Smart stops', 'Skip moments where you have nothing useful to do; stop when something needs your attention. Off: you are asked at every chance to act, and End turn, Resolve all, Hold, your ticked steps and Opponent pace do nothing.', play.stops.enabled)}
           ${sw('stopWhenTargeted', 'Stop when something targets me or my stuff', '', play.stops.stopWhenTargeted)}
           ${sw('stopWhenAttacked', 'Stop when I am attacked', 'So you can block or respond.', play.stops.stopWhenAttacked)}
           ${sw('stopOnMassEffects', 'Stop on board wipes and mass effects', '', play.stops.stopOnMassEffects)}
           ${sw('stopBeforeMyTurn', 'Stop at the end of the turn before mine', 'Your last chance to cast instants before your turn.', play.stops.stopBeforeMyTurn)}
           ${sw('stopOnEveryOpponentSpell', 'Stop on every opponent spell', 'Slower, but you see everything as it is cast.', play.stops.stopOnEveryOpponentSpell)}
           ${sw('endTurnInterrupts', '"End turn" still stops for threats', 'When you skip to the end of the turn, a targeted spell or an attack still stops you.', play.stops.endTurnInterrupts)}
-          <button type="button" class="btn sm m-adv-btn ph-only" aria-expanded="false" aria-controls="stepGrid">Advanced: steps where the game always stops</button><!-- R29 screens: folded on a phone -->
-          <div class="set-row m-adv" style="align-items:flex-start"><div class="lbl"><b>Steps where the game always stops</b><span>On your turn and on opponents' turns.</span></div></div>
+          <button type="button" class="btn sm m-adv-btn ph-only" aria-expanded="false" aria-controls="stepGrid">Advanced: steps where the game stops</button><!-- R29 screens: folded on a phone -->
+          <div class="set-row m-adv" style="align-items:flex-start"><div class="lbl"><b>Steps where the game stops for you</b><span>When you have something to play then. On your turn and on opponents' turns.</span></div></div>
           <div class="grid c2 m-adv" id="stepGrid" style="gap:14px;margin-bottom:6px">
             <div><div class="small dim" style="margin-bottom:6px">My turn</div><div class="step-grid">${STEPS.map(([k, l]) => `<label><input type="checkbox" data-step="${k}" data-which="myStops" ${play.stops.myStops.includes(k) ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
             <div><div class="small dim" style="margin-bottom:6px">Opponents' turns</div><div class="step-grid">${STEPS.map(([k, l]) => `<label><input type="checkbox" data-step="${k}" data-which="theirStops" ${play.stops.theirStops.includes(k) ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
@@ -137,6 +140,8 @@ export function render(view, params = {}) {
 
         <section class="panel" data-m-fold id="s-data" aria-labelledby="h-data">
           <h2 id="h-data">Data</h2>
+          <div class="set-row"><div class="lbl"><b>Report a bug</b><span>Gathers your version and platform for a report you paste into Discord or GitHub. For a problem in a game, use Report a bug in the table's settings (S): it adds the board.</span></div>
+            <button class="btn" id="bugReport">${icon('external', 'sm')} Report a bug</button></div>
           <div class="set-row"><div class="lbl"><b>Forget remembered answers</b><span>The table can remember answers like "always yes" for a trigger. <span id="remCount">${remembered} remembered.</span></span></div>
             <button class="btn danger" id="forget" ${remembered ? '' : 'disabled'}>${icon('trash', 'sm')} Forget all</button></div>
           <div class="set-row"><div class="lbl"><b>Reset all settings</b><span>Back to the defaults (your decks are not touched).</span></div>
@@ -176,6 +181,8 @@ export function render(view, params = {}) {
     if (!b) return;
     const key = g.dataset.seg;
     app[key] = key === 'animSpeed' ? Number(b.dataset.v) : b.dataset.v;
+    // 0.3.3 (formats audit #6): the table's cards move at the table's own speed ("play.speed"): Settings sets it too
+    if (key === 'animSpeed') { try { localStorage.setItem('play.speed', String(app.animSpeed)); } catch { /* blocked */ } }
     g.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
     saveApp();
   }));
@@ -205,16 +212,21 @@ export function render(view, params = {}) {
   // data
   $('#forget').onclick = async () => {
     if (!await confirmDialog('Forget remembered answers?', `The table will ask again for the ${remembered} answer${remembered === 1 ? '' : 's'} it remembered.`, 'Forget all', 'danger')) return;
-    play.remembered = {}; play.rememberedOrders = {}; savePlay();
+    play.remembered = {}; play.rememberedOrders = {}; play.rememberedTargets = {};
+    savePlay();
     $('#remCount').textContent = '0 remembered.'; $('#forget').disabled = true;
     toast('Remembered answers cleared.', 'good');
   };
+  $('#bugReport').onclick = () => import('../common/bugreport.js').then(m => m.reportBug(null)).catch(() => toast('Could not build the report.', 'bad'));   // 0.3.3
   $('#resetAll').onclick = async () => {
     if (!await confirmDialog('Reset all settings?', 'Stops, display, accessibility and sound go back to their defaults.', 'Reset', 'danger')) return;
     // R15 screens-settings: remembered answers have their own "Forget all" (with a count and its own question); Reset
     // used to wipe them too without saying so. They are kept.
     const kept = loadPlaySettings();
-    savePlaySettings({ ...structuredClone(PLAY_DEFAULTS), remembered: kept.remembered || {}, rememberedOrders: kept.rememberedOrders || {} });
+    // 0.3.3 (formats audit #8): remembered targets are remembered answers too: kept as well
+    const fresh = { ...structuredClone(PLAY_DEFAULTS), remembered: kept.remembered || {}, rememberedOrders: kept.rememberedOrders || {}, rememberedTargets: kept.rememberedTargets || {} };
+    savePlaySettings(fresh);
+    try { localStorage.removeItem('play.speed'); } catch { /* blocked */ }   // 0.3.3 (formats audit #6): the table's own speed too
     saveAppSettings({ ...APP_DEFAULTS });
     resetAudio();
     applyAppSettings();
@@ -232,6 +244,19 @@ export function render(view, params = {}) {
   if (adv) adv.onclick = () => { const s = view.querySelector('#s-stops'); const open = !s.classList.contains('m-adv-open'); s.classList.toggle('m-adv-open', open); adv.setAttribute('aria-expanded', String(open)); };
 
   // in-page section links without touching the router
+  if (params.show === 'cards') {   // 0.3.3: from the message about a failed card update: the section open (a phone folds them) and in sight
+    const sec = view.querySelector('#s-cards'), head = sec.querySelector('.m-fold-h');
+    sec.classList.add('m-open');
+    if (head) head.setAttribute('aria-expanded', 'true');
+    // to the reason once the server has answered (else to the section), clear of a phone's bottom bar
+    let looks = 0;
+    const go = () => {
+      const why = sec.querySelector('#cuResult .notice');
+      if (sec.isConnected && !why && looks++ < 20) { setTimeout(go, 100); return; }
+      if (sec.isConnected) (why || sec).scrollIntoView({ block: why ? 'center' : 'start' });
+    };
+    setTimeout(go, 150);
+  }
   view.querySelectorAll('.settings nav a').forEach(a => a.onclick = e => { e.preventDefault(); view.querySelector(a.getAttribute('href')).scrollIntoView({ behavior: 'smooth', block: 'start' }); });
 }
 
@@ -294,9 +319,12 @@ function cardUpdates(view) {
       <span class="dim">· ${plural(eds.new + eds.changed, 'set file')}${tok.new + tok.changed ? ' · ' + plural(tok.new + tok.changed, 'token') : ''} · Forge ${esc(shortSha(c.upstreamCommit))} (${esc(day(c.upstreamDate))}), checked ${esc(day(c.checkedAt))}</span>
       ${(c.sampleNew || []).length ? `<div class="small" style="margin-top:6px">New: ${c.sampleNew.map(esc).join(', ')}${cards.new > c.sampleNew.length ? (document.documentElement.classList.contains('phone') ? ` and ${cards.new - c.sampleNew.length} more` : '…') : ''}</div>` : ''}
       ${(c.newEditions || []).length ? `<div class="small dim">New sets: ${c.newEditions.map(esc).join(', ')}</div>` : ''}
-      ${kept ? `<div class="small dim" style="margin-top:4px">${plural(kept, 'card')} with Proliferate's own fixes (or changed by hand) ${kept === 1 ? 'stays' : 'stay'} as ${kept === 1 ? 'it is' : 'they are'}: Forge has no newer version.</div>` : ''}${autoLine(cards)}</div></div>`;
+      ${kept ? `<div class="small dim" style="margin-top:4px">${plural(kept, 'card')} you changed by hand ${kept === 1 ? 'stays as it is' : 'stay as they are'}.</div>` : ''}${autoLine(cards)}</div></div>`;
   };
 
+  /** A failed update that changed nothing: said, or "Undo last update" looks like the way to clean up and takes back the last good one. */
+  const untouched = (job, st) => job.kind === 'update' && !st.pendingRestart
+    && !Object.values((job.result && job.result.installed) || {}).some(n => n > 0);
   const resultHtml = r => {
     if (!r) return '';
     const inst = r.installed || { cards: 0, tokens: 0, editions: 0 };
@@ -339,8 +367,9 @@ function cardUpdates(view) {
       $('#cuPhase').textContent = job.phase + (job.total > 0 ? ` (${job.done} of ${job.total})` : '…');
     }
     if (!running && !st.pendingRestart && !$('#cuCheckOut').innerHTML && st.lastCheck) $('#cuCheckOut').innerHTML = checkHtml(st.lastCheck);
-    if (job && !running && lastJob && lastJob.running) {   // a job just finished
-      if (job.error) $('#cuResult').innerHTML = `<div class="notice bad" style="margin:4px 0 10px">${icon('warn')}<div><b>The card ${esc(job.kind)} failed.</b> ${esc(job.error)}</div></div>`;
+    if (job && !running && (lastJob ? lastJob.running : failedCardsKey(job))) {   // a job just finished, or an update failed before this page was opened
+      if (job.error || failedCardsKey(job)) $('#cuResult').innerHTML = `<div class="notice bad" style="margin:4px 0 10px">${icon('warn')}<div><b>The card ${esc(job.kind)} failed.</b> ${esc(cardFailText(job.error))}${untouched(job, st) ? `<div class="small dim" style="margin-top:4px">Your cards are as they were${st.canUndo ? '. Undo would take back the update before this one.' : ', so there is nothing to undo.'}</div>` : ''}</div></div>`
+        + (job.result && (job.result.failed || []).length ? resultHtml(job.result) : '');   // every card refused: which ones, and why
       else if (job.kind === 'check') $('#cuCheckOut').innerHTML = checkHtml(job.result);
       else { $('#cuCheckOut').innerHTML = ''; $('#cuResult').innerHTML = resultHtml(job.result); }
     }
@@ -358,12 +387,17 @@ function cardUpdates(view) {
     return running;
   };
 
+  let missed = 0;   // looks in a row without an answer
   const poll = async () => {
     clearTimeout(timer);
     if (!view.isConnected) return;
-    let st;
-    try { st = await get('/api/cards/status'); } catch (e) { $('#cuInstalled').textContent = e.message; return; }
-    if (st.ok === false) { $('#cuInstalled').textContent = st.error; return; }
+    let st, lost = '';
+    try { st = await get('/api/cards/status'); if (st.ok === false) lost = st.error; } catch (e) { lost = e.message; }
+    if (!view.isConnected) return;
+    clearTimeout(timer);   // (a second poll meanwhile: never two loops)
+    // 0.3.3 (hunt): one missed answer left the bar at "Downloading" for good: look again, less often each time
+    if (lost) { $('#cuInstalled').textContent = lost; timer = setTimeout(poll, askAgainIn(missed++)); return; }
+    missed = 0;
     if (render(st)) timer = setTimeout(poll, 700);
   };
 
