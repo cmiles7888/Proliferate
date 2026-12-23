@@ -74,6 +74,7 @@ public final class ProliferateMain {
         if (Release.storeBuild()) System.setProperty(SOCKET_DIR_PROPERTY, noSocketDir().toString());   // 0.3.3: see noSocketDir (before any HttpClient)
         if (isWindows()) {   // 0.3.3 (GitHub issue #5): see loopbackProblem
             IOException bad = loopbackProblem();
+            if (bad != null && Release.storeBuild()) bad = loopbackProblem();   // 0.3.5: once more: it can fail once and then work (see launch)
             if (bad != null && System.getProperty(SOCKET_DIR_PROPERTY) == null) {
                 Integer code = startWithoutSocketFiles();
                 if (code != null) System.exit(code);
@@ -223,17 +224,20 @@ public final class ProliferateMain {
         java.util.concurrent.atomic.AtomicReference<Process> current = new java.util.concurrent.atomic.AtomicReference<>(server);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> { Process p = current.get(); if (p != null) p.destroy(); }));
 
-        boolean up = waitUp(server, url, isWindows() && !noSocketFiles ? log : null);
-        if (!up && isWindows() && !noSocketFiles && loopbackInLog(log)) {
+        // 0.3.5: a Store build, which never uses socket files, tries once more too: there the same error came in about one start
+        // in five on one PC, and was gone at the next try
+        boolean retry = isWindows() && (!noSocketFiles || Release.storeBuild());
+        boolean up = waitUp(server, url, retry ? log : null);
+        if (!up && retry && loopbackInLog(log)) {
             // 0.3.3 (issue #5): the launcher could make its sockets, the server (another program file) could not
-            System.out.println("The server could not make its local sockets; starting it again without socket files.");
+            System.out.println("The server could not make its local sockets; starting it again" + (noSocketFiles ? "." : " without socket files."));
             server.destroy();
             server.waitFor();
             rotate(log);
-            cmd.add(1, "-D" + SOCKET_DIR_PROPERTY + "=" + noSocketDir());
+            if (!noSocketFiles) cmd.add(1, "-D" + SOCKET_DIR_PROPERTY + "=" + noSocketDir());
             server = serverProcess(cmd, forgeRun, log);
             current.set(server);
-            up = waitUp(server, url, null);
+            up = waitUp(server, url, log);   // 0.3.5: the same error again: said at once, not after six minutes
         }
         // 0.3.3: a page left open from before (or install.sh on a Mac) reaches the new server before this launcher has seen it
         // answer (it asks every half second): "Restart now" and Quit then showed "stopped while starting (exit code 75)"
@@ -907,7 +911,11 @@ public final class ProliferateMain {
             text.setEditable(false);
             text.setLineWrap(true);
             text.setWrapStyleWord(true);
-            int pick = javax.swing.JOptionPane.showOptionDialog(null, new javax.swing.JScrollPane(text), "Proliferate",
+            javax.swing.JFrame bar = new javax.swing.JFrame("Proliferate");   // 0.3.5: a box without a window of its own has no taskbar button and was missed
+            bar.setUndecorated(true);
+            bar.setLocationRelativeTo(null);
+            bar.setVisible(true);
+            int pick = javax.swing.JOptionPane.showOptionDialog(bar, new javax.swing.JScrollPane(text), "Proliferate",
                     javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.ERROR_MESSAGE, null, options, options[0]);
             if (log != null && pick == 0 && isWindows()) new ProcessBuilder("explorer.exe", log.getParent().toString()).start();
             else if (log != null && pick == 0 && isMac()) new ProcessBuilder("open", log.getParent().toString()).start();   // Finder
@@ -1123,7 +1131,7 @@ public final class ProliferateMain {
             // the port test) used to hang the launcher for ever, with no window and no message
             return http.send(HttpRequest.newBuilder(URI.create(url)).timeout(java.time.Duration.ofSeconds(4)).build(),
                     HttpResponse.BodyHandlers.discarding()).statusCode() < 500;
-        } catch (IOException | InterruptedException e) {
+        } catch (IOException | InterruptedException | java.io.UncheckedIOException e) {   // 0.3.5: unchecked: this launcher's own sockets failed once (see launch); it ended the start
             return false;
         }
     }

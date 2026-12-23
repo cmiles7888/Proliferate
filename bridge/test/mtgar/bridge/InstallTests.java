@@ -67,6 +67,9 @@ final class InstallTests {
         m.put("starterDeckNotCopied", InstallTests::starterDeckNotCopied);
         m.put("storeForgeRunCopy", InstallTests::storeForgeRunCopy);
         m.put("storeStartWithoutCopies", InstallTests::storeStartWithoutCopies);
+        m.put("storeLoopbackOnce", InstallTests::storeLoopbackOnce);
+        m.put("storeLoopbackLauncher", InstallTests::storeLoopbackLauncher);
+        m.put("storeLoopbackTwice", InstallTests::storeLoopbackTwice);
         m.put("updaterMessages", InstallTests::updaterMessages);
         m.put("updateLeftovers", InstallTests::updateLeftovers);
         m.put("updateDownloadRefused", InstallTests::updateDownloadRefused);
@@ -103,6 +106,14 @@ final class InstallTests {
                     if (System.getenv("FAKE_SERVER_BROKEN") != null && sock.equals("none")) {
                         System.out.println("java.io.IOException: Unable to establish loopback connection");
                         Thread.sleep(120_000);   // the real one goes on loading its cards
+                    }
+                    if (System.getProperty("fake.loopback.at") != null) for (int i = 0; i < 2; i++) try { java.nio.channels.Selector.open().close(); } catch (Exception e) { }   // that one is for the launcher
+                    int fails = Integer.parseInt(System.getenv().getOrDefault("FAKE_LOOPBACK_FAILS", "0")), n = 1;   // the first so many servers fail
+                    while (!new java.io.File(System.getProperty("proliferate.root"), "server-start-" + n).createNewFile()) n++;
+                    if (n <= fails) {
+                        System.out.println("java.io.IOException: Unable to establish loopback connection");
+                        if (System.getenv("FAKE_LOOPBACK_STAYS") != null) Thread.sleep(120_000);
+                        System.exit(1);
                     }
                     String early = System.getenv("FAKE_EARLY_EXIT");   // the first server ends before the launcher has seen it answer
                     if (early != null && new java.io.File(System.getProperty("proliferate.root"), "early").createNewFile()) {
@@ -248,7 +259,8 @@ final class InstallTests {
         String at = sockets ? "    static int connect(FileDescriptor fd, Path path) throws IOException {\n" : "        public Void run() throws IOException {\n";
         check(src.contains(at), "the JDK's " + cls + " looks as expected");
         src = src.replace(at, at + (sockets ? "if (true) throw new java.net.SocketException(\"Invalid argument: connect\");\n"
-                : "if (true) throw new IOException(\"Unable to establish loopback connection\", new java.net.ConnectException(\"Connection timed out: connect\"));\n"));
+                : "int n = Integer.getInteger(\"fake.loopback.n\", 0) + 1, at = Integer.getInteger(\"fake.loopback.at\", 0); System.setProperty(\"fake.loopback.n\", \"\" + n);\n"   // at = only this try fails; 0 = all
+                + "if (at == 0 || n == at) throw new IOException(\"Unable to establish loopback connection\", new java.net.ConnectException(\"Connection timed out: connect\"));\n"));
         Path s = Files.createDirectories(dir.resolve("patch-src")).resolve(cls + ".java"), out = Files.createDirectories(dir.resolve("patch"));
         Files.writeString(s, src);
         java.io.ByteArrayOutputStream err = new java.io.ByteArrayOutputStream();
@@ -637,6 +649,45 @@ final class InstallTests {
             Click b = f.click("anna");
             check(!f.waitFor(f.port).isEmpty(), "the next start: " + b.text());
             check(Files.exists(f.dir.resolve("anna/Documents/Proliferate/decks/a.txt")) && Files.exists(f.dir.resolve("anna/data/forge-run/res/a.txt")), "brings the deck and the copy: " + b.text());
+        }
+    }
+
+    /** 0.3.5: a Store build's server that can't connect to itself is started once more. */
+    static void storeLoopbackOnce() throws Exception {
+        if (!ProliferateMain.isWindows()) { System.out.println("  skipped: the Store version is for Windows"); return; }
+        try (Fake f = new Fake("Proliferate", true)) {
+            Click a = f.click("anna", "FAKE_LOOPBACK_FAILS", "1");
+            check(f.waitFor(f.port).contains("no-socket-files"), "the second server answers: " + a.text());
+            check(Files.exists(f.root.resolve("server-start-2")) && !Files.exists(f.root.resolve("server-start-3")), "two starts");
+            Path log = f.log("anna");
+            check(Files.readString(log).contains("SERVER UP") && Files.readString(log.resolveSibling("server.previous.log")).contains("loopback"), "each start's log is kept");
+            f.get(f.port, "/api/app/quit");
+            check(a.ends(20) == 0 && !a.text().contains("could not start"), "no error: " + a.text());
+        }
+    }
+
+    /** 0.3.5: the same error once in the launcher itself: at its first check, or when it asks whether the app is open. */
+    static void storeLoopbackLauncher() throws Exception {
+        for (int at = 1; at <= 2; at++) try (Fake f = new Fake("Proliferate", true)) {
+            String broken = breakJava(f.dir, false);
+            if (broken == null) { System.out.println("  skipped: no lib/src.zip in this Java, or not Windows"); return; }
+            Click a = f.click("anna", "JAVA_TOOL_OPTIONS", broken + " -Dfake.loopback.at=" + at);
+            check(!f.waitFor(f.port).isEmpty(), "try " + at + " failed, the app starts: " + a.text());
+            f.get(f.port, "/api/app/quit");
+            check(a.ends(20) == 0, "Quit ends it with 0: " + a.text());
+        }
+    }
+
+    /** Both starts fail (these servers also hang on after the error): one message, no third start. */
+    static void storeLoopbackTwice() throws Exception {
+        if (!ProliferateMain.isWindows()) { System.out.println("  skipped: the Store version is for Windows"); return; }
+        try (Fake f = new Fake("Proliferate", true)) {
+            Click a = f.click("anna", "FAKE_LOOPBACK_FAILS", "99", "FAKE_LOOPBACK_STAYS", "1");
+            check(a.ends(40) == 1, "ends with 1: " + a.text());
+            String t = a.text();
+            check(t.contains("What to try") && t.indexOf("What to try") == t.lastIndexOf("What to try"), "said once: " + t);
+            check(Files.exists(f.root.resolve("server-start-2")) && !Files.exists(f.root.resolve("server-start-3")), "two starts, no more");
+            check(a.p.descendants().findAny().isEmpty() && ProliferateMain.portFree(f.port), "no server left");
         }
     }
 
