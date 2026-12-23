@@ -979,6 +979,8 @@ final class OnlineHost {
          */
         final Bucket gameMessages = new Bucket(60, 300);
         int strikes = 0;
+        volatile boolean askingAgain;   // 0.3.3: see answerOverLimit
+        private boolean concedeLet, limitSaid;   // onText's thread only
 
         Session(Conn conn, Room r) {
             this.conn = conn;
@@ -996,7 +998,9 @@ final class OnlineHost {
         void onText(String text) {
             if (text.length() > MAX_FRAME) { conn.close(1009, "too big"); return; }
             if (!("game".equals(kind) ? gameMessages : messages).take()) {
-                if (++strikes > 20) conn.close(1008, "too many messages");
+                if (answerOverLimit(text)) return;
+                if (++strikes == 1) System.err.println("Online: a friend's messages are over the limit; those are dropped");
+                if (strikes > 20) conn.close(1008, "too many messages");
                 return;
             }
             JsonObject msg;
@@ -1017,6 +1021,40 @@ final class OnlineHost {
                 System.err.println("Online: a guest message failed: " + e);
                 sendJson(simple("error", "The host could not handle that message."));
             }
+        }
+
+        /**
+         * 0.3.3: an answer to a question came over the limit. The game waits for it, and stood still until the friend's page asked again
+         * after 10 quiet seconds. Now the open question goes out once more a second later (the same "resend" the page would send; an
+         * answer to an older question never counts twice). One at a time, whatever else comes meanwhile is dropped and counted.
+         * Conceding goes through, once: the page counts itself out then, and would answer the question that comes again by itself.
+         */
+        private boolean answerOverLimit(String text) {
+            if (!"game".equals(kind)) return false;
+            try {
+                JsonObject m = JsonParser.parseString(text).getAsJsonObject();
+                if (m.has("type")) return false;
+                if (!concedeLet && m.has("concede") && m.get("concede").getAsBoolean()) {
+                    concedeLet = true;
+                    if (guest != null) guest.decisionSince = 0;
+                    up.send(text);
+                    return true;
+                }
+                if (askingAgain || !m.has("seq")) return false;
+            } catch (RuntimeException e) {
+                return false;
+            }
+            askingAgain = true;
+            if (!limitSaid) System.err.println("Online: a friend's answer came over the limit; the question is sent again (said once)");
+            limitSaid = true;
+            Thread t = new Thread(() -> {
+                try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
+                askingAgain = false;
+                up.send("{\"type\":\"resend\"}");
+            }, "friend-ask-again");
+            t.setDaemon(true);
+            t.start();
+            return true;
         }
 
         private void first(String type, JsonObject msg) {
