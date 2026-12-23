@@ -29,6 +29,37 @@ checkout does not add it (compare with the release tag). To give a card back to 
 
 When `engine-refresh` moves `FORGE_COMMIT` to a newer Forge, check each file still applies cleanly. Forge may have changed the same class, or added the card itself.
 
+## Moved to a newer Forge (2026-12-22)
+
+From 50b6a8fa (2026-11-15) to f8a2b4f7. The entries further down still describe why each change was made; where they
+name one of the files below, this section is what counts now.
+
+Given back to Forge (our file is deleted, Forge has the fix itself):
+- `AiAttackController.java`: Forge offers creatures that stay home to the other opponents, and keeps a quarter of the thinking
+  time for choosing the attack. `attackOthersWithLeftOut` and its call in `AiController` are gone. Tests: `rowsAiLeftOut`.
+- `effects/SacrificeEffect.java`: Forge has the same loop without `Matcher.replaceAll(Function)`.
+- `formats/Casual/Commander.txt`: Forge's list has the unbans of Dec 14 2026. It also no longer lists the un-cards (of those,
+  Enter the Dungeon and Once More with Feeling have scripts) and has a new line `BannedAsCompanion:Lutri`.
+- Cards: `leatherhead_swamp_stalker`, `timely_ward`, `revival_of_the_ancestors`, `obzedat_ghost_council`, `dyfed_the_guiding_hand`.
+
+Kept, with the part that Forge has now taken from Forge:
+- `ChangeZoneAi` (F-74): the planned Intuition cards are in Forge's `AiCardMemory` (`PLANNED_FETCHES`, per player), not in our map.
+- `PlayerControllerAi` (`TapOrUntap`), `ComputerUtilAbility` (`ValidCard` lists), `Player` (colour chosen for the commander),
+  `HumanCostDecision` (the draw question), `PeekAndRevealEffect` (number of cards per player).
+
+Adapted:
+- `ComputerUtilMana`: Forge now plans payments with sources held back and spends charge counters last (`counterXCaps`). Our
+  chained filters, kept permanents and restored mana conversions go through the same new parameters: the trials for the
+  counters use the same plan (`ChainedFilters`) as the payment that follows. Forge's refusal of a filter whose own cost has no
+  free source is skipped when the chain is allowed, as the chain pays it.
+- `AiController`: our commander exception and Forge's Scapeshift rule both stand; a play from the comparison that is no longer
+  castable falls back to the approved plays, looked at again.
+- `TapOrUntapAi`: Forge's Splinter Twin / Kiki-Jiki engine first, then our own tapped permanents. `DrawAi`: a full hand is no
+  reason to stop for our draw engines, nor for Forge's Aluren plan. `LegalityGuard`: both sets of checks.
+- `MulliganService`: also free for Forge's Rogue Commander. `SpellAbility`: our thread-safe ids, Forge's new parameter lists.
+- `upcoming/princess_irulan_corrino.txt` stays ours: Forge's new script draws for both with one ability, which the AI never
+  uses on itself with our `DrawAi` rules. `scroll_rack.txt`: Forge has the face-down fix, ours only drops a doubled sentence.
+
 - `forge-gui/res/formats/Casual/Commander.txt` (2026-12-16, Commander banned list of December 14 2026): Griselbrand and
   Sylvan Primordial removed from the `Banned:` line (Wizards unbanned them; no new bans). Everything else is Forge's line
   as it was (Iona, Shield of Emeria, Sundering Titan, Jeweled Lotus stay banned; Biorhythm was already legal). Setup copies
