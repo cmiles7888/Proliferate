@@ -29,16 +29,19 @@ checkout does not add it (compare with the release tag). To give a card back to 
 
 When `engine-refresh` moves `FORGE_COMMIT` to a newer Forge, check each file still applies cleanly. Forge may have changed the same class, or added the card itself.
 
-## Moved to a newer Forge (2026-12-22)
+## Moved to a newer Forge (2026-12-22 and 23)
 
-From 50b6a8fa (2026-11-15) to f8a2b4f7. The entries further down still describe why each change was made; where they
+From 50b6a8fa (2026-11-15) to f8a2b4f7, then to 59f88f8f (2026-12-23). The entries further down still describe why each change was made; where they
 name one of the files below, this section is what counts now.
 
 Given back to Forge (our file is deleted, Forge has the fix itself):
 - `effects/SacrificeEffect.java`: Forge has the same loop without `Matcher.replaceAll(Function)`.
 - `formats/Casual/Commander.txt`: Forge's list has the unbans of Dec 14 2026. It also no longer lists the un-cards (of those,
   Enter the Dungeon and Once More with Feeling have scripts) and has a new line `BannedAsCompanion:Lutri`.
-- Cards: `leatherhead_swamp_stalker`, `timely_ward`, `revival_of_the_ancestors`, `obzedat_ghost_council`, `dyfed_the_guiding_hand`.
+- `effects/DiscoverEffect.java`: a discovered card that isn't cast goes to the hand (Forge #13456). Test: `huntDiscover`.
+- `effects/RollDiceEffect.java`: Forge rewrote the changes to a die roll (static abilities `RollDiceIncrement` and others). A payment
+  that is declined asks again which card to use, and "none" ends it; an AI uses none. Tests: `diceDecline leaveDice`.
+- Cards: `shredders_armor`, `leatherhead_swamp_stalker`, `timely_ward`, `revival_of_the_ancestors`, `obzedat_ghost_council`, `dyfed_the_guiding_hand`.
 
 Kept, with the part that Forge has now taken from Forge:
 - `ChangeZoneAi` (F-74): the planned Intuition cards are in Forge's `AiCardMemory` (`PLANNED_FETCHES`, per player), not in our map.
@@ -63,6 +66,10 @@ Adapted:
 - Joined with the smarter AI (7fa24f36): `ControlGainAi` and `CounterAi` are Forge's NEW files plus our `STEAL` and `COUNTER` parts.
   `AiController`: overload and blink rules are asked first, Forge's `WouldBeRecast` still counts when they have no opinion.
   `ChangeZoneAi`: our blink choice first; its fallback uses Forge's `hasEnabledEtbTrigger`.
+- `CombatUtil` (fb-0203): Forge's `canAttack` now gives a reason; our quick look in `mustBlockAnAttacker` stands. `AiController`: the
+  pile-of-triggers shortcut (fb-0162) comes after Forge's `forgetOldFailedCasts`; `SmartPlan.frees` and Forge's Scapeshift rules both count.
+- `Card` (big numbers): Forge's new Stronghold Furnace line doubles with `BigNum` like the others.
+- Bridge: `chooseCardsToDiscardFrom` gets a `DelayedReveal`, `CastBack.Refuse` knows `CostRemoveStoredRoll`.
 - Bridge (no compile error said so): `IGuiGame.manipulateCardList` has other arguments and now asks surveil too (the questions
   stay as they were), `showAffectedCards` puts the names back where Forge writes "5 cards", new defaults in `GuiDefaults`.
 - `upcoming/princess_irulan_corrino.txt` stays ours: Forge's new script draws for both with one ability, which the AI never

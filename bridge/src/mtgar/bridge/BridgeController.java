@@ -2028,8 +2028,8 @@ public class BridgeController extends PlayerControllerHuman {
 
     /** fb-0168: "discard cards equal to the difference" with fewer cards than that works out below zero: nothing to discard, no question. */
     @Override
-    public CardCollectionView chooseCardsToDiscardFrom(Player p, SpellAbility sa, forge.game.card.CardCollection valid, int min, int max, CardCollectionView visibleToChooser) {
-        return max <= 0 ? forge.game.card.CardCollection.EMPTY : super.chooseCardsToDiscardFrom(p, sa, valid, Math.max(0, min), max, visibleToChooser);
+    public CardCollectionView chooseCardsToDiscardFrom(Player p, SpellAbility sa, forge.game.card.CardCollection valid, int min, int max, forge.game.player.DelayedReveal delayedReveal) {
+        return max <= 0 ? forge.game.card.CardCollection.EMPTY : super.chooseCardsToDiscardFrom(p, sa, valid, Math.max(0, min), max, delayedReveal);
     }
 
     /** Choose exactly n of these cards to discard; null when the player pressed Back. */
