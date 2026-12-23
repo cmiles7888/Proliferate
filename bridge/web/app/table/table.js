@@ -632,7 +632,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       firstTries++;
       $('.tw-turn-who').textContent = 'Connecting…';
       if (firstTries === 12) checkStopped();
-      reconnectTimer = setTimeout(() => { reconnectTimer = 0; connect(); }, 350);
+      reconnectTimer = setTimeout(() => { reconnectTimer = 0; connect(); }, isRemote ? 1000 : 350);   // (a friend: the relay counts tries)
       return;
     }
     const delay = Math.min(gameOver ? 4000 : 15000, 1000 * 2 ** retry);
@@ -678,6 +678,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         b.style.cssText = 'pointer-events:auto;margin-left:8px;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit';
         b.onclick = async () => { b.disabled = true; try { ctx.tell(await (await import('../common/backcode.js')).returnCode({ name: m.name })); } catch (e) { toast(e.message, 'bad'); } b.disabled = false; };
       }
+      if (m.link) { says.textContent = 'The online connection is down. It comes back by itself, and everybody keeps their seat.'; return; }   // 0.3.6
       const paint = () => { says.textContent = `Waiting for ${m.name} to reconnect (${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})…`; };
       paint();
       waitTimer = setInterval(() => { left = Math.max(0, left - 1); paint(); if (!left) { clearInterval(waitTimer); waitTimer = 0; } }, 1000);

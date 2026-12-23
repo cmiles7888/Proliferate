@@ -61,6 +61,23 @@ public class WebSocketServer {
 
     public void setGraceSeconds(long seconds) { graceMillis = seconds * 1000; }
 
+    /** 0.3.6: since when the link all online friends come in by is down (the relay restarts, the host's internet is gone); 0 = it is up. */
+    private volatile long linkDownSince = 0;
+    /** Nobody loses their seat over that, for this long. */
+    static final long LINK_DOWN_MS = 15 * 60_000L;
+
+    /** Back up: everybody who is away has their whole time again to come back. */
+    public void linkDown(boolean down) {
+        if (down == (linkDownSince != 0)) return;
+        linkDownSince = down ? System.currentTimeMillis() : 0;
+        if (!down) for (Seat s : seats.values()) if (s.presetToken) moreTime(s.token);
+    }
+
+    private boolean linkHolds() {
+        long since = linkDownSince;
+        return since != 0 && System.currentTimeMillis() - since < LINK_DOWN_MS;
+    }
+
     /**
      * R14 release: may a WebSocket handshake with these headers connect? No Origin = not a web page (the app's own Java
      * clients, OnlineHost's guest link, test clients): yes. A web page: its origin must be this computer
@@ -290,6 +307,7 @@ public class WebSocketServer {
         if (kind != null) w.addProperty("kind", kind);
         if (disconnected) {
             w.addProperty("disconnected", true);
+            if (linkHolds()) w.addProperty("link", true);   // not their fault: their time stands still
             w.addProperty("graceLeft", Math.max(0, (seat.disconnectedAt + graceMillis - System.currentTimeMillis()) / 1000));
         }
         tellOthers(seat, w);
@@ -546,7 +564,7 @@ public class WebSocketServer {
                 synchronized (this) {   // 0.3.3 (J-18): a rejoin takes this lock too: back in time with the question, or out without it
                     if (forfeited || timedOut) return false;
                     if (connection != null) return true;
-                    if (System.currentTimeMillis() >= disconnectedAt + graceMillis) {   // (read here: lost twice in a row, the last time counts)
+                    if (System.currentTimeMillis() >= disconnectedAt + graceMillis && !linkHolds()) {   // (read here: lost twice in a row, the last time counts)
                         if (pendingDecision != null) timeIsUp();   // (null: the host's seat between two games, nobody is out)
                         return false;
                     }
@@ -581,7 +599,7 @@ public class WebSocketServer {
             if (forfeited) return concedeReply();
             for (JsonObject m : incoming) if (Channel.concedes(m) && incoming.remove(m)) return m;
             synchronized (this) {   // (a lost connection and its time are set together)
-                if (connection != null || disconnectedAt <= 0 || System.currentTimeMillis() < disconnectedAt + graceMillis) return null;
+                if (connection != null || disconnectedAt <= 0 || System.currentTimeMillis() < disconnectedAt + graceMillis || linkHolds()) return null;
                 timeIsUp();   // 0.3.3 (J-18)
                 return Channel.gone();
             }

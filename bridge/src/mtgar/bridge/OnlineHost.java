@@ -1868,8 +1868,12 @@ final class OnlineHost {
      *                  "M<id>:<text>" to friend id, "C<id>:<code>:<reason>" close friend id
      *   relay -> host  "K<room>" registered, "E<reason>" refused (e.g. "Etaken"), "O<id>" a friend connected,
      *                  "M<id>:<text>" from friend id, "C<id>" friend id left
-     * The relay only forwards; it stores nothing. A dropped link is retried with backoff while hosting.
+     *                  "P" both ways (0.3.6): are you still there?
+     * The relay only forwards; it stores nothing. A dropped link is retried with growing pauses while hosting; the room keeps its code,
+     * and no friend's time to come back runs out meanwhile.
      */
+    static long PING_MS = 10_000;
+
     final class RelayLink implements Net.WsListener {
         final Room r;
         final String base;
@@ -1879,7 +1883,9 @@ final class OnlineHost {
         private volatile boolean closed;
         /** R15 live-friends: the relay refused this room for good (traffic limit, too many rooms): no more retries. */
         private volatile boolean refused;
-        private int backoff = 2;
+        private int backoff = 1;
+        private volatile long heardAt;
+        private volatile boolean answersPings;   // (an older relay says nothing to "P")
 
         RelayLink(Room r, String base) { this.r = r; this.base = base; }
 
@@ -1905,9 +1911,9 @@ final class OnlineHost {
         private void retry() {
             if (closed || refused || room != r) return;
             int wait = backoff;
-            backoff = Math.min(30, backoff * 2);
+            backoff = Math.min(15, backoff * 2);
             Thread t = new Thread(() -> {
-                try { Thread.sleep(wait * 1000L); } catch (InterruptedException ie) { return; }
+                try { Thread.sleep(wait * 1000L + rnd.nextInt(500)); } catch (InterruptedException ie) { return; }   // (not all rooms at once after a restart)
                 connect();
             }, "relay-retry");
             t.setDaemon(true);
@@ -1924,6 +1930,7 @@ final class OnlineHost {
 
         void close() {
             closed = true;
+            app.linkDown(false);
             for (Session s : sessions.values()) s.onClose();
             sessions.clear();
             Net.WebSocket w = ws;
@@ -1933,11 +1940,35 @@ final class OnlineHost {
         @Override
         public void onOpen(Net.WebSocket w) {
             ws = w;
+            synchronized (this) { chain = CompletableFuture.completedFuture(null); }   // (what the last link never got out must not hold this one up)
+            heardAt = System.currentTimeMillis();
             send("H" + r.code + ":" + r.key);
+            watch(w);
+        }
+
+        /** The PC slept, or its Wi-Fi changed: the link is dead and nothing says so for minutes. Asked now and then, a silent one is replaced. */
+        private void watch(Net.WebSocket w) {
+            Thread t = new Thread(() -> {
+                while (ws == w && !closed) {
+                    try { Thread.sleep(PING_MS); } catch (InterruptedException e) { return; }
+                    if (ws != w || closed) return;
+                    if ((answersPings || !"ready".equals(r.relayStatus)) && System.currentTimeMillis() - heardAt > 3 * PING_MS) {
+                        try { w.abort(); } catch (RuntimeException e) { /* gone */ }
+                        lost(w, "no answer");
+                        return;
+                    }
+                    send("P");
+                }
+            }, "relay-watch");
+            t.setDaemon(true);
+            t.start();
         }
 
         @Override
         public void onText(Net.WebSocket w, String t) {   // R21 android: whole messages (Net joins the fragments)
+            if (w != ws) return;
+            heardAt = System.currentTimeMillis();
+            if (t.equals("P")) { answersPings = true; return; }
             try { handle(t); } catch (RuntimeException e) { System.err.println("Online: relay message failed: " + e); }
         }
 
@@ -1946,7 +1977,7 @@ final class OnlineHost {
             char k = t.charAt(0);
             String rest = t.substring(1);
             switch (k) {
-                case 'K' -> { r.relayStatus = "ready"; r.relayError = null; backoff = 2; System.err.println("Online: room " + r.code + " is open on the relay"); }
+                case 'K' -> { r.relayStatus = "ready"; r.relayError = null; backoff = 1; app.linkDown(false); System.err.println("Online: room " + r.code + " is open on the relay"); }
                 case 'E' -> {
                     if (rest.startsWith("taken")) {
                         synchronized (OnlineHost.this) {
@@ -1963,7 +1994,9 @@ final class OnlineHost {
                     r.relayError = rest.startsWith("limit") ? "The online relay's traffic limit for this room was reached, so online play stopped. Friends on your home network can still join; for online play, open a new room later."
                             : rest.startsWith("toomany") ? "The online relay allows only a few rooms from one internet address at a time. Close another room, then open this one again."
                             : rest.startsWith("full") ? "The online relay is full right now; it tries again by itself."
+                            : rest.startsWith("taken") ? "The relay still has another link for this room's code; it tries again by itself."
                             : "The relay refused the room: " + rest;
+                    if (refused) app.linkDown(false);
                 }
                 case 'O' -> {
                     int id = Integer.parseInt(rest.trim());
@@ -1998,16 +2031,20 @@ final class OnlineHost {
 
         @Override
         public void onClose(Net.WebSocket w, int code, String reason) {
-            lost("the relay closed the link" + (reason == null || reason.isEmpty() ? "" : ": " + reason));
+            lost(w, "the relay closed the link" + (reason == null || reason.isEmpty() ? "" : ": " + reason));
         }
 
         @Override
         public void onError(Net.WebSocket w, Throwable error) {
-            lost(rootCause(error));
+            lost(w, rootCause(error));
         }
 
-        private void lost(String why) {
-            ws = null;
+        private void lost(Net.WebSocket w, String why) {
+            synchronized (this) {
+                if (ws != w) return;   // (said twice)
+                ws = null;
+            }
+            if (!closed && !refused) app.linkDown(true);
             for (Session s : sessions.values()) s.onClose();
             sessions.clear();
             if (closed || refused) return;   // R15 live-friends: a refusal keeps its message

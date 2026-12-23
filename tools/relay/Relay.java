@@ -13,6 +13,7 @@
 //                      host -> relay  "H<room>:<key>"  register room (6 letters/digits); the key (random, from the host)
 //                                                      lets the same host take its room back after a dropped link
 //                                     "M<id>:<text>"   text for guest id      "C<id>:<code>:<reason>"  close guest id
+//                                     "P"              are you there? (answered with "P")
 //                      relay -> host  "K<room>" registered   "E<reason>" refused (Etaken, Efull, Ebad)
 //                                     "O<id>" guest connected   "M<id>:<text>" from guest id   "C<id>" guest left
 //   GET /g/<room>    WebSocket for a guest: plain text frames, passed to/from the host unchanged.
@@ -20,7 +21,8 @@
 //
 // Limits: rooms expire (12 h, or 30 min without traffic, or 2 min after the host's link dropped), guest frames 64 KB,
 // host frames 2 MB, 24 guest connections per room, 500 rooms, 32 connections and 120 new connections a minute per address,
-// 20 unknown room codes per address per 10 minutes, then that address waits 10 minutes.
+// 20 unknown room codes per address per 10 minutes, then that address waits 10 minutes (a code whose room was open in the last
+// 30 minutes, and every code in the first 5 minutes after a start, is not counted: those are friends coming back).
 // R15 live-friends (traffic budget, so nobody can use a public relay as a free pipe on the owner's bill): at most
 // --rooms-per-ip rooms per host address; each room may pass --room-mb MB in its life (then it closes with "Elimit" and
 // its code stays refused for 12 h); each address may pass --ip-mb-day MB a day; each guest at most 60 messages a second
@@ -90,6 +92,17 @@ public class Relay {
     static final Map<String, Deque<Long>> newConns = new ConcurrentHashMap<>();
     static final Map<String, Deque<Long>> unknownCodes = new ConcurrentHashMap<>();
     static final Map<String, Long> blocked = new ConcurrentHashMap<>();
+    /**
+     * 0.3.6: codes of rooms that were open a while ago, until when: friends who keep trying while their host is away are not guessing,
+     * so they are not blocked. After a restart the relay knows none: then nobody is blocked for START_MS.
+     */
+    static final Map<String, Long> known = new ConcurrentHashMap<>();
+    static final long KNOWN_MS = 30 * 60_000L, START_MS = 5 * 60_000L, startedAt = System.currentTimeMillis();
+    static boolean guessing(String code) {
+        long now = System.currentTimeMillis();
+        return now - startedAt > START_MS && known.getOrDefault(code, 0L) < now;
+    }
+
     static final AtomicInteger conns = new AtomicInteger();
     static final AtomicLong framesForwarded = new AtomicLong();
 
@@ -254,6 +267,7 @@ public class Relay {
         n += prune(unknownCodes, now, 10 * 60_000);
         for (var e : blocked.entrySet()) if (e.getValue() <= now && blocked.remove(e.getKey(), e.getValue())) n++;
         for (var e : spentCodes.entrySet()) if (e.getValue() <= now && spentCodes.remove(e.getKey(), e.getValue())) n++;
+        for (var e : known.entrySet()) if (e.getValue() <= now && known.remove(e.getKey(), e.getValue())) n++;
         for (var e : ipUsage.entrySet()) if (now - e.getValue().windowStart > DAY_MS && ipUsage.remove(e.getKey(), e.getValue())) n++;
         return n;
     }
@@ -292,6 +306,7 @@ public class Relay {
 
     static void closeRoom(Room r, String why) {
         if (!rooms.remove(r.code, r)) return;
+        known.put(r.code, System.currentTimeMillis() + KNOWN_MS);
         Conn h = r.host;
         if (h != null) h.close(1000, "room " + why);
         for (Conn g : r.guests.values()) g.close(1001, "room " + why);
@@ -378,7 +393,7 @@ public class Relay {
             if (code != null) {
                 room = rooms.get(code);
                 if (room == null || room.host == null) {
-                    if (room == null && !rate(unknownCodes, ip, MAX_UNKNOWN_CODES, 10 * 60_000)) blocked.put(ip, System.currentTimeMillis() + 10 * 60_000);
+                    if (room == null && guessing(code) && !rate(unknownCodes, ip, MAX_UNKNOWN_CODES, 10 * 60_000)) blocked.put(ip, System.currentTimeMillis() + 10 * 60_000);
                     http(out, 404, room == null ? "no such room" : "the host is reconnecting");
                     s.close();
                     return;
@@ -443,7 +458,11 @@ public class Relay {
             room.host = c;
             room.hostIp = ip;
             room.hostGoneAt = 0;
-            if (old != null) old.close(4000, "replaced");
+            if (old != null) {   // its friends were known to the old link only: they connect again, to this one
+                old.close(4000, "replaced");
+                for (Conn g : room.guests.values()) g.close(1012, "host reconnecting");
+                room.guests.clear();
+            }
         }
         room.lastActivity = System.currentTimeMillis();
         c.sendText("K" + code);
@@ -470,7 +489,9 @@ public class Relay {
                     }
                 } else if (k == 'H') {
                     // another register on the same link (after "Etaken" the host closes and reconnects instead)
-                } else if (k != 'P') {
+                } else if (k == 'P') {   // is this link still alive?
+                    c.sendText("P");
+                } else {
                     c.close(1002, "unknown frame");
                     break;
                 }

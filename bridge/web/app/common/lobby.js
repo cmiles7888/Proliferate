@@ -65,6 +65,7 @@ export function cleanRelay(url) {
  * back = the host's return code (0.3.6): your seat from another device. onGone's second word 'back': the host would take one.
  */
 export function connectLobby(url, { room, name, key = '', app = '', back = '', ...on }) {
+  const began = Date.now();
   let ws = null, closed = false, retry = 0, timer = 0, lobbyKey = key, backCode = back, opened = false, lastOk = 0, warned = false;
   const call = (f, ...a) => { try { if (typeof on[f] === 'function') on[f](...a); } catch (e) { console.warn(e); } };
   function open() {
@@ -98,7 +99,8 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
       if (ev && ev.code === 4000) { closed = true; call('onGone', 'You opened this room in another window.', 'replaced'); return; }
       if (ev && ev.code === 4001) { closed = true; call('onGone', 'The host closed the room.', 'closed'); return; }
       if (closed) { call('onStatus', 'closed'); return; }
-      if (!opened && retry >= 2) { closed = true; call('onGone', "Couldn't reach that room. Check the code or address, and that the host is still hosting.", 'unreachable'); return; }
+      // 0.3.6: with a key you have a seat there: the relay or the host's internet may be back in a minute (ten minutes at most)
+      if (!opened && retry >= 2 && !(lobbyKey && Date.now() - began < 600000)) { closed = true; call('onGone', "Couldn't reach that room. Check the code or address, and that the host is still hosting.", 'unreachable'); return; }
       schedule();
     };
   }

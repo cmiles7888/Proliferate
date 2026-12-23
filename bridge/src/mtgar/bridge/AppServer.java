@@ -1513,6 +1513,13 @@ public final class AppServer {
         if (gameHasToken(token) && w != null) w.moreTime(token);
     }
 
+    /** 0.3.6: the online link of the friends' game is down or up again (OnlineHost). */
+    void linkDown(boolean down) {
+        GameSession s = game;
+        WebSocketServer w = s == null || s.tokens == null ? null : s.ws;
+        if (w != null) w.linkDown(down);
+    }
+
     /** reason = what connected clients are told ({"type":"ended","reason":...}) before the game socket closes. */
     synchronized JsonObject stop(String reason) {
         boolean was = game != null && game.running();

@@ -19,6 +19,8 @@ import com.google.gson.JsonParser;
  *   friendDeckTypos  a deck list full of typos keeps nobody else waiting
  *   fourFriendsHome, fourFriendsOnline  a host and four friends, all behind one address, each in the lobby and at the table, one reloading
  *   friendComesBack  a friend is back in the seat with the browser's key, and on another device with the host's code; nobody else is
+ *   relayRestart     the relay is gone for longer than a friend has to come back: same code, same seat, nobody conceded
+ *   relayAfterRestart  friends who keep trying after a restart are not blocked; a link that died in silence is replaced
  */
 public class FriendsLinkTests {
     static void check(boolean ok, String what) { LiveTests.check(ok, what); }
@@ -382,5 +384,122 @@ public class FriendsLinkTests {
         }, r);
         s.onText("{\"type\":\"hello\",\"room\":\"" + r.code + "\",\"name\":\"x\",\"v\":1,\"back\":\"" + code + "\"}");
         return first[0];
+    }
+
+    /** The running game's server, with less time to come back (3 minutes is long for a test). */
+    static void grace(Party p, long seconds) throws Exception {
+        var gf = AppServer.class.getDeclaredField("game");
+        gf.setAccessible(true);
+        Object g = gf.get(p.app);
+        var wf = g.getClass().getDeclaredField("ws");
+        wf.setAccessible(true);
+        ((WebSocketServer) wf.get(g)).setGraceSeconds(seconds);
+    }
+
+    /** Fix 5. */
+    static void relayRestart() throws Exception {
+        try (Party p = new Party(1, 0, true)) {
+            Friend g = p.join("Gus", true);
+            p.start();
+            OnlineTests.waitFor(() -> g.asked.get() >= 2, 90000, "Gus plays");
+            g.quiet = true;
+            int n = g.asked.get();
+            OnlineTests.waitFor(() -> g.asked.get() > n || g.over, 60000, "a question is open for Gus");
+            check(!g.over, "the game still runs");
+            grace(p, 4);
+            String code = p.code;
+            p.relay.destroy();
+            p.relay.waitFor(5, TimeUnit.SECONDS);
+            check(g.ws.waitClosed(10000), "the relay is gone, and Gus with it");
+            Thread.sleep(9000);
+            check(p.app.status().get("running").getAsBoolean() && !p.hostSaw("\"type\":\"gameOver\""), "nobody conceded while the relay was away for twice the time a friend has");
+            long t0 = System.currentTimeMillis();
+            p.relay = OnlineTests.startRelay(p.relayPort);
+            p.relayReady();
+            System.out.println("  the room was open again " + (System.currentTimeMillis() - t0) + " ms after the relay's start");
+            grace(p, 60);
+            check(code.equals(p.on.hostView().get("code").getAsString()), "the same code");
+            check("lobby".equals(ScriptPolicy.str(g.hello(""), "type")), "Gus is back in the room");
+            g.quiet = false;
+            int now = g.asked.get();
+            g.sit();
+            OnlineTests.waitFor(() -> g.rejoined, 20000, () -> "and in his seat: " + g.error);
+            OnlineTests.waitFor(() -> g.asked.get() > now + 1 || g.over, 60000, "and plays on");
+        }
+    }
+
+    static void relayAfterRestart() throws Exception {
+        int port = OnlineTests.freePort();
+        Process relay = OnlineTests.startRelay(port);
+        String base = "ws://127.0.0.1:" + port;
+        try {
+            for (int i = 0; i < 25; i++) check(OnlineTests.Ws.tryOpen(base + "/g/RST234") == null, "no such room yet");
+            OnlineTests.Ws host = OnlineTests.Ws.tryOpen(base + "/host");
+            check(host != null, "25 early tries later the same address is not blocked");
+            host.send("HRST234:" + "k".repeat(24));
+            check("KRST234".equals(host.next(5000)), "the host is back with its code");
+            OnlineTests.Ws gus = OnlineTests.Ws.tryOpen(base + "/g/RST234");
+            check(gus != null, "and the friend gets in");
+            check(host.next(5000).startsWith("O"), "the host hears it");
+            host.send("P");
+            check("P".equals(host.next(5000)), "the relay says that it is there");
+            OnlineTests.Ws again = OnlineTests.Ws.open(base + "/host");   // the host's old link died without a word
+            again.send("HRST234:" + "k".repeat(24));
+            check("KRST234".equals(again.next(5000)), "the host's new link takes the room over");
+            check(gus.waitClosed(5000) && gus.closeCode == 1012, "the friend connects again: the new link doesn't know him: " + gus.closeCode);
+        } finally {
+            relay.destroy();
+            relay.waitFor(5, TimeUnit.SECONDS);
+        }
+        // the host's end: a relay that takes the link and then says nothing any more
+        java.util.concurrent.atomic.AtomicInteger links = new AtomicInteger();
+        var pf = OnlineHost.class.getDeclaredField("PING_MS");   // (an older build has none)
+        pf.setAccessible(true);
+        long was = pf.getLong(null);
+        pf.setLong(null, 300);
+        int real = OnlineTests.freePort(), front = OnlineTests.freePort();
+        Process r2 = OnlineTests.startRelay(real);
+        boolean[] dead = {false};
+        try (java.net.ServerSocket ss = new java.net.ServerSocket(front)) {
+            Thread t = new Thread(() -> {
+                while (true) try {
+                    java.net.Socket a = ss.accept(), b = new java.net.Socket("127.0.0.1", real);
+                    int nr = links.incrementAndGet();
+                    for (java.net.Socket[] d : new java.net.Socket[][] {{a, b}, {b, a}}) {
+                        Thread c = new Thread(() -> {
+                            byte[] buf = new byte[65536];
+                            try {
+                                for (int k; (k = d[0].getInputStream().read(buf)) > 0; ) { if (dead[0] && nr == 1) continue; d[1].getOutputStream().write(buf, 0, k); d[1].getOutputStream().flush(); }
+                            } catch (java.io.IOException e) { /* closed */ }
+                        }, "wire");
+                        c.setDaemon(true);
+                        c.start();
+                    }
+                } catch (java.io.IOException e) { return; }
+            }, "wires");
+            t.setDaemon(true);
+            t.start();
+            Path tmp = Files.createTempDirectory("friends-dead");
+            Files.createDirectories(tmp.resolve("my-decks"));
+            AppServer app = new AppServer(tmp.resolve("my-decks").toFile(), LiveTests.bridge.resolve("web"), OnlineTests.freePort());
+            app.prefs = null;
+            app.configureOnline(OnlineTests.freePort(), "127.0.0.1", "ws://127.0.0.1:" + front);
+            try {
+                String code = app.online().host(OnlineTests.obj("{'name':'Hana','format':'commander','deck':{'random':true},'seats':[{'kind':'friend'}],'lan':false,'online':true}")).get("code").getAsString();
+                OnlineTests.waitFor(() -> "ready".equals(app.online().hostView().getAsJsonObject("online").get("status").getAsString()), 20000, "the room is open");
+                Thread.sleep(1000);
+                check(links.get() == 1, "one link");
+                dead[0] = true;
+                OnlineTests.waitFor(() -> links.get() >= 2 && "ready".equals(app.online().hostView().getAsJsonObject("online").get("status").getAsString()), 20000, "a new link after the old one went silent");
+                OnlineTests.waitFor(() -> OnlineTests.Ws.tryOpen("ws://127.0.0.1:" + real + "/g/" + code) != null, 5000, "friends get in with the same code");
+            } finally {
+                app.online().stopHosting("test over");
+                app.stop("test over");
+            }
+        } finally {
+            pf.setLong(null, was);
+            r2.destroy();
+            r2.waitFor(5, TimeUnit.SECONDS);
+        }
     }
 }
