@@ -194,6 +194,10 @@ final class RowsEngineTests {
         return r;
     }
 
+    /** Cards we once fixed and Forge has fixed itself since (2026-12-23): no file of ours any more, the same tests play Forge's packed script. */
+    private static final Map<String, String> FORGES_OWN = Map.of("d/dyfed_the_guiding_hand", "Dyfed, the Guiding Hand", "s/shredders_armor", "Shredder's Armor",
+            "l/leatherhead_swamp_stalker", "Leatherhead, Swamp Stalker", "r/revival_of_the_ancestors", "Revival of the Ancestors");
+
     /** Runs body with this tree's patched scripts ("t/truth_or_consequences") in place of the packed ones. ROWS_UNPATCHED=1: without. */
     static void patched(Body body, String... files) throws Exception {
         Map<CardRules, CardRules> before = new HashMap<>();
@@ -202,6 +206,7 @@ final class RowsEngineTests {
         try {
             if (System.getenv("ROWS_UNPATCHED") == null) for (String f : files) {
                 Path p = LiveTests.bridge.toAbsolutePath().resolveSibling("engine/patches/forge-gui/res/cardsfolder/" + f + ".txt");
+                if (FORGES_OWN.containsKey(f)) { check(!Files.exists(p), f + " is Forge's own card now"); continue; }
                 List<String> script = Files.readAllLines(p);
                 CardRules live = rulesOf(script.get(0).substring("Name:".length()).trim());
                 before.put(live, packedCopy(live));
@@ -753,7 +758,7 @@ final class RowsEngineTests {
         patched(() -> {
             List<String> bad = new ArrayList<>();
             Map<String, String> names = new HashMap<>();
-            for (String[] c : cards) names.put(c[0], Files.readAllLines(LiveTests.bridge.toAbsolutePath().resolveSibling("engine/patches/forge-gui/res/cardsfolder/" + c[0] + ".txt")).get(0).substring("Name:".length()).trim());
+            for (String[] c : cards) names.put(c[0], FORGES_OWN.containsKey(c[0]) ? FORGES_OWN.get(c[0]) : Files.readAllLines(LiveTests.bridge.toAbsolutePath().resolveSibling("engine/patches/forge-gui/res/cardsfolder/" + c[0] + ".txt")).get(0).substring("Name:".length()).trim());
             Map<String, String> said = new HashMap<>();   // read in a game, at your first question
             SafeBot[] self = { null };
             SafeBot you = self[0] = new SafeBot(d -> {

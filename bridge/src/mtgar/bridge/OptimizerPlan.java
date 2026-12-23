@@ -664,8 +664,8 @@ final class OptimizerPlan {
         return best;
     }
 
-    /** R15 lab-advice: a format staple (in 70%+ of all sample decks that could run it: Sol Ring 85%, Arcane Signet 72%) is never cut to make room (the fallback cut Sol Ring in cEDH steps). */
-    static boolean staple(String name) { return OptimizerPool.usual(name) >= 0.7; }
+    /** R15 lab-advice: a format staple (in 60%+ of all sample decks that could run it: Sol Ring 82%, Arcane Signet 67%, Swords to Plowshares 64% in Forge's deck data of Dec 2026) is never cut to make room (the fallback cut Sol Ring in cEDH steps). */
+    static boolean staple(String name) { return OptimizerPool.usual(name) >= 0.6; }
 
     /** A card to cut and the plain reason shown with it. */
     record Room(String name, String why) {}

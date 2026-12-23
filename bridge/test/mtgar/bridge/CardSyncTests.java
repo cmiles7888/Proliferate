@@ -67,7 +67,7 @@ final class CardSyncTests {
     // ------------------------------------------------------------------ the small world
 
     static final String C = "cardsfolder/", T = "tokenscripts/", E = "editions/";
-    static final String DEAL = C + "d/dark_deal.txt", RACK = C + "s/scroll_rack.txt", WARD = C + "t/timely_ward.txt",
+    static final String DEAL = C + "d/dark_deal.txt", RACK = C + "s/scroll_rack.txt", TRADE = C + "t/trade_secrets.txt",
             UPCOMING = C + "upcoming/princess_irulan_corrino.txt", MOVED = C + "p/princess_irulan_corrino.txt",
             OLD = C + "z/zz_old_card.txt", NEW = C + "z/zz_new_card.txt", HAND = C + "z/zz_hand_card.txt",
             TOKEN = T + "zz_ours_token.txt", NEW_TOKEN = T + "zz_new_token.txt", EDITION = E + "Zz Ours.txt", LIST = "proliferate-cards.json";
@@ -105,7 +105,7 @@ final class CardSyncTests {
                     ours.put(rel, Files.readString(p));
                 }
             }
-            check(ours.containsKey(DEAL) && ours.containsKey(RACK) && ours.containsKey(WARD) && ours.containsKey(UPCOMING), "the four real cards these tests use are in engine/patches");
+            check(ours.containsKey(DEAL) && ours.containsKey(RACK) && ours.containsKey(TRADE) && ours.containsKey(UPCOMING), "the four real cards these tests use are in engine/patches");
             ours.put(TOKEN, token("Zz Ours", "2/2"));
             ours.put(EDITION, edition("2026-02-02"));
             for (var e : ours.entrySet()) {
