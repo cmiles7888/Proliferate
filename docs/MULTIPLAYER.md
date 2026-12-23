@@ -114,9 +114,11 @@ it. The rules:
   in the friend's own browser).
 - **Deck lists are checked on the host**: 32 KB, 300 lines and 250 cards at most, every card known to Forge, a commander
   in Commander, Forge's format check shown (or required with "Only format-legal decks").
-- **Limits.** 64 KB per message. Per connection: 20 messages a second (bursts to 60) in the lobby, 60 a second
-  (bursts to 300) at the table (a seat answers as fast as the game asks; R15), card lookups 3 a second, chat one
-  every 2 seconds, deck checks one every 5 seconds. Home network: 24 friend connections at most, 12 per address,
+- **Limits.** 64 KB per message. Per connection: 20 messages a second (bursts to 60) in the lobby, 80 a second
+  (bursts to 400) at the table (a seat answers as fast as the game asks; R15), card lookups 3 a second, chat one
+  a second (8 at once; the friend is told when one was not sent), deck checks one every 5 seconds (each on its own
+  thread: a list full of typos keeps nobody waiting). Nothing a person does is lost: the relay slows a friend down
+  before the host's limit is reached, an answer over it is asked for again, settings over it are sent together. Home network: 24 friend connections at most, 12 per address,
   30 new game/lobby sockets a minute per address, 600 file requests a minute per address (a plain browser loads the
   table as ~40 separate files; R15); 10 wrong room codes block that address for 10 minutes.
 - **The relay forwards and forgets.** It keeps nothing on disk, logs only room counts (no codes with addresses, no game
@@ -332,7 +334,8 @@ minutes; a connection that falls 8 MB behind is closed. It stores nothing.
 Traffic budget (R15), so nobody who finds the relay's address can use it as a free pipe on your hosting bill: at most
 3 rooms per host address; a room that passes 3 GB is closed with `Elimit` and its code is refused for 12 hours (the
 host's screen says online play stopped for that room; home-network friends carry on); one address may pass 6 GB a
-day; a guest may send at most 40 messages a second (bursts of 120), a room 20,000 messages a minute. Old per-address
+day; a guest may send 60 messages a second (bursts of 300); over that it is read more slowly, and only a guest who keeps
+flooding is cut; a room over 20,000 messages a minute is slowed down too. Old per-address
 entries are forgotten every sweep, so memory stays flat on a relay that bots scan. A normal 4-player game moves
 roughly 50 MB per online friend today, so the defaults leave plenty of room; still set a billing alert at your host.
 

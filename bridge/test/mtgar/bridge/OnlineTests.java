@@ -296,17 +296,17 @@ final class OnlineTests {
             Ws again = Ws.open(base + "/host");
             again.send("HLIM001:" + key);
             check("Elimit".equals(again.next(5000)), "the same host can't reopen a room that used up its budget");
-            // a guest that floods messages is closed (40 a second, bursts of 120)
+            // a guest that keeps flooding is closed (0.3.6: first it is only read more slowly, see FriendsLinkTests.relayKeepsClicks)
             Ws flood = Ws.open(base + "/g/LIM002");
             String open2 = b.next(5000);
             int sent = 0;
-            try { for (; sent < 400 && flood.closeCode < 0; sent++) flood.send("ping"); } catch (RuntimeException e) { /* closed under us */ }
+            try { for (; sent < 5000 && flood.closeCode < 0; sent++) flood.send("ping"); } catch (RuntimeException e) { /* closed under us */ }
             // 1008 is the relay's close; 1006 (no close frame) when this test client was still sending as the relay
             // dropped it: CI runners hit that race. Either way the guest is gone, and the host must hear it (below).
-            check(flood.waitClosed(5000) && (flood.closeCode == 1008 || flood.closeCode == 1006),
+            check(flood.waitClosed(40000) && (flood.closeCode == 1008 || flood.closeCode == 1006),
                     "a flooding guest is closed (1008, or 1006 mid-send) after " + sent + " messages: " + flood.closeCode);
             String gone = null;
-            for (int i = 0; i < 500 && gone == null; i++) { String t = b.next(2000); if (t == null) break; if (t.equals("C" + open2.substring(1))) gone = t; }
+            for (int i = 0; i < 6000 && gone == null; i++) { String t = b.next(2000); if (t == null) break; if (t.equals("C" + open2.substring(1))) gone = t; }
             check(gone != null, "the host hears the flooding guest leave");
         } finally {
             p.destroy();

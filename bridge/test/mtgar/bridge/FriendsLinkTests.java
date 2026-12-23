@@ -14,6 +14,9 @@ import com.google.gson.JsonParser;
 /**
  * 0.3.6 play with friends, the connection on the host's side. Everything over the wire, as a friend's page does it.
  *   friendSettings   what a friend sets at the table counts at once and with an answer; the host's Pause and things of the wrong kind don't
+ *   relayKeepsClicks 1,000 messages at once from one friend: all arrive, in order, and the friend stays connected
+ *   friendCutSeatWaits  the host cuts a friend's connection over the relay: the seat is "away" at once and its time runs
+ *   friendDeckTypos  a deck list full of typos keeps nobody else waiting
  */
 public class FriendsLinkTests {
     static void check(boolean ok, String what) { LiveTests.check(ok, what); }
@@ -194,6 +197,74 @@ public class FriendsLinkTests {
             check(!p.hostSaw("\"paused\":true"), "a friend can't pause the host's game");
             check(p.app.status().get("running").getAsBoolean(), "the host's game is alive");
             check(g.ws.closeCode < 0, "Gus is still connected");
+        }
+    }
+
+    /** Fix 2: the relay cut a friend off at the 121st quick message (over 40 a second), with the clicks that were on their way. */
+    static void relayKeepsClicks() throws Exception {
+        int port = OnlineTests.freePort(), n = 1000;
+        Process relay = OnlineTests.startRelay(port);
+        try {
+            OnlineTests.Ws host = OnlineTests.Ws.open("ws://127.0.0.1:" + port + "/host");
+            host.send("HCLK234:" + "k".repeat(24));
+            check("KCLK234".equals(host.next(5000)), "the room is open");
+            OnlineTests.Ws gus = OnlineTests.Ws.open("ws://127.0.0.1:" + port + "/g/CLK234");
+            String id = host.next(5000).substring(1);
+            long t0 = System.currentTimeMillis();
+            Thread sends = new Thread(() -> { try { for (int i = 0; i < n; i++) gus.send("click" + i); } catch (RuntimeException e) { /* cut: seen below */ } }, "clicks");
+            sends.start();
+            for (int i = 0; i < n; i++) {
+                String t = host.next(5000);
+                check(("M" + id + ":click" + i).equals(t), "message " + i + " of " + n + " arrives, in order: " + t + " (closed: " + gus.closeCode + " " + gus.closeReason + ")");
+            }
+            check(gus.closeCode < 0, "the friend is still connected");
+            System.out.println("  " + n + " messages at once: all there after " + (System.currentTimeMillis() - t0) + " ms");
+        } finally {
+            relay.destroy();
+            relay.waitFor(5, TimeUnit.SECONDS);
+        }
+    }
+
+    static void friendCutSeatWaits() throws Exception {
+        try (Party p = new Party(1, 0, true)) {
+            Friend g = p.join("Gus", true);
+            p.start();
+            OnlineTests.waitFor(() -> g.asked.get() >= 2, 90000, "Gus plays");
+            int before = g.asked.get();
+            g.quiet = true;
+            OnlineTests.waitFor(() -> g.asked.get() > before || g.over, 60000, "a question is open for Gus");
+            check(!p.hostSaw("\"disconnected\":true"), "Gus is there");
+            OnlineHost.Session at = FriendLimitTests.session(p.on);
+            FriendLimitTests.budget(at, -1e6);
+            for (int i = 0; i < 40 && g.ws.closeCode < 0; i++) try { g.ws.send("{\"type\":\"junk\"}"); } catch (RuntimeException e) { break; }
+            check(g.ws.waitClosed(10000), "the host cut the connection");
+            OnlineTests.waitFor(() -> p.hostSaw("\"disconnected\":true"), 5000, "the host's table hears that Gus is away");
+            g.quiet = false;
+            g.sit();
+            OnlineTests.waitFor(() -> g.rejoined, 20000, () -> "Gus is back in his seat: " + g.error);
+        }
+    }
+
+    static void friendDeckTypos() throws Exception {
+        try (Party p = new Party(2, 0, true)) {
+            Friend a = new Friend("Ann", p.url(true)), b = new Friend("Ben", p.url(true));
+            a.hello("");
+            b.hello("");
+            StringBuilder list = new StringBuilder();
+            for (int i = 0; i < 20; i++) list.append("1 Qwzx Vrlk ").append((char) ('a' + i)).append("jk Ptho\n");
+            JsonObject d = new JsonObject();
+            d.addProperty("type", "deck");
+            d.addProperty("text", list.toString());
+            long t0 = System.currentTimeMillis();
+            a.lobby.send(d);
+            Thread.sleep(200);
+            b.lobby.send("{\"type\":\"chat\",\"text\":\"still there?\"}");
+            check(b.lobby.nextOfType("chat", 120000) != null, "Ben's chat goes through");
+            long chat = System.currentTimeMillis() - t0;
+            check(a.lobby.nextOfType("deckError", 120000) != null, "Ann hears what is wrong with her list");
+            long deck = System.currentTimeMillis() - t0;
+            System.out.println("  Ben's message took " + chat + " ms, Ann's list " + deck + " ms");
+            check(chat < 2000 || chat < deck / 3, "Ben does not wait for Ann's list: " + chat + " of " + deck + " ms");
         }
     }
 }

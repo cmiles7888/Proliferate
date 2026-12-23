@@ -23,8 +23,9 @@
 // 20 unknown room codes per address per 10 minutes, then that address waits 10 minutes.
 // R15 live-friends (traffic budget, so nobody can use a public relay as a free pipe on the owner's bill): at most
 // --rooms-per-ip rooms per host address; each room may pass --room-mb MB in its life (then it closes with "Elimit" and
-// its code stays refused for 12 h); each address may pass --ip-mb-day MB a day; each guest at most 40 messages a second
-// (bursts of 120); each room at most 20,000 messages a minute. Old per-address entries are forgotten by the sweeper.
+// its code stays refused for 12 h); each address may pass --ip-mb-day MB a day; each guest at most 60 messages a second
+// (bursts of 300), then it is read more slowly, and cut only when it keeps flooding; a room over 20,000 messages a minute
+// is slowed down too. Old per-address entries are forgotten by the sweeper.
 // Behind a proxy (--trust-proxy true) the client address is --client-ip-header if given (e.g. Fly-Client-IP), else the
 // LAST X-Forwarded-For entry (the one the proxy itself added; earlier entries can be written by the client), else X-Real-IP.
 import java.io.ByteArrayOutputStream;
@@ -65,7 +66,9 @@ public class Relay {
     // R15 live-friends: traffic budgets (see the header)
     static final long DAY_MS = 24 * 3600_000L, SPENT_CODE_MS = ROOM_LIFE_MS;
     static final int ROOM_MSGS_PER_MIN = 20_000;
-    static final double GUEST_MSGS_PER_SEC = 40, GUEST_MSGS_BURST = 120;
+    // 0.3.6: over this a guest is read more slowly (nothing is lost); only who keeps flooding (SLOWED_MAX in a row) is cut
+    static final double GUEST_MSGS_PER_SEC = 60, GUEST_MSGS_BURST = 300;
+    static final int SLOWED_MAX = 900;
     static long roomBytes = 3072L * 1024 * 1024, ipBytesDay = 6144L * 1024 * 1024;
     static int roomsPerIp = 3;
     static String clientIpHeader = null;
@@ -212,8 +215,18 @@ public class Relay {
     static boolean spend(Room room, String ip, long n) {
         long now = System.currentTimeMillis();
         if (now - room.minuteStart > 60_000) { room.minuteStart = now; room.minuteMsgs.set(0); }
-        boolean ok = room.bytes.addAndGet(n) <= roomBytes && room.minuteMsgs.incrementAndGet() <= ROOM_MSGS_PER_MIN;
+        boolean ok = room.bytes.addAndGet(n) <= roomBytes;
+        room.minuteMsgs.incrementAndGet();
         return spendIp(ip, n, now) && ok;
+    }
+
+    /** 0.3.6: a room with very many messages this minute (a board of thousands of tokens, five players) goes on, only slower. It was closed for good. */
+    static void slowDown(Room room) {
+        if (room.minuteMsgs.get() > ROOM_MSGS_PER_MIN) pause(5);
+    }
+
+    static void pause(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 
     static boolean spendIp(String ip, long n, long now) {
@@ -438,6 +451,7 @@ public class Relay {
                 room.lastActivity = System.currentTimeMillis();
                 if (t.isEmpty()) continue;
                 if (!spend(room, ip, t.length())) { overBudget(room, "host"); break; }   // R15 live-friends (M5)
+                slowDown(room);
                 char k = t.charAt(0);
                 int colon = t.indexOf(':');
                 if (k == 'M' && colon > 1) {
@@ -481,17 +495,21 @@ public class Relay {
         host.sendText("O" + id);
         double tokens = GUEST_MSGS_BURST;   // R15 live-friends: a token bucket per guest connection
         long last = System.nanoTime();
+        int slowed = 0;
         try {
             String t;
             while ((t = c.readText()) != null) {
                 room.lastActivity = System.currentTimeMillis();
-                Conn h = room.host;
-                if (h == null || room.guests.get(id) != c) break;
                 long now = System.nanoTime();
                 tokens = Math.min(GUEST_MSGS_BURST, tokens + (now - last) / 1e9 * GUEST_MSGS_PER_SEC);
                 last = now;
-                if (tokens < 1) { c.close(1008, "too many messages"); break; }
+                if (tokens < 1) {
+                    if (++slowed > SLOWED_MAX) { c.close(1008, "too many messages"); break; }
+                    pause((long) Math.ceil(1000 / GUEST_MSGS_PER_SEC));
+                } else if (tokens > GUEST_MSGS_BURST / 2) slowed = 0;
                 tokens -= 1;
+                Conn h = room.host;
+                if (h == null || room.guests.get(id) != c) break;
                 if (!spendIp(ip, t.length(), System.currentTimeMillis())) { c.close(1008, "traffic limit"); break; }
                 if (!spend(room, room.hostIp, t.length())) { overBudget(room, "guest"); break; }
                 h.sendText("M" + id + ":" + t);

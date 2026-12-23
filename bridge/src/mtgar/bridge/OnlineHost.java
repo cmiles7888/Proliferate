@@ -971,14 +971,15 @@ final class OnlineHost {
         volatile String kind;
         Guest guest;
         Upstream up;
-        final Bucket messages = new Bucket(20, 60), lookups = new Bucket(3, 10), chats = new Bucket(0.5, 4), decks = new Bucket(0.2, 3);
+        final Bucket messages = new Bucket(20, 60), lookups = new Bucket(3, 10), chats = new Bucket(1, 8), decks = new Bucket(0.2, 3);
         /**
          * R15 live-friends: a seat's answers come as fast as the game asks (a mana payment or a long chain of quick
          * questions: 70+ in two seconds in the online test). Over the lobby's 20 a second the answer was DROPPED silently
          * and the game waited for it (the test's "both friends decide" timeout; a real table only recovers with its 10 s
          * resend). Game connections get a budget sized for that; floods are still cut (strikes).
+         * 0.3.6: more than the relay lets through (60 a second, 300 at once: it slows down, it drops nothing), so nothing that came that far is over.
          */
-        final Bucket gameMessages = new Bucket(60, 300);
+        final Bucket gameMessages = new Bucket(80, 400);
         int strikes = 0;
         volatile boolean askingAgain;   // 0.3.3: see answerOverLimit
         private boolean concedeLet, limitSaid;   // onText's thread only
@@ -1054,13 +1055,7 @@ final class OnlineHost {
             askingAgain = true;
             if (!limitSaid) System.err.println("Online: a friend's answer came over the limit; the question is sent again (said once)");
             limitSaid = true;
-            Thread t = new Thread(() -> {
-                try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
-                askingAgain = false;
-                up.send("{\"type\":\"resend\"}");
-            }, "friend-ask-again");
-            t.setDaemon(true);
-            t.start();
+            later(1000, "friend-ask-again", () -> { askingAgain = false; up.send("{\"type\":\"resend\"}"); });
             return true;
         }
 
@@ -1107,11 +1102,13 @@ final class OnlineHost {
                     g.name = unique(cleanName(str(msg, "name"), "Friend"), taken);
                     r.guests.put(g.id, g);
                     System.err.println("Online: " + g.name + " joined room " + r.code + " (" + conn.via() + ")");
-                } else if (g.lobby != null && g.lobby != this) {
-                    g.lobby.sendJson(simple("closed", "You opened the room in another window."));
-                    g.lobby.conn.close(4000, "replaced");
                 }
-                g.lobby = this;
+                Session old = g.lobby;
+                g.lobby = this;   // (first: closing the old one must not count as leaving)
+                if (old != null && old != this) {
+                    old.sendJson(simple("closed", "You opened the room in another window."));
+                    old.conn.close(4000, "replaced");
+                }
                 g.via = conn.via();
                 g.app = cleanVersion(str(msg, "app"));
                 guest = g;
@@ -1127,7 +1124,7 @@ final class OnlineHost {
             switch (type) {
                 case "deck" -> {
                     if (!decks.take()) { sendJson(simple("deckError", "One deck at a time, please; try again in a few seconds.")); return; }
-                    deck(g, msg);
+                    deckCheck.execute(() -> deck(g, msg));   // not here: a list full of typos takes a minute, and every friend's clicks come through this thread
                 }
                 case "ready" -> {
                     synchronized (OnlineHost.this) {
@@ -1137,7 +1134,7 @@ final class OnlineHost {
                         broadcastLobby();
                     }
                 }
-                case "chat" -> { if (chats.take()) synchronized (OnlineHost.this) { addChat(r, g.name, str(msg, "text")); } }
+                case "chat" -> chat(msg);
                 case "leave" -> {
                     synchronized (OnlineHost.this) {
                         if (!g.inGame) r.guests.remove(g.id);
@@ -1168,9 +1165,14 @@ final class OnlineHost {
                     up.send(j.toString());
                 }
                 case "lookup" -> { if (lookups.take()) lookup(msg); }
-                case "chat" -> { if (chats.take()) synchronized (OnlineHost.this) { addChat(r, guest.name, str(msg, "text")); } }
+                case "chat" -> chat(msg);
                 default -> { /* "newGame" and anything else: the host decides; dropped */ }
             }
+        }
+
+        private void chat(JsonObject msg) {
+            if (!chats.take()) { sendJson(simple("lobby".equals(kind) ? "notice" : "info", "That was too fast: your last message was not sent. Wait a moment and send it again.")); return; }
+            synchronized (OnlineHost.this) { addChat(r, guest.name, str(msg, "text")); }
         }
 
         /** Settings the friend changed while the game runs on: End turn stopped, a loop stopped, stops, pace. Never lost: too many at once go together. */
@@ -1287,8 +1289,8 @@ final class OnlineHost {
     /** {"type":"deck","name","text","commanders":[...]} | {"type":"deck","precon":"Name"} | {"type":"deck","random":true}. */
     private void deck(Guest g, JsonObject msg) {
         Room r = room;
-        if (r == null || g == null) return;
-        if (!LiveGame.forgeReady()) { g.lobby.sendJson(simple("deckError", "The host's card database is still loading; try again in a few seconds.")); return; }
+        if (r == null || g == null || !r.guests.containsValue(g)) return;
+        if (!LiveGame.forgeReady()) { tell(g, simple("deckError", "The host's card database is still loading; try again in a few seconds.")); return; }
         Deck d;
         String legality = null;
         List<String> banned = List.of();
@@ -1339,7 +1341,7 @@ final class OnlineHost {
             if (legality == null && r.commander) legality = forge.deck.DeckFormat.Commander.getDeckConformanceProblem(d);
             if (r.strict && legality != null) throw new IllegalArgumentException("Not legal for this format: " + legality + " (the host only allows legal decks).");
         } catch (Exception e) {
-            g.lobby.sendJson(simple("deckError", e.getMessage() == null ? e.toString() : e.getMessage()));
+            tell(g, simple("deckError", e.getMessage() == null ? e.toString() : e.getMessage()));
             return;
         }
         synchronized (this) {
@@ -1356,9 +1358,21 @@ final class OnlineHost {
             ok.addProperty("cards", d.getAllCardsInASinglePool().countAll());
             if (legality != null) ok.addProperty("legality", legality);
             if (g.bannedNote != null) ok.addProperty("banned", g.bannedNote);   // 2026-12-17
-            g.lobby.sendJson(ok);
+            tell(g, ok);
             broadcastLobby();
         }
+    }
+
+    /** Friends' decks are checked one after the other, away from the connections. */
+    private final java.util.concurrent.ExecutorService deckCheck = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "friend-decks");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static void tell(Guest g, JsonObject m) {
+        Session l = g.lobby;   // (gone while their deck was checked: nobody to tell)
+        if (l != null) l.sendJson(m);
     }
 
     /** R15 live-friends: "0.2.1" style, at most 40 characters, nothing else. */
@@ -1439,7 +1453,10 @@ final class OnlineHost {
 
         void send(String text) {
             synchronized (this) {
-                if (ws == null) { if (early.size() < 50) early.add(text); return; }
+                if (ws == null) {   // still connecting: kept in order; far too many: the page joins again, nothing goes missing without a word
+                    if (early.size() < 500) early.add(text); else s.conn.close(1013, "try again");
+                    return;
+                }
                 Net.WebSocket w = ws;
                 chain = chain.thenCompose(v -> w.sendText(text, true)).exceptionally(t -> null);
             }
@@ -1865,9 +1882,11 @@ final class OnlineHost {
                     Session s = new Session(new Conn() {
                         @Override public void send(String text) { RelayLink.this.send("M" + id + ":" + WireSize.fitForRelay(text)); }   // R15 wire: never over the relay's 2 MB frame limit
                         @Override public void close(int code, String reason) {
-                            if (sessions.remove(id) == null) return;
+                            Session was = sessions.remove(id);
+                            if (was == null) return;
                             int c = code == 1005 || code == 1006 || code < 1000 ? 1000 : code;
                             RelayLink.this.send("C" + id + ":" + c + ":" + (reason == null ? "" : reason.replace(':', ' ')));
+                            was.onClose();   // 0.3.6: the relay says nothing more about it: the seat stayed "connected", with no time running
                         }
                         @Override public String via() { return "online"; }
                         @Override public String address() { return "relay"; }
