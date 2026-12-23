@@ -55,6 +55,8 @@ import forge.game.zone.ZoneType;
  *   rowsHandPlayed      B18   Afterlife from the Loam and Jaws of Defeat do what they say
  *   rowsTypeOrder       D89 D90  Blood Moon applies to what Song of the Dryads makes a land, in either order; unrelated effects go by age
  *   rowsSimIds          NC-1c simulated copies of a game have no repeated trigger ids and leave the real game's alone
+ *   rowsStaysHome             your commander Obzedat, sent to the command zone out of exile, doesn't come back by itself; left in exile, it does
+ *   rowsWardFlash             Timely Ward can be cast in the other player's turn, at a commander only (Forge's own card since 2026-12)
  *   rowsMiracleBeside   CA-12 (named) 30 miracles with two other games running beside each
  */
 final class RowsEngineTests {
@@ -88,6 +90,8 @@ final class RowsEngineTests {
         { "rowsAiOutOfTime", "always" },
         { "rowsTypeOrder", "always" },
         { "rowsSimIds", "always" },
+        { "rowsStaysHome", "always" },
+        { "rowsWardFlash", "always" },
         { "rowsMiracleBeside", "named" },
     };
 
@@ -130,6 +134,8 @@ final class RowsEngineTests {
             case "rowsHandPlayed" -> handPlayed();
             case "rowsEquipOnce" -> equipOnce();
             case "rowsCardWords" -> cardWords();
+            case "rowsStaysHome" -> staysHome();
+            case "rowsWardFlash" -> wardFlash();
             case "rowsNoExtraChoice" -> noExtraChoice();
             case "rowsTargetOpponent" -> targetOpponent();
             case "rowsAiTapsEnemies" -> aiTapsEnemies();
@@ -719,6 +725,41 @@ final class RowsEngineTests {
             System.out.println("  Bonesplitter: " + plain.chose);
             check(plain.step[0] == 2, "equip without a limit is offered twice: " + plain.asked);
         }, "s/shredders_armor");
+    }
+
+    /** Obzedat goes to exile at your end step. In the command zone it is a new card, so your next upkeep can't find it (Forge's script looks there too). */
+    static void staysHome() throws Exception {
+        patched(() -> {
+            for (boolean home : new boolean[] { true, false }) {
+                boolean[] asked = { false };
+                SafeBot you = new SafeBot(d -> {
+                    if (d.has("commanderMove")) { asked[0] = true; return pick(d, opt(d, home ? "Yes" : "No")); }
+                    if (is(d, "confirm") && prompt(d).contains("exile")) return pick(d, opt(d, "Yes"));
+                    return turn(d) > 3 ? concede() : null;
+                });
+                you.endTurn = 3;
+                play(duelBoard(0, "turn=1", "p0life=40", "p1life=40", "p0battlefield=Obzedat, Ghost Council|IsCommander;" + many("Plains", 4), "p1battlefield=Mountain"), 60, new S("You", you), new S("Opponent", null));
+                check(asked[0], "the command-zone question was asked");
+                check(count(you.end[0], "You", "battlefield", "Obzedat, Ghost Council") == (home ? 0 : 1), home ? "sent home: stays in the command zone" : "left in exile: back at your upkeep");
+            }
+        }, "o/obzedat_ghost_council");
+    }
+
+    static void wardFlash() throws Exception {
+        Set<String> targets = new HashSet<>();
+        boolean[] offered = { false };
+        SafeBot you = new SafeBot(d -> {
+            if (is(d, "target")) { for (JsonElement e : d.getAsJsonArray("options")) if (e.getAsJsonObject().has("card")) targets.add(ScriptPolicy.str(e.getAsJsonObject().getAsJsonObject("card"), "name")); return pick(d, opt(d, "Isamaru")); }
+            if (turn(d) > 2) return concede();
+            int ward = is(d, "priority") ? opt(d, "Cast Timely Ward") : -1;
+            if (ward < 0 || offered[0]) return null;
+            offered[0] = true;
+            return pick(d, ward);
+        });
+        play(duelBoard(1, "p0life=40", "p1life=40", "p0hand=Timely Ward", "p0battlefield=Isamaru, Hound of Konda|IsCommander;Grizzly Bears;" + many("Plains", 3), "p1battlefield=Mountain"), 60, new S("You", you), new S("Opponent", null));
+        check(offered[0], "offered in the opponent's turn");
+        check(targets.contains("Isamaru, Hound of Konda") && !targets.contains("Grizzly Bears"), "only at a commander: " + targets);
+        check(count(you.end[0], "You", "battlefield", "Timely Ward") == 1, "it is on the table");
     }
 
     /** Everything this card's script says: its abilities as built (equip prompts are made there) and its triggers' effects. Built for a player: a card without one has no abilities. */

@@ -39,7 +39,7 @@ Given back to Forge (our file is deleted, Forge has the fix itself):
 - `formats/Casual/Commander.txt`: Forge's list has the unbans of Dec 14 2026. It also no longer lists the un-cards (of those,
   Enter the Dungeon and Once More with Feeling have scripts) and has a new line `BannedAsCompanion:Lutri`.
 - `effects/DiscoverEffect.java`: a discovered card that isn't cast goes to the hand (Forge #13456). Test: `huntDiscover`.
-- Cards: `shredders_armor`, `leatherhead_swamp_stalker`, `timely_ward`, `revival_of_the_ancestors`, `obzedat_ghost_council`, `dyfed_the_guiding_hand`.
+- Cards: `shredders_armor`, `leatherhead_swamp_stalker`, `timely_ward`, `revival_of_the_ancestors`, `dyfed_the_guiding_hand`.
 
 Kept, with the part that Forge has now taken from Forge:
 - `ChangeZoneAi` (F-74): the planned Intuition cards are in Forge's `AiCardMemory` (`PLANNED_FETCHES`, per player), not in our map.
