@@ -305,6 +305,7 @@ public class LiveTests {
         run("onlineRelay", only, OnlineTests::relay);
         run("friendOverLimit", only, FriendLimitTests::friendOverLimit);   // 0.3.3: an answer over the host's message limit
         run("friendConcedesOverLimit", only, FriendLimitTests::friendConcedesOverLimit);
+        run("friendSettings", only, FriendsLinkTests::friendSettings);   // 0.3.6: play with friends, the connection (FriendsLinkTests.java)
         run("onlineHostAndGuests", only, OnlineTests::hostAndGuests);
         run("onlineRelayLimits", only, OnlineTests::relayLimits);   // R15 live-friends: relay traffic budget, addresses
         run("lanDiscovery", only, DiscoveryTests::lanDiscovery);    // R22 p2p: "Games on your Wi-Fi" answers only while hosting (DiscoveryTests.java)

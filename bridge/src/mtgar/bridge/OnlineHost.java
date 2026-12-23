@@ -67,7 +67,8 @@ import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
  *  - The guest endpoint speaks only the lobby protocol and, once the game started, the game protocol for the friend's
  *    OWN seat: a WebSocket path /r/<room code> (the relay checks the code itself), then {"type":"join","token":...} with
  *    the per-seat token handed out in the lobby. Plain joins, other seats' tokens, "newGame", files, /api/* and /pic
- *    are refused. Each message is re-serialised from parsed JSON and forwarded to the game's own local socket.
+ *    are refused. Each message is re-serialised from parsed JSON and forwarded to the game's own local socket; the settings in it
+ *    only as far as they are about the friend's own seat (FRIEND_STOPS): never the host's Pause.
  *  - Limits: 64 KB per message, deck text 32 KB / 300 lines / 250 cards, decks checked by Forge (unknown cards refused;
  *    format legality shown, or required with "strict"), message and join rate limits per connection and per address,
  *    at most MAX_GUEST_CONNS guest connections.
@@ -981,6 +982,11 @@ final class OnlineHost {
         int strikes = 0;
         volatile boolean askingAgain;   // 0.3.3: see answerOverLimit
         private boolean concedeLet, limitSaid;   // onText's thread only
+        private final Bucket settingsRate = new Bucket(5, 20);
+        private JsonObject laterStops;   // settings over that rate, sent together a moment later (hold settingsRate)
+        /** Answers that came with no question open: the game reads them at its next question only. */
+        static final int MAX_UNASKED = 60;
+        volatile int unasked;
 
         Session(Conn conn, Room r) {
             this.conn = conn;
@@ -1008,7 +1014,7 @@ final class OnlineHost {
                 JsonElement e = JsonParser.parseString(text);
                 if (!e.isJsonObject()) throw new IllegalArgumentException();
                 msg = e.getAsJsonObject();
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | StackOverflowError e) {
                 sendJson(simple("error", "not a JSON object"));
                 return;
             }
@@ -1033,11 +1039,12 @@ final class OnlineHost {
             if (!"game".equals(kind)) return false;
             try {
                 JsonObject m = JsonParser.parseString(text).getAsJsonObject();
+                if ("settings".equals(str(m, "type"))) { settings(m); return ++strikes <= 20; }   // Stop pressed: heard too
                 if (m.has("type")) return false;
                 if (!concedeLet && m.has("concede") && m.get("concede").getAsBoolean()) {
                     concedeLet = true;
                     if (guest != null) guest.decisionSince = 0;
-                    up.send(text);
+                    up.send(friendAnswer(m).toString());
                     return true;
                 }
                 if (askingAgain || !m.has("seq")) return false;
@@ -1146,20 +1153,62 @@ final class OnlineHost {
 
         private void gameMessage(String type, JsonObject msg) {
             switch (type) {
-                case "", "resend" -> {
-                    if (type.isEmpty() && guest != null) guest.decisionSince = 0;   // R15 live-friends: an answer
-                    up.send(msg.toString());
+                case "" -> {
+                    JsonObject a = friendAnswer(msg);
+                    if (guest != null && guest.decisionSince == 0 && ++unasked > MAX_UNASKED) return;   // nobody asked: never piles up in the game
+                    if (guest != null) guest.decisionSince = 0;   // R15 live-friends: an answer
+                    up.send(a.toString());
                 }
+                case "settings" -> settings(msg);
+                case "resend" -> up.send("{\"type\":\"resend\"}");
                 case "join" -> {   // the table joins again on the same connection: only ever with its own seat token
                     JsonObject j = new JsonObject();
                     j.addProperty("type", "join");
                     j.addProperty("token", guest.token);
                     up.send(j.toString());
                 }
-                case "lookup" -> { if (lookups.take()) up.send(msg.toString()); }
+                case "lookup" -> { if (lookups.take()) lookup(msg); }
                 case "chat" -> { if (chats.take()) synchronized (OnlineHost.this) { addChat(r, guest.name, str(msg, "text")); } }
                 default -> { /* "newGame" and anything else: the host decides; dropped */ }
             }
+        }
+
+        /** Settings the friend changed while the game runs on: End turn stopped, a loop stopped, stops, pace. Never lost: too many at once go together. */
+        private void settings(JsonObject msg) {
+            JsonObject s = friendStops(msg.has("smartStops") ? msg.get("smartStops") : null);
+            if (s.size() == 0) return;
+            synchronized (settingsRate) {
+                if (laterStops == null && settingsRate.take()) { sendStops(s); return; }
+                boolean waits = laterStops != null;
+                if (!waits) laterStops = new JsonObject();
+                for (Map.Entry<String, JsonElement> e : s.entrySet()) laterStops.add(e.getKey(), e.getValue());   // the newest of each counts
+                if (waits) return;
+            }
+            later(300, "friend-settings", () -> { synchronized (settingsRate) { sendStops(laterStops); laterStops = null; } });
+        }
+
+        private void sendStops(JsonObject s) {
+            JsonObject m = new JsonObject();
+            m.addProperty("type", "settings");
+            m.add("smartStops", s);
+            up.send(m.toString());
+        }
+
+        /** A card's text by its exact name. The search for a near name takes the host's PC a second each: not for a friend. */
+        private void lookup(JsonObject msg) {
+            String name = str(msg, "name");
+            JsonObject m = new JsonObject();
+            if (LiveGame.forgeReady() && name.length() <= 200 && CardLookup.exactName(name) != null) {
+                m.addProperty("type", "lookup");
+                m.addProperty("name", name);
+            } else {
+                m.addProperty("type", "card");
+                m.addProperty("found", false);
+                m.addProperty("query", name.length() > 200 ? "" : name);
+                m.add("suggestions", new JsonArray());
+            }
+            if (msg.has("ref") && msg.get("ref").isJsonPrimitive()) m.add("ref", msg.get("ref"));
+            if (m.has("found")) sendJson(m); else up.send(m.toString());
         }
 
         void onClose() {
@@ -1177,6 +1226,62 @@ final class OnlineHost {
                 }
             }
         }
+    }
+
+    /**
+     * What a friend may set at their own seat, each with its kind: b = yes/no, a = list, v = one value. The host's own ("pause") and
+     * Watch the AI ("watch") are not in it. The full list of what a friend may send is in docs/MULTIPLAYER.md.
+     */
+    static final Map<String, Character> FRIEND_STOPS = friendStopKinds();
+
+    private static Map<String, Character> friendStopKinds() {
+        Map<String, Character> m = new java.util.HashMap<>();
+        for (String k : List.of("enabled", "stopWhenTargeted", "stopWhenAttacked", "stopOnMassEffects", "stopBeforeMyTurn", "stopOnEveryOpponentSpell",
+                "endTurnInterrupts", "hold", "resolveAll", "autoEndTurn", "loopStop", "endTurn", "packStack")) m.put(k, 'b');
+        for (String k : List.of("myStops", "theirStops", "yieldTo", "holdUp")) m.put(k, 'a');
+        for (String k : List.of("aiPaceMs", "oppPace", "payMode", "animSpeed")) m.put(k, 'v');
+        return m;
+    }
+
+    /** The settings a friend sent, only the ones above and only of the right kind: a wrong one would throw in the middle of the host's game. */
+    static JsonObject friendStops(JsonElement sent) {
+        JsonObject out = new JsonObject();
+        if (sent == null || !sent.isJsonObject()) return out;
+        for (Map.Entry<String, JsonElement> e : sent.getAsJsonObject().entrySet()) {
+            Character kind = FRIEND_STOPS.get(e.getKey());
+            JsonElement v = e.getValue();
+            if (kind == null) continue;
+            boolean fits = kind == 'a' ? plainList(v) : v.isJsonPrimitive() && (kind == 'b') == v.getAsJsonPrimitive().isBoolean();
+            if (fits && e.getKey().equals("aiPaceMs")) try { v.getAsInt(); } catch (RuntimeException x) { fits = false; }
+            if (fits) out.add(e.getKey(), v);
+        }
+        return out;
+    }
+
+    private static boolean plainList(JsonElement e) {
+        if (!e.isJsonArray() || e.getAsJsonArray().size() > 500) return false;
+        for (JsonElement x : e.getAsJsonArray()) if (!x.isJsonPrimitive()) return false;
+        return true;
+    }
+
+    /** A friend's answer as the game may read it: the answer itself unchanged (the game checks it), the settings in it as above. */
+    static JsonObject friendAnswer(JsonObject msg) {
+        JsonObject a = msg.deepCopy();
+        for (String k : List.of("type", "gone", "pause", "watch")) a.remove(k);
+        if (a.has("concede") && !(a.get("concede").isJsonPrimitive() && a.getAsJsonPrimitive("concede").isBoolean())) a.remove("concede");
+        if (a.has("packStack") && !(a.get("packStack").isJsonPrimitive() && a.getAsJsonPrimitive("packStack").isBoolean())) a.remove("packStack");
+        if (a.has("autoPass") && !plainList(a.get("autoPass"))) a.remove("autoPass");
+        if (a.has("smartStops")) a.add("smartStops", friendStops(a.get("smartStops")));
+        return a;
+    }
+
+    static void later(long ms, String name, Runnable what) {
+        Thread t = new Thread(() -> {
+            try { Thread.sleep(ms); } catch (InterruptedException e) { return; }
+            what.run();
+        }, name);
+        t.setDaemon(true);
+        t.start();
     }
 
     /** {"type":"deck","name","text","commanders":[...]} | {"type":"deck","precon":"Name"} | {"type":"deck","random":true}. */
@@ -1354,7 +1459,7 @@ final class OnlineHost {
         public void onText(Net.WebSocket w, String t) {   // R21 android: whole messages (Net joins the fragments)
             {
                 Guest g = s.guest;   // R15 live-friends (M4): the game now waits for this friend's answer (cheap prefix test)
-                if (g != null && g.decisionSince == 0 && t.startsWith("{\"type\":\"decision\"")) g.decisionSince = System.currentTimeMillis();
+                if (g != null && t.startsWith("{\"type\":\"decision\"")) { s.unasked = 0; if (g.decisionSince == 0) g.decisionSince = System.currentTimeMillis(); }
                 else if (g != null && t.startsWith("{\"type\":\"gameOver\"")) g.decisionSince = 0;
                 s.conn.send(t);
             }

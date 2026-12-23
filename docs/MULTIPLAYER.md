@@ -109,8 +109,7 @@ it. The rules:
   their seat; it is never shown to others. Plain joins, other seats, `newGame`, files and `/api/*` are refused.
   Tokens are compared in constant time.
 - **No files and no API for guests.** The friend's messages are parsed as JSON and only the game messages for their
-  own seat are forwarded (`reply`, `resend`, `join` with their own token, `lookup`, `chat`), re-serialised, to the
-  game's local socket. A plain browser on the home network may load the static table files (`table/`, `common/`,
+  own seat are forwarded, re-serialised, to the game's local socket ("What a friend may send" below). A plain browser on the home network may load the static table files (`table/`, `common/`,
   `assets/`, `join.html`, `app.css`, `online.css`) and nothing else; `/pic` answers 204 (pictures come from Scryfall
   in the friend's own browser).
 - **Deck lists are checked on the host**: 32 KB, 300 lines and 250 cards at most, every card known to Forge, a commander
@@ -122,6 +121,23 @@ it. The rules:
   table as ~40 separate files; R15); 10 wrong room codes block that address for 10 minutes.
 - **The relay forwards and forgets.** It keeps nothing on disk, logs only room counts (no codes with addresses, no game
   messages), and has its own limits (see below).
+
+### What a friend may send
+
+Everything else is dropped (`OnlineHost.Session`), whatever a page or a made-up client sends.
+
+| Message | At | What happens to it, and why |
+|---|---|---|
+| `hello` | lobby | Room code, name, lobby key. The name is cleaned, the key gives the same seat back |
+| `deck`, `ready`, `leave`, `ping` | lobby | Their own seat only. A deck is a pasted list, a precon's name or "random", never a file of the host |
+| `chat` | both | 200 characters, with the friend's own name on it |
+| `join` | table | Always with their own seat's token, whatever they wrote in it |
+| an answer (no `type`) | table | To their own open question; Forge accepts only what it offered. The settings in it as below; parts of the wrong kind are taken out (they would throw in the middle of the host's game). At most 60 while nothing is asked |
+| `resend` | table | Their own open question once more |
+| `settings` | table | Their own seat's stops, "always let these resolve", End turn and Stop, a loop's Stop, holding priority, mana to keep open, how to pay, how fast they see it, how they read the stack (`OnlineHost.FRIEND_STOPS`). **Not** `pause` and `watch`: those are the host's |
+| `lookup` | table | One card's text by its exact name. The search for a near name costs the host's PC a second each, so a friend gets "not found" |
+
+Never: `newGame`, `sandbox` (practice tools), pausing, watching, other seats, files, settings of the app, `/api/*`.
 
 ### Threat model
 
