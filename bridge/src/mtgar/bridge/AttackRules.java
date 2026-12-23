@@ -47,12 +47,16 @@ final class AttackRules {
                 each.add(d);
             }
             if (!each.isEmpty()) o.add("each", each);
+            // the search looks at every creature and defender (a thousand tokens): only when something limits or forces the attack
+            boolean forced = rules.getRequirements().values().stream().anyMatch(forge.game.combat.AttackRequirement::hasRequirement);
+            for (Player p : turn.getSharedTeam()) forced |= !forge.game.staticability.StaticAbilityMustAttack.mustAttackSpecific(p, combat.getDefenders()).isEmpty();
+            if (o.size() == 0 && !forced) return;
             for (Map.Entry<Card, GameEntity> e : rules.getLegalAttackers().getLeft().entrySet()) {
                 JsonObject d = defender(e.getValue());
                 d.addProperty("card", e.getKey().getId());
                 legal.add(d);
             }
-            if (o.size() == 0 && legal.isEmpty()) return;
+            if (o.size() == 0 && legal.isEmpty()) return;   // nothing that must attack can
             o.add("legal", legal);
             view.add("attackRules", o);
         } catch (RuntimeException e) {

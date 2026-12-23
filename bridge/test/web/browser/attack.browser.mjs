@@ -72,6 +72,13 @@ for (const phone of [false, true]) {
     eq(at + 'the reason is on the page', await t.p.evaluate(() => [...document.querySelectorAll('.tw-chip-bad')].map(x => x.innerText.trim())), ['A card in play doesn\u2019t allow this attack. Must attack if able: Toxrill, the Corrosive.']); await t.close();
   };
 }
+cases['planeswalker'] = async b => {
+  const m = [].concat(fixture('sweep-01-attack')), d = m.find(x => x.kind === 'attack'), jace = d.state.players.flatMap(p => p.battlefield || []).find(c => c.name === 'Jace Beleren');
+  const t = await table(b, m);
+  await t.p.locator('[data-view="all"]').click(); await sleep(600);
+  await t.card('Grizzly Bears'); await t.card('Serra Angel'); await t.p.locator(`.tw-card[data-cid="${jace.id}"]`).first().click(); await sleep(400); await t.press(/^Attack/);
+  eq('two creatures, then the planeswalker', (await t.sent()).replace(/Soldier Token>\w+ ?/, '').trim(), 'Grizzly Bears>Jace Beleren Serra Angel>Jace Beleren'); await t.close();
+};
 cases['attack here too'] = async b => {
   const t = await table(b, plain());
   await t.card('Grizzly Bears'); await t.too('Ashling'); await t.shot('attack-3-too'); await t.card('Hill Giant'); await t.press(/^Attack/);
