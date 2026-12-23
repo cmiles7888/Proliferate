@@ -323,6 +323,19 @@ public class WebSocketServer {
         return true;
     }
 
+    /** 0.3.6: this friend's time to come back starts again from now, if they are away (and still in time). */
+    public void moreTime(String token) {
+        for (Seat s : seats.values()) {
+            if (!s.presetToken || !java.security.MessageDigest.isEqual(s.token.getBytes(), token.getBytes())) continue;
+            synchronized (s) {
+                if (s.connection != null || s.disconnectedAt <= 0 || s.timedOut || s.forfeited) return;
+                s.disconnectedAt = System.currentTimeMillis();
+            }
+            if (s.pendingDecision != null) waitingFor(s, null, true);
+            return;
+        }
+    }
+
     /**
      * R22 gamestart: a message could not be ENCODED for this connection (not a dropped connection: that is a
      * ClosedChannelException and the table reconnects). It would fail the same way every time, so the table would wait

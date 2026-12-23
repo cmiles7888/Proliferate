@@ -62,16 +62,17 @@ export function cleanRelay(url) {
  * handlers: onLobby(m), onStart(m), onDeckOk(m), onDeckError(text), onChat(m), onNotice(text), onStatus('connecting'|
  * 'open'|'reconnecting'|'closed', text), onGone(text) (refused / kicked / room closed: no more reconnects).
  * Reconnects by itself (1, 2, 4 ... 10 s) with the lobby key, so a dropped Wi-Fi or a relay blip keeps the seat.
+ * back = the host's return code (0.3.6): your seat from another device. onGone's second word 'back': the host would take one.
  */
-export function connectLobby(url, { room, name, key = '', app = '', ...on }) {
-  let ws = null, closed = false, retry = 0, timer = 0, lobbyKey = key, opened = false, lastOk = 0, warned = false;
+export function connectLobby(url, { room, name, key = '', app = '', back = '', ...on }) {
+  let ws = null, closed = false, retry = 0, timer = 0, lobbyKey = key, backCode = back, opened = false, lastOk = 0, warned = false;
   const call = (f, ...a) => { try { if (typeof on[f] === 'function') on[f](...a); } catch (e) { console.warn(e); } };
   function open() {
     if (closed) return;
     call('onStatus', opened ? 'reconnecting' : 'connecting');
     try { ws = new WebSocket(url); } catch (e) { schedule(); return; }
     const my = ws;
-    my.onopen = () => { send({ type: 'hello', room, name, key: lobbyKey, v: PROTOCOL, app: app || '' }); };
+    my.onopen = () => { send({ type: 'hello', room, name, key: lobbyKey, v: PROTOCOL, app: app || '', ...(backCode && !lobbyKey ? { back: backCode } : {}) }); };
     my.onmessage = e => {
       if (my !== ws) return;
       let m; try { m = JSON.parse(e.data); } catch { return; }
@@ -88,7 +89,7 @@ export function connectLobby(url, { room, name, key = '', app = '', ...on }) {
         case 'deckError': call('onDeckError', m.text || m.error || 'The host refused that deck.'); break;
         case 'chat': call('onChat', m); break;
         case 'notice': call('onNotice', m.text || ''); break;
-        case 'refused': case 'kicked': case 'closed': closed = true; call('onGone', m.text || m.error || 'The room closed.', m.type); break;
+        case 'refused': case 'kicked': case 'closed': closed = true; call('onGone', m.text || m.error || 'The room closed.', m.back ? 'back' : m.type); break;
         case 'error': call('onNotice', m.error || m.text || 'Error'); break;
       }
     };
@@ -122,6 +123,24 @@ export function connectLobby(url, { room, name, key = '', app = '', ...on }) {
     get open() { return !!ws && ws.readyState === 1 && Date.now() - lastOk >= 0; },
   };
 }
+
+/**
+ * 0.3.6: the rooms this browser has a seat in, so a closed tab gets its seat back: {url: {code, name, key, at}}, a room lives 12 hours.
+ * Only the key brings the seat back; nobody else has it.
+ */
+const ROOMS = 'online.rooms', ROOM_MS = 12 * 3600_000;
+function rooms() {
+  let all; try { all = JSON.parse(localStorage.getItem(ROOMS) || '{}') || {}; } catch { all = {}; }
+  return Object.fromEntries(Object.entries(all).filter(([, r]) => r && r.key && Date.now() - r.at < ROOM_MS).sort((a, b) => b[1].at - a[1].at).slice(0, 5));
+}
+const keepRooms = all => { try { localStorage.setItem(ROOMS, JSON.stringify(all)); } catch { /* private mode: only while the tab is open */ } };
+export function saveRoom(url, { code, name, key }) { keepRooms({ ...rooms(), [url]: { code, name, key, at: Date.now() } }); }
+export function savedRoom(url) { return rooms()[url] || null; }
+/** The newest one: {url, code, name, key} or null. */
+export function lastRoom() { const e = Object.entries(rooms())[0]; return e ? { url: e[0], ...e[1] } : null; }
+export function forgetRoom(url) { const all = rooms(); delete all[url]; keepRooms(all); }
+/** Is the seat gone for good (not only open in another window, or the room out of reach)? Then the browser forgets it. */
+export const seatGone = why => ['kicked', 'closed', 'back'].includes(why);
 
 /** The table joins with the seat token the host gave out (common/game.js mountGame / table.js read it from here). */
 export function rememberSeat(url, token) {

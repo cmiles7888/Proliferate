@@ -56,6 +56,18 @@ Where things are:
    the next game for everybody (friends keep their decks).
 7. **Host:** Close the room ends the room (and its game).
 
+### Coming back
+
+- **Same browser** (tab closed, Wi-Fi gone, page reloaded): the browser keeps the lobby key and the seat's ticket. A
+  dropped connection and a reload go back by themselves; a closed tab shows "Go back as Gus" (one click, because a second
+  friend may be using the same browser). `common/lobby.js` `saveRoom`, 12 hours.
+- **Another device or browser:** the host presses **Other device** at the seat (Play with friends), or **Other device?**
+  in "Waiting for Gus to reconnect" at the table, and reads out the 6-letter **return code**. The friend joins the room
+  there and types it. It works once, for 10 minutes; ten wrong ones make every return code of the room void. The old
+  device is out from then on: key and ticket are new.
+- Nobody else gets the seat: without the key or a return code a running game takes nobody in. The token the game itself
+  knows never leaves the host's PC.
+
 ## Phones and PCs together (R22 p2p)
 
 Every combination works the same way: PC or phone app hosts, PC or phone app (or a plain browser) joins. The phone app
@@ -253,7 +265,8 @@ guest -> {"type":"deck","name":"Elves","text":"<deck list>","commanders":["..."]
 host  -> {"type":"deckOk","name","commander","cards","legality"?}  or  {"type":"deckError","text"}
 guest -> {"type":"ready","ready":true}   {"type":"chat","text":"One sec"}   {"type":"leave"}
 host  -> {"type":"start","seat":2,"name":"Gus","token":"<seat token>"}      the game started: open the table
-host  -> {"type":"refused"|"kicked"|"closed","text"}   (no reconnect)    {"type":"notice","text"}   {"type":"chat",...}
+         "back":"<return code>" in the hello (no key): the seat it stands for, on this device from now on
+host  -> {"type":"refused"|"kicked"|"closed","text"}   (no reconnect; "refused" with "back":true: a return code would help)    {"type":"notice","text"}   {"type":"chat",...}
 ```
 
 Versions (R15): the host refuses a hello whose `v` differs from its protocol (`refused`, text says who must update);
@@ -283,6 +296,7 @@ and the open decision again).
 | `GET /api/online/lobby` | the host's view: `{hosting, code, format, started, lan:{enabled, listening, port, addresses, invite, link, error}, online:{enabled, status:"connecting|ready|error|off", code, relay, error}, seats[] (with "id", "app" and, in the game, "deciding": seconds the game has waited for that friend), chat[]}` |
 | `POST /api/online/start` | `{force}`: start; `{notReady:true}` when friends are not ready (force = AI takes their seats). Answers `{ws, players}` like `/api/game/start` |
 | `POST /api/online/kick` | `{id}`: before the start the friend leaves the room; during the game their seat concedes (`WebSocketServer.forfeit`) and their token can't rejoin |
+| `POST /api/online/back` | `{id}`: a return code for that friend's seat: `{name, room, code, minutes}`; `seats[].back` shows it while it counts |
 | `POST /api/online/chat` | `{text}` |
 | `POST /api/online/stop` | close the room (and its game) |
 | `GET /api/online/discover` | R22 p2p: `{ok, games:[{name, code, port, address, invite, link, app, protocol, format, open, started, compatible}]}`, rooms answering on this network (not our own); takes ~1.2 s, the last result is reused for 1 s. `lobby.lan.discovery` = `on|off|error` |

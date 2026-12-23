@@ -670,7 +670,15 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     w.hidden = false;
     if (m.disconnected && typeof m.graceLeft === 'number') {
       let left = m.graceLeft;
-      const paint = () => { w.textContent = `Waiting for ${m.name} to reconnect (${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})…`; };
+      w.textContent = '';
+      const says = w.appendChild(el('span', ''));
+      if (!isRemote) {   // 0.3.6: the host's table: they changed to their phone, or another browser
+        const b = w.appendChild(el('button', 'tw-link', 'Other device?'));
+        b.type = 'button'; b.title = 'A code that gives them this seat on another device';
+        b.style.cssText = 'pointer-events:auto;margin-left:8px;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit';
+        b.onclick = async () => { b.disabled = true; try { ctx.tell(await (await import('../common/backcode.js')).returnCode({ name: m.name })); } catch (e) { toast(e.message, 'bad'); } b.disabled = false; };
+      }
+      const paint = () => { says.textContent = `Waiting for ${m.name} to reconnect (${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})…`; };
       paint();
       waitTimer = setInterval(() => { left = Math.max(0, left - 1); paint(); if (!left) { clearInterval(waitTimer); waitTimer = 0; } }, 1000);
     } else {

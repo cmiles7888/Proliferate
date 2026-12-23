@@ -18,6 +18,7 @@ import com.google.gson.JsonParser;
  *   friendCutSeatWaits  the host cuts a friend's connection over the relay: the seat is "away" at once and its time runs
  *   friendDeckTypos  a deck list full of typos keeps nobody else waiting
  *   fourFriendsHome, fourFriendsOnline  a host and four friends, all behind one address, each in the lobby and at the table, one reloading
+ *   friendComesBack  a friend is back in the seat with the browser's key, and on another device with the host's code; nobody else is
  */
 public class FriendsLinkTests {
     static void check(boolean ok, String what) { LiveTests.check(ok, what); }
@@ -302,5 +303,84 @@ public class FriendsLinkTests {
             check(oldLobby.waitClosed(5000) && oldTable.waitClosed(5000), "the old page's connections are closed");
             for (Friend f : p.friends) check(f.ws.closeCode < 0 && f.lobby.closeCode < 0, f.name + " is connected");
         }
+    }
+
+    /** What the host's own page asks (no Java call: an older build answers "no such route"). */
+    static JsonObject host(Party p, String route, String key, String value) throws Exception {
+        JsonObject b = new JsonObject();
+        b.addProperty(key, value);
+        HttpCall c = (HttpCall) java.lang.reflect.Proxy.newProxyInstance(HttpCall.class.getClassLoader(), new Class<?>[] {HttpCall.class},
+                (x, m, a) -> m.getName().equals("getRequestBody") ? new java.io.ByteArrayInputStream(b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)) : null);
+        JsonObject o = p.on.api(c, "/api/online/" + route, "POST");
+        return o == null ? new JsonObject() : o;
+    }
+
+    /** Fix 4. */
+    static void friendComesBack() throws Exception {
+        try (Party p = new Party(1, 0, false)) {
+            Friend g = p.join("Gus", false);
+            p.start();
+            OnlineTests.waitFor(() -> g.asked.get() >= 2, 90000, "Gus plays");
+            String oldKey = g.key, oldTicket = g.token;
+            // the same browser: closed, opened again
+            g.lobby.abort();
+            g.ws.abort();
+            check("lobby".equals(ScriptPolicy.str(g.hello(""), "type")), "the browser's key: back in the room");
+            JsonObject s = g.lobby.nextOfType("start", 5000);
+            check(s != null && s.get("token").getAsString().equals(g.token), "and told the seat again");
+            g.sit();
+            OnlineTests.waitFor(() -> g.rejoined && !g.over || g.over, 20000, "Gus is back");
+            check(ScriptPolicy.str(g.welcome, "token").equals(g.token), "the table keeps the friend's own ticket");
+            // another device: no key
+            Friend phone = new Friend("Gus", p.url(false)), thief = new Friend("Gus", p.url(false));
+            JsonObject no = phone.hello("");
+            check("refused".equals(ScriptPolicy.str(no, "type")), "without the key nobody gets into a running game: " + no);
+            String id = ScriptPolicy.str(OnlineTests.hostSeat(p.on, "Gus"), "id");
+            JsonObject code = host(p, "back", "id", id);
+            check(ScriptPolicy.str(code, "code").matches("[A-Z2-9]{6}"), "the host gets a code for that seat: " + code);
+            JsonObject bad = thief.hello(",'back':'AAAAAA'");
+            check("refused".equals(ScriptPolicy.str(bad, "type")) && on(bad, "back"), "a wrong code is refused: " + bad);
+            JsonObject in = phone.hello(",'back':'" + ScriptPolicy.str(code, "code").toLowerCase() + "'");
+            check("lobby".equals(ScriptPolicy.str(in, "type")) && ScriptPolicy.str(in, "name").equals("Gus"), "the code: Gus is in the room on his phone: " + in);
+            phone.token = phone.lobby.nextOfType("start", 5000).get("token").getAsString();
+            phone.sit();
+            p.friends.add(phone);
+            OnlineTests.waitFor(() -> phone.welcome != null, 20000, () -> "and has his seat: " + phone.error);
+            check(phone.welcome.get("seat").getAsInt() == 2, "seat 2");
+            OnlineTests.waitFor(() -> g.ws.closeCode == 4000 && g.lobby.closeCode == 4000, 5000, () -> "the old device is told: " + g.ws.closeCode + " " + g.lobby.closeCode);
+            // the old device's key and ticket are worth nothing now; the code works once
+            check(!phone.token.equals(oldTicket), "a new ticket");
+            JsonObject again = thief.hello(",'key':'" + oldKey + "'"), twice = thief.hello(",'back':'" + ScriptPolicy.str(code, "code") + "'");
+            check("refused".equals(ScriptPolicy.str(again, "type")) && "refused".equals(ScriptPolicy.str(twice, "type")), "the old key, the same code again: refused: " + again + twice);
+            thief.token = oldTicket;
+            thief.sit();
+            OnlineTests.waitFor(() -> thief.error != null, 5000, "the old ticket joins nothing");
+            check(phone.ws.closeCode < 0 && thief.welcome == null, "Gus keeps his seat");
+            // guessing: ten wrong ones, then the right one is void too (the address waits as well: asked from the relay's side)
+            String right = ScriptPolicy.str(host(p, "back", "id", id), "code");
+            OnlineHost.Room r = room(p.on);
+            for (int i = 0; i < 10; i++) guess(p.on, r, "QQQQQ" + (char) ('A' + i));
+            check("refused".equals(guess(p.on, r, right)), "after ten wrong codes the right one is void");
+            check("lobby".equals(guess(p.on, r, ScriptPolicy.str(host(p, "back", "id", id), "code"))), "a new one works");
+        }
+    }
+
+    static OnlineHost.Room room(OnlineHost on) throws Exception {
+        var f = OnlineHost.class.getDeclaredField("room");
+        f.setAccessible(true);
+        return (OnlineHost.Room) f.get(on);
+    }
+
+    /** A return code from a new connection "over the relay"; the type of the first answer. */
+    static String guess(OnlineHost on, OnlineHost.Room r, String code) {
+        String[] first = {null};
+        OnlineHost.Session s = on.new Session(new OnlineHost.Conn() {
+            @Override public void send(String t) { if (first[0] == null) first[0] = ScriptPolicy.str(JsonParser.parseString(t).getAsJsonObject(), "type"); }
+            @Override public void close(int c, String why) { }
+            @Override public String via() { return "online"; }
+            @Override public String address() { return "relay"; }
+        }, r);
+        s.onText("{\"type\":\"hello\",\"room\":\"" + r.code + "\",\"name\":\"x\",\"v\":1,\"back\":\"" + code + "\"}");
+        return first[0];
     }
 }

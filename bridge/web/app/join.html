@@ -21,6 +21,9 @@
     <div class="panel-title"><h2>Room <span class="ol-code sm" id="code"></span></h2><span class="small dim" id="status">Connecting…</span></div>
     <div class="row" id="nameRow"><label class="field" style="flex:1">Your name<input type="text" id="name" maxlength="24" placeholder="Friend"></label>
       <button type="button" class="btn primary" id="go" style="align-self:flex-end">Join</button></div>
+    <div class="row" id="backRow" hidden><button type="button" class="btn primary" id="comeBack"></button><span class="small dim">or join as somebody else:</span></div>
+    <div class="row" id="codeRow" hidden><label class="field" style="flex:1">Return code (your host sees it at your seat)<input type="text" id="backCode" maxlength="8" placeholder="K7QP4M" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <button type="button" class="btn primary" id="goCode" style="align-self:flex-end">Take my seat back</button></div>
     <div id="lobby" hidden>
       <div class="ol-list" id="seats"></div>
       <div class="divider"></div>
@@ -41,7 +44,7 @@
 <div class="table-layer" id="tableLayer" hidden style="position:fixed;inset:0"></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <script type="module">
-import { connectLobby, rememberSeat, QUICK_CHAT, seatLine } from '/app/common/lobby.js';
+import { connectLobby, rememberSeat, QUICK_CHAT, seatLine, saveRoom, savedRoom, forgetRoom, seatGone } from '/app/common/lobby.js';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const code = (location.pathname.split('/')[2] || '').toUpperCase();
@@ -67,18 +70,31 @@ function paint(m) {
   $('#ready').textContent = me && me.ready ? 'Not ready' : "I'm ready";
   $('#chat').innerHTML = (m.chat || []).map(c => `<div><b>${esc(c.from)}</b> ${esc(c.text)}</div>`).join('') || '<div class="dim small">No messages yet.</div>';
 }
-$('#go').onclick = () => {
-  const name = $('#name').value.trim() || 'Friend';
-  localStorage.setItem('join.name', name);
-  $('#nameRow').hidden = true; $('#lobby').hidden = false;
-  lobby = connectLobby(url, { room: code, name, key: sessionStorage.getItem('join.key.' + code) || '',
+// 0.3.6: this tab's own key, else (a tab that was closed) the one the browser kept: then the page asks, a second friend may use this browser
+const tabKey = () => sessionStorage.getItem('join.key.' + code) || '';
+function offerBack() {
+  const s = tabKey() ? null : savedRoom(url);
+  $('#backRow').hidden = !s;
+  if (s) $('#comeBack').textContent = `Go back as ${s.name}`;
+}
+$('#comeBack').onclick = () => { const s = savedRoom(url); if (s) go(s.name, s.key); };
+$('#goCode').onclick = () => { const back = $('#backCode').value.trim(); if (back) go($('#name').value.trim() || 'Friend', '', back); };
+$('#backCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('#goCode').click(); });
+$('#go').onclick = () => { const name = $('#name').value.trim() || 'Friend'; localStorage.setItem('join.name', name); go(name, tabKey()); };
+function go(name, key, back = '') {
+  note('#err', '', '');
+  $('#nameRow').hidden = $('#backRow').hidden = $('#codeRow').hidden = true; $('#lobby').hidden = false;
+  lobby = connectLobby(url, { room: code, name, key, back,
     onStatus: (st, t) => { $('#status').textContent = st === 'open' ? 'Connected' : t || (st === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'); },
-    onLobby: m => { sessionStorage.setItem('join.key.' + code, m.key); paint(m); },
+    onLobby: m => { sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); },
     onDeckOk: m => note('#deckNote', 'good', `${m.name}${m.commander ? ' · ' + m.commander : ''} · ${m.cards} cards${m.legality ? ' (not format-legal: ' + m.legality + ')' : ''}${m.banned ? '. ' + m.banned : ''}`),
     onDeckError: t => note('#deckNote', 'bad', t),
     onChat: m => { const d = document.createElement('div'); d.innerHTML = `<b>${esc(m.from)}</b> ${esc(m.text)}`; $('#chat').append(d); },
     onNotice: t => note('#err', '', t),
-    onGone: t => { note('#err', 'bad', t); $('#lobby').hidden = true; $('#nameRow').hidden = false; lobby = null; },   // R15 live-friends: can try again
+    onGone: (t, why) => {   // R15 live-friends: can try again
+      if (seatGone(why)) { sessionStorage.removeItem('join.key.' + code); forgetRoom(url); }
+      note('#err', 'bad', t); $('#lobby').hidden = true; $('#nameRow').hidden = false; $('#codeRow').hidden = why !== 'back'; lobby = null; offerBack();
+    },
     onStart: async m => {
       if (!$('#tableLayer').hidden) return;
       rememberSeat(url, m.token);
@@ -95,7 +111,8 @@ $('#go').onclick = () => {
       }
     },
   });
-};
+}
+offerBack();
 // R15 live-friends: a reloaded page (this tab already has a seat key for the room) goes straight back in
 if (sessionStorage.getItem('join.key.' + code) && localStorage.getItem('join.name')) $('#go').click();
 $('#sendDeck').onclick = () => { const text = $('#deckText').value; if (!text.trim()) { note('#deckNote', 'bad', 'Paste a deck list first.'); return; } note('#deckNote', '', 'The host is checking your deck…'); lobby.deck({ name: 'My deck', text }); };

@@ -1506,6 +1506,13 @@ public final class AppServer {
         return gameHasToken(token) && w != null && w.forfeit(token, reason);
     }
 
+    /** 0.3.6: a friend who is away gets their whole time to come back once more (the host made them a return code). */
+    void moreTime(String token) {
+        GameSession s = game;
+        WebSocketServer w = s == null ? null : s.ws;
+        if (gameHasToken(token) && w != null) w.moreTime(token);
+    }
+
     /** reason = what connected clients are told ({"type":"ended","reason":...}) before the game socket closes. */
     synchronized JsonObject stop(String reason) {
         boolean was = game != null && game.running();

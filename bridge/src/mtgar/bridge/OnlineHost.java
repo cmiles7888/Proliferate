@@ -214,7 +214,12 @@ final class OnlineHost {
     }
 
     final class Guest {
-        final String id = randomId(6), key = randomId(18), token = randomId(24);
+        final String id = randomId(6), token = randomId(24);   // token: this seat's in the game itself; it never leaves this PC
+        /** 0.3.6: what the friend's own browser holds: the lobby key and the seat's ticket. Both are new when the seat moves to another device. */
+        String key = randomId(18), ticket = randomId(24);
+        /** 0.3.6: the host's code for this seat on another device (null = none), and until when it counts. Works once. */
+        String backCode;
+        long backUntil;
         String name, deckName, commander, legality, via;
         /** 2026-12-17: "Contains 2 banned cards (allowed by house rules): X, Y" (null = none). */
         String bannedNote;
@@ -240,6 +245,7 @@ final class OnlineHost {
         final Map<String, Guest> guests = new LinkedHashMap<>();
         final Deque<JsonObject> chat = new ArrayDeque<>();
         boolean started;
+        int wrongBack;   // wrong return codes since the last good one or new one
         long createdAt = System.currentTimeMillis();
         LanListener listener;
         String lanError;
@@ -312,6 +318,7 @@ final class OnlineHost {
             case "/api/online/start": return post ? start(body(ex)) : null;
             case "/api/online/stop": return post ? stopHosting("The host closed the room.") : null;
             case "/api/online/kick": return post ? kick(str(body(ex), "id")) : null;
+            case "/api/online/back": return post ? backCode(str(body(ex), "id")) : null;
             case "/api/online/chat": return post ? hostChat(str(body(ex), "text")) : null;
             case "/api/online/internet": return post ? internet(bool(body(ex), "on", false)) : null;   // R16 upnp
             case "/api/online/discover": return discover();   // R22 p2p: games on this Wi-Fi (LanDiscovery)
@@ -532,6 +539,59 @@ final class OnlineHost {
         }
         broadcastLobby();
         return hostView();
+    }
+
+    /** A return code counts this long; after this many wrong ones every code of the room is void. */
+    static final long BACK_MS = 10 * 60_000L;
+    static final int MAX_WRONG_BACK = 10;
+
+    /**
+     * POST /api/online/back {"id"}: a code with which this friend takes their own seat back on another device (their browser there has
+     * no key for it). Only the host can ask for it; the host tells the friend. It works once, and the old device is out from then on.
+     */
+    synchronized JsonObject backCode(String id) {
+        Room r = room;
+        Guest g = r == null ? null : r.guests.get(id);
+        if (g == null) return error("No such player in the room.");
+        if (g.backCode == null || g.backUntil - System.currentTimeMillis() < BACK_MS / 2) {   // (asked twice: the same one, a friend may be typing it)
+            g.backCode = newCode();
+            r.wrongBack = 0;
+        }
+        g.backUntil = System.currentTimeMillis() + BACK_MS;
+        app.moreTime(g.token);   // (reading it out and typing it takes a while)
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", true);
+        o.addProperty("name", g.name);
+        o.addProperty("room", r.code);
+        o.addProperty("code", g.backCode);
+        o.addProperty("minutes", BACK_MS / 60_000);
+        return o;
+    }
+
+    /** The friend whose return code this is, moved to the device that sent it; null = no such code. Hold this. */
+    private Guest comeBack(Room r, String code) {
+        Guest g = null;
+        long now = System.currentTimeMillis();
+        String typed = code.replaceAll("[\\s-]", "").toUpperCase(java.util.Locale.ROOT);
+        for (Guest x : r.guests.values()) {
+            if (x.backCode != null && x.backUntil > now && java.security.MessageDigest.isEqual(x.backCode.getBytes(StandardCharsets.UTF_8), typed.getBytes(StandardCharsets.UTF_8))) g = x;
+        }
+        if (g == null) {
+            if (++r.wrongBack >= MAX_WRONG_BACK) for (Guest x : r.guests.values()) x.backCode = null;
+            return null;
+        }
+        g.backCode = null;
+        g.key = randomId(18);
+        g.ticket = randomId(24);
+        List<Session> all;
+        synchronized (r.sessions) { all = new ArrayList<>(r.sessions); }
+        for (Session s : all) {   // the old device's table (its lobby: hello)
+            if (s.guest != g || !"game".equals(s.kind)) continue;
+            s.sendJson(simple("replaced", "Your seat moved to your other device."));
+            s.conn.close(4000, "replaced");
+        }
+        System.err.println("Online: " + g.name + " took the seat back on another device (room " + r.code + ")");
+        return g;
     }
 
     // ------------------------------------------------------------------ R16 upnp: internet friends through the router
@@ -761,7 +821,7 @@ final class OnlineHost {
         s.addProperty("type", "start");
         s.addProperty("seat", g.seat);
         s.addProperty("name", g.name);
-        s.addProperty("token", g.token);
+        s.addProperty("token", g.ticket);
         g.lobby.sendJson(s);
     }
 
@@ -866,6 +926,7 @@ final class OnlineHost {
                     long since = g.decisionSince;
                     if (forHost && g.inGame && since > 0) s.addProperty("deciding", Math.max(0, (System.currentTimeMillis() - since) / 1000));
                     if (forHost && !g.app.isEmpty()) s.addProperty("app", g.app);
+                    if (forHost && g.backCode != null && g.backUntil > System.currentTimeMillis()) s.addProperty("back", g.backCode);
                 } else {
                     s.addProperty("kind", "open");
                 }
@@ -1002,6 +1063,14 @@ final class OnlineHost {
             conn.close(1008, "refused");
         }
 
+        /** Refused, but somebody who was in the game gets back with a return code: the page asks for it. */
+        private void refuseBack(String text) {
+            JsonObject o = simple("refused", text);
+            o.addProperty("back", true);
+            sendJson(o);
+            conn.close(1008, "refused");
+        }
+
         void onText(String text) {
             if (text.length() > MAX_FRAME) { conn.close(1009, "too big"); return; }
             if (!("game".equals(kind) ? gameMessages : messages).take()) {
@@ -1070,9 +1139,9 @@ final class OnlineHost {
                 String tok = str(msg, "token");
                 Guest g = null;
                 synchronized (OnlineHost.this) {
-                    for (Guest x : r.guests.values()) if (java.security.MessageDigest.isEqual(x.token.getBytes(), tok.getBytes())) g = x;
+                    for (Guest x : r.guests.values()) if (java.security.MessageDigest.isEqual(x.ticket.getBytes(), tok.getBytes())) g = x;
                 }
-                if (g == null || !g.inGame || !app.gameHasToken(tok)) {
+                if (g == null || !g.inGame || !app.gameHasToken(g.token)) {
                     // the table asks again with a plain join after this; that is refused the same way
                     sendJson(simple("error", "This seat is not in a running game. Join the room again from Play with friends."));
                     return;
@@ -1091,8 +1160,17 @@ final class OnlineHost {
                 String key = str(msg, "key");
                 Guest g = null;
                 if (!key.isEmpty()) for (Guest x : r.guests.values()) if (java.security.MessageDigest.isEqual(x.key.getBytes(), key.getBytes())) g = x;
+                String back = str(msg, "back");
+                if (g == null && !back.isEmpty()) {
+                    g = comeBack(r, back);
+                    if (g == null) {
+                        if (!"relay".equals(conn.address())) wrongCode(conn.address());
+                        refuseBack("That return code doesn't fit (any more). Ask your host for a new one.");
+                        return;
+                    }
+                }
                 if (g == null) {
-                    if (r.started && anyInGame(r)) { refuse("The game has already started. Ask the host for the next one."); return; }
+                    if (r.started && anyInGame(r)) { refuseBack("The game has already started. If you were in it, ask your host for a return code and type it here. Otherwise ask for the next game."); return; }
                     if (r.guests.size() >= r.friendSlots()) { refuse("The room is full."); return; }
                     g = new Guest();
                     List<String> taken = new ArrayList<>();
@@ -1106,7 +1184,7 @@ final class OnlineHost {
                 Session old = g.lobby;
                 g.lobby = this;   // (first: closing the old one must not count as leaving)
                 if (old != null && old != this) {
-                    old.sendJson(simple("closed", "You opened the room in another window."));
+                    old.sendJson(simple("replaced", "You opened the room in another window."));   // (the page knows it by the close code: 4000)
                     old.conn.close(4000, "replaced");
                 }
                 g.via = conn.via();
@@ -1478,6 +1556,11 @@ final class OnlineHost {
                 Guest g = s.guest;   // R15 live-friends (M4): the game now waits for this friend's answer (cheap prefix test)
                 if (g != null && t.startsWith("{\"type\":\"decision\"")) { s.unasked = 0; if (g.decisionSince == 0) g.decisionSince = System.currentTimeMillis(); }
                 else if (g != null && t.startsWith("{\"type\":\"gameOver\"")) g.decisionSince = 0;
+                if (g != null && t.startsWith("{\"type\":\"welcome\"")) {   // the page keeps the token in it: its own ticket, not the game's
+                    JsonObject m = JsonParser.parseString(t).getAsJsonObject();
+                    m.addProperty("token", g.ticket);
+                    t = m.toString();
+                }
                 s.conn.send(t);
             }
         }
