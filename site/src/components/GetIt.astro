@@ -5,7 +5,7 @@
 // Phones can't install it: they get "send it to my computer", a real game to watch and the Discord first. The two
 // download buttons stay, smaller. Which set shows: html[data-device], set in Layout.astro.
 import Icon from './Icon.astro'
-import {DISCORD,YOUTUBE} from '../youtube'
+import {DISCORD,SOCIAL,YOUTUBE} from '../youtube'
 import {mac,storeMini,sendUrl,mailto} from '../downloads'
 const {place='hero'}=Astro.props
 ---
@@ -19,4 +19,9 @@ const {place='hero'}=Astro.props
 <div class:list={['hero-dl',{single:!mac}]} data-choice>
 <a href="/download/#windows" class="btn primary" data-os="windows" data-direct={storeMini} data-cta={place}><Icon name="windows"/><span>Download for Windows</span></a>
 {mac&&<a href="/download/#mac" class="btn primary" data-os="mac" data-direct={mac.url} data-version={mac.version} data-size={mac.size/1e6} data-cta={place+'-mac'}><Icon name="laptop"/><span>Download for Mac</span></a>}
-</div></div>
+</div>
+{/* Dec 23 2026, owner: Discord and our social pages at the top on computers too, like on the phone (there the Discord button is above) */}
+<div class="not-phone pc-pair"><a class="btn secondary" href={YOUTUBE.promo} data-watch data-cta={'watch-'+place+'-pc'}><Icon name="play" size={16}/>Watch a game</a>
+<a class="btn secondary" href={DISCORD} target="_blank" rel="noopener" data-outbound data-cta={'discord-'+place+'-pc'}><Icon name="users" size={18}/>Join Discord</a></div>
+{place==='hero'&&<p class="social-row">{[['YouTube',YOUTUBE.channel],...SOCIAL].map(([label,url])=><a href={url} target="_blank" rel="noopener" data-outbound data-cta={label.toLowerCase()+'-hero'}>{label}</a>)}</p>}
+</div>

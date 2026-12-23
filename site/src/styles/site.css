@@ -230,6 +230,14 @@ html[data-device=phone] .pc-only-note.for-phone,html[data-device=phone] .phone-a
 .phone-actions p{margin:4px 0 0}
 .phone-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .phone-pair .btn{padding:0 8px;font-size:.9rem;gap:8px}
+/* Dec 23 2026: the same second row on computers as on the phone, and our social pages under it */
+.pc-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;flex:1 1 100%;width:100%;max-width:560px}
+.pc-pair .btn{justify-content:center;width:100%;background:#121828}
+.end-cta .pc-pair{margin:12px auto 0}
+.social-row{display:flex;flex-wrap:wrap;gap:2px 22px;flex:1 1 100%;margin:2px 0 0;font-size:.95rem}
+.social-row a{display:inline-block;padding:7px 0;color:var(--accent-2);text-decoration:underline;text-underline-offset:.26em}
+html[data-device=phone] .social-row{justify-content:center}
+@media(max-width:960px){.pc-pair{margin-inline:auto}.social-row{justify-content:center}}
 html[data-device=phone] .hero-dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:420px;margin-inline:auto}
 /* 2026-12-22 owner: solid like the other buttons, the background lines ran through them */
 html[data-device=phone] .hero-dl .btn{min-height:48px;padding:0 4px;font-size:clamp(.76rem,3.4vw,.9rem);color:var(--ink);background:#121828;border-color:#909dc05c;box-shadow:none}
