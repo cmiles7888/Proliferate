@@ -249,6 +249,7 @@ public class LiveTests {
         run("concedeMustAttack", only, MustAttackTests::concedeMustAttack);
         run("dummyMustAttack", only, MustAttackTests::dummyMustAttack);
         run("mustBeBlockedFrees", only, MustAttackTests::mustBeBlockedFrees);
+        run("extraTurnShown", only, ExtraTurnTests::extraTurnShown);   // fb-0224
         run("zemoBoastPips", only, ZemoPipsTests::zemoBoastPips);                // 0.3.3: Baron Helmut Zemo's Boast counts mana symbols (ZemoPipsTests)
         run("deckLimitsImport", only, DeckLimitTests::deckLimitsImport);          // 0.3.2: Nazgûl / Relentless Rats / Seven Dwarves (DeckLimitTests)
         run("deckLimitsSeats", only, DeckLimitTests::deckLimitsSeats);

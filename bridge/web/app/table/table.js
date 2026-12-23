@@ -4,7 +4,7 @@
 // table shows the game and picks among the options Forge offers. Messages apply instantly; animations
 // catch up on their own queue and never hold a reply back.
 
-import { el, esc, icon, sameCard, seenHidden, veil, nameOrBack, clamp, isLand, isCreature, isType, initials, loadSettings, saveSettings, PHASES, phaseIndex, reasonText, outHow, wonLine, drawText, cleanStackText, cleanForge, tidyDecision, fmtNum, appDialogOpen, windowKey, topWindow as findTop, taxTag, taxNext, unpackStack, sameGame } from './util.js';   // R14 table: fmtNum
+import { el, esc, icon, extraTurnWords, sameCard, seenHidden, veil, nameOrBack, clamp, isLand, isCreature, isType, initials, loadSettings, saveSettings, PHASES, phaseIndex, reasonText, outHow, wonLine, drawText, cleanStackText, cleanForge, tidyDecision, fmtNum, appDialogOpen, windowKey, topWindow as findTop, taxTag, taxNext, unpackStack, sameGame } from './util.js';   // R14 table: fmtNum
 import { setGameServer } from './images.js';
 import { createAnimator } from './anim.js';
 import { createArrows } from './arrows.js';
@@ -1739,10 +1739,16 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // ---------------------------------------------------------------- top bar and phase rail
   // 0.3.3: twelve step names in a 1024 px window ran over each other; the current one is written out, the rest are three letters
   const TINY = { UNTAP: 'Unt', UPKEEP: 'Upk', DRAW: 'Drw', MAIN1: 'M1', COMBAT_BEGIN: 'Cbt', COMBAT_DECLARE_ATTACKERS: 'Atk', COMBAT_DECLARE_BLOCKERS: 'Blk', COMBAT_DAMAGE: 'Dmg', COMBAT_END: 'EoC', MAIN2: 'M2', END_OF_TURN: 'End', CLEANUP: 'Cln' };
+  let extraSaid = '';
   function renderTop(s) {
     const active = s.activePlayer, mine = active === ctx.me;
-    $('.tw-turn-who').textContent = !active ? 'Game starting…' : mine && !ctx.watching ? 'Your turn' : `${active}'s turn`;   // R18 watch: "Your AI's turn"
-    $('.tw-turn-num').textContent = s.turn ? `Turn ${s.turn}` : '';
+    $('.tw-turn-who').textContent = !active ? 'Game starting…' : mine && !ctx.watching ? (s.extraTurn ? 'Your extra turn' : 'Your turn') : `${active}'s ${s.extraTurn ? 'extra ' : ''}turn`;   // R18 watch: "Your AI's turn"
+    // fb-0224: an extra turn, and one that waits (whose it is): on the top bar as long as it is so, and said once when it comes
+    const xt = extraTurnWords(s, ctx.watching ? null : ctx.me);
+    $('.tw-turn-num').innerHTML = s.turn ? `Turn ${s.turn}${xt.now ? `<b class="tw-xturn tw-xnow"> \u00b7 ${xt.now}</b>` : ''}${xt.next ? `<b class="tw-xturn tw-xnext"><i> \u00b7 </i>${esc(xt.next)}</b>` : ''}` : '';
+    $('.tw-turn').title = [xt.now && 'This is an extra turn', xt.said].filter(Boolean).join('. ');
+    if (xt.said && xt.said !== extraSaid) toast(`${xt.said}.`);
+    extraSaid = xt.said;
     const av = $('.tw-turn-av'); { const w = active ? (mine ? 'You' : active) : ''; if (av._who !== w) { av._who = w; av.innerHTML = w && (mine ? esc(initials(w)) : faceOf(w)); } } av.classList.toggle('tw-me-av', mine);
     root.classList.toggle('tw-myturn', mine);
     setMarks($('.tw-daynight'), dayNightHtml(s));   // R10: day / night (game-wide)
@@ -3772,8 +3778,8 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       case 'TurnBegan': {
         if (ctx.midCaption) break;   // fb-0177: the line in the middle says it, in the same place
         const mine = ctx.state.activePlayer === ctx.me && !ctx.watching;   // R23 table: Watch the AI said "Your turn" (the top bar says "Your AI's turn")
-        anim.enqueue(() => anim.banner(mine ? 'Your turn' : `${esc(ctx.state.activePlayer)}'s turn`, `Turn ${ctx.state.turn}`, mine ? 'tw-mine' : ''));
-        say(mine ? 'Your turn' : `${ctx.state.activePlayer}'s turn`);
+        anim.enqueue(() => anim.banner(mine ? 'Your turn' : `${esc(ctx.state.activePlayer)}'s turn`, `Turn ${ctx.state.turn}${ctx.state.extraTurn ? ' \u00b7 extra turn' : ''}`, mine ? 'tw-mine' : ''));
+        say((mine ? 'Your turn' : `${ctx.state.activePlayer}'s turn`) + (ctx.state.extraTurn ? ', an extra turn' : ''));
         break;
       }
       case 'DamageDealt': {

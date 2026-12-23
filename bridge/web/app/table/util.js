@@ -147,6 +147,14 @@ export function unpackStack(state) {
  */
 export const sameGame = (m, listToken) => !!m.rejoined && !!listToken && m.token === listToken && (m.state?.turn || 0) > 0;
 
+/** fb-0224: {now: "extra turn" while one is played, next: "next: Ashling's extra turn" while one waits, said: the same as a sentence}. */
+export function extraTurnWords(s, me) {
+  const x = s?.nextExtraTurn, n = x?.count > 1 ? x.count : 0, mine = x?.player === me;
+  return { now: s?.extraTurn ? 'extra turn' : '',
+    next: x ? `next: ${mine ? 'your' : `${x.player}'s`} ${n ? `${n} extra turns` : 'extra turn'}` : '',
+    said: x ? `${mine ? 'You take' : `${x.player} takes`} ${n ? `${n} extra turns` : 'an extra turn'} after this one` : '' };
+}
+
 /** Settings shared with the old /play client (same localStorage key, same shape). */
 export const DEFAULTS = {
   stops: {

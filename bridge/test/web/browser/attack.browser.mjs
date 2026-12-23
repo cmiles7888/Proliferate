@@ -91,6 +91,18 @@ for (const phone of [false, true]) cases[`commander${phone ? ', phone' : ''}`] =
   await t.close();
 };
 
+// fb-0224: extra turns on the top bar
+for (const wide of [390, 1024, 1400]) cases[`extra turn, ${wide}`] = async b => {
+  const phone = wide < 500;
+  const m = fixture('r18a-goad'); m[0].state.extraTurn = true; m[0].state.nextExtraTurn = { player: 'Brannoc', count: 1 };
+  const t = await table(b, m, { phone });
+  if (wide === 1024) { await t.p.setViewportSize({ width: 1024, height: 700 }); await sleep(600); }
+  const seen = await t.p.evaluate(() => { const e = document.querySelector('.tw-turn-num'), r = e.getBoundingClientRect(), over = [...document.querySelectorAll('.tw-top *')].filter(x => !x.contains(e) && !e.contains(x) && [...x.childNodes].some(n => n.nodeType === 3 && n.data.trim()) && x.getClientRects().length).some(x => { const q = x.getBoundingClientRect(); return q.width && q.left < r.right - 1 && q.right > r.left + 1 && q.top < r.bottom - 1 && q.bottom > r.top + 1; }); const x = e.querySelector('.tw-xnext'); return [`${document.querySelector('.tw-turn-who').innerText}|${e.innerText}`.replace(/\s+/g, ' '), r.right <= innerWidth && x.scrollWidth <= x.clientWidth + 1, over]; });
+  await t.shot('extra-' + wide);
+  eq(`${wide}: ` + 'this turn and the next are named, in full', seen, [phone ? "Your extra turn|Turn 3 \u00b7 extra turn next: Brannoc's extra turn" : "Your extra turn|Turn 3 \u00b7 next: Brannoc's extra turn", true, false]);
+  await t.close();
+};
+
 const b = await browser();
 try {
   for (const [name, run] of Object.entries(cases)) {
