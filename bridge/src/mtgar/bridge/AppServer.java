@@ -158,10 +158,7 @@ public final class AppServer {
             json(ex, out);
             Thread q = new Thread(() -> {
                 try {
-                    OnlineHost o = online;
-                    if (o != null) {
-                        try { o.stopHosting("The host restarted Proliferate."); } catch (RuntimeException e) { System.err.println("restart: " + e); }
-                    }
+                    closeRoom("The host restarted Proliferate.");
                     stop("Proliferate is restarting.");
                 } finally {
                     endTests();
@@ -179,10 +176,7 @@ public final class AppServer {
                 try {
                     // R22 p2p: close an open room first (friends are told, the friends' port, Wi-Fi discovery and a router
                     // forward end). On Android Quit only closes the window and the process lives on, so it must not stay open.
-                    OnlineHost o = online;
-                    if (o != null) {
-                        try { o.stopHosting("The host closed Proliferate."); } catch (RuntimeException e) { System.err.println("quit: " + e); }
-                    }
+                    closeRoom("The host closed Proliferate.");
                     stop("The app was closed.");
                 } finally {
                     endTests();
@@ -195,7 +189,7 @@ public final class AppServer {
             // R21 android: no self-update or card download on the phone (a new APK brings both; plan A13, 3.5)
             json(ex, error("On the phone, updates come with a new version of the app."));
         } else if (path.startsWith("/api/update/")) {   // automatic updates: AppUpdate (docs/APP-API.md "Automatic updates")
-            JsonObject out = AppUpdate.api(ex, path, method, () -> { try { stop("Proliferate is restarting to update."); } finally { endTests(); } });
+            JsonObject out = AppUpdate.api(ex, path, method, () -> { try { closeRoom("The host is updating Proliferate."); stop("Proliferate is restarting to update."); } finally { endTests(); } });
             if (out == null) return false;
             json(ex, out);
         } else if (path.startsWith("/api/online/") && !Release.onlineEnabled()) {
@@ -1354,6 +1348,8 @@ public final class AppServer {
     JsonObject status() {
         JsonObject o = new JsonObject();
         o.addProperty("ready", LiveGame.forgeReady());
+        OnlineHost room = online;
+        if (room != null && room.friendsHere() > 0) o.addProperty("friends", room.friendsHere());   // 0.3.6: common/leaveguard.js asks before the window closes
         GameSession s = game;
         // QA #10/#25: "running" = a game is in progress (waiting for you to join, or being played). A finished game
         // (status "over": the result is shown, a rematch is possible) is NOT running; "over" + "winner" say how it
@@ -1504,6 +1500,18 @@ public final class AppServer {
         GameSession s = game;
         WebSocketServer w = s == null ? null : s.ws;
         return gameHasToken(token) && w != null && w.forfeit(token, reason);
+    }
+
+    /** 0.3.6: the app ends: an open room says so to the friends first (every way out comes here). */
+    void closeRoom(String reason) {
+        OnlineHost o = online;
+        if (o == null || !o.hosting()) return;
+        try {
+            o.stopHosting(reason);
+            Thread.sleep(300);   // (their last message is on its way)
+        } catch (InterruptedException | RuntimeException e) {
+            System.err.println("closing the room: " + e);
+        }
     }
 
     /** 0.3.6: a friend who is away gets their whole time to come back once more (the host made them a return code). */

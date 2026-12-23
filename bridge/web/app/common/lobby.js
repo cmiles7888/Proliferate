@@ -109,7 +109,7 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
     clearTimeout(timer);
     const delay = Math.min(10000, 1000 * 2 ** retry);
     retry = Math.min(retry + 1, 5);
-    call('onStatus', 'reconnecting', `Reconnecting in ${Math.round(delay / 1000)} s…`);
+    call('onStatus', 'reconnecting', `${opened && retry > 2 ? "Your host's PC doesn't answer. It may be asleep, offline or closed. Your seat is kept. " : ''}Reconnecting in ${Math.round(delay / 1000)} s…`);
     timer = setTimeout(open, delay);
   }
   function send(obj) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(obj)); return true; } return false; }

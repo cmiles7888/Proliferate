@@ -241,6 +241,7 @@ export async function render(view, params = {}) {
           <div class="panel-title"><h2 id="h-olseats">At the table</h2><span class="dim small" id="olReadyNote"></span></div>
           <div class="ol-list" id="olList"></div>
           <div class="row ol-startrow" style="margin-top:16px">
+            <p class="small dim" style="flex:1 1 100%;margin:0">The game runs on your PC. Keep this window open and don't let the PC sleep until everybody is done.</p>
             <button type="button" class="btn primary" id="olStart">${icon('play', 'sm')} Start the game</button>
             <button type="button" class="btn" id="olBack" hidden>${icon('swords', 'sm')} Back to the game</button>
             <span class="spacer"></span>

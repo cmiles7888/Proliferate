@@ -68,6 +68,12 @@ Where things are:
 - **The relay restarts, or the host's internet is gone for a moment:** the host's link comes back by itself (after 1, 2, 4, 8,
   then every 15 seconds; a link that died without a word is noticed within 30 seconds), the room keeps its code, and the
   friends' pages follow. Meanwhile nobody's 3 minutes run, for 15 minutes at most; once the link is back they start anew.
+- **The host closes the window:** the browser asks first while friends are in the room or at the table
+  (`/api/game/status` `friends`, `common/leaveguard.js`). Every way the app ends closes the room first, so the friends read
+  "The host closed Proliferate." (or restarted, or is updating it) instead of "Reconnecting".
+- **The host's PC goes to sleep:** while a friends game runs the app asks Windows (and macOS) not to sleep by itself
+  (`KeepAwake.java`; the screen may turn off; closing the lid still sleeps). If it is gone anyway, the friends read that the
+  host's PC doesn't answer, that their seat is kept and that the page keeps trying.
 - Nobody else gets the seat: without the key or a return code a running game takes nobody in. The token the game itself
   knows never leaves the host's PC.
 

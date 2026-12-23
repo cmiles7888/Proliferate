@@ -496,6 +496,12 @@ final class OnlineHost {
         synchronized (r.sessions) { all = new ArrayList<>(r.sessions); }
         for (Session s : all) {
             if ("lobby".equals(s.kind)) s.sendJson(simple("closed", reason));
+            else if ("game".equals(s.kind)) {   // 0.3.6: said here: the game's own word came after this connection was gone
+                JsonObject e = new JsonObject();
+                e.addProperty("type", "ended");
+                e.addProperty("reason", reason);
+                s.sendJson(e);
+            }
             s.conn.close(4001, "ended");
             s.onClose();
         }
@@ -808,6 +814,11 @@ final class OnlineHost {
             if (g.lobby != null) g.lobby.sendJson(simple("notice", "The game started without you (you were not ready). You can stay for the next one."));
         }
         System.err.println("Online: room " + r.code + " started a game: " + names);
+        long[] seen = {System.currentTimeMillis()};   // (a friend who dropped may come back; nobody for 15 minutes: the PC may sleep)
+        KeepAwake.during(() -> {
+            if (friendsHere() > 0) seen[0] = System.currentTimeMillis();
+            return friendsPlay() && System.currentTimeMillis() - seen[0] < 15 * 60_000L;
+        });
         broadcastLobby();
         JsonObject view = hostView();
         view.addProperty("ws", out.get("ws").getAsString());
@@ -883,6 +894,23 @@ final class OnlineHost {
         o.add("seats", seatsJson(r, null, true));
         o.add("chat", chatJson(r));
         return o;
+    }
+
+    boolean hosting() { return room != null; }
+
+    /** 0.3.6: friends who are in the room or at its table now (the host is asked before the window closes on them). */
+    int friendsHere() {
+        Room r = room;
+        if (r == null) return 0;
+        java.util.Set<Guest> here = new java.util.HashSet<>();
+        synchronized (r.sessions) { for (Session s : r.sessions) if (s.guest != null) here.add(s.guest); }
+        return here.size();
+    }
+
+    /** 0.3.6: a game with friends runs (or has just ended and they are still at the table). */
+    boolean friendsPlay() {
+        Room r = room;
+        return r != null && r.started && anyInGame(r);
     }
 
     private boolean anyInGame(Room r) {

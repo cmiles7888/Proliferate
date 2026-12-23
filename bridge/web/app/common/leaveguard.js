@@ -2,17 +2,19 @@
 // gone, because the server ends about 20 seconds after its window closes). Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 // The browser's own "Leave?" question. Never on the end screen, with no game running, once you are out of the game, on a
 // reload (the game comes back by itself), or while Proliferate itself restarts or installs an update (allowLeave).
+// 0.3.6: also while friends are in your room or at your table, even when you are out of the game yourself: it runs on this PC.
 // 0.3.3: also while a Deck Lab test or a tournament runs: closing the window ends those too. Not once the run is over.
 import { api, get, onAnswer } from './api.js';
 import { jobEnds } from './updates.js';
+import { toast } from './ui.js';
 
-let live = false, allowed = 0, timer = 0;
+let live = false, friends = 0, allowed = 0, timer = 0;
 /** The app is closing or reloading the window itself: no question from now on (or for ms). */
 export function allowLeave(ms = Infinity) { allowed = Date.now() + ms; }
 
 /** True when closing the window now would end a game you are in (or watching). */
 export function leaveAsks() {
-  return Date.now() >= allowed && (live && !document.querySelector('.tw-over:not([hidden])') || Object.values(jobs).some(j => j.on));
+  return Date.now() >= allowed && (friends > 0 || live && !document.querySelector('.tw-over:not([hidden])') || Object.values(jobs).some(j => j.on));
 }
 
 // a test, a tournament: every answer about them counts, also the ones their own screens ask for
@@ -32,7 +34,8 @@ async function look() {
   // 0.3.3: one missed answer is not the end of the game: the question stays until three in a row did not come
   missed = s ? 0 : missed + 1;
   if (s || missed > 2) live = !!(s && s.running && s.status !== 'over' && !(s.you && s.you.out && !s.watch));
-  timer = setTimeout(look, missed > 2 ? 30000 : live || Object.values(jobs).some(j => j.on) || document.documentElement.classList.contains('in-game') ? 5000 : 30000);
+  if (s || missed > 2) friends = Number(s && s.friends) || 0;
+  timer = setTimeout(look, missed > 2 ? 30000 : live || friends || Object.values(jobs).some(j => j.on) || document.documentElement.classList.contains('in-game') ? 5000 : 30000);
 }
 
 export function startLeaveGuard() {
@@ -45,5 +48,10 @@ export function startLeaveGuard() {
   let was = inGame();
   new MutationObserver(() => { if (inGame() === was) return; was = !was; look(); setTimeout(look, 2500); }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   addEventListener('keydown', e => { if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && /^r$/i.test(e.key))) allowLeave(2000); }, { capture: true });
-  addEventListener('beforeunload', e => { if (leaveAsks()) { e.preventDefault(); e.returnValue = ''; } });
+  addEventListener('beforeunload', e => {
+    if (!leaveAsks()) return;
+    e.preventDefault(); e.returnValue = '';
+    // the browser's question has its own words; who stays reads why it asked (the timer runs once the question is answered)
+    if (friends) setTimeout(() => toast('Your friends are playing on this PC. If you close Proliferate, the game ends for everyone.', '', 9000), 400);
+  });
 }

@@ -620,8 +620,25 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (gameOver) { overLost(); return; }   // 0.3.3 (hunt): a short network drop on the result screen ended Rematch for good
       if (welcomedAt && Date.now() - welcomedAt > 20000) retry = 0;   // it was a healthy connection: start the backoff over
       welcomedAt = 0;
+      if (ev?.code === 1012) hostGone = true;   // the relay is there, the host is not
       scheduleReconnect();
     };
+  }
+  /** 0.3.6: a friend's table while the way to the host is down: what happened, as far as this page can know, and that nothing is lost. */
+  let hostGone = false, awayTimer = 0;
+  signal.addEventListener('abort', () => clearTimeout(awayTimer));
+  function showAway(on) {
+    clearTimeout(awayTimer);
+    let w = root.querySelector('.tw-away');
+    if (!on) { if (w) w.remove(); hostGone = false; return; }
+    awayTimer = setTimeout(() => {   // (a short blip needs no words)
+      if (signal.aborted || ended || gameOver) return;
+      w = w || root.appendChild(el('div', 'tw-conceding tw-away'));
+      w.setAttribute('role', 'status');
+      w.textContent = navigator.onLine === false ? 'You are offline. Your seat is kept for a few minutes; this page goes back by itself.'
+        : hostGone ? "Your host's PC doesn't answer. It may be asleep, offline or closed. Your seat is kept; this page keeps trying."
+        : "The connection to your host is down. Your seat is kept; this page keeps trying.";
+    }, 4000);
   }
   let failedTries = 0, everWelcomed = false, firstTries = 0;
   function scheduleReconnect() {
@@ -638,6 +655,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const delay = Math.min(gameOver ? 4000 : 15000, 1000 * 2 ** retry);
     retry = Math.min(retry + 1, 6);
     if (!outage && !gameOver) toast('Connection lost, reconnecting…', 'bad');
+    if (isRemote && !outage && !gameOver) showAway(true);
     outage = true;
     failedTries++;
     if (!gameOver) { $('.tw-turn-who').textContent = 'Reconnecting…'; root.classList.add('tw-offline'); decide.render(); }   // 0.3.3: the board looked live and still counted what you can play
@@ -788,7 +806,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   /** R2-12: {"type":"ended"} from the server, or a stopped game found after reconnect attempts. */
   function showEnded(m = {}) {
     if (gameOver) { serverGone(m.text || m.reason || 'The game was ended on the server.'); return; }   // R15 live-friends: the server sends "reason" (e.g. "The host closed the room.")
-    ended = true; dropConcede(); joinKey.done();
+    ended = true; dropConcede(); joinKey.done(); showAway(false);
     clearTimeout(reconnectTimer); reconnectTimer = 0;
     ctx.decision = null; dialogs.close(); arrows.stopAim(); inspect.hide(); decide.render();
     root.classList.add('tw-gameover'); root.classList.remove('tw-myturn');
@@ -961,6 +979,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         if (gameOver) { outage = false; overBack(); break; }   // 0.3.3: the result stays on the screen; the next game's first message starts it
         if (m.state) { restoreLog(m.state); applyState(m.state); if ((m.state.turn || 0) > 0) completeLog().then(overOnArrival); }
         // R2-25: plain start-of-game copy
+        showAway(false);
         toast(m.rejoined || outage ? 'Reconnected' : `Shuffling… you're seat ${m.seat || 1}`);
         if ((m.rejoined || outage) && !ctx.decision) setTimeout(quietResend, 1200);
         outage = false;

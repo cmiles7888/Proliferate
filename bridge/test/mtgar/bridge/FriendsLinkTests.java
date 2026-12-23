@@ -21,6 +21,7 @@ import com.google.gson.JsonParser;
  *   friendComesBack  a friend is back in the seat with the browser's key, and on another device with the host's code; nobody else is
  *   relayRestart     the relay is gone for longer than a friend has to come back: same code, same seat, nobody conceded
  *   relayAfterRestart  friends who keep trying after a restart are not blocked; a link that died in silence is replaced
+ *   hostCloses       friends read why the game ended, at home and online; the PC stays awake while they play, and not longer
  */
 public class FriendsLinkTests {
     static void check(boolean ok, String what) { LiveTests.check(ok, what); }
@@ -113,6 +114,7 @@ public class FriendsLinkTests {
         volatile OnlineTests.Ws lobby, ws;
         volatile String key = "", token = "";
         volatile boolean stop, quiet, over, rejoined;
+        volatile boolean smart;   // turns the smart stops on with every answer, as the page does (only then the game tells them)
         volatile JsonObject open, welcome, waiting, ended;
         volatile String error;
         final AtomicInteger asked = new AtomicInteger();
@@ -160,6 +162,7 @@ public class FriendsLinkTests {
             JsonObject r = policy.onMessage(open);
             if (r == null) return;
             r.remove("concede");
+            if (smart) r.add("smartStops", OnlineTests.obj("{'enabled':true}"));
             if (extra != null) for (var e : extra.entrySet()) r.add(e.getKey(), e.getValue());
             ws.send(r);
         }
@@ -178,8 +181,9 @@ public class FriendsLinkTests {
     static void friendSettings() throws Exception {
         try (Party p = new Party(1, 0, false)) {
             Friend g = p.join("Gus", false);
+            g.smart = true;
             p.start();
-            OnlineTests.waitFor(() -> g.stops().has("stopOnEveryOpponentSpell"), 90000, "Gus gets a question with his settings");
+            OnlineTests.waitFor(() -> g.stops().has("stopOnEveryOpponentSpell") || g.over, 90000, "Gus gets a question with his settings");
             check(!on(g.stops(), "stopOnEveryOpponentSpell"), "that stop is off at first");
             g.ws.send("{\"type\":\"settings\",\"smartStops\":{\"stopOnEveryOpponentSpell\":true}}");
             OnlineTests.waitFor(() -> on(g.stops(), "stopOnEveryOpponentSpell") || g.over, 60000, () -> "a friend's setting counts: " + g.stops());
@@ -501,5 +505,29 @@ public class FriendsLinkTests {
             r2.destroy();
             r2.waitFor(5, TimeUnit.SECONDS);
         }
+    }
+
+    /** Fix 6. */
+    static void hostCloses() throws Exception {
+        for (boolean online : new boolean[] {false, true}) try (Party p = new Party(1, 0, online)) {
+            Friend g = p.join("Gus", online);
+            p.start();
+            OnlineTests.waitFor(() -> g.asked.get() >= 1, 90000, "Gus plays");
+            p.on.stopHosting("The host closed Proliferate.");
+            JsonObject bye = g.lobby.nextOfType("closed", 5000);
+            check(bye != null && bye.toString().contains("The host closed Proliferate."), "the room page says why: " + bye);
+            OnlineTests.waitFor(() -> g.ended != null, 5000, () -> "the table is told that the game ended (close code " + g.ws.closeCode + ")");
+            check("The host closed Proliferate.".equals(ScriptPolicy.str(g.ended, "reason")), "and why: " + g.ended);
+        }
+        var state = Class.forName("mtgar.bridge.KeepAwake").getDeclaredField("state");   // (an older build has none)
+        state.setAccessible(true);
+        try (Party p = new Party(1, 0, false)) {
+            Friend g = p.join("Gus", false);
+            check(p.app.status().has("friends"), "the host's page knows that a friend is here");
+            p.start();
+            g.quiet = true;
+            OnlineTests.waitFor(() -> { try { return !Platform.WINDOWS || "awake".equals(state.get(null)); } catch (IllegalAccessException e) { return false; } }, 30000, "Windows took the request to stay awake");
+        }
+        OnlineTests.waitFor(() -> { try { return "off".equals(state.get(null)); } catch (IllegalAccessException e) { return false; } }, 15000, "the request ends with the game");
     }
 }

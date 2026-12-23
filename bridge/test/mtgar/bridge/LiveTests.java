@@ -314,6 +314,7 @@ public class LiveTests {
         run("friendComesBack", only, FriendsLinkTests::friendComesBack);
         run("relayRestart", only, FriendsLinkTests::relayRestart);
         run("relayAfterRestart", only, FriendsLinkTests::relayAfterRestart);
+        run("hostCloses", only, FriendsLinkTests::hostCloses);
         run("onlineHostAndGuests", only, OnlineTests::hostAndGuests);
         run("onlineRelayLimits", only, OnlineTests::relayLimits);   // R15 live-friends: relay traffic budget, addresses
         run("lanDiscovery", only, DiscoveryTests::lanDiscovery);    // R22 p2p: "Games on your Wi-Fi" answers only while hosting (DiscoveryTests.java)
