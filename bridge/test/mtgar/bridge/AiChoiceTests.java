@@ -357,8 +357,7 @@ final class AiChoiceTests {
     private static Seat openFourth(boolean spread) throws Exception { return fourth(spread, "battlefield=" + maws(3), "p3battlefield=Wastes"); }
 
     /**
-     * Nobody has a creature. You and Third have the most on the table, Fourth has 9 life: three Hill Giants finish them off. The
-     * newer Forge goes on to an open player by itself when it can't attack the strongest one, so only this board tells the setting apart.
+     * Nobody has a creature. You and Third have the most on the table, Fourth has 9 life: three Hill Giants finish them off.
      */
     private static Seat dyingFourth(boolean spread) throws Exception {
         return fourth(spread, "battlefield=" + many("Gilded Lotus", 4), "p3life=9", "p3battlefield=Wastes");
@@ -438,6 +437,7 @@ final class AiChoiceTests {
         LiveTests.check(forge.ai.SmartAi.test == null, "the app's own switches");
         Findings f = new Findings();
         f.check(goesFourth(openFourth(true)), "Spread around: the open Fourth is attacked");
+        f.check(!goesFourth(openFourth(false)), "without it: nobody else is attacked because the strongest can block");
         f.check(goesFourth(dyingFourth(true)), "Spread around: Fourth is finished off");
         f.check(!goesFourth(dyingFourth(false)), "without it: the one with the most on the table is attacked, as before");
         java.nio.file.Path decks = java.nio.file.Files.createTempDirectory("ai-spread").resolve("my-decks");

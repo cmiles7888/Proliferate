@@ -50,8 +50,9 @@ Adapted:
 - `AiAttackController`: our half of the thinking time in `notNeededAsBlockers` is gone, Forge keeps a quarter of it for choosing
   the attack. Forge now offers creatures that stay home to the other opponents, but only those that could have attacked the
   chosen player, so our `attackOthersWithLeftOut` stays for the others (Assault Suit). Test: `rowsAiLeftOut`.
-  So its AI goes on to an open player when the strongest is walled up, without "Spread around". Our setting picks once, not again for
-  those extra attacks (`cleared`). Test: `aiSpreadSetting`.
+  Forge does that at every table; here only with "Spread around" on. In games of four with ready-made decks (two seats Forge's way, two
+  the 0.3.4 AI) it won no more often, and 27 % of its attacks went at the weakest rival instead of 9 % (`tools/ai-duel.py`). Our setting
+  picks once, not again for those extra attacks (`cleared`). Test: `aiSpreadSetting`.
 - `ComputerUtilMana`: Forge now plans payments with sources held back and spends charge counters last (`counterXCaps`). Our
   chained filters, kept permanents and restored mana conversions go through the same new parameters: the trials for the
   counters use the same plan (`ChainedFilters`) as the payment that follows. Forge's refusal of a filter whose own cost has no

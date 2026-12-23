@@ -1432,7 +1432,8 @@ public class AiAttackController {
         List<Card> free = left;
         // creatures that stayed home rather than attack the preferred opponent are offered to the other opponents in threat order
         // TODO consider politics if sparing them might be better
-        while (!free.isEmpty() && !others.isEmpty()) {
+        // Proliferate: only with the table's "Spread around" on. Without it the AI goes for the strongest, and its spare creatures stay home
+        while (SmartAi.on(ai, SmartAi.TARGET) && !free.isEmpty() && !others.isEmpty()) {
             final Player next = choosePreferredDefenderPlayer(ai, true, others);
             others.remove(next);
             final AiAttackController pass = new AiAttackController(ai, next, free, nextTurn, combat);
