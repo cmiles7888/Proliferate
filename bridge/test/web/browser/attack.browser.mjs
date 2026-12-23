@@ -78,6 +78,19 @@ cases['attack here too'] = async b => {
   eq('"Attack here too" leaves the first one', await t.sent(), 'Grizzly Bears>Brannoc Hill Giant>Ashling'); await t.close();
 };
 
+// fb-0244: the commander question
+for (const phone of [false, true]) cases[`commander${phone ? ', phone' : ''}`] = async b => {
+  const at = phone ? 'phone: ' : '', asked = t => t.p.evaluate(() => /into the command zone\?/.test(document.querySelector('.tw-table').innerText));
+  const old = { 'play.settings': JSON.stringify({ autoPay: true, commanderHome: true }) };
+  let t = await table(b, fixture('r15p2-cmd-graveyard'), { phone, state: old });
+  eq(at + 'asked, also with the old "on" stored', [await asked(t), await t.p.evaluate(() => window.__lastReply || null)], [true, null]); await t.shot('commander');
+  await t.p.locator('.tw-check:has-text("send my commander") input').check(); await t.p.locator('button[data-key="y"]').click(); await sleep(400);
+  eq(at + 'Yes, and "don\u2019t ask again" is kept', await t.p.evaluate(() => [window.__lastReply.choose, JSON.parse(localStorage.getItem('play.settings')).commanderHome]), [[0], true]);
+  await t.p.reload(); await sleep(1500);
+  eq(at + 'the next time it goes home by itself', [await asked(t), await t.p.evaluate(() => window.__lastReply?.choose)], [false, [0]]);
+  await t.close();
+};
+
 const b = await browser();
 try {
   for (const [name, run] of Object.entries(cases)) {

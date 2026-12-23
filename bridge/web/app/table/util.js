@@ -1,6 +1,7 @@
 // Small shared helpers for the game table. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 
 import { typeCodes, typePhrase } from './typewords.js';
+import { commanderAsked } from '../common/store.js';
 
 /** 0.3.3 (J-32): which question this is. The same key = the same one asked again (the next target or land of one spell, a refused
  *  attack); "You attack for Player 2", then "for Player 4" = two. */
@@ -159,7 +160,7 @@ export const DEFAULTS = {
   landsApart: false,      // fb-0121: "Show each of my lands on its own" (no piles for them)
   autoPay: true,
   autoPayPreview: true,   // R10: show which sources auto-pay will tap and wait for Space (off = pay at once)
-  commanderHome: true,
+  commanderHome: false,   // fb-0244: asked by default (store.js commanderAsked)
   autoPickSingle: true,   // R2-24: a single legal target is picked for you after a short highlight
   autoOrderTriggers: true,   // QA3 N3: triggers whose order cannot matter are ordered for you (toast)
   autoOrderMine: false,      // QA4 A2 / 0.3.3: all your own triggers and none targets or chooses: ordered for you (toast). Off by
@@ -173,7 +174,7 @@ export const DEFAULTS = {
 export function loadSettings() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('play.settings') || '{}') || {}; } catch { saved = {}; }
-  const s = Object.assign(structuredClone(DEFAULTS), saved);
+  const s = commanderAsked(Object.assign(structuredClone(DEFAULTS), saved), saved);
   s.stops = Object.assign(structuredClone(DEFAULTS.stops), saved.stops || {});
   s.remembered ||= {}; s.rememberedOrders ||= {}; s.rememberedTargets ||= {};
   if (!Array.isArray(s.stops.yieldTo)) s.stops.yieldTo = [];
