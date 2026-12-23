@@ -177,7 +177,7 @@ public final class ProliferateMain {
         try {
             Files.createDirectories(decks);
             Files.createDirectories(results);
-            seedDecks(home.resolve("decks-seed"), decks);
+            giveStarterDecks(home.resolve("decks-seed"), decks);
         } catch (IOException e) {
             throw new IOException(cannotWrite(docs, e), e);   // 0.3.3: the message was only the folder's name
         }
@@ -700,33 +700,68 @@ public final class ProliferateMain {
      * copy of the installed home\forge-run made on the first start and again whenever the installed version changes
      * (a Store update brings newer cards). The copy is built beside the old one and swapped in, so a stopped copy is
      * never used. On failure the installed folder is used (the game still runs; card updates then can't be saved).
+     * 0.3.5: copied with copyBytes, and what a copy that failed or was cut off left behind (forge-run.new, about 60 MB) goes.
      */
     static Path storeForgeRun(Path installed) {
-        Path target = Release.dataDir().resolve("forge-run");
+        Path target = Release.dataDir().resolve("forge-run"), tmp = target.resolveSibling("forge-run.new"), old = target.resolveSibling("forge-run.old");
         Path stamp = target.resolve(".installed-from");
         String want = Release.current();
         try {
-            if (Files.isDirectory(target.resolve("res")) && Files.exists(stamp) && want.equals(Files.readString(stamp).trim())) return target;
+            if (Files.isDirectory(target.resolve("res")) && Files.exists(stamp) && want.equals(Files.readString(stamp).trim())) {
+                removeLeftover(tmp);
+                removeLeftover(old);
+                return target;
+            }
             System.out.println("Copying the card data to " + target + " (first start of " + want + ")");
-            Path tmp = target.resolveSibling("forge-run.new");
             deleteTree(tmp);
             try (var walk = Files.walk(installed)) {
                 for (Path p : (Iterable<Path>) walk::iterator) {
                     Path to = tmp.resolve(installed.relativize(p).toString());
                     if (Files.isDirectory(p)) Files.createDirectories(to);
-                    else Files.copy(p, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    else copyBytes(p, to);
                 }
             }
             Files.writeString(tmp.resolve(".installed-from"), want);
-            Path old = target.resolveSibling("forge-run.old");
             deleteTree(old);
             if (Files.exists(target)) Files.move(target, old);
             Files.move(tmp, target);
-            deleteTree(old);
+            removeLeftover(old);   // the new copy is in place: an old file still in use is no reason not to use it
             return target;
-        } catch (IOException e) {
+        } catch (IOException | java.io.UncheckedIOException e) {
             System.out.println("Could not prepare " + target + " (" + e + "); using the installed card data");
+            removeLeftover(tmp);
             return installed;
+        }
+    }
+
+    /** Deletes a folder of ours if it is there; what can't be deleted is tried again at the next start. */
+    private static void removeLeftover(Path dir) {
+        try {
+            deleteTree(dir);
+        } catch (IOException | java.io.UncheckedIOException e) {
+            System.out.println("Could not remove " + dir + ": " + e);
+        }
+    }
+
+    /**
+     * 0.3.5 (a Windows 11 Home player, Store version: "The specified file could not be encrypted", and the app did not start):
+     * copies a file's content and its modified time, nothing else, over what is there. Windows can keep a Store package's
+     * files encrypted (EFS), and Files.copy there is Windows' own file copy, which wants the copy encrypted too; Windows Home
+     * can't do that. Reading such a file gives its plain content. For every copy out of the install folder that a Store build makes.
+     */
+    static void copyBytes(Path from, Path to) throws IOException {
+        try (java.io.InputStream in = Files.newInputStream(from)) {
+            try (java.io.OutputStream out = Files.newOutputStream(to)) {
+                in.transferTo(out);
+            } catch (IOException e) {
+                try { Files.deleteIfExists(to); } catch (IOException left) { /* the first error is the one to tell */ }   // no half file
+                throw e;
+            }
+        }
+        try {
+            Files.setLastModifiedTime(to, Files.getLastModifiedTime(from));
+        } catch (IOException e) {
+            // the content is what counts
         }
     }
 
@@ -1114,6 +1149,20 @@ public final class ProliferateMain {
     }
 
     /**
+     * 0.3.5: the starter decks are a gift, not needed to run: if one can't be copied the app starts without it (it is tried
+     * again at the next start). Only when the decks folder can't be written at all (blocked, disk full) it is an error as
+     * before: your own decks could not be saved either, and the message says what to do.
+     */
+    static void giveStarterDecks(Path seed, Path decks) throws IOException {
+        try {
+            seedDecks(seed, decks);
+        } catch (IOException | java.io.UncheckedIOException e) {
+            if (!writable(decks) || diskFull(decks)) throw e instanceof IOException io ? io : ((java.io.UncheckedIOException) e).getCause();
+            System.out.println("Could not copy the starter decks (" + e + "); starting without them.");
+        }
+    }
+
+    /**
      * First run: copy the starter decks (never overwrites a deck you already have). 0.3.3: each one once: a starter deck
      * you deleted came back at every start. decks\\.starter-decks lists the ones already given (a name with a leading dot is
      * not shown as a deck); a folder from before this file that has anything in it has had them all.
@@ -1144,7 +1193,7 @@ public final class ProliferateMain {
                 Path to = decks.resolve(name);
                 if (!used && !Files.exists(to)) {
                     Path part = decks.resolve("." + name + ".part");
-                    Files.copy(p, part, StandardCopyOption.COPY_ATTRIBUTES, StandardCopyOption.REPLACE_EXISTING);
+                    copyBytes(p, part);   // 0.3.5: was Files.copy (see copyBytes)
                     Files.move(part, to);
                 }
                 added |= had.add(name);

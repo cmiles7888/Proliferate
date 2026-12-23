@@ -63,6 +63,10 @@ final class InstallTests {
         m.put("startClickDuringUpdate", InstallTests::startClickDuringUpdate);
         m.put("startForeignWebServer", InstallTests::startForeignWebServer);
         m.put("starterDeckAfterCutStart", InstallTests::starterDeckAfterCutStart);
+        m.put("copyBytesOnly", InstallTests::copyBytesOnly);
+        m.put("starterDeckNotCopied", InstallTests::starterDeckNotCopied);
+        m.put("storeForgeRunCopy", InstallTests::storeForgeRunCopy);
+        m.put("storeStartWithoutCopies", InstallTests::storeStartWithoutCopies);
         m.put("updaterMessages", InstallTests::updaterMessages);
         m.put("updateLeftovers", InstallTests::updateLeftovers);
         m.put("updateDownloadRefused", InstallTests::updateDownloadRefused);
@@ -131,7 +135,9 @@ final class InstallTests {
         final int port, ws;
         final List<Process> started = new ArrayList<>();
 
-        Fake(String name) throws Exception {
+        Fake(String name) throws Exception { this(name, false); }
+
+        Fake(String name, boolean store) throws Exception {
             dir = Files.createTempDirectory("prolif-inst");
             root = dir.resolve(name);
             int[] p = freePorts();
@@ -150,7 +156,7 @@ final class InstallTests {
                 }
                 add(jar, "mtgar/bridge/TesterServer.class", Files.readAllBytes(out.resolve("mtgar/bridge/TesterServer.class")));
                 add(jar, "mtgar/bridge/version.txt", "0.3.3".getBytes());
-                add(jar, "mtgar/bridge/release.properties", "store=off\nonline=off\n".getBytes());
+                add(jar, "mtgar/bridge/release.properties", ("store=" + (store ? "on" : "off") + "\nonline=off\n").getBytes());
             }
             Files.writeString(root.resolve("app/forge.jar"), "");
             Files.createDirectories(root.resolve("home/forge-run/res"));
@@ -535,6 +541,103 @@ final class InstallTests {
         try { ProliferateMain.seedDecks(seed, empty); } catch (IOException expected) { /* fine */ }
         check(Files.isRegularFile(empty.resolve(".starter-decks")), "the list is there before the copies");
         ProliferateMain.deleteTree(dir);
+    }
+
+    // ------------------------------------------------------------------ 0.3.5: a Store package's files can be encrypted (Windows Home can't copy them as they are)
+
+    /** Content and modified time only. Encryption itself can't be tested here; the hidden and read-only marks stand in for it: Windows' file copy carries them all. */
+    static void copyBytesOnly() throws Exception {
+        Path dir = Files.createTempDirectory("prolif-bytes"), from = dir.resolve("from.bin"), to = dir.resolve("to.bin");
+        byte[] b = new byte[300_001];
+        new java.util.Random(5).nextBytes(b);
+        Files.write(from, b);
+        java.nio.file.attribute.FileTime when = java.nio.file.attribute.FileTime.fromMillis(1_700_000_000_000L);
+        Files.setLastModifiedTime(from, when);
+        if (ProliferateMain.isWindows()) for (String a : List.of("dos:hidden", "dos:readonly")) Files.setAttribute(from, a, true);
+        ProliferateMain.copyBytes(from, to);
+        check(java.util.Arrays.equals(b, Files.readAllBytes(to)), "the same content");
+        check(Files.getLastModifiedTime(to).equals(when), "the same modified time: " + Files.getLastModifiedTime(to));
+        if (ProliferateMain.isWindows()) {
+            check(!(Boolean) Files.getAttribute(to, "dos:hidden") && !(Boolean) Files.getAttribute(to, "dos:readonly"), "none of the file's marks come along");
+            Files.setAttribute(from, "dos:readonly", false);
+        }
+        Files.write(from, new byte[] {1, 2, 3});
+        ProliferateMain.copyBytes(from, to);
+        check(Files.size(to) == 3, "a longer file from before is replaced whole");
+        ProliferateMain.deleteTree(dir);
+    }
+
+    /** A starter deck that can't be copied does not stop the start, and comes at the next one; a decks folder that can't be written still does. */
+    static void starterDeckNotCopied() throws Exception {
+        Path dir = Files.createTempDirectory("prolif-seed"), seed = Files.createDirectories(dir.resolve("seed")), decks = Files.createDirectories(dir.resolve("decks"));
+        Files.createDirectory(seed.resolve("a.txt"));   // can't be read as a file
+        ProliferateMain.giveStarterDecks(seed, decks);
+        check(!Files.exists(decks.resolve("a.txt")), "no half or empty deck");
+        Files.delete(seed.resolve("a.txt"));
+        Files.writeString(seed.resolve("a.txt"), "1 Sol Ring");
+        ProliferateMain.giveStarterDecks(seed, decks);
+        check(Files.readString(decks.resolve("a.txt")).equals("1 Sol Ring") && !Files.exists(decks.resolve(".a.txt.part")), "the next start brings it");
+        boolean told = false;
+        Path blocked = Files.writeString(dir.resolve("blocked"), "a file, not a folder");
+        try { ProliferateMain.giveStarterDecks(seed, blocked); } catch (IOException e) { told = true; }
+        check(told, "a decks folder that can't be written is still an error");
+        ProliferateMain.deleteTree(dir);
+    }
+
+    /** The Store build's copy of the card data: made once per version, nothing left behind, also after a copy that failed. */
+    static void storeForgeRunCopy() throws Exception {
+        String old = System.getProperty("proliferate.data");
+        Path dir = Files.createTempDirectory("prolif-frun"), installed = dir.resolve("home/forge-run"), data = dir.resolve("data"), target = data.resolve("forge-run");
+        System.setProperty("proliferate.data", data.toString());
+        try {
+            Files.createDirectories(installed.resolve("res/cardsfolder"));
+            Files.writeString(installed.resolve("res/cardsfolder/cardsfolder.zip"), "cards");
+            Files.createDirectories(data.resolve("forge-run.new/res"));   // a copy cut off half way
+            Files.writeString(data.resolve("forge-run.new/res/half.txt"), "half");
+            if (ProliferateMain.isWindows()) {   // elsewhere a locked file can still be read
+                Path zip = installed.resolve("res/cardsfolder/cardsfolder.zip");
+                try (var ch = java.nio.channels.FileChannel.open(zip, java.nio.file.StandardOpenOption.WRITE); var lock = ch.lock()) {
+                    check(ProliferateMain.storeForgeRun(installed).equals(installed), "a copy that fails: the installed folder is used");
+                }
+                check(!Files.exists(target) && !Files.exists(data.resolve("forge-run.new")), "and nothing half is left");
+            }
+            check(ProliferateMain.storeForgeRun(installed).equals(target), "the next start makes the copy");
+            check(Files.readString(target.resolve("res/cardsfolder/cardsfolder.zip")).equals("cards") && !Files.exists(target.resolve("res/half.txt")), "whole, without the old half");
+            Files.writeString(target.resolve("res/mine.txt"), "a card update");
+            Files.createDirectories(data.resolve("forge-run.new/res"));
+            Files.createDirectories(data.resolve("forge-run.old/res"));
+            check(ProliferateMain.storeForgeRun(installed).equals(target) && Files.exists(target.resolve("res/mine.txt")), "the same version is not copied again");
+            check(!Files.exists(data.resolve("forge-run.new")) && !Files.exists(data.resolve("forge-run.old")), "leftovers are removed then too");
+            Files.writeString(target.resolve(".installed-from"), "0.0.1");
+            check(ProliferateMain.storeForgeRun(installed).equals(target) && !Files.exists(target.resolve("res/mine.txt")), "another version: a fresh copy");
+            check(!Files.exists(data.resolve("forge-run.new")) && !Files.exists(data.resolve("forge-run.old")), "nothing left beside it");
+        } finally {
+            if (old == null) System.clearProperty("proliferate.data"); else System.setProperty("proliferate.data", old);
+            ProliferateMain.deleteTree(dir);
+        }
+    }
+
+    /** The real launcher as a Store build whose starter deck and card data can't be copied: the server still comes up. */
+    static void storeStartWithoutCopies() throws Exception {
+        if (!ProliferateMain.isWindows()) { System.out.println("  skipped: the Store version is for Windows"); return; }
+        try (Fake f = new Fake("Proliferate", true)) {
+            Files.createDirectories(f.root.resolve("home/decks-seed/a.txt"));   // can't be read as a file
+            Path card = f.root.resolve("home/forge-run/res/a.txt");
+            Files.writeString(card, "x");
+            Click a;
+            try (var ch = java.nio.channels.FileChannel.open(card, java.nio.file.StandardOpenOption.WRITE); var lock = ch.lock()) {
+                a = f.click("anna");
+                check(!f.waitFor(f.port).isEmpty(), "the app starts: " + a.text());
+            }
+            check(a.text().contains("starting without them") && a.text().contains("using the installed card data"), a.text());
+            f.get(f.port, "/api/app/quit");
+            check(a.ends(20) == 0, "Quit ends it with 0");
+            Files.delete(f.root.resolve("home/decks-seed/a.txt"));
+            Files.writeString(f.root.resolve("home/decks-seed/a.txt"), "1 Sol Ring");
+            Click b = f.click("anna");
+            check(!f.waitFor(f.port).isEmpty(), "the next start: " + b.text());
+            check(Files.exists(f.dir.resolve("anna/Documents/Proliferate/decks/a.txt")) && Files.exists(f.dir.resolve("anna/data/forge-run/res/a.txt")), "brings the deck and the copy: " + b.text());
+        }
     }
 
     // ------------------------------------------------------------------ updates
