@@ -431,6 +431,7 @@ final class LogWords {
     private static final Pattern COPY_OF_NOTHING = Pattern.compile("\\b(that's a copy|that are copies) of ?(?=[.,])");
     private static final Pattern COPY_OF = Pattern.compile("(?i)\\bthat(?:'s| is| are) (?:a copy|copies) of ([^.,;(\\n]+)");
     private static final Pattern EACH_PLAYER_COPY = Pattern.compile("(?:(?<=^)|(?<=[.\\n] )|(?<=\\n))(Each [^.\\n]*?creates? a token that's a copy of [^.\\n]+)\\.");
+    private static final Pattern SOMEONE_COPIES = Pattern.compile("(?<=^|[.:] | - )(?:(?! - )[^.:])*? creates? a token that's a copy of ?(?:\\b(?:Dr|Mrs?|Ms)\\.|[^.])*\\.");
     private static final Pattern SWITCHED = Pattern.compile("'s power and toughness are switched\\b");
     private static final Pattern SWITCH = Pattern.compile("\\b([Ss]witch [^.\\n]*?power and toughness[^.\\n]*)");
     private static final Pattern THEN_YOU_CONTROL = Pattern.compile("(chooses? a player\\. )\\S[^.]*? gains? control of ");
@@ -462,9 +463,9 @@ final class LogWords {
             String what = only(COUNTER_EACH.matcher(o), 1, null);
             return Matcher.quoteReplacement("on " + (what == null ? "each affected " + m.group(1).toLowerCase() : what));
         });
+        String all = only(EACH_PLAYER_COPY.matcher(o), 1, null);   // Fractured Identity: not (only) "You", also when the copied card is named
+        if (all != null) t = SOMEONE_COPIES.matcher(t).replaceAll(Matcher.quoteReplacement(all + "."));
         if (COPY_OF_NOTHING.matcher(t).find()) {
-            String all = only(EACH_PLAYER_COPY.matcher(o), 1, null);   // Fractured Identity: not (only) "You"
-            if (all != null) t = t.replaceAll("[^.]*? creates? a token that's a copy of ?\\.", Matcher.quoteReplacement(" " + all + ".")).trim();
             String what = only(COPY_OF.matcher(o), 1, null);
             t = replaceEach(COPY_OF_NOTHING.matcher(t), m -> Matcher.quoteReplacement(what != null ? m.group(1) + " of " + what
                     : m.group(1).equals("that's a copy") ? "that's a copy" : "that are copies"));
