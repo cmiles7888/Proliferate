@@ -49,6 +49,12 @@ final class CycleRepeat {
     /** 0.3.3 (A135: Kiki-Jiki to 400 copies ran out of memory and the game was a draw): most permanents one repeat may add. */
     static final int GROW_CAP = Integer.getInteger("mtgar.growCap", 200);
 
+    /**
+     * fb-0245 (eleven Nyxbloom Ancients and a Basalt Monolith: 531,000 mana a round, twenty rounds took two minutes and 1.4 GB): floating mana at
+     * which a repeat ends and none is offered. Forge keeps one entry per mana, and every question goes through all of them.
+     */
+    static final int MANA_CAP = Integer.getInteger("mtgar.manaCap", 100_000);
+
     /** The most rounds one repeat may run when each adds this many permanents. */
     static int capFor(int growth) { return growth <= 0 ? CAP : Math.max(1, Math.min(CAP, GROW_CAP / growth)); }
 
@@ -150,6 +156,7 @@ final class CycleRepeat {
             if (p.rounds >= p.limit) { end(p.rounds >= p.cap ? "Safety cap reached (" + p.cap + " rounds" + (p.growth > 0 ? ", as each adds permanents" : "") + ")" : "Repeated " + p.rounds + " times"); return null; }
             int life = me == null ? Integer.MAX_VALUE : me.getLife();
             if (p.lifeCost > 0 && life <= p.lifeCost) { end("Another round could cost your last life (" + p.lifeCost + " a round, you have " + life + ")"); return null; }
+            if (me != null && me.getManaPool().totalMana() >= MANA_CAP) { end("You have " + me.getManaPool().totalMana() + " mana now, and much more would freeze the game"); return null; }
             if (!p.guard.round(game, me)) { end(p.guard.changed()); return null; }
             if (p.guard.couldKill(life)) { end(p.guard.stopped(life)); return null; }
         }
@@ -238,6 +245,7 @@ final class CycleRepeat {
         if (!first.q.equals(questionSig(kind, q))) return q;
         JsonObject r = replay(first, q);
         if (r == null || !r.has("choose")) return q;
+        if (decider.player() != null && decider.player().getManaPool().totalMana() >= MANA_CAP) return q;
         int cards = LibraryGuard.size(decider.player());
         if (!LibraryGuard.room(cards, libraryCost(cards))) { heldBack = true; return q; }   // 0.3.3 (E-2): too few cards for a repeat
         if (LibraryGuard.beneath(game) > 0 && !newTrigger(first.alone, alone(game, decider.player()))) return q;   // (maybe at another question of the round)

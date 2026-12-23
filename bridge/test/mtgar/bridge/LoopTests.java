@@ -34,7 +34,7 @@ final class LoopTests {
     static final String[][] TESTS = {
         {"loopVitoOffer", "always"}, {"loopVitoNoStops", "always"}, {"loopVitoCount", "always"}, {"loopVitoStop", "always"},
         {"loopNoNagSeparate", "always"}, {"loopNoNagSimultaneous", "always"}, {"loopVitoCap", "always"},
-        {"loopBloodchief", "always"}, {"loopAiDrain", "always"}, {"loopLife", "always"}, {"loopChangedBoard", "always"},
+        {"loopBloodchief", "always"}, {"loopAiDrain", "always"}, {"loopLife", "always"}, {"loopChangedBoard", "always"}, {"loopManaCap", "always"}, {"manaFlood", "named"},
     };
 
     static void run(String name) throws Exception {
@@ -49,6 +49,8 @@ final class LoopTests {
             case "loopBloodchief" -> bloodchief();
             case "loopAiDrain" -> aiDrain();
             case "loopLife" -> life();
+            case "loopManaCap" -> manaCap();
+            case "manaFlood" -> manaFlood();
             case "loopChangedBoard" -> changedBoard();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
@@ -509,5 +511,112 @@ final class LoopTests {
         check(got[0] != null && got[1] != null, "offered, and asked again: " + lastStop(you[0]));
         check(ScriptPolicy.str(lastStop(you[0]), "reason").startsWith("The board changed"), "it says why: " + lastStop(you[0]));
         check(player(got[1].getAsJsonObject("state"), OPPS[0]).get("life").getAsInt() <= 0, "Ashling losing the game is no reason to ask: " + lives(got[1].getAsJsonObject("state")));
+    }
+
+    /** fb-0245: a repeat of a Basalt Monolith with eight Nyxbloom Ancients (19,683 mana a round) ends at 100,000 mana; with eleven none is offered. */
+    static void manaCap() throws Exception {
+        for (int n : new int[] { 8, 11 }) {
+            JsonObject[] offer = { null };
+            int[] taps = { 0 };
+            Bot you = new Bot(d -> {
+                if (!is(d, "priority")) return null;
+                if (turn(d) > 1 || offer[0] != null || taps[0] == 5) return BoardsQaTests.concede();
+                if (d.has("cycleOffer")) {
+                    offer[0] = d;
+                    JsonObject r = pick(d, d.getAsJsonObject("cycleOffer").get("answer").getAsJsonArray().get(0).getAsInt());
+                    r.add("cycle", j("{'n':12}"));
+                    return r;
+                }
+                if (!stackEmpty(d)) return null;
+                int tap = opt(d, "Tap for mana: Basalt Monolith");
+                if (tap >= 0) taps[0]++;
+                return pick(d, tap >= 0 ? tap : opt(d, "Activate Basalt Monolith"));
+            });
+            you.smartStops = true;
+            play(table("p0battlefield=Basalt Monolith;" + BoardsQaTests.many("Nyxbloom Ancient", n)), 100, new S("You", you), new S(OPPS[0], new Bot(d -> null)));
+            System.out.println("  " + n + " Nyxbloom Ancients: " + (offer[0] == null ? null : offer[0].get("cycleOffer")) + "\n  end " + lastStop(you));
+            if (n == 11) check(offer[0] == null && taps[0] == 5, "with 531,441 mana a round no repeat is offered: " + taps[0]);
+            else check(offer[0] != null && ScriptPolicy.str(lastStop(you), "reason").contains("mana now"), "the repeat ends at 100,000 mana: " + lastStop(you));
+        }
+    }
+
+    /**
+     * fb-0245, a measurement (only when named; MANAFLOOD=5,8,11: that many Nyxbloom Ancients and a Basalt Monolith tapped by hand. How long until you
+     * are asked again, then until the Monolith's own {3} is paid from that mana, and until the step ends; the heap, and where the game's thread was.
+     * -Dtaps=6: that many taps, then an undo; -Drounds=20: accepts the repeat offered for them (-Dmtgar.manaCap=2000000000 as before); -Dai=3.
+     */
+    static void manaFlood() throws Exception {
+        for (String n : System.getenv().getOrDefault("MANAFLOOD", "5").split(",")) {
+            long[] at = new long[4];
+            int[] step = { 0 }, asked = { 0 }, bytes = { 0 }, taps = { 0 };
+            String[] pool = { "" };
+            java.util.Map<String, Integer> hot = new java.util.TreeMap<>();
+            Thread s = new Thread(() -> {
+                try {
+                    while (step[0] < 9) {
+                        Thread.sleep(20);
+                        if (step[0] == 0) continue;
+                        for (StackTraceElement[] st : Thread.getAllStackTraces().values()) {
+                            if (java.util.Arrays.stream(st).noneMatch(f -> f.getMethodName().equals("mainLoopStep"))) continue;
+                            java.util.Set<String> seen = new java.util.HashSet<>();
+                            for (StackTraceElement f : st) if (f.getClassName().startsWith("forge") || f.getClassName().startsWith("mtgar")) seen.add(step[0] + " " + f.getClassName().replaceAll(".*\\.", "") + "." + f.getMethodName() + ":" + f.getLineNumber());
+                            synchronized (hot) { for (String m : seen) hot.merge(m, 1, Integer::sum); }
+                        }
+                    }
+                } catch (InterruptedException e) { /* done */ }
+            });
+            s.setDaemon(true);
+            s.start();
+            Bot you = new Bot(d -> {
+                asked[0]++;
+                bytes[0] = Math.max(bytes[0], d.toString().length());
+                System.out.println("    " + System.currentTimeMillis() % 1000000 + " step " + step[0] + " " + d.get("kind") + " " + ScriptPolicy.str(d, "prompt").replace("\n", " / ") + " " + d.toString().length() + " bytes");
+                if (!is(d, "priority")) return null;
+                if (d.has("cycleOffer") && Integer.getInteger("rounds", 0) > 0 && step[0] != 6) {
+                    step[0] = 6;
+                    at[0] = System.nanoTime();
+                    System.out.println("    " + d.get("cycleOffer"));
+                    JsonObject r = pick(d, d.getAsJsonObject("cycleOffer").get("answer").getAsInt());
+                    r.add("cycle", j("{'n':" + Integer.getInteger("rounds") + "}"));
+                    return r;
+                }
+                if (step[0] == 6) {
+                    Runtime rt = Runtime.getRuntime();
+                    pool[0] = String.valueOf(player(d.getAsJsonObject("state"), "You").get("manaPool"));
+                    System.out.println("    repeated: pool " + pool[0] + " after " + (System.nanoTime() - at[0]) / 1_000_000 + " ms, heap " + ((rt.totalMemory() - rt.freeMemory()) >> 20) + " MB");
+                    step[0] = 4;
+                }
+                if (step[0] == 3) { at[3] = System.nanoTime(); return BoardsQaTests.concede(); }
+                if (step[0] == 4) { at[2] = System.nanoTime(); step[0] = 3; return null; }
+                if (step[0] == 5) { System.out.println("    undone after " + (System.nanoTime() - at[0]) / 1_000_000 + " ms, pool " + player(d.getAsJsonObject("state"), "You").get("manaPool")); step[0] = 4; }
+                if (step[0] == 1) {
+                    at[1] = System.nanoTime();
+                    pool[0] = String.valueOf(player(d.getAsJsonObject("state"), "You").get("manaPool"));
+                    System.out.println("    tap " + (taps[0] + 1) + ": pool " + pool[0] + " after " + (at[1] - at[0]) / 1_000_000 + " ms");
+                    if (++taps[0] >= Integer.getInteger("taps", 1)) {
+                        at[0] = at[1];
+                        step[0] = 5;
+                        System.out.println("    " + d.get("undo"));
+                        return j("{'undo':true}");
+                    }
+                    step[0] = 2;
+                    return pick(d, opt(d, "Activate Basalt Monolith"));
+                }
+                if (step[0] == 2 && !stackEmpty(d)) return null;
+                if (step[0] == 2) System.out.println("    {3} paid and resolved after " + (System.nanoTime() - at[1]) / 1_000_000 + " ms");
+                if (step[0] == 0 || step[0] == 2) { step[0] = 1; at[0] = System.nanoTime(); return pick(d, opt(d, "Tap for mana: Basalt Monolith")); }
+                return null;
+            });
+            you.smartStops = true;
+            List<S> seats = new ArrayList<>(List.of(new S("You", you)));
+            for (int i = 0; i < Math.max(1, Integer.getInteger("ai", 0)); i++) seats.add(new S(OPPS[i], Integer.getInteger("ai", 0) > 0 ? null : new Bot(d -> null)));
+            List<String> lines = table("p0life=40", "p0battlefield=Basalt Monolith;Forest;" + BoardsQaTests.many("Nyxbloom Ancient", Integer.parseInt(n)));
+            for (int i = 2; i < seats.size(); i++) lines.addAll(List.of("p" + i + "life=100", "p" + i + "hand=", "p" + i + "library=" + BoardsQaTests.many("Island", 60)));
+            play(lines, 600, seats.toArray(new S[0]));
+            step[0] = 9;
+            Runtime rt = Runtime.getRuntime();
+            System.out.println("  MANAFLOOD " + n + ": pool " + pool[0] + ", next step after " + (at[3] - at[2]) / 1_000_000 + " ms; " + asked[0] + " questions, the biggest " + bytes[0] / 1000 + " kB, heap " + ((rt.totalMemory() - rt.freeMemory()) >> 20) + " MB");
+            synchronized (hot) { hot.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(45).forEach(e -> System.out.println("      " + e.getValue() + " " + e.getKey())); }
+        }
     }
 }
