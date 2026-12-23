@@ -280,8 +280,8 @@ final class CardReportTests {
 
     /**
      * fb-0169: with Arcane Denial and two blue mana you're asked when somebody else casts a spell on their own turn (one opponent and
-     * three), and it counters that spell. Kiora's Follower, untapped by Murkfiend Liege in their untap step, can be used in their upkeep
-     * when that step is ticked in Settings, Stops.
+     * three), and it counters that spell. Kiora's Follower, untapped by Murkfiend Liege in their untap step, can be used in their upkeep,
+     * also when that step isn't ticked in Settings, Stops.
      */
     static void arcaneDenial() throws Exception {
         for (int players : new int[] { 2, 4 }) {
@@ -301,12 +301,12 @@ final class CardReportTests {
         for (boolean ticked : new boolean[] { false, true }) {
             int[] used = { 0 };
             HuntStopsTests.Seat you = new HuntStopsTests.Seat(ticked ? "{'theirStops':['UPKEEP']}" : "{}", d -> {
-                if (is(d, "priority") && turn(d) == 2 && stackEmpty(d) && used[0] == 0 && opt(d, "Kiora's Follower") >= 0) { used[0]++; return pick(d, opt(d, "Kiora's Follower")); }
+                if (is(d, "priority") && turn(d) == 2 && BoardsQaTests.phase(d).equals("UPKEEP") && stackEmpty(d) && used[0] == 0 && opt(d, "Kiora's Follower") >= 0) { used[0]++; return pick(d, opt(d, "Kiora's Follower")); }
                 return is(d, "target") && opt(d, "Forest") >= 0 ? pick(d, opt(d, "Forest")) : null;
             });
             HuntStopsTests.go(HuntStopsTests.board(2, "p0battlefield=Murkfiend Liege;Kiora's Follower|Tapped;Forest|Tapped;Island|Tapped", "p1hand="), null, forge.game.GameType.Constructed, 2, you, HuntStopsTests.bot());
             you.show("Kiora's Follower in their upkeep, ticked " + ticked);
-            if (ticked) check(used[0] == 1, "Kiora's Follower can be used in their upkeep: " + you.asks);
+            check(used[0] == 1, "Kiora's Follower can be used in their upkeep: " + you.asks);
         }
     }
 }

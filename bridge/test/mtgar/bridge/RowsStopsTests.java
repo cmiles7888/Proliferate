@@ -17,13 +17,16 @@ final class RowsStopsTests {
     static final String[][] TESTS = {
         {"rowsSacrificeYou", "always"}, {"rowsItems", "always"}, {"rowsSmall", "always"}, {"rowsQuiet", "always"}, {"rowsOwnItems", "always"}, {"rowsCanPay", "always"},
         {"rowsCombat", "always"}, {"rowsLethal", "always"}, {"rowsExiled", "always"}, {"rowsOutletTeam", "always"},
-        {"rowsXZero", "always"}, {"rowsLivingDeath", "always"}, {"rowsLethalSure", "always"}, {"rowsAllyCreatures", "always"}, {"rowsMaySacrifice", "always"}, {"rowsNamesAnswer", "always"},
+        {"rowsXZero", "always"}, {"rowsLivingDeath", "always"}, {"rowsLethalSure", "always"}, {"rowsAllyCreatures", "always"}, {"rowsMaySacrifice", "always"}, {"rowsNamesAnswer", "always"}, {"rowsTheirUpkeep", "always"}, {"rowsFlashAura", "always"}, {"rowsFirebending", "always"},
     };
 
     static void run(String name) throws Exception {
         switch (name) {
             case "rowsSacrificeYou" -> sacrificeYou();
             case "rowsItems" -> items();
+            case "rowsTheirUpkeep" -> theirUpkeep();
+            case "rowsFlashAura" -> flashAura();
+            case "rowsFirebending" -> firebending();
             case "rowsSmall" -> small();
             case "rowsQuiet" -> quiet();
             case "rowsOwnItems" -> ownItems();
@@ -694,5 +697,118 @@ final class RowsStopsTests {
         System.out.println("  smart stops off, a cancelled Lightning Bolt over Divination: " + seen);
         expect(step[0] == 2 && seen.contains("again"), "you are asked again before Divination resolves: " + seen);
         done();
+    }
+
+    /** One round at a table of four: what you were asked in the three opponents' turns, and how often you used `card` there. */
+    private static List<String> theirTurns(String title, String card, boolean use, String extra, boolean endTurn, String... lines) throws Exception {
+        int[] used = { 0 };
+        HuntStopsTests.Seat you = new HuntStopsTests.Seat(extra, d -> {
+            if (BoardsQaTests.turn(d) > 4) return BoardsQaTests.concede();
+            if (BoardsQaTests.turn(d) == 1 && endTurn && BoardsQaTests.is(d, "priority")) {
+                JsonObject r = BoardsQaTests.pick(d, BoardsQaTests.opt(d, "Pass"));
+                r.add("smartStops", BoardsQaTests.j("{'enabled':true,'oppPace':'off','endTurn':true}"));
+                return r;
+            }
+            if (use && BoardsQaTests.is(d, "priority") && BoardsQaTests.turn(d) > 1 && BoardsQaTests.phase(d).equals("UPKEEP") && BoardsQaTests.opt(d, card) >= 0 && used[0] < BoardsQaTests.turn(d) - 1) {
+                used[0]++;
+                return BoardsQaTests.pick(d, BoardsQaTests.opt(d, card));
+            }
+            for (String o : new String[] { "Pest", "Forest" }) if ((BoardsQaTests.is(d, "target") || BoardsQaTests.is(d, "choose") || BoardsQaTests.is(d, "select")) && BoardsQaTests.opt(d, o) >= 0) return BoardsQaTests.pick(d, BoardsQaTests.opt(d, o));
+            return null;
+        });
+        HuntStopsTests.go(HuntStopsTests.board(4, lines), null, forge.game.GameType.Constructed, 5, you, HuntStopsTests.bot(), HuntStopsTests.bot(), HuntStopsTests.bot());
+        you.show(title);
+        List<String> out = new ArrayList<>();
+        for (String a : you.asks) if (!a.startsWith("T1 ") && !a.startsWith("T5 ") && !a.contains("Last chance before your turn")) out.add(a);
+        if (use) LiveTests.check(used[0] == 3, title + ": used in each of the three turns, was " + used[0]);
+        return out;
+    }
+
+    /**
+     * fb-0227 (a new Pest at each upkeep and a free sacrifice outlet: three opponents' turns went by without a question), fb-0169 (Murkfiend
+     * Liege untaps Kiora's Follower for each of them): asked once in each turn that brings something new, and at no other time.
+     */
+    static void theirUpkeep() throws Exception {
+        String pests = "p0battlefield=Beledros Witherbloom;", liege = "p0battlefield=Murkfiend Liege;Kiora's Follower;Forest|Tapped;Forest|Tapped";
+        for (String outlet : new String[] { "Viscera Seer", "Ashnod's Altar" })
+            for (boolean use : new boolean[] { true, false }) {
+                List<String> a = theirTurns(outlet + ", a Pest at each upkeep, used " + use, outlet, use, "{}", false, pests + outlet);
+                for (int t = 2; t <= 4; t++) {
+                    String turn = "T" + t + " UPKEEP";
+                    LiveTests.check(a.stream().anyMatch(x -> x.startsWith(turn) && x.contains("Pest")), outlet + ": asked in turn " + t + ": " + a);
+                }
+                if (!use) LiveTests.check(a.size() == 3, outlet + ": once a turn: " + a);
+            }
+        theirTurns("Kiora's Follower used each turn", "Kiora's Follower", true, "{}", false, liege);
+        List<String> kept = theirTurns("Kiora's Follower kept", "Kiora's Follower", false, "{}", false, liege);
+        LiveTests.check(kept.size() == 1 && kept.get(0).startsWith("T2 UPKEEP") && kept.get(0).contains("Kiora's Follower"), "passed once, not asked again until it changes: " + kept);
+        String[][] quiet = {   // title, your battlefield, extra settings
+            { "a Seer and a creature worth keeping", "Viscera Seer;Grizzly Bears", "{}" },
+            { "a Seer and Pests you had in your own turn", "Viscera Seer;T:bg_1_1_pest_lifegain;T:bg_1_1_pest_lifegain", "{}" },
+            { "new Pests, nothing to sacrifice them to", "Beledros Witherbloom", "{}" },
+            { "an outlet that costs mana", "Beledros Witherbloom;Erebos, Bleak-Hearted;Swamp|Tapped;Swamp|Tapped", "{}" },
+            { "Kiora's Follower with nothing tapped", "Murkfiend Liege;Kiora's Follower;Forest", "{}" },
+            { "Kiora's Follower, untapped in your own turn only", "Kiora's Follower;Forest|Tapped", "{}" },
+            { "the stop before your turn switched off", "Beledros Witherbloom;Viscera Seer", "{'stopBeforeMyTurn':false}" },
+            { "End turn", "Beledros Witherbloom;Viscera Seer", "{}" },
+        };
+        for (String[] w : quiet) {
+            List<String> a = theirTurns("quiet: " + w[0], "", false, w[2], w[0].equals("End turn"), "p0battlefield=" + w[1]);
+            LiveTests.check(a.isEmpty(), w[0] + ": no question: " + a);
+        }
+    }
+
+    /**
+     * fb-0239 (Amphibian Downpour "would not let me cast it" on an opponent's turn, mana up): with exactly its mana it is offered and turns the
+     * creature into a Frog when that player attacks you, at the last end step before your turn, and at a step you ticked.
+     */
+    static void flashAura() throws Exception {
+        String[][] rows = {   // title, players, extra settings, the opponent attacks, the turn and step it is cast in
+            { "attacked", "2", "{}", "attack", "T2 COMBAT_DECLARE_ATTACKERS" }, { "the end step before your turn", "2", "{}", "", "T2 END_OF_TURN" },
+            { "four players, the last end step", "4", "{}", "", "T4 END_OF_TURN" }, { "four players, the first one's upkeep ticked", "4", "{'theirStops':['UPKEEP']}", "", "T2 UPKEEP" },
+        };
+        for (String[] w : rows) {
+            int players = Integer.parseInt(w[1]);
+            String[] cast = { null };
+            JsonObject[] after = { null };   // conceding takes your permanents with you
+            HuntStopsTests.Seat you = new HuntStopsTests.Seat(w[2], d -> {
+                if (BoardsQaTests.turn(d) > players) { if (after[0] == null) after[0] = d.getAsJsonObject("state"); return BoardsQaTests.concede(); }
+                if (BoardsQaTests.is(d, "priority") && BoardsQaTests.turn(d) > 1 && cast[0] == null && BoardsQaTests.opt(d, "Cast Amphibian Downpour") >= 0) {
+                    cast[0] = "T" + BoardsQaTests.turn(d) + " " + BoardsQaTests.phase(d);
+                    return BoardsQaTests.pick(d, BoardsQaTests.opt(d, "Cast Amphibian Downpour"));
+                }
+                return BoardsQaTests.is(d, "target") && BoardsQaTests.opt(d, "Hill Giant") >= 0 ? BoardsQaTests.pick(d, BoardsQaTests.opt(d, "Hill Giant")) : null;
+            });
+            BoardsQaTests.Bot[] seats = new BoardsQaTests.Bot[players];
+            for (int i = 0; i < players; i++) seats[i] = i == 0 ? you : new BoardsQaTests.Bot(d -> !w[3].isEmpty() && BoardsQaTests.is(d, "attack") && BoardsQaTests.opt(d, "Hill Giant") >= 0 ? BoardsQaTests.pick(d, BoardsQaTests.opt(d, "Hill Giant")) : null);
+            HuntStopsTests.go(HuntStopsTests.board(players, "p0hand=Amphibian Downpour", "p0battlefield=Island;Island;Island", "p1battlefield=Hill Giant;Mountain"), null, forge.game.GameType.Constructed, players + 1, seats);
+            you.show("Amphibian Downpour, " + w[0]);
+            LiveTests.check(w[4].equals(cast[0]), w[0] + ": cast in " + cast[0] + ", wanted " + w[4] + ": " + you.asks);
+            String foe = players == 2 ? "Opponent" : "Ally";
+            LiveTests.check(after[0] != null && BoardsQaTests.count(after[0], "You", "battlefield", "Amphibian Downpour") + BoardsQaTests.count(after[0], foe, "battlefield", "Amphibian Downpour") == 1, w[0] + ": it resolved");
+        }
+    }
+
+    /** fb-0235 (firebending with Azula, no stop before blocks to spend the mana): each Azula attacks, and you're asked in declare attackers while the mana is there. */
+    static void firebending() throws Exception {
+        String[][] rows = {   // title, your battlefield, your hand, what the mana is for
+            { "On the Hunt, its own Clue", "Azula, On the Hunt", "", "Clue" }, { "Ruthless Firebender, her own pump", "Azula, Ruthless Firebender;Swamp;Swamp", "", "Azula" },
+            { "Cunning Usurper, an instant", "Azula, Cunning Usurper", "Lightning Bolt", "Lightning Bolt" }, { "Cunning Usurper, an instant that needs a land too", "Azula, Cunning Usurper;Mountain", "Volcanic Hammer;Searing Spear", "Searing Spear" },
+            { "Cunning Usurper, a card she exiled ({W}{W})", BoardsQaTests.many("Swamp", 4) + ";Island", "Azula, Cunning Usurper", "White Knight" },
+        };
+        List<String> bad = new ArrayList<>();
+        for (String[] w : rows) {
+            boolean cast = w[2].startsWith("Azula");
+            int turn = cast ? 3 : 1;
+            HuntStopsTests.Seat you = new HuntStopsTests.Seat("{}", d -> {
+                if (BoardsQaTests.turn(d) > turn) return BoardsQaTests.concede();
+                if (cast && BoardsQaTests.is(d, "priority") && BoardsQaTests.opt(d, "Cast Azula") >= 0) return BoardsQaTests.pick(d, BoardsQaTests.opt(d, "Cast Azula"));
+                return BoardsQaTests.is(d, "attack") && BoardsQaTests.opt(d, "Azula") >= 0 ? BoardsQaTests.pick(d, BoardsQaTests.opt(d, "Azula")) : null;
+            });
+            HuntStopsTests.go(HuntStopsTests.board(2, "p0hand=" + w[2], "p0battlefield=" + w[1], "p1battlefield=White Knight;Mountain", "p1graveyard=Divination"), null, forge.game.GameType.Constructed, turn, you, HuntStopsTests.bot());
+            you.show("Azula, " + w[0]);
+            if (!you.asked("T" + turn + " COMBAT_DECLARE_ATTACKERS", "mana floating until combat ends", w[3])) bad.add(w[0] + ": " + you.asks + " " + you.log.toString().lines().filter(l -> l.contains("irebending")).toList());
+        }
+        LiveTests.check(bad.isEmpty(), "asked before blocks: " + bad);
     }
 }
