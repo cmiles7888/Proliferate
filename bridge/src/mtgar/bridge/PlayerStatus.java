@@ -88,8 +88,26 @@ final class PlayerStatus {
             if (dt != null) v.addProperty("dayNight", dt ? "night" : "day");
             if (game.getMonarch() != null) v.addProperty("monarch", game.getMonarch().getName());
             if (game.getHasInitiative() != null) v.addProperty("initiative", game.getHasInitiative().getName());
+            addExtraTurns(v, game);
         } catch (RuntimeException e) {
             // leave them out
         }
+    }
+
+    /**
+     * fb-0224 (nobody could see that a turn is an extra one, or that one is coming): "extraTurn": true while an extra turn is
+     * played; "nextExtraTurn": {"player": name, "count": n} while one waits. Forge keeps the waiting turns in a stack with the
+     * normal next turn at the bottom; a player's count is only above 0 with an extra turn in it.
+     */
+    private static void addExtraTurns(JsonObject v, Game game) {
+        forge.game.phase.PhaseHandler ph = game.getPhaseHandler();
+        if (ph.getPlayerTurn() != null && ph.getPlayerTurn().isExtraTurn()) v.addProperty("extraTurn", true);
+        boolean waits = false;
+        for (Player p : game.getPlayers()) waits |= ph.getExtraTurnForPlayer(p) > 0;
+        if (!waits) return;
+        JsonObject next = new JsonObject();
+        next.addProperty("player", ph.getNextTurn().getName());
+        next.addProperty("count", Math.max(1, ph.getExtraTurnForPlayer(ph.getNextTurn())));
+        v.add("nextExtraTurn", next);
     }
 }

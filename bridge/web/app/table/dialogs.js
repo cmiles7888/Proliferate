@@ -1288,11 +1288,17 @@ export function createDialogs(ctx) {
     const warn = commanderWarning(d, a.ifNot);
     if (warn) lines.push(`<span class="tw-warn-text">${icon('warn')} ${esc(warn)}</span>`);
     f.body.append(el('div', 'tw-center tw-offer-info', lines.join('<br>')));
+    // fb-0244: asked every time from the start; whoever doesn't want that says so here (the same setting as in Settings)
+    const home = !d.important && /^(Graveyard|Exile)$/.test(String(d.from || '')) ? rememberBox('Always send my commander home, don\u2019t ask again') : null;
+    if (home) { home.title = 'You can change this in Settings. You are still asked when your commander could come back from where it is'; f.left.append(home); }
     const yes = d.options.find(o => o.button === 'ok') || d.options.find(o => /^(yes|ok)/i.test(String(o.label)));
     const no = d.options.find(o => o.button === 'cancel' && o !== yes) || d.options.find(o => o !== yes);
     for (const o of d.options) {
       const isYes = o === yes, isNo = o === no;
-      const b = button(esc(capFirst(o.label)) + (isYes ? ' <kbd>Y</kbd>' : isNo ? ' <kbd>N</kbd>' : ''), isYes && !d.important ? 'tw-primary' : '', () => ctx.choose([o.id]));
+      const b = button(esc(capFirst(o.label)) + (isYes ? ' <kbd>Y</kbd>' : isNo ? ' <kbd>N</kbd>' : ''), isYes && !d.important ? 'tw-primary' : '', () => {
+        if (isYes && home?.querySelector('input').checked) { ctx.settings.commanderHome = true; ctx.saveSettings(); }
+        ctx.choose([o.id]);
+      });
       if (isYes) { b.dataset.key = 'y'; if (d.important) b.dataset.nodefault = ''; b.title = 'Send it to the command zone'; }
       if (isNo) { b.dataset.key = 'n'; b.dataset.esc = ''; b.title = capFirst(a.ifNot || 'Leave it where it is'); }
       f.right.append(b);

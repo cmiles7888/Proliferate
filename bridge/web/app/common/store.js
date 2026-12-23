@@ -34,13 +34,24 @@ export const PLAY_DEFAULTS = {
   stops: { enabled: true, myStops: ['MAIN1', 'MAIN2'], theirStops: [], stopWhenTargeted: true, stopWhenAttacked: true,
            stopOnMassEffects: true, stopBeforeMyTurn: true, stopOnEveryOpponentSpell: false, endTurnInterrupts: true, aiPaceMs: 600, oppPace: 'normal' },
   autoPay: true,
-  commanderHome: true,
+  commanderHome: false,   // fb-0244: asked by default (commanderAsked)
   remembered: {},
   rememberedOrders: {},
 };
 
+/**
+ * fb-0244: until 0.3.5 "send my commander home without asking" was on from the start and stored as on with any other setting, so a
+ * stored "on" says nothing about what the player wants. The first time such settings are read it is off (you are asked); from
+ * then on "commanderAsked" is stored with them, and what the player chooses stays.
+ */
+export function commanderAsked(s, saved) {
+  if (!saved || !saved.commanderAsked) s.commanderHome = false;
+  s.commanderAsked = true;
+  return s;
+}
 export function loadPlaySettings() {
-  const s = Object.assign(structuredClone(PLAY_DEFAULTS), read('play.settings', {}));
+  const saved = read('play.settings', {});
+  const s = commanderAsked(Object.assign(structuredClone(PLAY_DEFAULTS), saved), saved);
   s.stops = Object.assign(structuredClone(PLAY_DEFAULTS.stops), s.stops || {});
   return s;
 }

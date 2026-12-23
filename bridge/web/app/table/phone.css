@@ -42,6 +42,9 @@
 .tw-table.tw-p2 .tw-turn-who { display: none; }
 .tw-table.tw-p2 .tw-turn-txt { justify-content: center; }
 .tw-table.tw-p2 .tw-turn-num { font-size: 11px; color: var(--t-dim); white-space: nowrap; }
+.tw-table.tw-p2 .tw-turn:has(.tw-xturn) { max-width: 56%; }   /* fb-0224: the waiting extra turn on its own line */
+.tw-table.tw-p2 .tw-xnext { display: block; max-width: none; }
+.tw-table.tw-p2 .tw-xnext i { display: none; }
 .tw-table.tw-p2 .tw-daynight { display: none; }
 .tw-table.tw-p2 .tw-rail { flex: none; }
 .tw-table.tw-p2.tw-tk-on .tw-rail { display: flex; }   /* the step never gives way to the announcement */

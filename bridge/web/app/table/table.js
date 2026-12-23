@@ -4,7 +4,7 @@
 // table shows the game and picks among the options Forge offers. Messages apply instantly; animations
 // catch up on their own queue and never hold a reply back.
 
-import { el, esc, icon, sameCard, seenHidden, veil, nameOrBack, clamp, isLand, isCreature, isType, initials, loadSettings, saveSettings, PHASES, phaseIndex, reasonText, outHow, wonLine, drawText, cleanStackText, cleanForge, tidyDecision, fmtNum, appDialogOpen, windowKey, topWindow as findTop, taxTag, taxNext, unpackStack, sameGame } from './util.js';   // R14 table: fmtNum
+import { el, esc, icon, extraTurnWords, sameCard, seenHidden, veil, nameOrBack, clamp, isLand, isCreature, isType, initials, loadSettings, saveSettings, PHASES, phaseIndex, reasonText, outHow, wonLine, drawText, cleanStackText, cleanForge, tidyDecision, fmtNum, appDialogOpen, windowKey, topWindow as findTop, taxTag, taxNext, unpackStack, sameGame } from './util.js';   // R14 table: fmtNum
 import { setGameServer } from './images.js';
 import { createAnimator } from './anim.js';
 import { createArrows } from './arrows.js';
@@ -1739,10 +1739,16 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // ---------------------------------------------------------------- top bar and phase rail
   // 0.3.3: twelve step names in a 1024 px window ran over each other; the current one is written out, the rest are three letters
   const TINY = { UNTAP: 'Unt', UPKEEP: 'Upk', DRAW: 'Drw', MAIN1: 'M1', COMBAT_BEGIN: 'Cbt', COMBAT_DECLARE_ATTACKERS: 'Atk', COMBAT_DECLARE_BLOCKERS: 'Blk', COMBAT_DAMAGE: 'Dmg', COMBAT_END: 'EoC', MAIN2: 'M2', END_OF_TURN: 'End', CLEANUP: 'Cln' };
+  let extraSaid = '';
   function renderTop(s) {
     const active = s.activePlayer, mine = active === ctx.me;
-    $('.tw-turn-who').textContent = !active ? 'Game starting…' : mine && !ctx.watching ? 'Your turn' : `${active}'s turn`;   // R18 watch: "Your AI's turn"
-    $('.tw-turn-num').textContent = s.turn ? `Turn ${s.turn}` : '';
+    $('.tw-turn-who').textContent = !active ? 'Game starting…' : mine && !ctx.watching ? (s.extraTurn ? 'Your extra turn' : 'Your turn') : `${active}'s ${s.extraTurn ? 'extra ' : ''}turn`;   // R18 watch: "Your AI's turn"
+    // fb-0224: an extra turn, and one that waits (whose it is): on the top bar as long as it is so, and said once when it comes
+    const xt = extraTurnWords(s, ctx.watching ? null : ctx.me);
+    $('.tw-turn-num').innerHTML = s.turn ? `Turn ${s.turn}${xt.now ? `<b class="tw-xturn tw-xnow"> \u00b7 ${xt.now}</b>` : ''}${xt.next ? `<b class="tw-xturn tw-xnext"><i> \u00b7 </i>${esc(xt.next)}</b>` : ''}` : '';
+    $('.tw-turn').title = [xt.now && 'This is an extra turn', xt.said].filter(Boolean).join('. ');
+    if (xt.said && xt.said !== extraSaid) toast(`${xt.said}.`);
+    extraSaid = xt.said;
     const av = $('.tw-turn-av'); { const w = active ? (mine ? 'You' : active) : ''; if (av._who !== w) { av._who = w; av.innerHTML = w && (mine ? esc(initials(w)) : faceOf(w)); } } av.classList.toggle('tw-me-av', mine);
     root.classList.toggle('tw-myturn', mine);
     setMarks($('.tw-daynight'), dayNightHtml(s));   // R10: day / night (game-wide)
@@ -1962,15 +1968,15 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     mru.unshift(name); if (mru.length > 8) mru.length = 8;
   }
   /**
-   * A tab pins (or unpins) that opponent's board. During an attack or target question its avatar stands for the
-   * player (choose them as the defender / the target); the rest of the tab still just shows their board.
+   * A tab pins (or unpins) that opponent's board. During an attack question the tab is the player (they are the
+   * defender, and their board shows); during a target question its avatar is, the rest of the tab still just shows their board.
    */
-  ctx.aimAt = name => { attackFocus = name; decide.onPlayerClick(name); render(); decide.render(); arrows.follow(450); };   // fb-0179: also the button of decide.js renderAim
+  ctx.aimAt = (name, keep) => { attackFocus = name; decide.onPlayerClick(name, keep); render(); decide.render(); arrows.follow(450); };   // fb-0179: also the button of decide.js renderAim
   function onTab(name, onAvatar, pinOnly) {
     const d = ctx.decision, t = oppTab(name);
     peek = null;   // R29 phone: a pin (the sheet's Pin this board) replaces a board shown for the moment
     // R15 table-polish (N1 review): the pin badge always pins / unpins, so a board can still be pinned during a target question
-    if (!pinOnly && onAvatar && d?.kind === 'attack' && (t?.matches('.tw-targetable, .tw-defender') || oppPanel(name)?.matches('.tw-targetable, .tw-defender'))) {   // R15 live-modes: the shown opponent's own tab avatar picks them too (its panel carries the mark), instead of unpinning
+    if (!pinOnly && d?.kind === 'attack' && (t?.matches('.tw-targetable, .tw-defender') || oppPanel(name)?.matches('.tw-targetable, .tw-defender'))) {   // R15 live-modes: the shown opponent's own tab avatar picks them too (its panel carries the mark), instead of unpinning; fb-0234: the whole tab does (it was lit, but only showed the board)
       ctx.aimAt(name); return;
     }
     // R26 targeting (play-test: "any target" with the arrow out, a click on another opponent's tab bolted that player
@@ -3055,7 +3061,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     if (on && !ctx.phone?.active && list.lastElementChild.getBoundingClientRect().right > list.getBoundingClientRect().right + 6) { list.classList.add('tw-pz-scroll'); list.scrollLeft = left; }
     hand.classList.toggle('tw-has-pz', on);
     const w = on ? box.offsetWidth : 0;
-    if (was !== on || hand._pzw !== w) { hand._pzw = w; hand.style.setProperty('--pz-w', w + 'px'); layoutHand(); }
+    if (was !== on || hand._pzw !== w) { hand._pzw = w; hand.parentElement.style.setProperty('--pz-w', w + 'px'); layoutHand(); }   // on the row: the scroll button beside the tray reads it too
   };
 
   /** The hand fans out inside its own area: big hands overlap more and, past a point, get smaller (QA #22). */
@@ -3174,6 +3180,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     // the hand lies flat (no fan) and scrolls sideways instead (the wheel scrolls it too)
     const scroll = n > 1 && cw - ov < STRIP;
     if (scroll) ov = cw - STRIP;
+    const flips = hand.classList.contains('tw-hand-scroll') !== scroll;
     hand.classList.toggle('tw-hand-scroll', scroll);
     hand.style.setProperty('--cw', cw.toFixed(1) + 'px');
     hand.style.setProperty('--ov', ov.toFixed(1) + 'px');
@@ -3184,7 +3191,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       k.style.setProperty('--fan-y', (scroll ? 0 : Math.abs(d) * Math.abs(d) * step * 0.55).toFixed(1) + 'px');
       k.style.zIndex = i + 1;
     });
-    hand._row = { step: cw - ov, wide: n * (cw - ov) + ov + pad };
+    hand._row = { step: cw - ov, wide: n * (cw - ov) + ov + (flips && hand.classList.contains('tw-has-pz') ? measureHand().pad : pad) };   // beside the tray a hand that scrolls has another padding (table.css)
     handNav();
   }
   /** 0.3.3 (fb-0051): how many cards lie past each end of a hand that scrolls; a click goes there. */
@@ -3772,8 +3779,8 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       case 'TurnBegan': {
         if (ctx.midCaption) break;   // fb-0177: the line in the middle says it, in the same place
         const mine = ctx.state.activePlayer === ctx.me && !ctx.watching;   // R23 table: Watch the AI said "Your turn" (the top bar says "Your AI's turn")
-        anim.enqueue(() => anim.banner(mine ? 'Your turn' : `${esc(ctx.state.activePlayer)}'s turn`, `Turn ${ctx.state.turn}`, mine ? 'tw-mine' : ''));
-        say(mine ? 'Your turn' : `${ctx.state.activePlayer}'s turn`);
+        anim.enqueue(() => anim.banner(mine ? 'Your turn' : `${esc(ctx.state.activePlayer)}'s turn`, `Turn ${ctx.state.turn}${ctx.state.extraTurn ? ' \u00b7 extra turn' : ''}`, mine ? 'tw-mine' : ''));
+        say((mine ? 'Your turn' : `${ctx.state.activePlayer}'s turn`) + (ctx.state.extraTurn ? ', an extra turn' : ''));
         break;
       }
       case 'DamageDealt': {
