@@ -179,6 +179,16 @@ final class OnlineTests {
 
     // ------------------------------------------------------------------ relay pairing
 
+    /** Whether the relay on this port answers /health within two seconds. */
+    static boolean answers(int port) {
+        try {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) URI.create("http://127.0.0.1:" + port + "/health").toURL().openConnection();
+            c.setConnectTimeout(2000);
+            c.setReadTimeout(2000);
+            return c.getResponseCode() == 200;
+        } catch (java.io.IOException e) { return false; }
+    }
+
     /**
      * Start tools/relay/Relay.java on a free port (a child Java process, as the owner would run it). With RELAY=cloudflare in the environment the
      * same tests run against tools/relay-cloudflare instead (needs its node_modules, see its README; RELAY_NODE = which node).
@@ -198,6 +208,7 @@ final class OnlineTests {
                 .redirectErrorStream(true).redirectOutput(LiveTests.bridge.resolve("out").resolve("relay-test.log").toFile()).start();
         for (int i = 0; i < 100; i++) {   // the single-file launcher compiles it first (a second or two)
             try (java.net.Socket s = new java.net.Socket("127.0.0.1", port)) {
+                if (cloudflare && !answers(port)) { Thread.sleep(150); continue; }   // (its port is open a moment before it answers)
                 if (cloudflare) {   // node's own child does the work: it ends with node
                     List<ProcessHandle> children = p.descendants().toList();
                     p.onExit().thenRun(() -> children.forEach(ProcessHandle::destroyForcibly));
