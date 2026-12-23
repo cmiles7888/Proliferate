@@ -3293,9 +3293,9 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (nd) { nd._card = seenCards.get(p.nextDraw.name) || { name: p.nextDraw.name, id: p.nextDraw.id }; ctx.bindInspect(nd); }
     }
     { const mid = $('.tw-mid'), zc = zoomChip(mid, ctx.me); if (!zc.parentNode) { zc.classList.add('tw-bzoom-me'); mid.append(zc); } }   // R23 table2: board overview (phones, crowded boards): in your battlefield's corner (your life row is full)
-    const pool = Object.entries(p.manaPool || {}).flatMap(([k, v]) => Array(v).fill(k));
+    const pool = { length: Object.values(p.manaPool || {}).reduce((n, v) => n + v, 0) };   // fb-0245: counted, not one entry per mana (531,441 of them)
     const poolEl = box.querySelector('.tw-pool');
-    const psig = pool.join('');
+    const psig = JSON.stringify(p.manaPool || {});
     if (poolEl._sig !== psig) {
       poolEl._sig = psig;
       const pip = k => `<i class="tw-pip tw-pip-${/^[WUBRGC]$/.test(k) ? k : 'N'} tw-pip-pop">${esc(k)}</i>`;
