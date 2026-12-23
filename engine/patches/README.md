@@ -75,6 +75,9 @@ Adapted:
 - Bridge: `chooseCardsToDiscardFrom` gets a `DelayedReveal`, `CastBack.Refuse` knows `CostRemoveStoredRoll`.
 - Bridge: Forge sends no text any more for an ability's own cost (Riddlesmith only asked "Draw 1 Cards?"); `getCostDecisionMaker` in
   `BridgeController` puts it back. Tests: `huntIfYouDo plainWords`.
+- Bridge: a yes/no question about one card ("put Hill Giant into your hand?") no longer says which card it is about (Forge's new
+  `AFFECTED_CARDS` grid); `BridgeController.confirmAction` keeps the card, so the table shows it and doesn't answer by itself. Tests:
+  `oracleAnswer oracleOrders`.
 - Bridge (no compile error said so): `IGuiGame.manipulateCardList` has other arguments and now asks surveil too (the questions
   stay as they were), `showAffectedCards` puts the names back where Forge writes "5 cards", new defaults in `GuiDefaults`.
 - `upcoming/princess_irulan_corrino.txt` stays ours: Forge's new script draws for both with one ability, which the AI never

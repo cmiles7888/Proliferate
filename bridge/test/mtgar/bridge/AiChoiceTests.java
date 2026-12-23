@@ -724,11 +724,20 @@ final class AiChoiceTests {
         f.check(a.cast("Opponent", judge).stream().noneMatch(l -> l.contains("@ turn 2 ")), "kept on its turn while its four Dreadmaws beat each rival's four Hill Giants");
         Seat c = board(4, 3, null, hand, own, "p1life=200", "p0" + giants, "p2" + giants, "p3" + giants);
         f.check(c.cast("Opponent", judge).stream().noneMatch(l -> l.contains("@ turn 2 ") || l.contains("@ turn 6 ")), "kept on its second turn too with 200 life: " + c.cast("Opponent", judge));
-        forge.ai.SmartAi.test = (p, piece) -> !piece.equals(forge.ai.SmartAi.WIPE);
+        // Forge casts such a spell four times in five: with other dice too, always kept with the rule, and cast at once without it
+        int kept = 0, atOnce = 0;
         try {
-            Seat old = board(4, 3, null, hand, own, life, "p0" + giants, "p2" + giants, "p3" + giants);
-            f.check(!old.cast("Opponent", judge).isEmpty() && old.cast("Opponent", judge).get(0).contains("@ turn 2 "), "without this rule it was cast at once: " + old.cast("Opponent", judge));
-        } finally { forge.ai.SmartAi.test = null; }
+            for (int s = 1; s <= 4; s++) {
+                BoardsQaTests.seed = s;
+                for (boolean rule : new boolean[] { true, false }) {
+                    forge.ai.SmartAi.test = rule ? null : (p, piece) -> !piece.equals(forge.ai.SmartAi.WIPE);
+                    boolean now = board(4, 3, null, hand, own, life, "p0" + giants, "p2" + giants, "p3" + giants).cast("Opponent", judge).stream().anyMatch(l -> l.contains("@ turn 2 "));
+                    if (rule && !now) kept++; else if (!rule && now) atOnce++;
+                }
+            }
+        } finally { forge.ai.SmartAi.test = null; BoardsQaTests.seed = 42; }
+        f.check(kept == 4, "kept on its turn with four other dice: " + kept);
+        f.check(atOnce >= 2, "without this rule it was cast at once: " + atOnce + " of 4");
         Seat b = board(4, 3, null, hand, own, life, "p0" + giants, "p2battlefield=" + maws(6), "p3" + giants);
         f.check(!b.cast("Opponent", judge).isEmpty(), "cast when one rival is far ahead with six Dreadmaws");
         f.done();

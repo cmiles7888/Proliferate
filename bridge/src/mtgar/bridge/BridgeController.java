@@ -1174,7 +1174,12 @@ public class BridgeController extends PlayerControllerHuman {
         try { own = ChoiceWords.digUntil(sa, message); if (own == null) own = ChoiceWords.copyPermanent(sa, message);
             if (own == null) own = ChoiceWords.sacrifice(sa, message); if (own == null) own = ChoiceWords.offered(sa, player, message); } catch (RuntimeException e) { /* Forge's words */ }
         String m = own != null ? own : sa != null && sa.getHostCard() != null ? HeadlessGui.plainer(sa.getHostCard().getName(), asked) : asked;   // 0.3.3 (staples audit #8)
-        return withSource(sa, () -> super.confirmAction(sa, mode, m, options, cardToShow, params));
+        // The newer Forge hands over the card a question is about a second time, for its grid, and then forgets which one it was: the
+        // table shows that card and never answers such a question for the player (HeadlessGui.offerOf), so the grid stays out of it
+        Map<String, Object> about = params;
+        if (cardToShow != null && params != null && params.containsKey(AFFECTED_CARDS)) { about = new java.util.HashMap<>(params); about.remove(AFFECTED_CARDS); }
+        Map<String, Object> given = about;
+        return withSource(sa, () -> super.confirmAction(sa, mode, m, options, cardToShow, given));
     }
 
     // ------------------------------------------------------------------ 0.3.3 checklist: votes, directions, bare choices
