@@ -65,8 +65,8 @@ Where things are:
   in "Waiting for Gus to reconnect" at the table, and reads out the 6-letter **return code**. The friend joins the room
   there and types it. It works once, for 10 minutes; ten wrong ones make every return code of the room void. The old
   device is out from then on: key and ticket are new.
-- **The relay restarts, or the host's internet is gone for a moment:** the host's link comes back by itself (after 1, 2, 4, 8,
-  then every 15 seconds; a link that died without a word is noticed within 30 seconds), the room keeps its code, and the
+- **The relay restarts, or the host's internet is gone for a moment:** the host's link comes back by itself (after 1, 2, 4,
+  then every 5 seconds; a link that died without a word is noticed within 30 seconds), the room keeps its code, and the
   friends' pages follow. Meanwhile nobody's 3 minutes run, for 15 minutes at most; once the link is back they start anew.
 - **The host closes the window:** the browser asks first while friends are in the room or at the table
   (`/api/game/status` `friends`, `common/leaveguard.js`). Every way the app ends closes the room first, so the friends read
@@ -359,7 +359,7 @@ RELAY_TLS_PASS` to serve `wss://` directly.
 Limits built in: rooms close after 12 hours, after 30 minutes without traffic, or 2 minutes after the host's link
 dropped; guest messages 64 KB, host messages 2 MB; 24 guest connections per room; 500 rooms; 32 connections and
 120 new connections a minute per address; 20 unknown codes per address per 10 minutes, then that address waits 10
-minutes (not counted: codes whose room was open in the last 30 minutes, and any code in the first 5 minutes after a start); a connection that falls 8 MB behind is closed. It stores nothing.
+minutes (not counted: codes whose room was open in the last 30 minutes, and any code in the first 5 minutes after a start); a connection that falls 1 MB behind is closed, and the one furthest behind when all together have more than 32 MB waiting. It stores nothing.
 
 Traffic budget (R15), so nobody who finds the relay's address can use it as a free pipe on your hosting bill: at most
 3 rooms per host address; a room that passes 3 GB is closed with `Elimit` and its code is refused for 12 hours (the
