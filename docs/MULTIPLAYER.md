@@ -22,7 +22,7 @@ Where things are:
 | The screen: Host a game / Join a game / Online rooms | `bridge/web/app/views/online.js`, `online.css`, nav entry in `shell.js` and `index.html` |
 | Lobby protocol for the guest (also used by the plain-browser page) | `bridge/web/app/common/lobby.js` |
 | A friend without Proliferate, on the home network | `bridge/web/app/join.html` (served by the host at `http://<host>:7780/r/<CODE>`) |
-| The relay | `tools/relay/Relay.java` |
+| The relay | `tools/relay/Relay.java`; the same for Cloudflare Workers: `tools/relay-cloudflare/` (its README), which also serves the join page at `https://<relay>/<CODE>` |
 | Internet play without a relay: the router forwards the friends' port (UPnP / NAT-PMP) | `bridge/src/mtgar/bridge/Upnp.java` (R16 upnp, see "Internet play without a relay (UPnP)") |
 | Relay address | `release.properties` `relay=`, or Play with friends > Online rooms |
 | Tests | `bridge/test/mtgar/bridge/OnlineTests.java` (`onlineHiddenInfo`, `onlineRelay`, `onlineHostAndGuests`); `DiscoveryTests.java` (`lanDiscovery`, R22 p2p) |
@@ -334,6 +334,8 @@ The same host (same key) takes its room back after its link drops; meanwhile the
 closes the friends' connections with code 1012, so their tables and lobby pages reconnect on their own.
 
 ## Running the relay
+
+(On Cloudflare instead of a server: `tools/relay-cloudflare/README.md`.)
 
 The relay is one file with no dependencies. **It needs a JDK (Java 17+), not just a runtime**: `java Relay.java` runs
 the file in "source-file mode", which compiles it in memory with the `jdk.compiler` module, and runtime-only images

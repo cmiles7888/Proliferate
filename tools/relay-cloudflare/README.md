@@ -1,0 +1,102 @@
+# The online relay on Cloudflare Workers
+
+"Play with friends" over the internet needs a relay: a small program in the middle that passes messages between the host's PC and the
+friends' browsers. `tools/relay/Relay.java` is that program for a normal server. This folder is **the same relay for Cloudflare Workers**:
+same frames, same limits, same close codes, so the app and the browser page need nothing but its address (`docs/MULTIPLAYER.md`, "Relay
+protocol"). It never knows the rules of the game and decides nothing.
+
+| File | What |
+|---|---|
+| `src/worker.js` | the front door: health check, join page, everything that is no relay traffic is refused here |
+| `src/relay.js` | the rooms: one Durable Object |
+| `src/address.js` | whose limits count (an IPv6 home counts as one address) |
+| `scripts/build-public.mjs` | puts the join page and the table's files from `bridge/web/app` into `public/` |
+| `wrangler.jsonc` | the settings; names and addresses are placeholders |
+| `test/` | `relay.test.mjs` (own tests), `serve.mjs` (the relay on this PC), `load.mjs` (many rooms at once) |
+
+## Try it on this PC
+
+Node 22.19 or newer. Nothing here needs an account or signs in anywhere.
+
+```
+npm ci --ignore-scripts      (the install scripts only fetch a program that is already there)
+npm run serve                http://127.0.0.1:7874, set ws://127.0.0.1:7874 as relay in Play with friends > Online rooms
+npm test                     sleep, restart, slow friends, packed messages, limits, the page
+npm run check                builds everything as for Cloudflare, sends nothing (wrangler deploy --dry-run)
+node test/load.mjs --rooms 20 --friends 4 --seconds 60
+```
+
+The Java tests run against it with `RELAY=cloudflare` in the environment (`OnlineTests.startRelay`): `onlineRelay onlineRelayLimits
+relayKeepsClicks relayAfterRestart relayRestart fourFriendsOnline onlineHostAndGuests friendCutSeatWaits hostCloses`.
+
+## Why one object for all rooms
+
+A Durable Object is one small program with its own memory. All rooms are in **one**:
+
+- The limits per address (rooms, connections, wrong codes, traffic) need one place that sees everybody. With an object per room each wrong code
+  would also start an object.
+- Awake all day it uses 86,400 s x 0.125 GB = 10,800 GB-s, and the free plan has 13,000 a day: time can never stop a game. With an object per
+  room, 28 room-hours of being awake would use that up. (Both sleep between messages, so normally neither comes near.)
+- One object is enough: Cloudflare names about 1,000 requests a second as its soft limit; a game with three friends is about 11 messages a second.
+- What it costs: all games share 128 MB and one place on earth (`LOCATION`), and a fault or a move of the object interrupts all of them for a
+  few seconds. If it ever gets too full: put the object's name in `worker.js` on the first letter of the code.
+
+## Sleep, restart, update
+
+- **Sleep.** After ten quiet seconds Cloudflare takes the object out of memory; the WebSockets stay open and the time is not billed. What a room
+  needs is therefore on each WebSocket's attachment (who it is, room, number, address, counters). The host's "P" every 10 seconds is
+  answered by Cloudflare itself without waking it. Every 30 seconds an alarm looks for rooms that are over.
+- **Restart or move.** All links drop. Stored per open room: code, the host's key, times, bytes; per closed code: until when it is known or
+  refused. So the host takes its room back with its key, nobody else can, and friends who are quicker are told to wait. The app and the page
+  reconnect by themselves; seats are kept by the host, not here.
+- **Update.** `code_update_strategy` lets a running object finish: the new version starts when nobody has said anything for ten seconds.
+
+## Different from Relay.java
+
+- Quiet friends get `{"type":"alive"}` about every 30 seconds instead of a WebSocket ping (a Durable Object cannot send pings, and Cloudflare closes
+  links nothing passes through). Pages ignore it.
+- A friend whose line died without a goodbye is noticed when Cloudflare gives the line up; Relay.java waits two minutes for a pong. A silent host is
+  noticed after two minutes (its "P").
+- Reading can't be paused here, so messages over the pace wait in memory (friend: 900 messages or 1 MB, then cut; host: 4 MB).
+- A single message up to 32 MB reaches our memory before the 64 KB limit refuses it (Cloudflare's own limit). Relay.java stops at the header.
+- Binary messages pass both ways as `M<id>:` + bytes (for packed messages); Relay.java still refuses them.
+- `GET /g/<CODE>` without a WebSocket is 400, whatever the code (no object is asked). The per-address day budget starts anew when the object
+  slept and none of that address's links is left.
+
+## The join page
+
+`https://<relay>/<CODE>` shows the join page (`join.html`) and, when the game starts, the table: nothing to download. The files are the ones a host's
+PC serves (`OnlineHost.staticAllowed`), as static files, which cost nothing. Card pictures come from Scryfall. The page is of the version it was built from
+(`version.json`): the page says so when the host has another one, and refuses only when the two can't understand each other (`PROTOCOL` in
+`common/lobby.js`). **So: deploy the relay with each release that touches the table.**
+
+## Privacy
+
+The relay writes no log and stores no messages, names or addresses. In memory: each link's address for the limits, gone at the latest a day
+after its last use. Stored: see "Restart" (deleted when the room ends; a closed code after 30 minutes, 12 hours if it ran over its traffic). It could
+read the messages passing through, like every relay (`docs/MULTIPLAYER.md`); it doesn't. `observability` is off, so Cloudflare keeps no
+log of single requests for us. Cloudflare itself handles every visitor's address and counts requests, errors, bytes and running time for
+the account's statistics (and, for the domain, visits by country and address-based security events).
+
+## What it costs (Cloudflare's pages, read Dec 23, 2026)
+
+Measured: 3.4 messages a second from the host to each friend, about 0.2 back (recordings of whole games). With three
+friends about 40,000 messages an hour. Twenty messages count as one request, so **2,000 requests per hour of play** (four friends: 2,700).
+
+| | Free | $5 plan |
+|---|---|---|
+| Requests | 100,000 a day = **50 hours of play a day** with three friends, 37 with four | 1 million a month = 500 hours, then $0.15 for the next 500 |
+| Time awake | 13,000 GB-s a day; at most 10,800 used | 400,000 GB-s a month; at most 324,000 used |
+| Traffic, page files | free | free |
+| At the limit | the relay answers with errors until 00:00 UTC (7 pm in New York in winter); no bill | goes on, billed; a spending limit can be set |
+
+The price page puts the 20-to-1 rule in a note for both plans but its examples are all for the paid one. If it did not hold on Free, 100,000 would be only 2.5 hours
+a day: look at the first real day in the dashboard. <https://developers.cloudflare.com/durable-objects/platform/pricing/>,
+<https://developers.cloudflare.com/durable-objects/platform/limits/>, <https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/>,
+<https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/>
+
+## Putting it online (not done yet)
+
+1. In `wrangler.jsonc` set the real address in `routes` and `workers_dev` to false.
+2. `npm run check`, then `wrangler login` (the owner approves in the browser) and `wrangler deploy`. Cloudflare makes the DNS record and the certificate.
+3. `https://<relay>/health` says `ok`; play a test game; then `relay=wss://<relay>` in `release.properties` with the next release.

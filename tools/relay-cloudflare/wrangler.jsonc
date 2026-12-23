@@ -15,6 +15,7 @@
     "code_update_strategy": { "mode": "deferred", "max_delay": 86400 }
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Relay"] }],
+  "send_metrics": false,
   "observability": { "enabled": false },   // no logs of requests (they would hold addresses and room codes)
   "vars": {
     "ROOM_MB": "3072",        // each room may pass this much in its life, then it closes (as Relay.java --room-mb)
