@@ -1,6 +1,7 @@
 // Small shared helpers for the game table. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 
 import { typeCodes, typePhrase } from './typewords.js';
+import { commanderAsked } from '../common/store.js';
 
 /** 0.3.3 (J-32): which question this is. The same key = the same one asked again (the next target or land of one spell, a refused
  *  attack); "You attack for Player 2", then "for Player 4" = two. */
@@ -146,6 +147,14 @@ export function unpackStack(state) {
  */
 export const sameGame = (m, listToken) => !!m.rejoined && !!listToken && m.token === listToken && (m.state?.turn || 0) > 0;
 
+/** fb-0224: {now: "extra turn" while one is played, next: "next: Ashling's extra turn" while one waits, said: the same as a sentence}. */
+export function extraTurnWords(s, me) {
+  const x = s?.nextExtraTurn, n = x?.count > 1 ? x.count : 0, mine = x?.player === me;
+  return { now: s?.extraTurn ? 'extra turn' : '',
+    next: x ? `next: ${mine ? 'your' : `${x.player}'s`} ${n ? `${n} extra turns` : 'extra turn'}` : '',
+    said: x ? `${mine ? 'You take' : `${x.player} takes`} ${n ? `${n} extra turns` : 'an extra turn'} after this one` : '' };
+}
+
 /** Settings shared with the old /play client (same localStorage key, same shape). */
 export const DEFAULTS = {
   stops: {
@@ -159,7 +168,7 @@ export const DEFAULTS = {
   landsApart: false,      // fb-0121: "Show each of my lands on its own" (no piles for them)
   autoPay: true,
   autoPayPreview: true,   // R10: show which sources auto-pay will tap and wait for Space (off = pay at once)
-  commanderHome: true,
+  commanderHome: false,   // fb-0244: asked by default (store.js commanderAsked)
   autoPickSingle: true,   // R2-24: a single legal target is picked for you after a short highlight
   autoOrderTriggers: true,   // QA3 N3: triggers whose order cannot matter are ordered for you (toast)
   autoOrderMine: false,      // QA4 A2 / 0.3.3: all your own triggers and none targets or chooses: ordered for you (toast). Off by
@@ -173,7 +182,7 @@ export const DEFAULTS = {
 export function loadSettings() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('play.settings') || '{}') || {}; } catch { saved = {}; }
-  const s = Object.assign(structuredClone(DEFAULTS), saved);
+  const s = commanderAsked(Object.assign(structuredClone(DEFAULTS), saved), saved);
   s.stops = Object.assign(structuredClone(DEFAULTS.stops), saved.stops || {});
   s.remembered ||= {}; s.rememberedOrders ||= {}; s.rememberedTargets ||= {};
   if (!Array.isArray(s.stops.yieldTo)) s.stops.yieldTo = [];

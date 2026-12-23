@@ -33,4 +33,22 @@ export default async ({ eq, page }) => {
     [undefined, { tax: 2, taxLife: 2 }, `${K} went back to your command zone. Casting it again costs 2 life more`],
     [undefined, { tax: 0 }, `${K} went back to your command zone`], [undefined, undefined, `${K} went back to your command zone`],
   ]) eq('home: ' + want, commanderHomeText(K, why, cm), want);
+
+  // fb-0244: your commander is asked about from the start; the "on" everybody had stored without choosing it doesn't count, a choice does
+  const box = new Map(), before = globalThis.localStorage, KEY = 'play.settings';
+  globalThis.localStorage = { getItem: k => box.has(k) ? box.get(k) : null, setItem: (k, v) => box.set(k, String(v)), removeItem: k => box.delete(k) };
+  try {
+    const table = await page('table/util.js'), shell = await page('common/store.js');
+    for (const [where, load, save] of [['table', table.loadSettings, table.saveSettings], ['Settings', shell.loadPlaySettings, shell.savePlaySettings]]) {
+      const start = v => { box.clear(); if (v) box.set(KEY, JSON.stringify(v)); return load().commanderHome; };
+      eq(`${where}: a new player is asked`, start(null), false);
+      eq(`${where}: an old "on" was the default: asked`, start({ autoPay: false, commanderHome: true }), false);
+      eq(`${where}: off stays off`, start({ commanderHome: false }), false);
+      const s = load(); eq(`${where}: other settings are kept`, [start({ autoPay: false, commanderHome: true }), load().autoPay], [false, false]);
+      s.commanderHome = true; save(s);
+      eq(`${where}: turned on by the player: stays on, in both`, [table.loadSettings().commanderHome, shell.loadPlaySettings().commanderHome], [true, true]);
+      const again = load(); again.autoPay = true; save(again);
+      eq(`${where}: also after another setting changed`, load().commanderHome, true);
+    }
+  } finally { if (before === undefined) delete globalThis.localStorage; else globalThis.localStorage = before; }
 };

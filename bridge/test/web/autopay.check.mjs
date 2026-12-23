@@ -11,6 +11,10 @@ export default async ({ eq, page, root }) => {
   const own = String(createDecider).split('\n').filter(l => l.includes('autoAnswered++') && l.includes('choose(auto.id'));
   eq('autoAnswer asks it', own.map(l => l.includes('!paidWithoutPlan(d)')), [true]);
   eq('never when a card of yours goes for the mana (a creature, a Spirit Guide from the hand)', own.map(l => l.includes('!d.autoSacrifices')), [true]);
+  // no. 49: a phone paid K'rrik's second {B} with a land before "Pay 2 life" could be chosen for it too
+  const life = /!d\.options\.some\((o => handPay\(o\) && [^)]+\.test\(o\.label\))\)/.exec(own[0] || ''), { handPay } = await page('table/casting.js');
+  const asks = life && new Function('handPay', 'd', `return d.options.some(${life[1]});`);
+  eq('nor while life can pay a symbol instead', asks && [[{ label: 'Pay 2 life instead of {B}' }], [{ label: 'Auto' }, { label: 'Swamp', card: {} }], [{ label: 'Use {B} from mana pool' }]].map(options => asks(handPay, { options })), [true, false, false]);
   // what the plan costs you is shown in full, not cut to one row on a phone
   const src = String(createDecider), costs = /const costs = ([^;]+);/.exec(src), chip = src.split('\n').filter(l => l.includes("'Auto-pay will tap: '"));
   const looks = costs && new Function('d', `const costs = ${costs[1]}; return costs ? 'full' : 'one row';`);

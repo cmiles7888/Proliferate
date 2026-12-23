@@ -233,6 +233,7 @@ public final class ViewJson {
             }
             v.add("combat", attackers);
         }
+        AttackRules.addTo(v, game, viewer);   // no. 46: "attackRules" while this player declares attackers
         return v;
     }
 

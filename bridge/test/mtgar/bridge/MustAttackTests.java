@@ -16,6 +16,8 @@ import com.google.gson.JsonObject;
  * must attack froze the game (2 million messages a minute). Registered in LiveTests.
  *   endTurnMustAttack    End turn pressed in main phase 1 with a Juggernaut, and with a goaded creature in a 3-player game: the
  *                        attack is asked (once) and the turn goes on; with plain Bears it is still skipped
+ *   attackRulesLegal     two or three goaded creatures with Silent Arbiter or Crawlspace (no. 46): the view names an attack that
+ *                        is accepted at the first try
  *   concedeMustAttack    conceding at the attack question with a Juggernaut: the other two players play on
  *   dummyMustAttack      Practice: the dummy's Juggernaut attacks instead of freezing the dummy's turn
  *   mustBeBlockedFrees   Canopy Stalker (must be blocked if able) and Hill Giant attack three bears: one bear on the Stalker is
@@ -80,6 +82,38 @@ final class MustAttackTests {
             check(nextTurn[0] || r.get("turns").getAsInt() > 1, c + ": the turn ended (turns " + r.get("turns") + ")");
             check(messages.get() < 5000, c + ": no message storm (" + messages + ")");
             check(attacks.get() == (c.equals("plain") ? 0 : 1), c + ": attack questions " + attacks);
+        }
+    }
+
+    /** No. 46: "attackRules" in the view names the limit and an attack Forge accepts; sending just that is accepted at once. */
+    static void attackRulesLegal() throws Exception {
+        for (String c : new String[] { "plain", "Silent Arbiter", "Crawlspace" }) {
+            boolean plain = c.equals("plain");
+            List<String> sc = board("Grizzly Bears|Id:801;Runeclaw Bear|Id:802;Bear Cub|Id:803;Plains", "Mountain", (plain ? "" : c + ";") + "Mountain");
+            if (!plain) sc.add("p1precast=" + List.of(801, 802, 803).stream().map(id -> "Coronation of Chaos:DBGoad->" + id).collect(java.util.stream.Collectors.joining(";")));
+            List<String> prompts = new ArrayList<>();
+            JsonObject[] rules = { null };
+            int[] sent = { 0 };
+            Bot you = new Bot(d -> {
+                if (!is(d, "attack")) return d.has("state") && turn(d) > 1 ? concede() : null;
+                prompts.add(ScriptPolicy.str(d, "prompt"));
+                if (prompts.size() > 1) return options(d, "none");
+                rules[0] = d.getAsJsonObject("state").getAsJsonObject("attackRules");
+                List<Integer> ids = new ArrayList<>();
+                if (rules[0] != null) for (JsonElement l : rules[0].getAsJsonArray("legal")) for (JsonElement e : d.getAsJsonArray("options")) {
+                    JsonObject o = e.getAsJsonObject(), w = l.getAsJsonObject();
+                    if (o.getAsJsonObject("card").get("id").equals(w.get("card")) && o.get("defender").equals(w.get("defender"))) ids.add(o.get("id").getAsInt());
+                }
+                sent[0] = ids.size();
+                return pick(d, ids.stream().mapToInt(i -> i).toArray());
+            });
+            play(sc, 40, new S("You", you), new S("Bob", null), new S("Cara", null));
+            if (plain) { check(rules[0] == null, "nothing limits or forces an attack: no rules sent, got " + rules[0]); continue; }
+            check(rules[0] != null, c + ": the rules are sent");
+            boolean arbiter = c.equals("Silent Arbiter");
+            check(arbiter ? rules[0].get("max").getAsInt() == 1 : rules[0].getAsJsonArray("each").toString().contains("\"defender\":\"Cara\",\"max\":2"), c + ": the limit is named: " + rules[0]);
+            check(sent[0] == (arbiter ? 1 : 2), c + ": the attack named has " + sent[0] + " creatures");
+            check(prompts.size() == 1, c + ": and it is accepted at the first try: " + prompts);
         }
     }
 
