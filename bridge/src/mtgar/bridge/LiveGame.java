@@ -153,6 +153,19 @@ public class LiveGame {
         }
     }
 
+    /**
+     * 0.3.6: what deals the card numbers of a game with this seed. A one-way hash lies between them: who sees numbers must not be
+     * able to work back to the seed, which also makes the shuffles.
+     */
+    static Random cardNumbers(long seed) {
+        try {
+            byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(("card numbers " + seed).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            return new Random(java.nio.ByteBuffer.wrap(h).getLong());
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);   // every Java has it
+        }
+    }
+
     /** made: gets the game as soon as it exists (play() cleans up after it, however this ends). */
     private static JsonObject playGame(String deckDir, List<Seat> seats, long seed, List<String> scenario, GameType format,
                                        int maxTurns, int maxSeconds, Shortcuts.Options options, AiStyles.Setup setup,
@@ -220,6 +233,7 @@ public class LiveGame {
         GameRules rules = new GameRules(format);
         rules.setAppliedVariants(spec != null ? spec.variants() : EnumSet.of(format));   // R10 formats: + Planechase/Archenemy/2HG
         Match match = new Match(rules, players, "mtg-ar live game");
+        match.setCardNumbers(cardNumbers(seed));   // 0.3.6: card numbers in random order, the same for the same seed
         Game game = match.createGame();
         made[0] = game;
         if (!deciders.isEmpty()) UndoSupport.openJournals(game);   // before anything registers a journal

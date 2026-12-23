@@ -10,6 +10,7 @@ import forge.deck.DeckSection;
 import forge.game.ability.AbilityKey;
 import forge.game.card.Card;
 import forge.game.card.CardCollectionView;
+import forge.game.card.CardFactory;
 import forge.game.event.Event;
 import forge.game.event.GameEventAddLog;
 import forge.game.event.GameEventAnteCardsSelected;
@@ -212,20 +213,35 @@ public class Match {
         removedCards.add(c);
     }
 
-    private static void preparePlayerZone(Player player, final ZoneType zoneType, CardPool section, boolean canRandomFoil) {
+    // Proliferate (0.3.6): the numbers of a deck's cards are dealt in random order. In deck order a number alone said which card it is.
+    // Not from MyRandom: the draws and dice of a seeded game stay as they were, and the numbers say nothing about its next results.
+    private Random cardNumbers = null; // null = nobody can tell
+
+    /** Proliferate (0.3.6): what orders the card numbers, for a game that must be repeatable. Before the game starts. */
+    public void setCardNumbers(final Random random) {
+        cardNumbers = random;
+    }
+
+    private void preparePlayerZone(Player player, final ZoneType zoneType, CardPool section, boolean canRandomFoil) {
         PlayerZone library = player.getZone(zoneType);
         List<Card> newLibrary = new ArrayList<>();
         // Iterate the deck section in sorted order: CardPool's backing map
         // does not guarantee iteration order, so for a fixed seed the
-        // pre-shuffle library order, the random-foil roll sequence, and the
-        // card id assignment order could all vary across JVMs. Sorted
-        // iteration makes zone preparation a pure function of (deck, seed).
+        // pre-shuffle library order and the random-foil roll sequence could
+        // vary across JVMs. Sorted iteration makes zone preparation a pure
+        // function of (deck, seed) (card numbers: of cardNumbers too).
         List<Entry<PaperCard, Integer>> ordered = Lists.newArrayList(section);
         ordered.sort(Entry.comparingByKey());
+        final List<Integer> numbers = new ArrayList<>();
+        for (int i = section.countAll(); i > 0; i--) {
+            numbers.add(player.getGame().nextCardId());
+        }
+        Collections.shuffle(numbers, cardNumbers == null ? new java.security.SecureRandom() : cardNumbers);
+        final Iterator<Integer> number = numbers.iterator();
         for (final Entry<PaperCard, Integer> stackOfCards : ordered) {
             final PaperCard cp = stackOfCards.getKey();
             for (int i = 0; i < stackOfCards.getValue(); i++) {
-                final Card card = Card.fromPaperCard(cp, player);
+                final Card card = CardFactory.getCard(cp, player, number.next(), player.getGame());
 
                 // Assign card-specific foiling or random foiling on approximately 1:20 cards if enabled
                 if (cp.isFoil() || (canRandomFoil && MyRandom.percentTrue(5))) {
