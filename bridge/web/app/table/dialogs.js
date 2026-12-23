@@ -366,11 +366,14 @@ export function createDialogs(ctx) {
     t.dataset.oid = o.id;
     t.tabIndex = 0;   // R15 table-prompts: Tab reaches the cards; Enter / Space clicks the focused one
     if (o.card) {
-      t.append(ctx.cards.copy(o.card, { markToken: true }));
+      // fb-0226: a card exiled face down that you may look at shows its face here (five equal card backs can't be told apart), without the type "Creature" it has face down
+      const open = o.card.faceDown && o.card.name && !onTable(o.card);
+      t.append(ctx.cards.copy(open ? { ...o.card, faceDown: false, types: [], subtypes: [] } : o.card, { markToken: true }));
       if (o.card.tapped) t.append(el('span', 'tw-tapbadge', 'Tapped'));   // R2-9: tiles stay upright; a badge says it
       // R2-22 / N20: no Forge tags ("[Phase: You]"), and no repeat of the card's own name before the text
       let lab = cleanLabel(shortLabel(o.label));
       if (lab.startsWith(o.card.name + ':')) lab = lab.slice(o.card.name.length + 1).trim();
+      if (open && lab === o.card.name + ' (face down)') lab = 'Face down';   // the name is under it
       if (lab && lab !== o.card.name) t.append(el('div', 'tw-tile-lab', esc(lab)));
     } else t.append(el('div', 'tw-tile-text', esc(cleanLabel(o.label))));
     return t;

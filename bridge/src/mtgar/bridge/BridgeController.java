@@ -538,6 +538,36 @@ public class BridgeController extends PlayerControllerHuman {
      */
     @Override
     public boolean playSaFromPlayEffect(SpellAbility tgtSA) {
+        boolean was = castingFree;
+        castingFree = true;
+        try {
+            return playFree(tgtSA);
+        } finally {
+            castingFree = was;
+        }
+    }
+
+    /** A card an effect lets you cast is being cast (its own questions are part of that cast). */
+    private boolean castingFree = false;
+
+    /**
+     * Known no. 50 (cascade into Bonecrusher Giant, "Yes", then Cancel at "Which ability?": the free cast was gone without a word):
+     * a card with two halves that an effect lets you cast is offered again, as after a Cancel anywhere else in that cast.
+     */
+    @Override
+    public SpellAbility getAbilityToPlay(Card hostCard, List<SpellAbility> abilities, forge.util.ITriggerEvent triggerEvent) {
+        SpellAbility picked = super.getAbilityToPlay(hostCard, abilities, triggerEvent);
+        if (picked != null || castingFree || hostCard == null || abilities.size() < 2 || !getGame().getStack().isResolving()) return picked;
+        for (SpellAbility sa : abilities) if (!sa.isSpell() && !sa.isLandAbility()) return null;
+        SpellAbility by = getGame().getStack().getResolvingAbility();
+        boolean free = false;
+        for (SpellAbility x = by; x != null; x = x.getSubAbility()) free |= x.getApi() == forge.game.ability.ApiType.Discover || x.hasParam("WithoutManaCost");
+        for (int i = 0; i < FREE_CAST_AGAIN && picked == null && !decider.hasConceded() && !getGame().isGameOver() && offerAgain(hostCard, free, null); i++)
+            picked = super.getAbilityToPlay(hostCard, abilities, triggerEvent);
+        return picked;
+    }
+
+    private boolean playFree(SpellAbility tgtSA) {
         Game game = getGame();
         Card host = tgtSA.getHostCard();
         forge.game.zone.Zone from = game.getZoneOf(host);
@@ -552,6 +582,8 @@ public class BridgeController extends PlayerControllerHuman {
             if (super.playSaFromPlayEffect(tgtSA)) return true;
             if (once || i >= FREE_CAST_AGAIN || decider.decisionsAsked == asked || decider.hasConceded() || game.isGameOver()) return false;
             Card now = game.getCardState(host, null);
+            // known no. 6 (Mizzix's Mastery, Isochron Scepter): the copy of a card is in no zone's list, only the taken-back cast knows it
+            if (now == null && host.isToken() && host.getCopiedPermanent() != null) now = tgtSA.getHostCard();
             if (now == null || !from.equals(game.getZoneOf(now)) || !offerAgain(tgtSA, now)) return false;
             tgtSA.setHostCard(now);
             for (Card e : effects) {
@@ -564,16 +596,19 @@ public class BridgeController extends PlayerControllerHuman {
 
     /** "Cast Lightning Bolt after all?" with the card, never answered for the player (the offer fields: HeadlessGui.offerOf). */
     private boolean offerAgain(SpellAbility tgtSA, Card card) {
+        return offerAgain(card, tgtSA.hasParam("WithoutManaCost"), tgtSA.getPayCosts() == null ? null : tgtSA.getPayCosts().getTotalMana());
+    }
+
+    private boolean offerAgain(Card card, boolean free, forge.card.mana.ManaCost cost) {
         String ifNot = "If you don't, " + CastBack.ifNotCast(getGame().getStack().getResolvingAbility(), card, player) + ".";
         JsonObject offer = new JsonObject();
         offer.addProperty("verb", "cast");
         offer.addProperty("name", card.getName());
         offer.addProperty("zone", card.getZone().getZoneType().name());
-        offer.addProperty("free", tgtSA.hasParam("WithoutManaCost"));
+        offer.addProperty("free", free);
         offer.addProperty("ifNot", ifNot);
         offer.addProperty("again", true);
-        forge.card.mana.ManaCost cost = tgtSA.getPayCosts() == null ? null : tgtSA.getPayCosts().getTotalMana();
-        if (!tgtSA.hasParam("WithoutManaCost") && cost != null && !cost.isNoCost()) offer.addProperty("cost", cost.getSimpleString());
+        if (!free && cost != null && !cost.isNoCost()) offer.addProperty("cost", cost.getSimpleString());
         JsonObject extra = new JsonObject();
         extra.addProperty("important", true);
         extra.add("card", ViewJson.card(card, player.getView()));

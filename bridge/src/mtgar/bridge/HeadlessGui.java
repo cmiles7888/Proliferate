@@ -1038,7 +1038,11 @@ public final class HeadlessGui implements InvocationHandler {
             if (c == null || c.isInZone(ZoneType.Battlefield) || c.isInZone(ZoneType.Stack)) continue;
             CardView view = c.getView();
             if (view != null && !view.canBeShownTo(me())) continue;
-            keys[i] = "g:" + c.getName();
+            // fb-0226 (Scarlet Witch, Chaotic Avenger): face-down cards have no name of their own, so different ones became one tile.
+            // Those you may look at go by their real name; the others stay apart, one tile each
+            String name = c.isFaceDown() ? ViewJson.downName(c, me()) : c.getName();
+            if (name == null || name.isBlank()) continue;
+            keys[i] = "g:" + name + (c.isFaceDown() ? " (face down)" : "");
             count.merge(keys[i], 1, Integer::sum);
         }
         for (int i = 0; i < keys.length && i < o.json.size(); i++) {

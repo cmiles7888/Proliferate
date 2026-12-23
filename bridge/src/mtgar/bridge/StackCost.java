@@ -552,21 +552,23 @@ final class StackCost {
 
     /**
      * 0.3.3 (CA-19: Elder Deep-Fiend with two Islands and Craw Wurm: "looks 6 short", though emerging it costs {U}{U}): Forge's
-     * test lets its AI pick the sacrifice, or none. Here every creature is tried: YES when one makes the cost payable without
-     * that creature's own mana, NO when none does. UNKNOWN when it takes mana made with that creature before the cast (review:
-     * tap three artifacts for Urza, then sacrifice him: the turn ended by itself): Forge won't tap it once it is chosen.
+     * test lets its AI pick the sacrifice, or none. Here every creature is tried: YES when one makes the cost payable, NO when
+     * none does. Its own mana counts too (known no. 19): it is sacrificed only after the mana is made.
      */
     static ChainPay.Result emerge(ChainPay.Board board, SpellAbility sa, Player p) {
         ChainPay.Verdict v = ChainPay.Verdict.NO;
         for (Card c : emergeFodder(sa, p, board)) {
-            ChainPay.Verdict one = ChainPay.check(ChainPay.without(board, c), sa, p, emergeCost(sa, p, c)).verdict();
+            ChainPay.Verdict one = ChainPay.check(beforeSacrifice(board, c), sa, p, emergeCost(sa, p, c)).verdict();
             if (one == ChainPay.Verdict.YES) return new ChainPay.Result(one, java.util.List.of());
             if (one == ChainPay.Verdict.UNKNOWN) v = one;
-            if (v != ChainPay.Verdict.NO) continue;
-            ChainPay.Board first = ChainPay.tappedFirst(board, c);
-            if (first != null && ChainPay.check(first, sa, p, emergeCost(sa, p, c)).verdict() != ChainPay.Verdict.NO) v = ChainPay.Verdict.UNKNOWN;
         }
         return new ChainPay.Result(v, java.util.List.of());
+    }
+
+    /** The mana there is when this card is the one sacrificed: with its own, unless it goes away by making it (Blood Pet). */
+    private static ChainPay.Board beforeSacrifice(ChainPay.Board board, Card c) {
+        ChainPay.Board first = ChainPay.tappedFirst(board, c);
+        return first != null ? first : ChainPay.without(board, c);
     }
 
     /** The fewest extra mana that would pay this emerge cost, over everything that could be sacrificed; -1: can't tell. */
@@ -575,7 +577,7 @@ final class StackCost {
         if (known != null && known.containsKey(sa)) return known.get(sa);
         int best = -1;
         for (Card c : emergeFodder(sa, p, board)) {
-            int n = CastWhy.shortfall(sa, p, emergeCost(sa, p, c), new ChainPay.Board[] { ChainPay.without(board, c) });
+            int n = CastWhy.shortfall(sa, p, emergeCost(sa, p, c), new ChainPay.Board[] { beforeSacrifice(board, c) });
             if (n > 0 && (best < 0 || n < best)) best = n;
         }
         if (known != null) known.put(sa, best);
