@@ -39,8 +39,6 @@ Given back to Forge (our file is deleted, Forge has the fix itself):
 - `formats/Casual/Commander.txt`: Forge's list has the unbans of Dec 14 2026. It also no longer lists the un-cards (of those,
   Enter the Dungeon and Once More with Feeling have scripts) and has a new line `BannedAsCompanion:Lutri`.
 - `effects/DiscoverEffect.java`: a discovered card that isn't cast goes to the hand (Forge #13456). Test: `huntDiscover`.
-- `effects/RollDiceEffect.java`: Forge rewrote the changes to a die roll (static abilities `RollDiceIncrement` and others). A payment
-  that is declined asks again which card to use, and "none" ends it; an AI uses none. Tests: `diceDecline leaveDice`.
 - Cards: `shredders_armor`, `leatherhead_swamp_stalker`, `timely_ward`, `revival_of_the_ancestors`, `obzedat_ghost_council`, `dyfed_the_guiding_hand`.
 
 Kept, with the part that Forge has now taken from Forge:
@@ -68,6 +66,9 @@ Adapted:
   `ChangeZoneAi`: our blink choice first; its fallback uses Forge's `hasEnabledEtbTrigger`.
 - `CombatUtil` (fb-0203): Forge's `canAttack` now gives a reason; our quick look in `mustBlockAnAttacker` stands. `AiController`: the
   pile-of-triggers shortcut (fb-0162) comes after Forge's `forgetOldFailedCasts`; `SmartPlan.frees` and Forge's Scapeshift rules both count.
+- `effects/RollDiceEffect.java`: Forge rewrote the changes to a die roll (static abilities `RollDiceIncrement` and others), but a payment
+  that was declined still came back for ever: ours, on the new code, asks once per card and roll. Also: the question says what was
+  rolled, a single die isn't asked for, and "Choose a roll to modify?" is asked where nothing is rerolled. Tests: `diceDecline leaveDice`.
 - `Card` (big numbers): Forge's new Stronghold Furnace line doubles with `BigNum` like the others.
 - Bridge: `chooseCardsToDiscardFrom` gets a `DelayedReveal`, `CastBack.Refuse` knows `CostRemoveStoredRoll`.
 - Bridge (no compile error said so): `IGuiGame.manipulateCardList` has other arguments and now asks surveil too (the questions
@@ -372,7 +373,7 @@ run don't have the script patches, so those tests put the patched script in plac
   The log says "was stopped partway" (`resolveStack`), and `ability/effects/PlayEffect.java` cleans up in a finally: the face-down card it asked
   about is face down again, a player controlled for the cast is free again. Test: `LiveTests leaveSecret`.
 
-- `forge-game/.../ability/effects/RollDiceEffect.java` (0.3.3, E-1): changing a die roll (Night Shift of the Living Dead,
+- `forge-game/.../ability/effects/RollDiceEffect.java` (0.3.3, E-1; rewritten for the newer Forge, see above): changing a die roll (Night Shift of the Living Dead,
   Xenosquirrels): "Pay 1 life?" answered No came back for ever, and when the first payment made the second impossible the game
   looped without a question, also for an AI. A payment that isn't made: not this card for this roll, and each roll is offered once.
 

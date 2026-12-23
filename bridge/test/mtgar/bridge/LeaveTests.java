@@ -270,7 +270,7 @@ final class LeaveTests {
         c.play = d -> cast(d, option);
         c.leaveAt = nth(n);
         if (List.of("Slaughter the Strong", "Izzet Charm", "Selective Adaptation", "Demonic Tutor", "Clone").contains(card)) c.expect = card;
-        else if (card.equals("Adorable Kitten")) c.expect = n == 1 ? "roll to modify" : lines[0].indexOf("Night Shift") == lines[0].lastIndexOf("Night Shift") ? "pay 1 life" : "modify die result";
+        else if (card.equals("Adorable Kitten")) c.expect = n == 1 ? " rolled " : "pay 1 life";   // the newer Forge: which card, with what was rolled, then the payment
         else if (card.equals("Order of Succession")) c.expect = n == 1 ? "choose a direction" : card;
         return c;
     }
