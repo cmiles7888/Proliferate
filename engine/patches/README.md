@@ -58,6 +58,10 @@ Adapted:
 - `TapOrUntapAi`: Forge's Splinter Twin / Kiki-Jiki engine first, then our own tapped permanents. `DrawAi`: a full hand is no
   reason to stop for our draw engines, nor for Forge's Aluren plan. `LegalityGuard`: both sets of checks.
 - `MulliganService`: also free for Forge's Rogue Commander. `SpellAbility`: our thread-safe ids, Forge's new parameter lists.
+- `HumanCostDecision`: "exile all cards from your zone" keeps asking with `confirmPayment`; Forge's new
+  `confirmPaymentWithCards` goes past the bridge, and its grid of cards is not shown in the app.
+- Bridge (no compile error said so): `IGuiGame.manipulateCardList` has other arguments and now asks surveil too (the questions
+  stay as they were), `showAffectedCards` puts the names back where Forge writes "5 cards", new defaults in `GuiDefaults`.
 - `upcoming/princess_irulan_corrino.txt` stays ours: Forge's new script draws for both with one ability, which the AI never
   uses on itself with our `DrawAi` rules. `scroll_rack.txt`: Forge has the face-down fix, ours only drops a doubled sentence.
 
