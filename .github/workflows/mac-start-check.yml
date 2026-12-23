@@ -1,0 +1,45 @@
+# One extra start check of a finished .dmg on another Apple silicon Mac, for when GitHub has no free macos-15 one.
+# Takes the .dmg of a full "Mac app" run (nothing is built again). Publishes nothing.
+name: Mac start check
+on:
+  push:
+    branches: ['check/mac26']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Proliferate-0.3.4-mac
+          path: dmg
+          run-id: 51370115318
+          github-token: ${{ github.token }}
+      - run: uname -m && sw_vers && shasum -a 256 dmg/*.dmg
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@1
+          ls "/Applications/Google Chrome.app/Contents/MacOS/" || true
+      - env:
+          PW_DIR: ${{ runner.temp }}/pw
+        run: bash tools/mac/smoke.sh dmg/Proliferate-0.3.4-mac.dmg smoke-out
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ matrix.runner }}
+          path: smoke-out
+          retention-days: 14
