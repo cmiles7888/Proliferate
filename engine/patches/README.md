@@ -531,3 +531,8 @@ run don't have the script patches, so those tests put the patched script in plac
 - `forge-ai/.../PlayerControllerAi.java` (0.3.5): `commanderComesBack` leaves the AI's commander in exile only if the permanent that
   exiled it gives it back ("until ~ leaves the battlefield", Oblivion Ring). Exiled for good by a permanent still in play, or by a
   rival's Valgavoth, Terror Eater when it died, it stayed in exile. Test: `aiCommanderHome`.
+- `forge-gui/.../gamemodes/match/input/InputSelectCardsForConvokeOrImprovise.java` (0.3.6, fb-0217): with K'rrik out, or a Phyrexian
+  symbol in the cost, a convoking creature of that colour can pay {1} instead, so life can pay the symbol. Asked only when both are left
+  to pay. Test: `cardsConvokeLife`.
+- `forge-game/.../spellability/SpellAbilityRestriction.java` (0.3.6, new copy): a creature chosen for Emerge or Offering can still be tapped
+  for mana before it is sacrificed (CR 601.2g, 601.2h); not by an ability that moves the creature itself. Test: `cardsSacrificeMana`.

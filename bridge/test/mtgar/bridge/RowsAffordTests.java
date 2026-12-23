@@ -844,11 +844,11 @@ final class RowsAffordTests {
         Checks c = new Checks();
         String urza = "p0battlefield=Urza, Lord High Artificer;", hand = "p0hand=Elder Deep-Fiend";
         String s = cast("Elder Deep-Fiend", urza + BoardsQaTests.many("Ruby Medallion", 3), hand);
-        c.is(s.startsWith("maybe"), "Urza is the only creature to sacrifice: only by tapping three artifacts before the cast for the {1}{U}{U} left: " + s);
+        c.is(s.equals("yes"), "Urza is the only creature to sacrifice: he still taps three artifacts for the {1}{U}{U} left while you pay (0.3.6, known no. 19): " + s);
         s = cast("Elder Deep-Fiend", urza + BoardsQaTests.many("Ruby Medallion", 2), hand);
         c.is(s.startsWith("no"), "two artifacts are too few even then: " + s);
         s = cast("Elder Deep-Fiend", "p0battlefield=Island;Island;Island;Leyline Prowler", hand);
-        c.is(s.startsWith("maybe"), "Leyline Prowler tapped first, then sacrificed, for {2}{U}{U}: " + s);
+        c.is(s.equals("yes"), "Leyline Prowler still taps for mana after you chose it as the sacrifice, for {2}{U}{U}: " + s);
         s = cast("Elder Deep-Fiend", "p0battlefield=Island;Island;Leyline Prowler", hand);
         c.is(s.startsWith("no"), "with one Island less it's no: " + s);
         s = cast("Elder Deep-Fiend", "p0battlefield=" + BoardsQaTests.many("Island", 5) + ";Blood Pet", hand);

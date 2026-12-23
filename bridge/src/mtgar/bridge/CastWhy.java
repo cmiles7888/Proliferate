@@ -369,8 +369,13 @@ final class CastWhy {
      */
     private static boolean payableXTarget(SpellAbility sa) {
         Player p = sa.getActivatingPlayer();
+        boolean sums = false;
+        for (forge.game.cost.CostPart part : sa.getPayCosts().getCostParts()) sums |= addsUpToX(part);
         for (int x = 1; x <= X_LOOK; x++) {
-            if (p != null && !enoughForX(sa, p, x)) return false;   // a bigger X only costs more
+            if (p != null && !enoughForX(sa, p, x)) {
+                if (sums) continue;   // two artifacts of mana value 2 and 3: no 1, but 2, 3 and 5
+                return false;   // a bigger X only costs more
+            }
             if (targetableAt(sa, x)) return p == null || !Boolean.FALSE.equals(exactPlay(sa, p, x));
         }
         return false;
@@ -383,12 +388,32 @@ final class CastWhy {
     static boolean paysX(SpellAbility sa) {
         forge.game.cost.Cost c = sa.getPayCosts();
         if (c == null) return false;
-        return c.hasManaCost() && c.getTotalMana().countX() > 0 || c.hasXInAnyCostPart() && "Count$xPaid".equals(sa.getSVar("X"));
+        if (c.hasManaCost() && c.getTotalMana().countX() > 0) return true;
+        if (!"Count$xPaid".equals(sa.getSVar("X"))) return false;
+        if (c.hasXInAnyCostPart()) return true;
+        for (forge.game.cost.CostPart part : c.getCostParts()) if (addsUpToX(part)) return true;
+        return false;
+    }
+
+    /** Known no. 20 (Fabrication Foundry was never offered): "exile artifacts with total mana value X", whose amount is "1 or more", not X. */
+    private static boolean addsUpToX(forge.game.cost.CostPart part) {
+        return part instanceof forge.game.cost.CostExile && part.getType().contains("withTotalCMCEQX");
+    }
+
+    private static boolean addsUp(forge.game.cost.CostPart part, SpellAbility sa, Player p, int x) {
+        Integer was = sa.getXManaCostPaid();
+        try {
+            sa.setXManaCostPaid(x);
+            return part.canPay(sa, p, false);
+        } finally {
+            sa.setXManaCostPaid(was);
+        }
     }
 
     /** Is there enough loyalty, energy, artifacts to tap... for X = x (the mana is exactPlay's part)? True when it can't be told. */
     static boolean enoughForX(SpellAbility sa, Player p, int x) {
         for (forge.game.cost.CostPart part : sa.getPayCosts().getCostParts()) {   // not getMaxForNonManaX: with "X can't be 0" it turns a maximum of 0 into "no limit"
+            if (addsUpToX(part) && !addsUp(part, sa, p, x)) return false;
             if (!"X".equals(part.getAmount())) continue;
             Integer most = part.getMaxAmountX(sa, p, false);
             if (most != null && x > most) return false;

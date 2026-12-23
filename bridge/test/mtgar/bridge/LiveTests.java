@@ -479,6 +479,7 @@ public class LiveTests {
         for (String[] t : RowsStopsFreshTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsStopsFreshTests.run(t[0]));
         for (String[] t : RowsAffordTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsAffordTests.run(t[0]));
         for (String[] t : RowsPayTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsPayTests.run(t[0]));
+        for (String[] t : Cards036Tests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> Cards036Tests.run(t[0]));
         for (String[] t : RowsCastTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsCastTests.run(t[0]));
         for (String[] t : RowsChoiceTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsChoiceTests.run(t[0]));
         for (String[] t : RowsLogTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsLogTests.run(t[0]));

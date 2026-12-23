@@ -764,18 +764,24 @@ public final class ViewJson {
         d.addProperty("sourceName", source.getName());
     }
 
+    /** The real name of a face-down card, for a viewer who may look at it; null for everyone else. */
+    static String downName(Card c, PlayerView viewer) {
+        try {
+            if (!CardView.get(c).canFaceDownBeShownTo(viewer) || forge.game.SecretExile.hides(c, viewer)) return null;
+            String real = c.getState(forge.card.CardStateName.Original).getName();
+            return real == null || real.isBlank() ? null : real;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     /** Short human label for options: "Grizzly Bears (Bob, #12)". */
     static String label(Card c, PlayerView viewer) {
         String name = CardView.get(c).canBeShownTo(viewer) && !forge.game.SecretExile.hides(c, viewer) ? c.getName() : "(hidden card)";   // 0.3.3 (FC7)
         // R14 engine: a face-down card the viewer may look at (Gonti, a morph you control) shows its real name to them
         if (c.isFaceDown() && !"(hidden card)".equals(name)) {
-            String real = null;
-            try {
-                if (CardView.get(c).canFaceDownBeShownTo(viewer)) real = c.getState(forge.card.CardStateName.Original).getName();
-            } catch (RuntimeException e) {
-                real = null;
-            }
-            name = real != null && !real.isBlank() ? real + " (face down)" : name == null || name.isBlank() ? "Face-down card" : name;
+            String real = downName(c, viewer);
+            name = real != null ? real + " (face down)" : name == null || name.isBlank() ? "Face-down card" : name;
         }
         return name +" (" + c.getController().getName() + ", #" + c.getId() + ")";
     }
