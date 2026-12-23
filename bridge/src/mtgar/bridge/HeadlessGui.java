@@ -220,6 +220,7 @@ public final class HeadlessGui implements InvocationHandler {
     // ------------------------------------------------------------------ the one entry point
 
     @Override
+    @SuppressWarnings("unchecked")
     public Object invoke(Object proxy, Method m, Object[] a) throws Throwable {
         String name = m.getName();
         switch (name) {
@@ -253,6 +254,12 @@ public final class HeadlessGui implements InvocationHandler {
             case "hideRevealedCards":
                 revealed = null;
                 return null;
+            case "showAffectedCards": {   // (owner, host, affected, question): Forge shows more than 3 in a grid and says only "5 cards"; there is no grid here: name them
+                List<CardView> cards = (List<CardView>) a[2];
+                String few = forge.util.Localizer.getInstance().getMessage("lblNAffectedCards", String.valueOf(cards.size())), now = prompt;
+                if (cards.size() > 3 && now.contains(few)) prompt = now.replace(few, forge.util.Lang.joinHomogenous(cards));
+                return null;
+            }
             case "reveal":   // (message, items): Forge's "look at these" dialog. Tell the client (no answer needed).
                 if (a.length == 2) { sendReveal(str(a[0]), (List<?>) a[1]); return null; }
                 return null;
@@ -482,9 +489,8 @@ public final class HeadlessGui implements InvocationHandler {
                 result.add(id, a[1]);
                 return result;
             }
-            case "manipulateCardList":     // (title, cards, manipulable, toTop, toBottom, toAnywhere): scry etc.
-                return manipulateCardList(str(a[0]), (Iterable<CardView>) a[1], (Iterable<CardView>) a[2],
-                        (Boolean) a[3], (Boolean) a[4], (Boolean) a[5]);
+            case "manipulateCardList":     // (title, cards, manipulable, secondPile): scry (Library: its bottom), surveil (Graveyard)
+                return manipulateCardList(str(a[0]), (Iterable<CardView>) a[1], (Iterable<CardView>) a[2], (ZoneType) a[3]);
             default:
                 decider.autoDecided("gui:" + name, "Not handled by the bridge; returned a default");
                 return defaultValue(returnType);
@@ -780,40 +786,63 @@ public final class HeadlessGui implements InvocationHandler {
 
     /**
      * Scry-style "move these cards to the top or bottom of the library" (Forge's manipulateCardList).
-     * cards = the whole library in order; manipulable = the cards we may move.
+     * cards = the whole library in order; manipulable = the cards we may move; second = where the second pile goes
+     * (Library: its bottom). Returns the top pile, the rest of the library, the second pile.
      */
-    private List<CardView> manipulateCardList(String title, Iterable<CardView> cards, Iterable<CardView> manipulable,
-                                              boolean toTop, boolean toBottom, boolean toAnywhere) {
+    private List<CardView> manipulateCardList(String title, Iterable<CardView> cards, Iterable<CardView> manipulable, ZoneType second) {
         List<CardView> library = new ArrayList<>();
         cards.forEach(library::add);
         List<CardView> movable = new ArrayList<>();
         manipulable.forEach(movable::add);
-        if (toAnywhere || (!toTop && !toBottom)) {
-            decider.autoDecided("manipulateCardList", title + ": 'anywhere in the library' is not asked yet; kept the order");
-            return library;
-        }
-        List<CardView> bottom = new ArrayList<>();
+        List<CardView> bottom;
         List<CardView> top = new ArrayList<>(movable);
-        if (toTop && toBottom) {   // 1) which go to the bottom (in the order chosen)
+        if (second == ZoneType.Library) {
+            // 1) which go to the bottom (in the order chosen)
             bottom = pick(movable, chooseSome("libraryBottom", title + ": choose the cards to put on the BOTTOM"
                     + " (in order; the rest stay on top)", movable, null, 0, movable.size(), true));
             top.removeAll(bottom);
-        } else if (toBottom) {
-            bottom = new ArrayList<>(movable);
-            top.clear();
-        }
-        if (top.size() > 1) {      // 2) order the ones staying on top
-            top = pick(top, chooseSome("libraryTop", title + ": put these in order (first = top card)", top, null,
-                    top.size(), top.size(), true));
-        }
-        if (bottom.size() > 1 && !(toTop && toBottom)) {
-            bottom = pick(bottom, chooseSome("libraryBottom", title + ": put these in order (first = highest)", bottom, null,
-                    bottom.size(), bottom.size(), true));
+            if (top.size() > 1) {      // 2) order the ones staying on top
+                top = pick(top, chooseSome("libraryTop", title + ": put these in order (first = top card)", top, null,
+                        top.size(), top.size(), true));
+            }
+        } else {
+            bottom = surveil(movable, top);
         }
         List<CardView> result = new ArrayList<>(top);
         for (CardView c : library) if (!movable.contains(c)) result.add(c);
         result.addAll(bottom);
         return result;
+    }
+
+    /**
+     * Surveil. Forge asks this with manipulateCardList since 2026-12; the questions stay the ones it asked before (and still
+     * asks when the library holds nothing else): one card "library or graveyard?", more "which go to the graveyard", then
+     * the order of the rest. top = all the cards; those for the graveyard are taken out and the rest put in order.
+     * Returns the graveyard pile, last chosen first: Forge turns it around and moves the first chosen first.
+     */
+    private List<CardView> surveil(List<CardView> movable, List<CardView> top) {
+        forge.util.Localizer words = forge.util.Localizer.getInstance();
+        IGuiGame gui = controller.getGui();
+        List<CardView> grave = new ArrayList<>();
+        if (movable.size() == 1) {
+            CardView card = movable.get(0);
+            if (!InputConfirm.confirm(controller, card, words.getMessage("lblPutCardsOnTheTopLibraryOrGraveyard",
+                    forge.util.CardTranslation.getTranslatedName(card.getName())), true,
+                    List.of(words.getMessage("lblLibrary"), words.getMessage("lblGraveyard")))) grave.add(card);
+        } else if (!movable.isEmpty()) {
+            List<CardView> chosen = gui.many(words.getMessage("lblSelectCardsToBePutIntoTheGraveyard"),
+                    words.getMessage("lblCardsToPutInTheGraveyard"), -1, movable, null);
+            if (chosen != null) grave.addAll(chosen);
+        }
+        top.removeAll(grave);
+        if (top.size() > 1) {
+            List<CardView> ordered = gui.order(words.getMessage("lblArrangeCardsToBePutOnTopOfYourLibrary"),
+                    words.getMessage("lblTopOfLibrary"), new ArrayList<>(top), null);
+            top.clear();
+            top.addAll(ordered);
+        }
+        java.util.Collections.reverse(grave);
+        return grave;
     }
 
     // ------------------------------------------------------------------ dividing amounts

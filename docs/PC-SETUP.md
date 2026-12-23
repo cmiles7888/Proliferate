@@ -5,7 +5,7 @@ Do these one at a time. Each step says what you should see. You type commands in
 and open a new one** so it notices the new program.
 
 Forge version used (pinned, so your PC runs exactly what was tested):
-`50b6a8fa93451e515a292cabe90690a4a1dbe299` (Card-Forge/forge, 2026-11-15). The setup script fetches it for you.
+`f8a2b4f710559fc52e64bd5a300bb4e3e8768930` (Card-Forge/forge, 2026-12-21). The setup script fetches it for you.
 
 ---
 
@@ -72,7 +72,7 @@ Any time, `java bridge\Launcher.java check` shows what's installed:
 OK      Java 17.0.21 at C:\Program Files\Eclipse Adoptium\jdk-17...
 OK      Git
 OK      Maven 3.9.9 in tools
-OK      Forge source at 50b6a8fa93451e515a292cabe90690a4a1dbe299
+OK      Forge source at f8a2b4f710559fc52e64bd5a300bb4e3e8768930
 OK      Forge built: engine\forge\forge-gui-desktop\target\forge-gui-desktop-2.0.17-SNAPSHOT-jar-with-dependencies.jar
 ```
 
