@@ -5,6 +5,9 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '../../..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'web-checks-'));
+// no check reaches the internet: a real answer (Scryfall) came in while whatsnew.check.mjs had a stand-in setTimeout, and Node itself stopped
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (u, o) => { if (/^https?:/.test(String(u?.url || u))) throw new TypeError('fetch failed (page checks are offline)'); return realFetch(u, o); };
 let passed = 0, failed = 0;
 /** One check: got must equal want. */
 const eq = (name, got, want) => {
