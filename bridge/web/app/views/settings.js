@@ -9,7 +9,7 @@ import { get, post, askAgainIn } from '../common/api.js';
 import { mountAudioControls } from '../common/audioui.js';
 import { resetAudio } from '../common/audio.js';
 import { mountAppUpdates, mountAutoCards, restartApp } from '../common/updates.js';
-import { cardFailText, failedCardsKey } from '../common/cardfail.js';
+import { cardFailText, cardsWaitText, failedCardsKey } from '../common/cardfail.js';
 import { insightsOn, setInsights } from '../common/insights.js';   // R13 online deck insights
 import { reenable as reenableNudge } from '../common/supportnudge.js';   // R15 screens-settings
 import { beginnerTipsOn, setBeginnerTips } from '../table/tips.js';   // R15 newcomer
@@ -106,7 +106,7 @@ export function render(view, params = {}) {
           <div class="set-row"><div class="lbl"><b>Your card scripts</b><span id="cuInstalled">Loading…</span></div>
             <button class="btn" id="cuCheck">${icon('search', 'sm')} Check for updates</button></div>
           <div id="cuCheckOut" aria-live="polite"></div>
-          <div class="set-row"><div class="lbl"><b>Install updates</b><span>Cards that need a newer engine are left out and listed.</span></div>
+          <div class="set-row"><div class="lbl"><b>Install updates</b><span>Cards this version can't use yet are left out and listed.</span></div>
             <button class="btn primary" id="cuInstall">${icon('import', 'sm')} Install updates</button></div>
           <div id="cuProgress" hidden style="padding:6px 0 14px"><div class="progress" role="progressbar" aria-label="Card update progress"><div class="fill"></div></div>
             <div class="small dim" id="cuPhase" style="margin-top:6px"></div></div>
@@ -308,11 +308,15 @@ function cardUpdates(view) {
     // engine; installing again would only leave them out again. Say so instead of offering a pointless install.
     const lu = lastStatus && ((lastStatus.staged && lastStatus.staged.lastUpdate) || lastStatus.lastUpdate);
     const newerNames = new Set(((lu && lu.failed) || []).filter(f => f.newerEngine).map(f => f.name));
+    // fb-0215: the server knows which files wait for a newer version, new cards too (usable: how many do not)
+    if (c.usable === 0) return `<div class="notice info" style="margin:4px 0 10px">${icon('info')}<div><b>Nothing new to install.</b>
+        ${cardsWaitText(c.new + c.changed)}
+        <span class="dim">· Forge ${esc(shortSha(c.upstreamCommit))} (${esc(day(c.upstreamDate))}), checked ${esc(day(c.checkedAt))}</span></div></div>`;
     const sample = c.sampleChanged || [];
     if (!cards.new && cards.changed && newerNames.size && cards.changed <= newerNames.size && sample.every(n => newerNames.has(n))
         && !eds.new && !tok.new) {
       return `<div class="notice info" style="margin:4px 0 10px">${icon('info')}<div><b>Nothing new to install.</b>
-        ${plural(cards.changed, 'changed script')} ${cards.changed === 1 ? 'needs' : 'need'} a newer engine (left out by the last update, and still not usable).
+        ${cardsWaitText(cards.changed)}
         <span class="dim">· Forge ${esc(shortSha(c.upstreamCommit))} (${esc(day(c.upstreamDate))}), checked ${esc(day(c.checkedAt))}</span>${autoLine(cards)}</div></div>`;
     }
     return `<div class="notice info" style="margin:4px 0 10px">${icon('info')}<div><b>${plural(cards.new, 'new card')}, ${plural(cards.changed, 'changed card')}</b>
@@ -331,11 +335,15 @@ function cardUpdates(view) {
     const failed = r.failed || [];
     const newer = failed.filter(f => f.newerEngine), broken = failed.filter(f => !f.newerEngine);
     const list = arr => arr.map(f => `<li><b>${esc(f.name)}</b> <span class="dim">— ${esc(f.error)}</span></li>`).join('');
-    return `<div class="notice ${failed.length ? 'warn' : 'good'}" style="margin:4px 0 10px">${icon(failed.length ? 'warn' : 'check')}<div>
+    // fb-0215: nothing went in, and all of it only waits for a newer version: no failure (it said "failed" and "Installed 0 cards")
+    if (newer.length && !broken.length && !(inst.cards + inst.tokens + inst.editions)) return `<div class="notice info" style="margin:4px 0 10px">${icon('info')}<div>
+      <b>Nothing new to install.</b> ${cardsWaitText(newer.length)}
+      <details style="margin-top:6px"><summary>Which ones</summary><ul class="small" style="margin:6px 0 0 18px">${list(newer)}</ul></details></div></div>`;
+    return `<div class="notice ${broken.length ? 'warn' : 'good'}" style="margin:4px 0 10px">${icon(broken.length ? 'warn' : 'check')}<div>
       <b>Installed ${plural(inst.cards, 'card')}${inst.editions ? ', ' + plural(inst.editions, 'set file') : ''}${inst.tokens ? ', ' + plural(inst.tokens, 'token') : ''}.</b>
-      ${newer.length ? `<details style="margin-top:6px"><summary>${newer.length} ${newer.length === 1 ? 'card needs' : 'cards need'} a newer engine (not installed)</summary><ul class="small" style="margin:6px 0 0 18px">${list(newer)}</ul></details>` : ''}
+      ${newer.length ? `<details style="margin-top:6px"><summary>${broken.length ? `${newer.length} ${newer.length === 1 ? 'newer card waits' : 'newer cards wait'} for the next update` : cardsWaitText(newer.length)}</summary><ul class="small" style="margin:6px 0 0 18px">${list(newer)}</ul></details>` : ''}
       ${broken.length ? `<details style="margin-top:6px"><summary>${plural(broken.length, 'script')} could not be used</summary><ul class="small" style="margin:6px 0 0 18px">${list(broken)}</ul></details>` : ''}
-      ${failed.length ? '<div class="small dim" style="margin-top:4px">A changed card that fails keeps its current version.</div>' : ''}</div></div>`;
+      ${failed.length ? '<div class="small dim" style="margin-top:4px">A changed card that was left out keeps its current version.</div>' : ''}</div></div>`;
   };
 
   const render = st => {

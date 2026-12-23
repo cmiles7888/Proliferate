@@ -1001,7 +1001,7 @@ public class LiveTests {
             JsonObject err = heard(ch);
             check("error".equals(ScriptPolicy.str(err, "type")), "unknown deck -> error: " + err);
             check(proc.isAlive(), "the server is still running");
-            long loads = Files.readAllLines(log).stream().filter(l -> l.startsWith("Read cards") && !l.contains(" 864 ")).count();
+            long loads = Files.readAllLines(log).stream().filter(l -> l.matches("Read cards: \\d{4,} .*")).count();   // not the tokens (under a thousand, one more now and then)
             check(loads == 1, "cards were loaded once for both games (" + loads + ")");
             System.out.println("  rematch: game 2's first state " + took + " ms after newGame; cards loaded " + loads + " time(s)");
             ch.abort();

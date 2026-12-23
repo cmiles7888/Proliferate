@@ -112,6 +112,7 @@ final class RowsLogTests {
             { "D69", "Resolve Stack: When you unlock this door, return up to one target creature to its owner's hand. (Targeting: [])", "Resolved: When you unlock this door, return up to one target creature to its owner's hand." },
             { "same", "Resolve Stack: Shock deals 2 damage. (Targeting: [[Ashling]])", "Resolved: Shock deals 2 damage. (targeting Ashling)" },
             { "D70", "Resolve Stack: Fractured Identity - Exile Grizzly Bears (5). You creates a token that's a copy of .", "Resolved: Fractured Identity - Exile Grizzly Bears. Each player other than its controller creates a token that's a copy of it." },
+            { "D70", "Resolve Stack: Fractured Identity - Exile Dr. Madison Li (5). You creates a token that's a copy of Dr. Madison Li.", "Resolved: Fractured Identity - Exile Dr. Madison Li. Each player other than its controller creates a token that's a copy of it." },
             { "D70", "Resolve Stack: Nemesis Trap - Exile Soul of New Phyrexia. Alice creates a token that's a copy of . Exile them at the beginning of the next end step.",
                 "Resolved: Nemesis Trap - Exile Soul of New Phyrexia. Alice creates a token that's a copy of that creature. Exile them at the beginning of the next end step." },
             { "D70", "Resolve Stack: Rite of Replication - You creates a token that's a copy of Hill Giant.", "Resolved: Rite of Replication - You create a token that's a copy of Hill Giant." },

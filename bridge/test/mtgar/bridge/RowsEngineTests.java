@@ -55,6 +55,8 @@ import forge.game.zone.ZoneType;
  *   rowsHandPlayed      B18   Afterlife from the Loam and Jaws of Defeat do what they say
  *   rowsTypeOrder       D89 D90  Blood Moon applies to what Song of the Dryads makes a land, in either order; unrelated effects go by age
  *   rowsSimIds          NC-1c simulated copies of a game have no repeated trigger ids and leave the real game's alone
+ *   rowsStaysHome             your commander Obzedat, sent to the command zone out of exile, doesn't come back by itself; left in exile, it does
+ *   rowsWardFlash             Timely Ward can be cast in the other player's turn, at a commander only (Forge's own card since 2026-12)
  *   rowsMiracleBeside   CA-12 (named) 30 miracles with two other games running beside each
  */
 final class RowsEngineTests {
@@ -88,6 +90,8 @@ final class RowsEngineTests {
         { "rowsAiOutOfTime", "always" },
         { "rowsTypeOrder", "always" },
         { "rowsSimIds", "always" },
+        { "rowsStaysHome", "always" },
+        { "rowsWardFlash", "always" },
         { "rowsMiracleBeside", "named" },
     };
 
@@ -130,6 +134,8 @@ final class RowsEngineTests {
             case "rowsHandPlayed" -> handPlayed();
             case "rowsEquipOnce" -> equipOnce();
             case "rowsCardWords" -> cardWords();
+            case "rowsStaysHome" -> staysHome();
+            case "rowsWardFlash" -> wardFlash();
             case "rowsNoExtraChoice" -> noExtraChoice();
             case "rowsTargetOpponent" -> targetOpponent();
             case "rowsAiTapsEnemies" -> aiTapsEnemies();
@@ -194,6 +200,11 @@ final class RowsEngineTests {
         return r;
     }
 
+    /** Cards we once fixed and Forge has fixed itself since (2026-12-23): no file of ours any more, the same tests play Forge's packed script. */
+    private static final Map<String, String> FORGES_OWN = Map.of("d/dyfed_the_guiding_hand", "Dyfed, the Guiding Hand", "s/shredders_armor", "Shredder's Armor",
+            "l/leatherhead_swamp_stalker", "Leatherhead, Swamp Stalker", "r/revival_of_the_ancestors", "Revival of the Ancestors",
+            "o/obzedat_ghost_council", "Obzedat, Ghost Council");
+
     /** Runs body with this tree's patched scripts ("t/truth_or_consequences") in place of the packed ones. ROWS_UNPATCHED=1: without. */
     static void patched(Body body, String... files) throws Exception {
         Map<CardRules, CardRules> before = new HashMap<>();
@@ -202,6 +213,7 @@ final class RowsEngineTests {
         try {
             if (System.getenv("ROWS_UNPATCHED") == null) for (String f : files) {
                 Path p = LiveTests.bridge.toAbsolutePath().resolveSibling("engine/patches/forge-gui/res/cardsfolder/" + f + ".txt");
+                if (FORGES_OWN.containsKey(f)) { check(!Files.exists(p), f + " is Forge's own card now"); continue; }
                 List<String> script = Files.readAllLines(p);
                 CardRules live = rulesOf(script.get(0).substring("Name:".length()).trim());
                 before.put(live, packedCopy(live));
@@ -716,6 +728,45 @@ final class RowsEngineTests {
         }, "s/shredders_armor");
     }
 
+    /** Obzedat goes to exile at your end step. In the command zone it is a new card, so your next upkeep can't find it. Forge's script looks there too, but its engine doesn't take a card that has moved since. */
+    static void staysHome() throws Exception {
+        patched(() -> {
+            for (boolean home : new boolean[] { true, false }) {
+                boolean[] asked = { false }, out = { false };
+                SafeBot you = new SafeBot(d -> {
+                    if (d.has("commanderMove")) { asked[0] = true; return pick(d, opt(d, home ? "Yes" : "No")); }
+                    if (is(d, "confirm") && opt(d, "Yes") >= 0) { System.out.println("  turn " + turn(d) + ": " + prompt(d)); boolean first = !out[0]; out[0] = true; return pick(d, opt(d, first ? "Yes" : "No")); }   // exiled at the first end step only
+                    return turn(d) > 4 ? concede() : null;
+                });
+                you.endTurn = 4;
+                RowsViewTests.play(true, duelBoard(0, "p0life=40", "p1life=40", "p0command=", "p1command=", "p0battlefield=Obzedat, Ghost Council|IsCommander;" + many("Plains", 4), "p1battlefield=Mountain"), 60, you, new Bot(d -> null));
+                check(asked[0], "the command-zone question was asked");
+                check(count(you.end[0], "You", "battlefield", "Obzedat, Ghost Council") == (home ? 0 : 1), home ? "sent home: stays in the command zone" : "left in exile: back at your upkeep");
+            }
+        }, "o/obzedat_ghost_council");
+    }
+
+    /** Timely Ward has flash only at a commander: in the opponent's turn, choosing another creature must not put it on the table. */
+    static void wardFlash() throws Exception {
+        for (String aim : List.of("Isamaru, Hound of Konda", "Grizzly Bears")) {
+            boolean[] offered = { false }, aimed = { false };
+            SafeBot you = new SafeBot(d -> {
+                if (is(d, "target") && !aimed[0]) { aimed[0] = true; return pick(d, opt(d, aim)); }
+                if (is(d, "target") && opt(d, "Cancel") >= 0) return pick(d, opt(d, "Cancel"));
+                if (turn(d) > 2) return concede();
+                int ward = is(d, "priority") ? opt(d, "Cast Timely Ward") : -1;
+                if (ward < 0 || offered[0]) return null;
+                offered[0] = true;
+                return pick(d, ward);
+            });
+            play(duelBoard(1, "p0life=40", "p1life=40", "p0hand=Timely Ward", "p0battlefield=Isamaru, Hound of Konda|IsCommander;Grizzly Bears;" + many("Plains", 3), "p1battlefield=Mountain"), 60, new S("You", you), new S("Opponent", null));
+            check(offered[0] && aimed[0], "offered in the opponent's turn");
+            int on = count(you.end[0], "You", "battlefield", "Timely Ward");
+            System.out.println("  at " + aim + ": on the table " + on);
+            check(on == (aim.startsWith("Isamaru") ? 1 : 0), "at " + aim + ": " + on);
+        }
+    }
+
     /** Everything this card's script says: its abilities as built (equip prompts are made there) and its triggers' effects. Built for a player: a card without one has no abilities. */
     private static String words(String name, forge.game.player.Player p) {
         Card c = Card.fromPaperCard(StaticData.instance().getCommonCards().getCard(name), p);
@@ -753,7 +804,7 @@ final class RowsEngineTests {
         patched(() -> {
             List<String> bad = new ArrayList<>();
             Map<String, String> names = new HashMap<>();
-            for (String[] c : cards) names.put(c[0], Files.readAllLines(LiveTests.bridge.toAbsolutePath().resolveSibling("engine/patches/forge-gui/res/cardsfolder/" + c[0] + ".txt")).get(0).substring("Name:".length()).trim());
+            for (String[] c : cards) names.put(c[0], FORGES_OWN.containsKey(c[0]) ? FORGES_OWN.get(c[0]) : Files.readAllLines(LiveTests.bridge.toAbsolutePath().resolveSibling("engine/patches/forge-gui/res/cardsfolder/" + c[0] + ".txt")).get(0).substring("Name:".length()).trim());
             Map<String, String> said = new HashMap<>();   // read in a game, at your first question
             SafeBot[] self = { null };
             SafeBot you = self[0] = new SafeBot(d -> {

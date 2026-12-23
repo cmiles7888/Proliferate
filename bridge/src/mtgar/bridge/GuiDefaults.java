@@ -42,13 +42,14 @@ final class GuiDefaults {
             "updatePhase", "updateTurn", "updatePlayerControl", "enableOverlay", "disableOverlay", "showManaPool", "hideManaPool",
             "updateStack", "onSnapshotRestored", "notifyStackAddition", "notifyStackRemoval", "handleLandPlayed", "updateZones",
             "updateCards", "refreshCardDetails", "refreshField", "updateManaPool", "updateLives", "updateShards",
-            "updateDependencies", "openZones", "showRevealedCards", "hideRevealedCards", "refreshYieldUi", "applyDelta");
+            "updateDependencies", "openZones", "showRevealedCards", "hideRevealedCards", "refreshYieldUi", "applyDelta",
+            "showAffectedCards", "hideAffectedCards");
 
     /** The default methods written out in portable() (name/number of parameters). */
     static final Set<String> WRITTEN = Set.of("isLibgdxPort/0", "setGameView/2", "showPromptMessage/2", "updateButtons/4",
             "updateButtons/7", "handleGameEvents/1", "updateCard/1", "updateCardsNetSafe/1", "message/1", "showErrorDialog/1",
             "showConfirmDialog/2", "showConfirmDialog/4", "confirm/2", "getChoices/4", "one/2", "many/5", "many/6", "order/4",
-            "order/8", "canPickStackTargets/0", "awaitInput/1");
+            "order/8", "canPickStackTargets/0", "awaitInput/1", "showPlanarDiceResult/3", "confirmWithCards/5");
 
     static String key(Method m) {
         return m.getName() + "/" + m.getParameterCount();
@@ -109,6 +110,8 @@ final class GuiDefaults {
             case "order/8":
                 return g.order((String) a[0], (String) a[1], (Integer) a[2], (Integer) a[3], (List) a[4], (List) a[5], (CardView) a[6],
                         (Boolean) a[7], false).ordered();
+            case "showPlanarDiceResult/3": g.message((String) a[1], (String) a[2]); return true;
+            case "confirmWithCards/5": return g.confirm((CardView) a[0], (String) a[2], (Boolean) a[3], (List<String>) a[4]);
             case "canPickStackTargets/0": return false;
             case "awaitInput/1": ((CountDownLatch) a[0]).await(); return null;
             default:

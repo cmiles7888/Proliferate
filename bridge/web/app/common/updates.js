@@ -211,7 +211,7 @@ function takeNotices(st) { notices = [...(st && Array.isArray(st.notices) ? st.n
 }
 
 // ------------------------------------------------------------------ quiet notices (shell)
-import { cardFailText, failedCardsKey } from './cardfail.js';
+import { cardFailText, cardsWaitText, failedCardsKey } from './cardfail.js';
 import { mixedVersion } from './mixedversion.js';
 let box = null, timer = null, busyKey = null;
 const hiddenNow = new Set();   // R8: progress notices closed with × stay away for this session
@@ -281,12 +281,14 @@ function markSettings(items) {
   }
 }
 
+let cardsAsked = false;   // an install begun with the notice's button: its end is always said
 /** Starts the card update; true = it runs now. */
 async function installCards() {
   try {
     const r = await post('/api/cards/update', {});
     if (r.ok === false) { toast(cardFailText(r.error), 'bad', 8000); return false; }
   } catch (e) { toast(e.message, 'bad'); return false; }
+  cardsAsked = true;
   toast('Installing new cards in the background…'); setTimeout(poll, 1500);
   return true;
 }
@@ -328,6 +330,10 @@ function render(st) {
     }
   }
   // 3) cards from Forge
+  if (cardsAsked && cards.job && !cards.job.running) {   // fb-0215: all of them wait for a newer version: no error, but not silent either
+    cardsAsked = false;
+    if (!cards.job.error && !cards.pendingRestart && (cards.job.result || {}).needsNewerEngine) toast(cardsWaitText(cards.job.result.needsNewerEngine), '', 8000);
+  }
   if (cards.installing) {
     const job = cards.job || {};
     items.push({ key: 'cards-job', line: `Installing card updates…${job.total ? ` ${job.done}/${job.total}` : ''}`, tip: `Installing card updates: ${job.phase || ''}`,

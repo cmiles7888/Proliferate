@@ -578,6 +578,8 @@ public final class CardSync {
         o.addProperty("moved", plan.moves.size());
         o.addProperty("unchanged", plan.same);
         o.addProperty("upToDate", plan.count(plan.added) + plan.count(plan.changed) == 0);
+        Set<String> waiting = waitForNewer(manifest());   // fb-0215: how many of these files this version can use, as far as we know
+        o.addProperty("usable", Stream.of(plan.added, plan.changed).flatMap(m -> m.values().stream()).flatMap(List::stream).filter(k -> !waiting.contains(k)).count());
         o.add("sampleNew", names(plan.added.get(Kind.CARD), plan));
         o.add("sampleChanged", names(plan.changed.get(Kind.CARD), plan));
         o.add("newEditions", names(plan.added.get(Kind.EDITION), plan));
@@ -585,6 +587,17 @@ public final class CardSync {
         o.add("updatedManual", reasons(plan.updatedManual, plan));
         o.add("rateLimit", rateJson());
         return o;
+    }
+
+    /** The files the last update left out because they need a newer engine. */
+    static Set<String> waitForNewer(JsonObject manifest) {
+        Set<String> out = new HashSet<>();
+        JsonObject last = obj(manifest, "lastUpdate");
+        if (last.has("failed")) for (JsonElement e : last.getAsJsonArray("failed")) {
+            JsonObject f = e.getAsJsonObject();
+            if (f.has("newerEngine") && f.get("newerEngine").getAsBoolean() && str(f, "file") != null) out.add(str(f, "file"));
+        }
+        return out;
     }
 
     JsonArray names(List<String> keys, Plan plan) {
@@ -931,6 +944,7 @@ public final class CardSync {
         } else {   // 0.3.3: remember what this engine can't use, or the notice offers it again every day
             JsonObject m = manifest(), last = obj(m, "lastUpdate");
             last.add("failed", failed);
+            last.addProperty("nothingFor", plan.up.commit);   // fb-0215: Forge's version of which nothing could be used
             m.add("lastUpdate", last);
             writeWhole(manifestFile(), GSON.toJson(m));
             if (!errors.isEmpty()) throw new IOException(errors.size() + (errors.size() == 1 ? " file could" : " files could") + " not be downloaded (first: "
@@ -1558,6 +1572,10 @@ public final class CardSync {
         if (check != null) {
             check.remove("upstreamDates");
             if (installedSince(check, m)) check.addProperty("upToDate", true);
+            // fb-0215: the check was saved before the update that could use nothing: what it found waits for a newer version
+            JsonObject last = obj(m, "lastUpdate");
+            if (str(check, "upstreamCommit") != null && str(check, "upstreamCommit").equals(str(last, "nothingFor"))
+                    && last.has("failed") && waitForNewer(m).size() == last.getAsJsonArray("failed").size()) check.addProperty("usable", 0);
             o.add("lastCheck", check);
         }
         JsonObject a = readJson(pendingDir().resolve("apply.json"));
@@ -1747,7 +1765,10 @@ public final class CardSync {
         }
     }
 
-    /** 0.3.3: an update that ended well but could use none of the cards it was offered: why, else null. The page shows it as an error. */
+    /**
+     * 0.3.3: an update that ended well but could use none of the cards it was offered: why, else null. The page shows it as an
+     * error. fb-0215: not when all of them only wait for a newer version of Proliferate: then nothing went wrong.
+     */
     static String nothingIn(JsonObject result) {
         JsonArray failed = result.has("failed") ? result.getAsJsonArray("failed") : new JsonArray();
         if (failed.isEmpty() || !result.has("pendingRestart") || result.get("pendingRestart").getAsBoolean()) return null;
@@ -1755,7 +1776,7 @@ public final class CardSync {
             JsonObject f = e.getAsJsonObject();
             if (!f.get("newerEngine").getAsBoolean()) return "None of these cards could be installed. The first: " + str(f, "name") + " (" + str(f, "error") + ").";
         }
-        return "None of these cards could be installed: they need a newer version of Proliferate.";
+        return null;
     }
 
     /** 0.3.3: why a job failed. A full disk is said in fixed words: Windows says it in the PC's own language, which the page can't read. */

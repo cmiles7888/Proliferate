@@ -517,6 +517,7 @@ final class CastBack {
         @Override public PaymentDecision visit(forge.game.cost.CostRevealChosen c) { return null; }
         @Override public PaymentDecision visit(forge.game.cost.CostRemoveAnyCounter c) { return null; }
         @Override public PaymentDecision visit(forge.game.cost.CostRemoveCounter c) { return null; }
+        @Override public PaymentDecision visit(forge.game.cost.CostRemoveStoredRoll c) { return null; }
         @Override public PaymentDecision visit(forge.game.cost.CostPutCounter c) { return null; }
         @Override public PaymentDecision visit(forge.game.cost.CostPutCounterYou c) { return null; }
         @Override public PaymentDecision visit(forge.game.cost.CostUntapType c) { return null; }

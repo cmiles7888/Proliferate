@@ -353,9 +353,17 @@ final class AiChoiceTests {
         f.done();
     }
 
-    /** You and Third are walled up, Fourth is open: only an AI that looks at what its attack does goes there. SmartAi.test stays null. */
-    private static Seat openFourth(boolean spread) throws Exception {
-        String wall = "battlefield=" + maws(3);
+    /** You and Third are walled up, Fourth is open: the attack goes there. SmartAi.test stays null. */
+    private static Seat openFourth(boolean spread) throws Exception { return fourth(spread, "battlefield=" + maws(3), "p3battlefield=Wastes"); }
+
+    /**
+     * Nobody has a creature. You and Third have the most on the table, Fourth has 9 life: three Hill Giants finish them off.
+     */
+    private static Seat dyingFourth(boolean spread) throws Exception {
+        return fourth(spread, "battlefield=" + many("Gilded Lotus", 4), "p3life=9", "p3battlefield=Wastes");
+    }
+
+    private static Seat fourth(boolean spread, String others, String... fourth) throws Exception {
         style = new AiStyles.Setup(java.util.Map.of(), 0, true, false, spread);
         boolean[] on = new boolean[2];
         ask = g -> {   // the game's thread waits for You: the board can be copied, as the AI's look-ahead does
@@ -363,7 +371,9 @@ final class AiChoiceTests {
             on[1] = forge.ai.SmartAi.on(new forge.ai.simulation.GameCopier(g).makeCopy().getPlayers().get(1), forge.ai.SmartAi.TARGET);
         };
         try {
-            Seat s = board(4, 3, null, "p1battlefield=" + many("Hill Giant", 3), "p0" + wall, "p2" + wall, "p3battlefield=Wastes");
+            List<String> b = new ArrayList<>(List.of("p1battlefield=" + many("Hill Giant", 3), "p0" + others, "p2" + others));
+            b.addAll(List.of(fourth));
+            Seat s = board(4, 3, null, b.toArray(new String[0]));
             LiveTests.check(ask == null && on[0] == spread && on[1] == spread, "the piece is " + (spread ? "on" : "off") + " in the game and in a look-ahead copy: " + on[0] + ", " + on[1]);
             return s;
         } finally { style = null; ask = null; }
@@ -427,7 +437,9 @@ final class AiChoiceTests {
         LiveTests.check(forge.ai.SmartAi.test == null, "the app's own switches");
         Findings f = new Findings();
         f.check(goesFourth(openFourth(true)), "Spread around: the open Fourth is attacked");
-        f.check(!goesFourth(openFourth(false)), "without it: not, as before");
+        f.check(!goesFourth(openFourth(false)), "without it: nobody else is attacked because the strongest can block");
+        f.check(goesFourth(dyingFourth(true)), "Spread around: Fourth is finished off");
+        f.check(!goesFourth(dyingFourth(false)), "without it: the one with the most on the table is attacked, as before");
         java.nio.file.Path decks = java.nio.file.Files.createTempDirectory("ai-spread").resolve("my-decks");
         java.nio.file.Files.createDirectories(decks);
         java.nio.file.Files.copy(LiveTests.bridge.resolve("../my-decks/example-mutant-menace.txt"), decks.resolve("example.txt"));
@@ -712,11 +724,20 @@ final class AiChoiceTests {
         f.check(a.cast("Opponent", judge).stream().noneMatch(l -> l.contains("@ turn 2 ")), "kept on its turn while its four Dreadmaws beat each rival's four Hill Giants");
         Seat c = board(4, 3, null, hand, own, "p1life=200", "p0" + giants, "p2" + giants, "p3" + giants);
         f.check(c.cast("Opponent", judge).stream().noneMatch(l -> l.contains("@ turn 2 ") || l.contains("@ turn 6 ")), "kept on its second turn too with 200 life: " + c.cast("Opponent", judge));
-        forge.ai.SmartAi.test = (p, piece) -> !piece.equals(forge.ai.SmartAi.WIPE);
+        // Forge casts such a spell four times in five: with other dice too, always kept with the rule, and cast at once without it
+        int kept = 0, atOnce = 0;
         try {
-            Seat old = board(4, 3, null, hand, own, life, "p0" + giants, "p2" + giants, "p3" + giants);
-            f.check(!old.cast("Opponent", judge).isEmpty() && old.cast("Opponent", judge).get(0).contains("@ turn 2 "), "without this rule it was cast at once: " + old.cast("Opponent", judge));
-        } finally { forge.ai.SmartAi.test = null; }
+            for (int s = 1; s <= 4; s++) {
+                BoardsQaTests.seed = s;
+                for (boolean rule : new boolean[] { true, false }) {
+                    forge.ai.SmartAi.test = rule ? null : (p, piece) -> !piece.equals(forge.ai.SmartAi.WIPE);
+                    boolean now = board(4, 3, null, hand, own, life, "p0" + giants, "p2" + giants, "p3" + giants).cast("Opponent", judge).stream().anyMatch(l -> l.contains("@ turn 2 "));
+                    if (rule && !now) kept++; else if (!rule && now) atOnce++;
+                }
+            }
+        } finally { forge.ai.SmartAi.test = null; BoardsQaTests.seed = 42; }
+        f.check(kept == 4, "kept on its turn with four other dice: " + kept);
+        f.check(atOnce >= 2, "without this rule it was cast at once: " + atOnce + " of 4");
         Seat b = board(4, 3, null, hand, own, life, "p0" + giants, "p2battlefield=" + maws(6), "p3" + giants);
         f.check(!b.cast("Opponent", judge).isEmpty(), "cast when one rival is far ahead with six Dreadmaws");
         f.done();

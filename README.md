@@ -124,7 +124,7 @@ Architecture: **Forge** (open-source rules engine) → thin **bridge server** (`
 ## Quick start (any OS)
 Needs only Temurin JDK 17 and Git. Step-by-step for Windows: **`docs/PC-SETUP.md`**.
 ```
-java bridge/Launcher.java setup     # one time: Maven + Forge (pinned commit 50b6a8fa) + engine/patches + build
+java bridge/Launcher.java setup     # one time: Maven + Forge (pinned commit 59f88f8f) + engine/patches + build
 java bridge/Launcher.java test      # all Java tests -> "ALL LIVE TESTS PASSED"
 java bridge/Launcher.java live --seat1 ws --port 7777          # game server: you (WebSocket) vs Forge AI
 java bridge/Launcher.java client --url ws://localhost:7777/ --interactive true   # play it in a terminal

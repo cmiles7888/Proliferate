@@ -45,7 +45,7 @@ import javax.tools.ToolProvider;
 public class Launcher {
     // The exact Forge version this bridge was built and tested against.
     static final String FORGE_URL = "https://github.com/Card-Forge/forge.git";
-    static final String FORGE_COMMIT = "50b6a8fa93451e515a292cabe90690a4a1dbe299";
+    static final String FORGE_COMMIT = "59f88f8f8e79f15e79fb993e5833ef74e2a562d0";
     static final String MAVEN_VERSION = "3.9.9";
     static final String MAVEN_URL = "https://archive.apache.org/dist/maven/maven-3/" + MAVEN_VERSION
             + "/binaries/apache-maven-" + MAVEN_VERSION + "-bin.zip";

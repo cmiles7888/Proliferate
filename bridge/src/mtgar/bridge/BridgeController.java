@@ -991,7 +991,9 @@ public class BridgeController extends PlayerControllerHuman {
     @Override
     public forge.game.cost.CostDecisionMakerBase getCostDecisionMaker(Player p, SpellAbility ability, boolean effect, String prompt) {
         if (castBack.pending() && !effect) return new CastBack.Refuse(p, ability);
-        return super.getCostDecisionMaker(p, ability, effect, prompt);
+        // The newer Forge sends no text for an ability's own cost ("Draw 1 Cards?"): without it nobody is told what they get for paying
+        String gets = prompt == null ? forge.game.player.PlaySpellAbility.getOrStringFromCost(ability, null) : prompt;
+        return super.getCostDecisionMaker(p, ability, effect, gets);
     }
 
     /** R18 undo: after a back-out the mana part (the first one Forge pays) fails too. */
@@ -1172,7 +1174,12 @@ public class BridgeController extends PlayerControllerHuman {
         try { own = ChoiceWords.digUntil(sa, message); if (own == null) own = ChoiceWords.copyPermanent(sa, message);
             if (own == null) own = ChoiceWords.sacrifice(sa, message); if (own == null) own = ChoiceWords.offered(sa, player, message); } catch (RuntimeException e) { /* Forge's words */ }
         String m = own != null ? own : sa != null && sa.getHostCard() != null ? HeadlessGui.plainer(sa.getHostCard().getName(), asked) : asked;   // 0.3.3 (staples audit #8)
-        return withSource(sa, () -> super.confirmAction(sa, mode, m, options, cardToShow, params));
+        // The newer Forge hands over the card a question is about a second time, for its grid, and then forgets which one it was: the
+        // table shows that card and never answers such a question for the player (HeadlessGui.offerOf), so the grid stays out of it
+        Map<String, Object> about = params;
+        if (cardToShow != null && params != null && params.containsKey(AFFECTED_CARDS)) { about = new java.util.HashMap<>(params); about.remove(AFFECTED_CARDS); }
+        Map<String, Object> given = about;
+        return withSource(sa, () -> super.confirmAction(sa, mode, m, options, cardToShow, given));
     }
 
     // ------------------------------------------------------------------ 0.3.3 checklist: votes, directions, bare choices
@@ -2028,8 +2035,8 @@ public class BridgeController extends PlayerControllerHuman {
 
     /** fb-0168: "discard cards equal to the difference" with fewer cards than that works out below zero: nothing to discard, no question. */
     @Override
-    public CardCollectionView chooseCardsToDiscardFrom(Player p, SpellAbility sa, forge.game.card.CardCollection valid, int min, int max, CardCollectionView visibleToChooser) {
-        return max <= 0 ? forge.game.card.CardCollection.EMPTY : super.chooseCardsToDiscardFrom(p, sa, valid, Math.max(0, min), max, visibleToChooser);
+    public CardCollectionView chooseCardsToDiscardFrom(Player p, SpellAbility sa, forge.game.card.CardCollection valid, int min, int max, forge.game.player.DelayedReveal delayedReveal) {
+        return max <= 0 ? forge.game.card.CardCollection.EMPTY : super.chooseCardsToDiscardFrom(p, sa, valid, Math.max(0, min), max, delayedReveal);
     }
 
     /** Choose exactly n of these cards to discard; null when the player pressed Back. */

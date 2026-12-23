@@ -274,7 +274,7 @@ public final class SmartPlan {
 
     /** A creature that brings another one back and takes its mana value in life: the most expensive one must be affordable. */
     private static boolean bringBackNow(final Player ai, final SpellAbility sa) {
-        final SpellAbility effect = sa.getHostCard().getTriggers().stream().filter(SmartPlan::returnsOnEntering).findFirst().orElseThrow().ensureAbility();
+        final SpellAbility effect = sa.getHostCard().getTriggers().stream().filter(SmartPlan::returnsOnEntering).findFirst().get().ensureAbility();
         final CardCollection own = CardLists.getValidCards(ai.getCardsIn(ZoneType.Graveyard), effect.getTargetRestrictions().getValidTgts(), ai, sa.getHostCard(), effect);
         int most = 0;
         for (final Card c : own) {
