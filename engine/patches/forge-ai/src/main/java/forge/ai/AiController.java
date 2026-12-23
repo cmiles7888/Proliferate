@@ -205,6 +205,8 @@ public class AiController {
     }
 
     private StormSolver stormSolver;
+    /** Proliferate (smarter AI): the turn, and how many abilities blinked in it (SmartBlink). */
+    final int[] blinks = new int[2];
 
     /** Whether Flat Monte Carlo is switched on for this player. */
     public boolean flatMonteCarloActive() {
@@ -1160,6 +1162,9 @@ public class AiController {
         if (DredgeLine.mustWait(player, deckPlan(player).combos, sa)) {
             return AiPlayDecision.AnotherTime; // Breakthrough without the Diamond and a dredger only empties the hand
         }
+        if (SmartTiming.mustWait(player, sa)) {
+            return AiPlayDecision.AnotherTime;
+        }
         if (!checkAiSpecificRestrictions(sa)) {
             return AiPlayDecision.CantPlayAi;
         }
@@ -1214,8 +1219,10 @@ public class AiController {
             Sentry.setExtra("Card", card.getName());
             Sentry.setExtra("SA", sa.toString());
 
-            final AiAbilityDecision apiDecision = SpellApiToAi.Converter.get(sa).canPlayWithSubs(player, sa);
-            boolean canPlay = apiDecision.willingToPlay();
+            final Boolean overload = SmartOverload.decide(player, sa);
+            final Boolean smart = overload != null ? overload : SmartBlink.decideSelf(player, sa);
+            final AiAbilityDecision apiDecision = smart != null ? null : SpellApiToAi.Converter.get(sa).canPlayWithSubs(player, sa);
+            boolean canPlay = smart != null ? smart : apiDecision.willingToPlay();
 
             // remove added extra
             Sentry.removeExtra("Card");
@@ -1223,7 +1230,7 @@ public class AiController {
 
             if (!canPlay) {
                 // the one reason the rollouts must not argue with (see isLegalDiscovery): the player casts the spell again
-                return apiDecision.decision() == AiPlayDecision.WouldBeRecast ? AiPlayDecision.WouldBeRecast : AiPlayDecision.CantPlayAi;
+                return apiDecision != null && apiDecision.decision() == AiPlayDecision.WouldBeRecast ? AiPlayDecision.WouldBeRecast : AiPlayDecision.CantPlayAi;
             }
             if (sa.isActivatedAbility() && !sa.isSpell() && !sa.isManaAbility() && sa.costHasManaX() && sa.getApi() != ApiType.RollPlanarDice) {
                 // An activated "{X}: ..." ability whose AI did not size X would be paid with X=0: the effect resolves for
@@ -1425,6 +1432,9 @@ public class AiController {
             // and no deck throws away its win card while something else will do
             final CardCollection safe = deckPlan(player).commander.withoutProtected(player,
                     combos.withoutProtected(validCards));
+            if (SmartAi.on(player, SmartAi.TAX) && SmartAi.bigAttackThreatens(player)) {
+                safe.removeIf(SmartAi::taxesAttacks); // Proliferate (smarter AI): Ghostly Prison is not what to throw away now
+            }
             if (safe.size() >= min && safe.size() < validCards.size()) {
                 return chooseCardsToDiscard(min, max, safe, sa);
             }
@@ -2612,7 +2622,8 @@ public class AiController {
             // Proliferate: the commander is cast even when its script says AI:RemoveDeck:All (Winter, Ghoulcaller Gisa)
             return h != null && ((ComputerUtilCard.isCardRemAIDeck(h) && !flatMc
                     && !ComputerUtilAbility.isCommanderCastFromCommandZone(spellAbility)
-                    && !("Scapeshift".equals(h.getName()) && RampPlan.valakutAccessible(player) && RampPlan.scapeshiftLethal(player)))
+                    && !("Scapeshift".equals(h.getName()) && RampPlan.valakutAccessible(player) && RampPlan.scapeshiftLethal(player))
+                    && !(SmartAi.on(player, SmartAi.BLINK) && SmartBlink.mayPlay(player, spellAbility)))
                     || ("Scapeshift".equals(h.getName()) && RampPlan.scapeshiftMustWait(player))
                     || (ComboAssembly.deadOnArrival(player, spellAbility) && vetoed(spellAbility, "dead-on-arrival"))
                     || (flatMc && LoopRunner.held(player, spellAbility) && vetoed(spellAbility, "held-for-loop"))
@@ -2684,6 +2695,15 @@ public class AiController {
             final SpellAbility assembly = ComboAssembly.next(player, saList, this::assemblyApproved);
             if (assembly != null) {
                 return assembly; // a catalogued combo whose other cards are all in play or in hand: put it together
+            }
+        }
+        if (!flatMc && game.getStack().isEmpty() && game.getPhaseHandler().isPlayerTurn(player)
+                && game.getPhaseHandler().getPhase().isMain() && SmartAi.on(player, SmartAi.COMBOS)) {
+            // Proliferate (smarter AI, idea by RageOfAbyss): a combo of the list whose cards are all there, without rollouts
+            final SpellAbility finish = ComboAssembly.finish(player, saList, this::assemblyApproved);
+            final SpellAbility piece = finish != null ? finish : ComboAssembly.next(player, saList, this::assemblyApproved);
+            if (piece != null) {
+                return piece;
             }
         }
         if (flatMc && game.getStack().isEmpty()) {
