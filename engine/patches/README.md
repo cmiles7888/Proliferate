@@ -50,6 +50,8 @@ Adapted:
 - `AiAttackController`: our half of the thinking time in `notNeededAsBlockers` is gone, Forge keeps a quarter of it for choosing
   the attack. Forge now offers creatures that stay home to the other opponents, but only those that could have attacked the
   chosen player, so our `attackOthersWithLeftOut` stays for the others (Assault Suit). Test: `rowsAiLeftOut`.
+  So its AI goes on to an open player when the strongest is walled up, without "Spread around". Our setting picks once, not again for
+  those extra attacks (`cleared`). Test: `aiSpreadSetting`.
 - `ComputerUtilMana`: Forge now plans payments with sources held back and spends charge counters last (`counterXCaps`). Our
   chained filters, kept permanents and restored mana conversions go through the same new parameters: the trials for the
   counters use the same plan (`ChainedFilters`) as the payment that follows. Forge's refusal of a filter whose own cost has no
@@ -71,6 +73,8 @@ Adapted:
   rolled, a single die isn't asked for, and "Choose a roll to modify?" is asked where nothing is rerolled. Tests: `diceDecline leaveDice`.
 - `Card` (big numbers): Forge's new Stronghold Furnace line doubles with `BigNum` like the others.
 - Bridge: `chooseCardsToDiscardFrom` gets a `DelayedReveal`, `CastBack.Refuse` knows `CostRemoveStoredRoll`.
+- Bridge: Forge sends no text any more for an ability's own cost (Riddlesmith only asked "Draw 1 Cards?"); `getCostDecisionMaker` in
+  `BridgeController` puts it back. Tests: `huntIfYouDo plainWords`.
 - Bridge (no compile error said so): `IGuiGame.manipulateCardList` has other arguments and now asks surveil too (the questions
   stay as they were), `showAffectedCards` puts the names back where Forge writes "5 cards", new defaults in `GuiDefaults`.
 - `upcoming/princess_irulan_corrino.txt` stays ours: Forge's new script draws for both with one ability, which the AI never
