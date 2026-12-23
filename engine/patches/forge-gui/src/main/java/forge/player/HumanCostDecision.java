@@ -288,7 +288,8 @@ public class HumanCostDecision extends CostDecisionMakerBase {
 
         if (type.equals("All")) {
             final String question = Localizer.getInstance().getMessage("lblExileNCardsFromYourZone", list.size(), cost.from.get(0).getTranslatedName());
-            if (controller.confirmPaymentWithCards(cost, question, ability, list)) {
+            // Proliferate: not confirmPaymentWithCards: the app shows no grid of the cards, and answers and rewords confirmPayment
+            if (controller.confirmPayment(cost, question, ability)) {
                 return PaymentDecision.card(list);
             }
             return null;

@@ -35,8 +35,6 @@ From 50b6a8fa (2026-11-15) to f8a2b4f7. The entries further down still describe 
 name one of the files below, this section is what counts now.
 
 Given back to Forge (our file is deleted, Forge has the fix itself):
-- `AiAttackController.java`: Forge offers creatures that stay home to the other opponents, and keeps a quarter of the thinking
-  time for choosing the attack. `attackOthersWithLeftOut` and its call in `AiController` are gone. Tests: `rowsAiLeftOut`.
 - `effects/SacrificeEffect.java`: Forge has the same loop without `Matcher.replaceAll(Function)`.
 - `formats/Casual/Commander.txt`: Forge's list has the unbans of Dec 14 2026. It also no longer lists the un-cards (of those,
   Enter the Dungeon and Once More with Feeling have scripts) and has a new line `BannedAsCompanion:Lutri`.
@@ -48,6 +46,9 @@ Kept, with the part that Forge has now taken from Forge:
   `HumanCostDecision` (the draw question), `PeekAndRevealEffect` (number of cards per player).
 
 Adapted:
+- `AiAttackController`: our half of the thinking time in `notNeededAsBlockers` is gone, Forge keeps a quarter of it for choosing
+  the attack. Forge now offers creatures that stay home to the other opponents, but only those that could have attacked the
+  chosen player, so our `attackOthersWithLeftOut` stays for the others (Assault Suit). Test: `rowsAiLeftOut`.
 - `ComputerUtilMana`: Forge now plans payments with sources held back and spends charge counters last (`counterXCaps`). Our
   chained filters, kept permanents and restored mana conversions go through the same new parameters: the trials for the
   counters use the same plan (`ChainedFilters`) as the payment that follows. Forge's refusal of a filter whose own cost has no
