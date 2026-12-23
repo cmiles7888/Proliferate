@@ -281,12 +281,14 @@ function markSettings(items) {
   }
 }
 
+let cardsAsked = false;   // an install begun with the notice's button: its end is always said
 /** Starts the card update; true = it runs now. */
 async function installCards() {
   try {
     const r = await post('/api/cards/update', {});
     if (r.ok === false) { toast(cardFailText(r.error), 'bad', 8000); return false; }
   } catch (e) { toast(e.message, 'bad'); return false; }
+  cardsAsked = true;
   toast('Installing new cards in the background…'); setTimeout(poll, 1500);
   return true;
 }
@@ -328,6 +330,10 @@ function render(st) {
     }
   }
   // 3) cards from Forge
+  if (cardsAsked && cards.job && !cards.job.running) {   // fb-0215: all of them wait for a newer version: no error, but not silent either
+    cardsAsked = false;
+    if (!cards.job.error && !cards.pendingRestart && (cards.job.result || {}).needsNewerEngine) toast('No card was installed: these cards need a newer version of Proliferate. You have every card this version can use.', '', 8000);
+  }
   if (cards.installing) {
     const job = cards.job || {};
     items.push({ key: 'cards-job', line: `Installing card updates…${job.total ? ` ${job.done}/${job.total}` : ''}`, tip: `Installing card updates: ${job.phase || ''}`,
