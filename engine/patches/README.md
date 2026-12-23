@@ -528,3 +528,6 @@ run don't have the script patches, so those tests put the patched script in plac
   12 + 2 per blocker of a crowd of identical attackers (`predictBlockersForCombat`; the rest count as unblocked; real blocks are
   untouched). `forge-game/.../combat/CombatUtil.java` (new copy): `mustBlockAnAttacker` looks up an attacker's blockers only when it
   has a lure, same answer. Tests: `swarmTriggers swarmAnswer`; `swarmMeasure` prints times.
+- `forge-ai/.../PlayerControllerAi.java` (0.3.5): `commanderComesBack` leaves the AI's commander in exile only if the permanent that
+  exiled it gives it back ("until ~ leaves the battlefield", Oblivion Ring). Exiled for good by a permanent still in play, or by a
+  rival's Valgavoth, Terror Eater when it died, it stayed in exile. Test: `aiCommanderHome`.
