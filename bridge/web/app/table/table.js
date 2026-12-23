@@ -3061,7 +3061,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     if (on && !ctx.phone?.active && list.lastElementChild.getBoundingClientRect().right > list.getBoundingClientRect().right + 6) { list.classList.add('tw-pz-scroll'); list.scrollLeft = left; }
     hand.classList.toggle('tw-has-pz', on);
     const w = on ? box.offsetWidth : 0;
-    if (was !== on || hand._pzw !== w) { hand._pzw = w; hand.style.setProperty('--pz-w', w + 'px'); layoutHand(); }
+    if (was !== on || hand._pzw !== w) { hand._pzw = w; hand.parentElement.style.setProperty('--pz-w', w + 'px'); layoutHand(); }   // on the row: the scroll button beside the tray reads it too
   };
 
   /** The hand fans out inside its own area: big hands overlap more and, past a point, get smaller (QA #22). */
@@ -3180,6 +3180,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     // the hand lies flat (no fan) and scrolls sideways instead (the wheel scrolls it too)
     const scroll = n > 1 && cw - ov < STRIP;
     if (scroll) ov = cw - STRIP;
+    const flips = hand.classList.contains('tw-hand-scroll') !== scroll;
     hand.classList.toggle('tw-hand-scroll', scroll);
     hand.style.setProperty('--cw', cw.toFixed(1) + 'px');
     hand.style.setProperty('--ov', ov.toFixed(1) + 'px');
@@ -3190,7 +3191,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       k.style.setProperty('--fan-y', (scroll ? 0 : Math.abs(d) * Math.abs(d) * step * 0.55).toFixed(1) + 'px');
       k.style.zIndex = i + 1;
     });
-    hand._row = { step: cw - ov, wide: n * (cw - ov) + ov + pad };
+    hand._row = { step: cw - ov, wide: n * (cw - ov) + ov + (flips && hand.classList.contains('tw-has-pz') ? measureHand().pad : pad) };   // beside the tray a hand that scrolls has another padding (table.css)
     handNav();
   }
   /** 0.3.3 (fb-0051): how many cards lie past each end of a hand that scrolls; a click goes there. */

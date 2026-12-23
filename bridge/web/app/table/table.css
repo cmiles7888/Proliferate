@@ -1567,6 +1567,9 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-playzone .tw-card.tw-playable > .tw-face, .tw-playzone .tw-card:hover > .tw-face { transform: translateY(-3px); }
 .tw-bottom > .tw-hand { grid-column: 2; grid-row: 1; }   /* explicit, so the tray can share its cell */
 .tw-hand.tw-has-pz { padding-left: calc(var(--pz-w, 0px) + 18px); }
+/* no. 48: a hand that scrolls slid under the tray (padding scrolls along): it starts beside the tray instead, as wide as before */
+.tw-table:not(.tw-m) .tw-hand.tw-has-pz.tw-hand-scroll { padding-left: 10px; margin-left: calc(var(--pz-w, 0px) + 8px); }
+.tw-table:not(.tw-m) .tw-hand.tw-has-pz.tw-hand-scroll ~ .tw-handnav-l { margin-left: calc(var(--pz-w, 0px) + 8px); }
 /* ------------------------------------------------------------------ R19 table: consistency sweep (36-inch rule) */
 /* R19 table: an opponent tab's commander thumbnail (27 px) showed its P/T, damage and "?" badges hanging out of the tab */
 .tw-otab-cmd .tw-ov { display: none; }

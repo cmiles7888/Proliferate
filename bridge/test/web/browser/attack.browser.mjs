@@ -103,6 +103,31 @@ for (const wide of [390, 1024, 1400]) cases[`extra turn, ${wide}`] = async b => 
   await t.close();
 };
 
+// no. 48: a hand that scrolls stays beside "Playable now", also scrolled to its end
+for (const wide of [1280, 1400, 1920]) cases[`big hand, ${wide}`] = async b => {
+  const m = [].concat(fixture('priority-playzone')), me = m.at(-1).state.players.find(p => p.name === m.at(-1).state.you), one = me.hand[0];
+  me.hand = Array.from({ length: 20 }, (_, i) => ({ ...one, id: 7000 + i, name: `Card ${i + 1}` }));
+  const t = await table(b, m); await t.p.setViewportSize({ width: wide, height: Math.round(wide * 9 / 16) }); await sleep(900);
+  /** What a click at the middle of each "Playable now" card hits, and whether the hand's cards are drawn over it. */
+  const free = () => t.p.evaluate(() => { const tray = document.querySelector('.tw-playzone').getBoundingClientRect(), hand = document.querySelector('.tw-hand').getBoundingClientRect(), nav = [...document.querySelectorAll('.tw-handnav:not([hidden])')].map(x => x.getBoundingClientRect()); return [hand.left >= tray.right - 1, nav.every(r => r.left >= tray.right - 1), hand.right <= document.querySelector('.tw-actions').getBoundingClientRect().left + 1]; });
+  eq(`${wide}: the hand starts beside the tray`, await free(), [true, true, true]); await t.shot('hand-' + wide);
+  await t.p.evaluate(() => { const h = document.querySelector('.tw-hand'); h.scrollLeft = 1e6; }); await sleep(500);
+  eq(`${wide}: and at its end`, await free(), [true, true, true]); await t.shot('hand-end-' + wide);
+  eq(`${wide}: the last card is in view, nothing more is counted`, await t.p.evaluate(() => { const h = document.querySelector('.tw-hand').getBoundingClientRect(), c = [...document.querySelectorAll('.tw-hand > .tw-card')].at(-1).getBoundingClientRect(); return [c.right <= h.right + 4, document.querySelector('.tw-handnav-r').hidden]; }), [true, true]);
+  await t.close();
+};
+// no. 49: K'rrik, "Pay 2 life" for the second {B} too, on a phone where the lands could pay all of it
+for (const phone of [false, true]) cases[`K'rrik${phone ? ', phone' : ''}`] = async b => {
+  const pay = (seq, prompt, life) => { const m = structuredClone([].concat(fixture('payMana'))[0]); m.seq = seq; m.prompt = prompt; m.canPay = true; m.plannedTaps = m.options.filter(o => o.card).slice(0, 2).map(o => ({ id: o.card.id, name: o.card.name })); m.options = m.options.filter(o => o.card || o.button); if (life) m.options.push({ id: 50, label: 'Pay 2 life instead of {B}' }); return m; };
+  const t = await table(b, [pay(1, 'Pay Mana Cost: {B}{B}', true), pay(2, 'Pay Mana Cost: {B}', true), pay(3, 'Pay Mana Cost: {1}', false)], { phone });
+  const sent = () => t.p.evaluate(() => (window.__replies || []).map(r => r.choose[0]));
+  await t.shot('krrik'); await t.press(/Pay 2 life/); eq((phone ? 'phone: ' : '') + 'the first one', await sent(), [50]);
+  await t.press(/Pay 2 life/);
+  const auto = [].concat(fixture('payMana'))[0].options.find(o => /^auto/i.test(o.label)).id;
+  eq((phone ? 'phone: ' : '') + 'the second one can be chosen; what only mana pays is still paid at once on a phone', await sent(), phone ? [50, 50, auto] : [50, 50]);
+  await t.close();
+};
+
 const b = await browser();
 try {
   for (const [name, run] of Object.entries(cases)) {
