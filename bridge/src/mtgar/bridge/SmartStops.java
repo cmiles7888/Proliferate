@@ -35,6 +35,7 @@ import forge.game.spellability.TargetChoices;
  *   - an opponent's spell/ability on the stack hits everyone ("each creature", "all permanents"...)
  *   - you (or one of your planeswalkers/battles) are being attacked, in the declare-attackers step
  *   - the end step of the player right before you (last instant-speed window before your turn)
+ *   - an opponent's upkeep or end step that brings you a free action you haven't been asked about yet (see newChance)
  *   - any extra steps you chose for opponents' turns
  *   - "hold priority" is on (you want to respond to your own spell, or combo)
  * Pass otherwise. Your own spell/ability on top of the stack passes (let it resolve) unless you hold.
@@ -323,6 +324,7 @@ public final class SmartStops {
     public synchronized Verdict decide(Game game, Player player, boolean hasActions, boolean worthResponding, String otherZone, Idle idle,
                                        boolean couldPay, String answerTop, Held held) {
         this.held = held;
+        chancesUsed(game, player);
         Verdict v = decideNow(game, player, hasActions, worthResponding, otherZone, idle, couldPay, answerTop);
         // 0.3.3 (combos audit #6: an AI's Vito + Exquisite Blood loop stopped you at every trigger): count the stops for the same
         // opponent trigger in a row in this step (repeatedStop: the table then offers Resolve all with one item on the stack)
@@ -334,7 +336,93 @@ public final class SmartStops {
             if (key.equals(repeatKey)) repeatCount++;
             else { repeatKey = key; repeatCount = 1; }
         }
+        if (v.ask() && top == null) chancesSeen(game, player);
         return v;
+    }
+
+    // fb-0227, fb-0169: creatures (ids) that were there when you were last asked, and your untapped permanents that untap in every turn
+    private final Set<Integer> creaturesSeen = new HashSet<>();
+    private final Set<Integer> untappedSeen = new HashSet<>();
+
+    /** What has been tapped since is new again once it untaps; your own turn starts the round afresh. */
+    private void chancesUsed(Game game, Player player) {
+        if (untappedSeen.isEmpty()) return;
+        if (game.getPhaseHandler().isPlayerTurn(player)) { untappedSeen.clear(); return; }
+        for (Card c : player.getCardsIn(forge.game.zone.ZoneType.Battlefield)) if (c.isTapped()) untappedSeen.remove(c.getId());
+    }
+
+    private void chancesSeen(Game game, Player player) {
+        boolean myTurn = game.getPhaseHandler().isPlayerTurn(player);
+        creaturesSeen.clear();
+        for (Card c : player.getCardsIn(forge.game.zone.ZoneType.Battlefield)) {
+            if (c.isCreature()) creaturesSeen.add(c.getId());
+            if (!myTurn && !c.isTapped()) untappedSeen.add(c.getId());
+        }
+    }
+
+    // free, but of use only in a fight or in answer to something, and those moments have their own stops
+    private static final Set<forge.game.ability.ApiType> FIGHT = Set.of(forge.game.ability.ApiType.Pump, forge.game.ability.ApiType.PumpAll, forge.game.ability.ApiType.Regenerate,
+            forge.game.ability.ApiType.Protection, forge.game.ability.ApiType.PreventDamage, forge.game.ability.ApiType.Fog);
+
+    /**
+     * Something free that is new since you were last asked, in another player's turn, and that nothing else stops for:
+     *   - a creature token, or a creature with its own "when this dies", that can be sacrificed to an outlet costing nothing else
+     *     (fb-0227: a Pest at each upkeep, and three opponents' turns went by before you could sacrifice one);
+     *   - a {T} ability of something that untaps in each other player's untap step (fb-0169: Kiora's Follower with Murkfiend Liege).
+     *     Whatever untaps only in your own turn loses nothing by waiting for the stop before it.
+     * One stop shows everything, so this asks once, and again only when there is another one. Its name, or null.
+     */
+    private String newChance(Game game, Player player) {
+        try {
+            List<Card> fodder = new java.util.ArrayList<>();
+            for (Card c : player.getCreaturesInPlay()) if (!creaturesSeen.contains(c.getId()) && (c.isToken() || diesTrigger(c, c))) fodder.add(c);
+            for (Card c : player.getCardsIn(forge.game.zone.ZoneType.Battlefield)) {
+                boolean again = !c.isTapped() && !untappedSeen.contains(c.getId())
+                        && forge.game.staticability.StaticAbilityUntapOtherPlayer.untap(c, game.getPhaseHandler().getPlayerTurn());
+                if (fodder.isEmpty() && !again) continue;
+                for (SpellAbility sa : c.getSpellAbilities()) {
+                    if (!sa.isActivatedAbility() || sa.getPayCosts() == null || sa.getPayCosts().getCostParts().size() != 1) continue;
+                    forge.game.cost.CostPart cost = sa.getPayCosts().getCostParts().get(0);
+                    if (cost instanceof forge.game.cost.CostSacrifice && !cost.payCostFromSource() && !fodder.isEmpty()) {
+                        if (!usable(sa, player)) continue;
+                        forge.game.card.CardCollection can = forge.game.card.CardLists.getValidCards(fodder, cost.getType().split(";"), player, c, sa);
+                        for (Card k : can) if (k.canBeSacrificedBy(sa, false) && (!sa.isManaAbility() && !FIGHT.contains(sa.getApi()) || pays(k, player)))
+                            return "you can sacrifice " + k.getName() + " to " + c.getName();
+                    } else if (again && cost instanceof forge.game.cost.CostTap && !sa.isManaAbility() && !FIGHT.contains(sa.getApi())
+                            && usable(sa, player) && (sa.getApi() != forge.game.ability.ApiType.Untap || untapsMine(sa, player))) {
+                        return "you can use " + c.getName();
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            // only a reason to stop
+        }
+        return null;
+    }
+
+    private static boolean usable(SpellAbility sa, Player player) {
+        sa.setActivatingPlayer(player);
+        return sa.canPlay() && CastWhy.targetable(sa);
+    }
+
+    /** An untapper is of use while something of yours is tapped. */
+    private static boolean untapsMine(SpellAbility sa, Player player) {
+        for (Card c : player.getCardsIn(forge.game.zone.ZoneType.Battlefield)) if (c.isTapped() && (!sa.usesTargeting() || sa.canTarget(c))) return true;
+        return false;
+    }
+
+    /** Does something of yours trigger when this creature is sacrificed? */
+    private static boolean pays(Card k, Player player) {
+        for (Card c : player.getCardsIn(forge.game.zone.ZoneType.Battlefield)) if (diesTrigger(c, k)) return true;
+        return false;
+    }
+
+    private static boolean diesTrigger(Card on, Card dies) {
+        for (forge.game.trigger.Trigger t : on.getTriggers()) {
+            boolean death = t.getMode() == forge.game.trigger.TriggerType.ChangesZone && "Battlefield".equals(t.getParam("Origin")) && "Graveyard".equals(t.getParam("Destination"));
+            if ((death || t.getMode() == forge.game.trigger.TriggerType.Sacrificed) && t.matchesValidParam("ValidCard", dies)) return true;
+        }
+        return false;
     }
 
     // 0.3.3 (hunt batch 2 #22): the stack items (ids) Resolve all was pressed for, with the triggers and copies that came from them;
@@ -560,6 +648,9 @@ public final class SmartStops {
         // 0.3.3 (formats audit #9): a step the player ticked for opponents' turns stops even when the affordability answer says
         // nothing can be paid (it can be wrong, as with Heroic Intervention): the player asked for it
         if (theirStops.contains(phase)) return Verdict.stop(stepName(phase) + " (" + ph.getPlayerTurn().getName() + "'s turn)");
+        // before the affordability answer, which knows nothing of an outlet that makes mana (Ashnod's Altar)
+        String chance = stopBeforeMyTurn && (ph.getPhase() == PhaseType.UPKEEP || ph.getPhase() == PhaseType.END_OF_TURN && !nextOpponentTurnIsMine(game, player)) ? newChance(game, player) : null;
+        if (chance != null) return Verdict.stop(stepName(phase) + " (" + ph.getPlayerTurn().getName() + "'s turn): " + chance);
         if (!worthResponding) return Verdict.pass("Nothing you can afford right now");
         String attacked = attackedReason(game, player, phase);
         if (attacked != null) return Verdict.stop(attacked);

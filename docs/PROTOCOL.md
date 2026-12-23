@@ -586,7 +586,8 @@ Change it with `"autoPass":["UPKEEP"]` in any reply, or `"autoPass":[]` to be as
 Any reply may carry `"smartStops":{...}`. With `"enabled":true` the fixed phase stops above are replaced by
 "does this matter to me?" stops (`bridge/src/mtgar/bridge/SmartStops.java`); off by default.
 Fields (all optional): `enabled`, `myStops` / `theirStops` (extra PhaseType names), `stopWhenTargeted`,
-`stopWhenAttacked`, `stopOnMassEffects`, `stopBeforeMyTurn` (end step of the player before you),
+`stopWhenAttacked`, `stopOnMassEffects`, `stopBeforeMyTurn` (end step of the player before you,
+and an opponent's upkeep or end step with a new free action: a token to sacrifice, a `{T}` ability that untaps in every turn),
 `stopOnEveryOpponentSpell`, `endTurnInterrupts`, `oppPace` (Round 8: `fast`/`normal`/`relaxed`/`off` or a number, see
 below), `aiPaceMs` (older clients: 0 turns opponent pacing off, anything else = Normal),
 one-shot flags `hold` (stop at your next priority, even for your own spell), `endTurn` (pass until your
