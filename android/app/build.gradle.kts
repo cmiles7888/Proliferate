@@ -1,7 +1,7 @@
 // Proliferate for Android: the app module (docs/ANDROID-PLAN.md 5.2).
 //
 // The bridge (bridge/src) and Forge come from the PC build, nothing is ported to Gradle:
-//   compileBridge/bridgeJar  javac on bridge/src (minus the 4 desktop CLI tools) -> build/bridge/bridge.jar
+//   compileBridge/bridgeJar  javac on bridge/src (minus the 3 desktop CLI tools) -> build/bridge/bridge.jar
 //   Forge                    engine/forge/forge-{core,game,ai,gui}/target/*.jar (java bridge/Launcher.java setup builds them)
 //                            + their Maven dependencies below, same versions as Forge's poms (not forge-gui-desktop: Swing)
 //   packContent              assets: forge-res.zip (engine/forge/forge-run/res minus music, skins, sound, card-name
@@ -130,8 +130,8 @@ val compileBridge = tasks.register<JavaCompile>("compileBridge") {
     description = "Compiles bridge/src for the app (without the desktop-only command-line tools)."
     source = fileTree(File(repo, "bridge/src")) {
         include("**/*.java")
-        exclude("mtgar/bridge/ProliferateMain.java", "mtgar/bridge/ScriptedGame.java",
-            "mtgar/bridge/SnapshotGame.java", "mtgar/bridge/Client.java")
+        // 0.3.6: ProliferateMain (the PC's launcher) is compiled too: the server uses its disk-full and can't-write texts
+        exclude("mtgar/bridge/ScriptedGame.java", "mtgar/bridge/SnapshotGame.java", "mtgar/bridge/Client.java")
     }
     // the desktop jar only to compile (LiveGame names forge.GuiDesktop, never used on the phone: Platform.setForgeGui)
     classpath = files(forgeDesktopJar)
