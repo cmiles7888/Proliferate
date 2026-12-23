@@ -584,7 +584,9 @@ final class OnlineTests {
                 boolean open = true;
                 try { waitFor(() -> { JsonObject g = hostSeat(on, "Gus"); return g != null && g.has("deciding") || tGus.gameOver; }, 60000, "a decision open for Gus"); }
                 catch (AssertionError e) { open = false; }
-                rejoin(tGus, gusUrl, s1.get("token").getAsString(), "Gus");
+                long was = WebSocketServer.AWAY_AFTER_MS;
+                WebSocketServer.AWAY_AFTER_MS = 100;   // (0.3.6: an absence as short as this one is not told otherwise)
+                try { rejoin(tGus, gusUrl, s1.get("token").getAsString(), "Gus"); } finally { WebSocketServer.AWAY_AFTER_MS = was; }
                 check(tGus.lastWelcome.has("rejoined") && tGus.lastWelcome.has("state"), "Gus's rejoin: welcome + rejoined + state");
                 // ...which the rejoin replaces (it used to stay at "to reconnect (0:00)" until Gus answered)
                 if (open && !tGus.gameOver) check(tGil.sawDisconnected, "Gil's table was shown the reconnect countdown while Gus was away");

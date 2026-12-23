@@ -115,6 +115,7 @@ public class FriendsLinkTests {
         volatile OnlineTests.Ws lobby, ws;
         volatile String key = "", token = "";
         volatile boolean stop, quiet, over, rejoined;
+        volatile boolean passes;   // plays only lands (random players tap and untap for minutes)
         volatile java.util.function.Predicate<JsonObject> stopAt;   // stops answering at this question
         volatile boolean smart;   // turns the smart stops on with every answer, as the page does (only then the game tells them)
         volatile JsonObject open, welcome, waiting, ended;
@@ -165,6 +166,12 @@ public class FriendsLinkTests {
             JsonObject r = policy.onMessage(open);
             if (r == null) return;
             r.remove("concede");
+            if (passes && "priority".equals(ScriptPolicy.str(open, "kind"))) {
+                int pick = 0;
+                var options = open.getAsJsonArray("options");
+                for (int i = 0; i < options.size(); i++) if (ScriptPolicy.str(options.get(i).getAsJsonObject(), "label").startsWith("Play ")) pick = i;
+                r.add("choose", new com.google.gson.Gson().toJsonTree(new int[] {pick}));
+            }
             if (smart) r.add("smartStops", OnlineTests.obj("{'enabled':true}"));
             if (extra != null) for (var e : extra.entrySet()) r.add(e.getKey(), e.getValue());
             ws.send(r);
@@ -275,7 +282,7 @@ public class FriendsLinkTests {
             check(a.lobby.nextOfType("deckError", 120000) != null, "Ann hears what is wrong with her list");
             long deck = System.currentTimeMillis() - t0;
             System.out.println("  Ben's message took " + chat + " ms, Ann's list " + deck + " ms");
-            check(chat < 2000 || chat < deck / 3, "Ben does not wait for Ann's list: " + chat + " of " + deck + " ms");
+            check(chat < deck / 2, "Ben does not wait for Ann's list: " + chat + " of " + deck + " ms");
         }
     }
 
@@ -534,16 +541,17 @@ public class FriendsLinkTests {
         OnlineTests.waitFor(() -> { try { return "off".equals(state.get(null)); } catch (IllegalAccessException e) { return false; } }, 15000, "the request ends with the game");
     }
 
-    /** Fix 7: a spell is on the stack, Ann is asked whether she answers it. What does Ben read? */
+    /** Fix 7: somebody else's turn, and Ann is asked whether she does something (who can't is never asked). What does Ben read? */
     static void waitingHidesAnswers() throws Exception {
         for (int tries = 1; ; tries++) try (Party p = new Party(2, 0, false)) {
             Friend ann = p.join("Ann", false), ben = p.join("Ben", false);
-            ann.stopAt = m -> "priority".equals(ScriptPolicy.str(m, "kind")) && m.has("state") && m.getAsJsonObject("state").getAsJsonArray("stack").size() > 0
-                    && !"Ann".equals(ScriptPolicy.str(m.getAsJsonObject("state"), "activePlayer"));
+            ann.passes = ben.passes = true;
+            ann.stopAt = m -> "priority".equals(ScriptPolicy.str(m, "kind")) && m.has("state") && m.getAsJsonObject("state").has("activePlayer")
+                    && !"Ann".equals(ScriptPolicy.str(m.getAsJsonObject("state"), "activePlayer")) && ann.asked.get() > 5;
             p.start();
-            OnlineTests.waitFor(() -> ann.quiet || ann.over || ben.over, 90000, "Ann can answer a spell");
+            OnlineTests.waitFor(() -> ann.quiet || ann.over || ben.over, 90000, "Ann can act in somebody else's turn");
             if (!ann.quiet && tries < 5) continue;   // (random players: the game was over first)
-            check(ann.quiet, "Ann was asked with a spell on the stack");
+            check(ann.quiet, "Ann was asked in somebody else's turn");
             Thread.sleep(500);
             List<JsonObject> before = lines(ben);
             Thread.sleep(4000);
