@@ -256,6 +256,7 @@ html[data-device=phone] .hero-dl .btn svg{display:none}
 .prose>.shot{margin:28px 0;border:1px solid var(--line-strong)}
 .prose .ticks a,.prose ol a{color:var(--accent-2);text-decoration:underline;text-underline-offset:.26em}
 .prose ol li{margin-block:10px}
+.prose li,.prose p{overflow-wrap:anywhere}
 .page-cta p{margin-top:12px}
 html[data-device=phone] .page-cta .for-phone.btn{display:flex!important;width:100%}
 .plain-table{table-layout:auto;margin:20px 0}
