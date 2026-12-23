@@ -308,6 +308,10 @@ function cardUpdates(view) {
     // engine; installing again would only leave them out again. Say so instead of offering a pointless install.
     const lu = lastStatus && ((lastStatus.staged && lastStatus.staged.lastUpdate) || lastStatus.lastUpdate);
     const newerNames = new Set(((lu && lu.failed) || []).filter(f => f.newerEngine).map(f => f.name));
+    // fb-0215: the server knows which files wait for a newer version, new cards too (usable: how many do not)
+    if (c.usable === 0) return `<div class="notice info" style="margin:4px 0 10px">${icon('info')}<div><b>Nothing new to install.</b>
+        You have every card this version of Proliferate can use. ${plural(c.new + c.changed, 'new or changed file')} ${c.new + c.changed === 1 ? 'waits' : 'wait'} for a newer version of Proliferate.
+        <span class="dim">· Forge ${esc(shortSha(c.upstreamCommit))} (${esc(day(c.upstreamDate))}), checked ${esc(day(c.checkedAt))}</span></div></div>`;
     const sample = c.sampleChanged || [];
     if (!cards.new && cards.changed && newerNames.size && cards.changed <= newerNames.size && sample.every(n => newerNames.has(n))
         && !eds.new && !tok.new) {
@@ -331,6 +335,10 @@ function cardUpdates(view) {
     const failed = r.failed || [];
     const newer = failed.filter(f => f.newerEngine), broken = failed.filter(f => !f.newerEngine);
     const list = arr => arr.map(f => `<li><b>${esc(f.name)}</b> <span class="dim">— ${esc(f.error)}</span></li>`).join('');
+    // fb-0215: nothing went in, and all of it only waits for a newer version: no failure (it said "failed" and "Installed 0 cards")
+    if (newer.length && !broken.length && !(inst.cards + inst.tokens + inst.editions)) return `<div class="notice info" style="margin:4px 0 10px">${icon('info')}<div>
+      <b>Nothing new to install.</b> You have every card this version of Proliferate can use.
+      <details style="margin-top:6px"><summary>${newer.length} ${newer.length === 1 ? 'card waits' : 'cards wait'} for a newer version of Proliferate</summary><ul class="small" style="margin:6px 0 0 18px">${list(newer)}</ul></details></div></div>`;
     return `<div class="notice ${failed.length ? 'warn' : 'good'}" style="margin:4px 0 10px">${icon(failed.length ? 'warn' : 'check')}<div>
       <b>Installed ${plural(inst.cards, 'card')}${inst.editions ? ', ' + plural(inst.editions, 'set file') : ''}${inst.tokens ? ', ' + plural(inst.tokens, 'token') : ''}.</b>
       ${newer.length ? `<details style="margin-top:6px"><summary>${newer.length} ${newer.length === 1 ? 'card needs' : 'cards need'} a newer engine (not installed)</summary><ul class="small" style="margin:6px 0 0 18px">${list(newer)}</ul></details>` : ''}

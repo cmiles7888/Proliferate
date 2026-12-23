@@ -826,10 +826,17 @@ final class CardSyncTests {
             String refused = C + "z/zz_refused_card.txt", broken = C + "z/zz_broken_card.txt";
             w.forge.put(refused, card("Zz Refused Card", "1/1").replace("Oracle:", "A:AB$ Draw | Cost$ T | ZzNewerWord$ True\nOracle:"));
             JsonObject job = job(w);
-            check(job.has("error") && job.get("error").getAsString().equals("None of these cards could be installed: they need a newer version of Proliferate."), "every card refused: " + job);
+            // fb-0215: only cards that wait for a newer version: nothing went wrong, so no error (the page said "The card update failed" in red)
+            check(!job.has("error") && job.get("phase").getAsString().equals("Done"), "every card waits for a newer version: no error: " + job);
+            check(!job.getAsJsonObject("result").get("pendingRestart").getAsBoolean() && job.getAsJsonObject("result").get("needsNewerEngine").getAsInt() == 1, "nothing went in, one waits: " + job);
+            JsonObject seen = w.sync().status().getAsJsonObject("lastCheck");
+            check(seen.get("usable").getAsInt() == 0 && seen.getAsJsonObject("counts").getAsJsonObject("cards").get("new").getAsInt() == 1, "Settings, opened afterwards: one new card, none to install: " + seen);
+            JsonObject again = w.sync().summary(w.sync().check(false, new CardSync.Progress()));
+            check(again.get("usable").getAsInt() == 0 && !again.get("upToDate").getAsBoolean(), "checked again: still none to install: " + again);
             check(job.getAsJsonObject("result").getAsJsonArray("failed").size() == 1, "the list is still there: " + job);
             w.forge.put(broken, "ManaCost:1 G\nTypes:Creature Elf\nPT:1/1\nOracle:\n");
             job = job(w);
+            check(w.sync().status().getAsJsonObject("lastCheck").get("usable").getAsInt() > 0, "a broken card is not one that waits for a newer version");
             check(job.has("error") && job.get("error").getAsString().startsWith("None of these cards could be installed. The first: ") && job.get("error").getAsString().contains("no Name: line"), "one of them is broken: " + job);
             w.forge.put(NEW, card("Zz New Card", "3/3"));
             job = job(w);
