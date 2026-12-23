@@ -964,7 +964,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     switch (m.type) {
       case 'welcome':
         welcomedAt = Date.now(); failedTries = 0; everWelcomed = true; firstTries = 0;
-        localStorage.setItem(tokenKey, m.token); if (isRemote) sessionStorage.setItem(tokenKey, m.token); joinKey.done();
+        localStorage.setItem(tokenKey, m.token); joinKey.done(); if (isRemote) sessionStorage.setItem(tokenKey, m.token);
         ctx.me = m.name;
         if (!sameGame(m, localStorage.getItem(yieldKey))) forgetYields();   // 0.3.3 (A-72)
         localStorage.setItem(yieldKey, m.token);
