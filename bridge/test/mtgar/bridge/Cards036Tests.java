@@ -156,6 +156,9 @@ final class Cards036Tests {
 
         g = play("cancelled", "hand=Elder Deep-Fiend\nbf=3 Island;Leyline Prowler", List.of("priority|Emerge", "select|Leyline Prowler", "payMana|Leyline Prowler", "payMana|Cancel"));
         g.ok(g.zone("You", "battlefield").contains("Leyline Prowler") && g.zone("You", "hand").contains("Elder Deep-Fiend"), "Cancel gives it back untapped: " + g.zone("You", "battlefield"));
+        // Offering: {6}{G}{G} minus the Snake's {1}{G} is {5}{G}, five Forests and the Snake itself
+        g = play("offering", "hand=Patron of the Orochi\nbf=5 Forest;Orochi Sustainer", List.of("priority|Cast Patron of the Orochi", "choose|Offering", "select|Orochi Sustainer", "payMana|Auto", "priority|PASS"));
+        g.ok(g.zone("You", "battlefield").contains("Patron of the Orochi") && g.zone("You", "graveyard").contains("Orochi Sustainer"), "the Snake is tapped, then sacrificed: " + g.zone("You", "battlefield") + " / " + g.zone("You", "graveyard"));
     }
 
     // ------------------------------------------------------------------ known no. 20
