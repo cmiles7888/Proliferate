@@ -479,10 +479,27 @@ public class PlayerControllerAi extends PlayerController {
                 for (Object o : tr.getTriggerRemembered()) if (o instanceof Card r && r.getId() == c.getId()) return true;
             }
             Card by = c.getExiledWith();
-            return by != null && by.getId() != c.getId() && by.isInPlay();
+            if (by == null || by.getId() == c.getId() || !by.isInPlay()) return false;
+            // 0.3.5: only if it gives the card back ("until ~ leaves the battlefield", Oblivion Ring). Exiled for good by a
+            // permanent that is still in play (Ashen Rider, Valgavoth, Terror Eater), the commander stayed in exile for the whole game
+            if (c.getExiledSA() != null && c.getExiledSA().hasParam("Duration")) return true;
+            for (Trigger tr : by.getTriggers()) if (givesBack(tr.ensureAbility())) return true;
+            for (SpellAbility sa : by.getSpellAbilities()) if (givesBack(sa)) return true;
+            return false;
         } catch (ReflectiveOperationException | RuntimeException e) {
             return false;
         }
+    }
+
+    /** Does this ability, or one that follows from it, put the cards its permanent exiled onto the battlefield? */
+    private static boolean givesBack(SpellAbility sa) {
+        for (; sa != null; sa = sa.getSubAbility()) {
+            if (sa.getApi() != ApiType.ChangeZone && sa.getApi() != ApiType.ChangeZoneAll) continue;
+            String which = sa.getParamOrDefault("Defined", "") + " " + sa.getParamOrDefault("ChangeType", "");
+            if ("Exile".equals(sa.getParam("Origin")) && "Battlefield".equals(sa.getParam("Destination"))
+                    && (which.contains("Exiled") || which.contains("Remembered")) && !which.contains("DelayTrigger")) return true;
+        }
+        return false;
     }
 
     @Override
