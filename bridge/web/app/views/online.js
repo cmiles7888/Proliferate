@@ -3,7 +3,7 @@
 import { api, get, post } from '../common/api.js';
 import { h, esc, icon, toast, confirmDialog, deckTitle, isDeckFile } from '../common/ui.js';
 import { mountGame, gameMounted, gameState, lastWs } from '../common/game.js';
-import { QUICK_CHAT, guestTarget, cleanRelay, connectLobby, rememberSeat, seatLine, saveRoom, lastRoom, forgetRoom, seatGone } from '../common/lobby.js';
+import { QUICK_CHAT, guestTarget, cleanRelay, connectLobby, rememberSeat, seatLine, saveRoom, savedSeats, forgetRoom, seatGone } from '../common/lobby.js';
 import { returnCode } from '../common/backcode.js';
 import { qrSvg } from '../common/qr.js';            // R21 connect: the invite as a QR code (made here, no outside service)
 import { androidApp } from '../common/platform.js';   // R21 connect: "this phone" wording when the phone app hosts
@@ -469,12 +469,12 @@ export async function render(view, params = {}) {
 
   // ------------------------------------------------------------------ join
   function joinSetup(prefill) {
-    const r = relay(), was = lastRoom();   // 0.3.6: the window was closed: the seat is still there
+    const r = relay(), was = savedSeats();   // 0.3.6: the window was closed: the seat is still there
     body.innerHTML = `
       <div class="ol-grid">
         <section class="panel" aria-labelledby="h-olj">
           <div class="panel-title"><h2 id="h-olj">Join a friend's room</h2></div>
-          ${was ? `<div class="notice" id="olWas"><div>You have a seat in room <b>${esc(was.code)}</b> as ${esc(was.name)}.</div><button type="button" class="btn sm primary" id="olGoBack">Go back</button><button type="button" class="btn sm ghost" id="olForget">Forget it</button></div>` : ''}
+          ${was.length ? `<div class="notice" id="olWas"><div>You have a seat in room <b>${esc(was[0].code)}</b>.</div>${was.map((s, i) => `<button type="button" class="btn sm primary" data-goback="${i}">Go back as ${esc(s.name)}</button>`).join('')}<button type="button" class="btn sm ghost" id="olForget">Forget it</button></div>` : ''}
           <label class="field">Your name<input type="text" id="olJName" maxlength="24" value="${esc(opts.name || '')}" placeholder="Friend" spellcheck="false" autocomplete="nickname"></label>
           <label class="field" style="margin-top:12px">Room code or address
             <input type="text" id="olJCode" value="${esc(prefill || opts.join || '')}" placeholder="${onPhone() ? (r ? 'Code, or paste an invite' : 'Paste the invite') : r ? 'K7QP4M  or  192.168.1.20:7780/K7QP4M' : '192.168.1.20:7780/K7QP4M'}" spellcheck="false" autocomplete="off" autocapitalize="characters" autocorrect="off"></label>
@@ -490,9 +490,9 @@ export async function render(view, params = {}) {
           <ol class="small dim"><li>Your host opens a room and tells you the code.</li><li>You pick one of your decks; its list goes to the host's Proliferate, which checks it.</li>
           <li>When everyone is ready the host starts. You see only your own hand; Forge on the host's ${onAndroid() ? 'phone or PC' : 'PC'} runs every rule.</li></ol></section>
       </div>`;
-    if (was) {
-      body.querySelector('#olGoBack').onclick = () => startGuest(was.url, was.code, was.name, was.key);
-      body.querySelector('#olForget').onclick = () => { forgetRoom(was.url); body.querySelector('#olWas').remove(); };
+    if (was.length) {
+      body.querySelectorAll('[data-goback]').forEach(b => b.onclick = () => { const s = was[b.dataset.goback]; startGuest(s.url, s.code, s.name, s.key); });
+      body.querySelector('#olForget').onclick = () => { forgetRoom(was[0].url); body.querySelector('#olWas').remove(); };
     }
     body.querySelector('#olBackCode').addEventListener('keydown', e => { if (e.key === 'Enter') body.querySelector('#olBackGo').click(); });
     body.querySelector('#olBackGo').onclick = () => { if (body.querySelector('#olBackCode').value.trim()) body.querySelector('#olJoin').onclick(body.querySelector('#olBackCode').value.trim()); };
@@ -584,7 +584,7 @@ export async function render(view, params = {}) {
       onGone: (text, why) => {
         lobby = null;
         try { sessionStorage.removeItem(SESSION); } catch { /* ignore */ }
-        if (seatGone(why)) forgetRoom(url);
+        if (seatGone(why)) forgetRoom(url, gState?.lobby?.key || key || 'none');
         if (!alive) return;
         tab = 'join';
         renderTab();
@@ -643,7 +643,7 @@ export async function render(view, params = {}) {
     body.querySelector('#olGLeave').onclick = async () => {
       if (!(await confirmDialog('Leave the room?', 'Your seat goes to someone else (or an AI).', 'Leave', 'danger'))) return;
       if (lobby) lobby.leave();
-      if (!(gState.lobby && gState.lobby.started)) forgetRoom(gState.url);   // (in a running game the seat waits)
+      if (!(gState.lobby && gState.lobby.started)) forgetRoom(gState.url, gState.lobby?.key || 'none');   // (in a running game the seat waits)
       lobby = null; gState = null;
       try { sessionStorage.removeItem(SESSION); } catch { /* ignore */ }
       renderTab();

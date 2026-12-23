@@ -162,7 +162,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
 
   const wsUrl = typeof ws === 'string' ? ws : (ws?.url || 'fake');
   setGameServer(typeof ws === 'string' ? ws : location.href.replace(/^http/, 'ws'));
-  const tokenKey = 'play.token.' + wsUrl, yieldKey = 'play.yields.' + wsUrl;   // yieldKey: the seat whose game "Always let these resolve" is for
+  const tokenKey = 'play.token.' + wsUrl, myToken = () => (isRemote && sessionStorage.getItem(tokenKey)) || localStorage.getItem(tokenKey), yieldKey = 'play.yields.' + wsUrl;   // yieldKey: the seat whose game "Always let these resolve" is for
   const recap = createRecap('tw.recap.' + wsUrl);   // R10: life over the game + damage by source (game-over panel)
 
   // ------------------------------------------------------------------ shared context
@@ -576,7 +576,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // 0.3.3 (J-38): the first connection, and every one after it
   // (a friend's page never tries again by key: the host may still have a version that doesn't know it)
   const joinKey = createJoinKey('play.joinKey.' + wsUrl), joinMsg = token => token ? { type: 'join', token } : { type: 'join', key: joinKey.get() };
-  const mayRejoin = () => joinedWithToken ? !!localStorage.getItem(tokenKey) : !isRemote;
+  const mayRejoin = () => joinedWithToken ? !!myToken() : !isRemote;
   let pageAt = Date.now(), openAt = 0, ghosts = [];
   // a friend's host opens the inner connection only when the join arrives, so the late join of a try we gave up counts as newer
   // there, whatever its version: then our own ghost "took the seat", once for each such try. On this computer the server refuses such a late join itself: there it is another window
@@ -594,7 +594,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     // it never opened, or nobody answers: as if it had closed, and nothing more is heard from it
     const drop = () => { const closed = my.onclose; my.onopen = my.onmessage = my.onclose = my.onerror = null; if (my.readyState === 1) ghosts.push(Date.now()); try { my.close(); } catch { /* gone */ } closed?.({ code: 0 }); checkStopped(); };
     if (typeof ws === 'string') opening.started(my, drop);
-    const token = localStorage.getItem(tokenKey);
+    const token = myToken();
     const first = joinMsg(token);   // (its key is made and kept before anything is sent: a reload from here on finds it)
     const join = () => { openAt = Date.now(); if (typeof ws === 'string') opening.opened(my, drop); joinedWithToken = !!token; send(first); };
     my.onopen = join;
@@ -845,7 +845,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     $('.tw-replaced').hidden = true;
     toast('Taking the seat back…');
     if (typeof ws === 'string') connect();
-    else send(joinMsg(localStorage.getItem(tokenKey)));
+    else send(joinMsg(myToken()));
   };
   const online = () => !!sock && sock.readyState === 1;
   function send(obj) {
@@ -964,7 +964,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     switch (m.type) {
       case 'welcome':
         welcomedAt = Date.now(); failedTries = 0; everWelcomed = true; firstTries = 0;
-        localStorage.setItem(tokenKey, m.token); joinKey.done();
+        localStorage.setItem(tokenKey, m.token); if (isRemote) sessionStorage.setItem(tokenKey, m.token); joinKey.done();
         ctx.me = m.name;
         if (!sameGame(m, localStorage.getItem(yieldKey))) forgetYields();   // 0.3.3 (A-72)
         localStorage.setItem(yieldKey, m.token);
@@ -1023,7 +1023,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         break;
       case 'error':
         if (joinedWithToken && !ctx.me) {           // stale token (a new server): join as a new player
-          localStorage.removeItem(tokenKey); joinedWithToken = false; send(joinMsg('')); opening.again();
+          localStorage.removeItem(tokenKey); sessionStorage.removeItem(tokenKey); joinedWithToken = false; send(joinMsg('')); opening.again();
           break;
         }
         if (gameOver && !isRemote) {   // 0.3.3: a rematch the server refused (a rival's deck is gone): say why, and let the player go on
@@ -1334,7 +1334,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   }
   // R15 live-owner: + this game's seat token. The names are the same in every game (You|Ashling|Brannoc|Corvina), so a new
   // game started from Home read the last game's saved turn: "You were eliminated (conceded, turn 23)" at the mulligan.
-  const outKey = () => 'tw.outTurn.' + wsUrl + '#' + (localStorage.getItem(tokenKey) || '') + '#' + (ctx.state?.players || []).map(p => p.name).join('|');
+  const outKey = () => 'tw.outTurn.' + wsUrl + '#' + (myToken() || '') + '#' + (ctx.state?.players || []).map(p => p.name).join('|');
   /** QA3 N9: the turn you went out on, recorded once (kept across a reload), never the current turn. */
   function noteOutTurn(turn) {
     if (outTurn) return;
@@ -1345,7 +1345,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // 0.3.3 (hunt): the game reads a concession before somebody next gets priority; until it says so ("concede") you are still in
   ctx.outWaits = () => conceded === 'sent' && !gameOver && !ended && !ctx.player(ctx.me)?.eliminated;
   ctx.isOut = () => !!conceded || !!ctx.player(ctx.me)?.eliminated;
-  ctx.gameKey = () => wsUrl + '#' + (localStorage.getItem(tokenKey) || '');   // R15 table-polish: per-game keys (decide.js neverPay)
+  ctx.gameKey = () => wsUrl + '#' + (myToken() || '');   // R15 table-polish: per-game keys (decide.js neverPay)
   ctx.outText = () => {
     const p = ctx.player(ctx.me);
     const why = reasonText(p?.lostBecause) || (conceded ? 'conceded' : '');

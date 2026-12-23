@@ -127,26 +127,28 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
 }
 
 /**
- * 0.3.6: the rooms this browser has a seat in, so a closed tab gets its seat back: {url: {code, name, key, at}}, a room lives 12 hours.
+ * 0.3.6: the rooms this browser has a seat in, so a closed tab gets its seat back: {"url#name": {url, code, name, key, at}}, a room lives 12 hours.
+ * By name too: two friends may use one browser, each has a seat.
  * Only the key brings the seat back; nobody else has it.
  */
 const ROOMS = 'online.rooms', ROOM_MS = 12 * 3600_000;
 function rooms() {
   let all; try { all = JSON.parse(localStorage.getItem(ROOMS) || '{}') || {}; } catch { all = {}; }
-  return Object.fromEntries(Object.entries(all).filter(([, r]) => r && r.key && Date.now() - r.at < ROOM_MS).sort((a, b) => b[1].at - a[1].at).slice(0, 5));
+  return Object.fromEntries(Object.entries(all).filter(([, r]) => r && r.key && Date.now() - r.at < ROOM_MS).sort((a, b) => b[1].at - a[1].at).slice(0, 8));
 }
 const keepRooms = all => { try { localStorage.setItem(ROOMS, JSON.stringify(all)); } catch { /* private mode: only while the tab is open */ } };
-export function saveRoom(url, { code, name, key }) { keepRooms({ ...rooms(), [url]: { code, name, key, at: Date.now() } }); }
-export function savedRoom(url) { return rooms()[url] || null; }
-/** The newest one: {url, code, name, key} or null. */
-export function lastRoom() { const e = Object.entries(rooms())[0]; return e ? { url: e[0], ...e[1] } : null; }
-export function forgetRoom(url) { const all = rooms(); delete all[url]; keepRooms(all); }
+export function saveRoom(url, { code, name, key }) { keepRooms({ ...rooms(), [url + '#' + name]: { url, code, name, key, at: Date.now() } }); }
+/** The seats in this room, or in the newest one (no url): [{url, code, name, key}]. */
+export function savedSeats(url) { const all = Object.values(rooms()); return all.filter(r => r.url === (url || all[0].url)); }
+/** One seat (its key), or all of a room. */
+export function forgetRoom(url, key) { keepRooms(Object.fromEntries(Object.entries(rooms()).filter(([, r]) => r.url !== url || key && r.key !== key))); }
 /** Is the seat gone for good (not only open in another window, or the room out of reach)? Then the browser forgets it. */
 export const seatGone = why => ['kicked', 'closed', 'back'].includes(why);
 
 /** The table joins with the seat token the host gave out (common/game.js mountGame / table.js read it from here). */
 export function rememberSeat(url, token) {
-  try { localStorage.setItem('play.token.' + url, token); } catch { /* private mode: the table asks the lobby again */ }
+  // 0.3.6: this tab's own first (table.js myToken): two friends in one browser took each other's seat at a reconnect
+  try { sessionStorage.setItem('play.token.' + url, token); localStorage.setItem('play.token.' + url, token); } catch { /* private mode: the table asks the lobby again */ }
 }
 
 /** One seat row's text: "Gus · Elves (Lathril)". */

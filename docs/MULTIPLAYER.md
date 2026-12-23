@@ -60,7 +60,7 @@ Where things are:
 
 - **Same browser** (tab closed, Wi-Fi gone, page reloaded): the browser keeps the lobby key and the seat's ticket. A
   dropped connection and a reload go back by themselves; a closed tab shows "Go back as Gus" (one click, because a second
-  friend may be using the same browser). `common/lobby.js` `saveRoom`, 12 hours.
+  friend may be using the same browser; then both names are there). `common/lobby.js` `saveRoom`, 12 hours.
 - **Another device or browser:** the host presses **Other device** at the seat (Play with friends), or **Other device?**
   in "Waiting for Gus to reconnect" at the table, and reads out the 6-letter **return code**. The friend joins the room
   there and types it. It works once, for 10 minutes; ten wrong ones make every return code of the room void. The old
