@@ -73,6 +73,20 @@ public class WebSocketServer {
         if (!down) for (Seat s : seats.values()) if (s.presetToken) moreTime(s.token);
     }
 
+    /** When this PC was last seen running; it is asked every second, so a long gap means that it slept. */
+    private volatile long aliveAt = System.currentTimeMillis();
+    static final long SLEPT_MS = 15_000;
+
+    /** 0.3.6: the time to come back goes by the clock: after the host's PC had slept, whoever was away was out the moment it woke. Theirs starts anew. */
+    private synchronized void afterSleep() {
+        long now = System.currentTimeMillis(), gap = now - aliveAt;
+        if (gap > SLEPT_MS) {
+            System.err.println("This PC did nothing for " + gap / 1000 + " s (asleep?): who is away gets the whole time again");
+            for (Seat s : seats.values()) if (s.connection == null && s.disconnectedAt > 0 && !s.timedOut) s.disconnectedAt = now;
+        }
+        aliveAt = now;
+    }
+
     private boolean linkHolds() {
         long since = linkDownSince;
         return since != 0 && System.currentTimeMillis() - since < LINK_DOWN_MS;
@@ -119,6 +133,8 @@ public class WebSocketServer {
     public void start() throws InterruptedException {
         boss = new NioEventLoopGroup(1);
         workers = new NioEventLoopGroup(2);
+        aliveAt = System.currentTimeMillis();
+        workers.scheduleWithFixedDelay(this::afterSleep, 1, 1, java.util.concurrent.TimeUnit.SECONDS);
         new ServerBootstrap().group(boss, workers)
                 .channel(NioServerSocketChannel.class)
                 // 0.3.3 (GitHub issue #1): stated, not left to the platform default: on macOS / Linux the last game's
@@ -633,6 +649,7 @@ public class WebSocketServer {
         /** The client went away: wait (up to the grace time) until it comes back. True = it's back. */
         private boolean waitForRejoin() throws InterruptedException {
             while (true) {
+                afterSleep();
                 synchronized (this) {   // 0.3.3 (J-18): a rejoin takes this lock too: back in time with the question, or out without it
                     if (forfeited || timedOut) return false;
                     if (connection != null) return true;
@@ -671,6 +688,7 @@ public class WebSocketServer {
         public JsonObject takeConcede() {   // 0.3.3 (J-2)
             if (forfeited) return concedeReply();
             for (JsonObject m : incoming) if (Channel.concedes(m) && incoming.remove(m)) return m;
+            afterSleep();
             synchronized (this) {   // (a lost connection and its time are set together)
                 if (connection != null || disconnectedAt <= 0 || System.currentTimeMillis() < disconnectedAt + graceMillis || linkHolds()) return null;
                 timeIsUp();   // 0.3.3 (J-18)

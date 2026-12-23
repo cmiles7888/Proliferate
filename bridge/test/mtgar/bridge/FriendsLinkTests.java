@@ -23,6 +23,7 @@ import com.google.gson.JsonParser;
  *   relayAfterRestart  friends who keep trying after a restart are not blocked; a link that died in silence is replaced
  *   hostCloses       friends read why the game ended, at home and online; the PC stays awake while they play, and not longer
  *   waitingHidesAnswers  "Waiting for ..." never says who could answer the spell on the stack
+ *   hostPcSlept      a friend who was away when the host's PC fell asleep is not out the moment it wakes
  */
 public class FriendsLinkTests {
     static void check(boolean ok, String what) { LiveTests.check(ok, what); }
@@ -402,12 +403,7 @@ public class FriendsLinkTests {
 
     /** The running game's server, with less time to come back (3 minutes is long for a test). */
     static void grace(Party p, long seconds) throws Exception {
-        var gf = AppServer.class.getDeclaredField("game");
-        gf.setAccessible(true);
-        Object g = gf.get(p.app);
-        var wf = g.getClass().getDeclaredField("ws");
-        wf.setAccessible(true);
-        ((WebSocketServer) wf.get(g)).setGraceSeconds(seconds);
+        ((WebSocketServer) server(p)).setGraceSeconds(seconds);
     }
 
     /** Fix 5. */
@@ -577,5 +573,39 @@ public class FriendsLinkTests {
         List<JsonObject> l = new ArrayList<>();
         synchronized (f.got) { for (JsonObject m : f.got) if ("waitingFor".equals(ScriptPolicy.str(m, "type"))) l.add(m); }
         return l;
+    }
+
+    /** Fix 6: ten minutes of sleep: the clock jumps, nothing ran. (Made by moving the server's times back.) */
+    static void hostPcSlept() throws Exception {
+        try (Party p = new Party(1, 0, false)) {
+            Friend g = p.join("Gus", false);
+            p.start();
+            OnlineTests.waitFor(() -> g.asked.get() >= 2, 90000, "Gus plays");
+            int n = g.asked.get();
+            g.quiet = true;
+            OnlineTests.waitFor(() -> g.asked.get() > n || g.over, 60000, "a question is open for Gus");
+            g.ws.abort();
+            Object server = server(p), seat = ((java.util.Map<?, ?>) field(server, "seats").get(server)).get(2);
+            var away = field(seat, "disconnectedAt");
+            OnlineTests.waitFor(() -> { try { return away.getLong(seat) > 0; } catch (IllegalAccessException e) { return false; } }, 5000, "Gus is away");
+            try { var alive = field(server, "aliveAt"); synchronized (server) { alive.setLong(server, System.currentTimeMillis() - 600_000); away.setLong(seat, System.currentTimeMillis() - 600_000); } }
+            catch (NoSuchFieldException e) { away.setLong(seat, System.currentTimeMillis() - 600_000); }   // (an older build)
+            Thread.sleep(3000);
+            check(p.app.status().get("running").getAsBoolean() && !p.hostSaw("\"type\":\"gameOver\""), "Gus is not out after the PC woke");
+            g.quiet = false;
+            g.sit();
+            OnlineTests.waitFor(() -> g.rejoined, 20000, () -> "and takes his seat: " + g.error);
+        }
+    }
+
+    static java.lang.reflect.Field field(Object o, String name) throws NoSuchFieldException {
+        var f = o.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
+    static Object server(Party p) throws Exception {
+        Object g = field(p.app, "game").get(p.app);
+        return field(g, "ws").get(g);
     }
 }

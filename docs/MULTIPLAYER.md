@@ -73,7 +73,8 @@ Where things are:
   "The host closed Proliferate." (or restarted, or is updating it) instead of "Reconnecting".
 - **The host's PC goes to sleep:** while a friends game runs the app asks Windows (and macOS) not to sleep by itself
   (`KeepAwake.java`; the screen may turn off; closing the lid still sleeps). If it is gone anyway, the friends read that the
-  host's PC doesn't answer, that their seat is kept and that the page keeps trying.
+  host's PC doesn't answer, that their seat is kept and that the page keeps trying. After waking the host's link comes back
+  with the same code, and whoever was away has the whole 3 minutes again.
 - Nobody else gets the seat: without the key or a return code a running game takes nobody in. The token the game itself
   knows never leaves the host's PC.
 
