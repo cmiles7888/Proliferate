@@ -112,7 +112,9 @@ if($('#platforms'))all('[data-direct]').forEach(a=>{if(a.dataset.os===device){a.
 // Pressing a download opens its install steps, so the first-run warning is explained before it appears.
 const steps=(os,show)=>{const col=$('#platforms #'+os),box=col&&$('.dl-more',col);if(!box)return;box.open=true;if(show){let n=$('.dl-next',col);if(!n){n=document.createElement('p');n.className='dl-next';n.setAttribute('role','status');box.before(n)}n.textContent='Your download is starting. Here’s what to do next:';col.scrollIntoView({block:'start',behavior:motion.matches?'auto':'smooth'})}}
 if(device==='mac'&&location.pathname==='/download/')steps('mac')
-all('[data-platform]').forEach(a=>a.addEventListener('click',()=>steps(a.dataset.platform,/\.dmg$/.test(a.href)&&device==='mac')))
+// 2026-12-22 owner: one quiet coffee line under the install steps, only after a download was pressed (once per page).
+const tip=os=>{const box=$('#platforms #'+os+' .dl-more');if(!box||$('.dl-tip'))return;const p=document.createElement('p'),l=document.createElement('a');p.className='small dl-tip';l.href='https://ko-fi.com/smiles7888';l.target='_blank';l.rel='noopener';l.dataset.outbound='';l.textContent='buy me a coffee';p.append('Proliferate is free and always will be. If you end up having fun with it, you can ',l,'. No pressure at all.');box.after(p)}
+all('[data-platform]').forEach(a=>a.addEventListener('click',()=>{steps(a.dataset.platform,/\.dmg$/.test(a.href)&&device==='mac');tip(a.dataset.platform)}))
 if(device==='phone')all('a.sticky-cta').forEach(a=>{const i=$('svg',a);if(i)i.remove()})
 all('[data-send-link]').forEach(b=>b.onclick=async()=>{
  const url=b.dataset.sendLink,label=$('span',b)
