@@ -84,9 +84,9 @@ final class OnlineHost {
     /** After the host's own table joined, how long the game waits for the friends' tables before it starts anyway. */
     static final long JOIN_WAIT_MS = 60_000;
     static final int MAX_FRAME = 64 * 1024, MAX_DECK_TEXT = 32 * 1024, MAX_DECK_LINES = 300, MAX_DECK_CARDS = 250;
-    // R15 live-friends: 12 per address (was 8): a plain browser holds the lobby and table sockets plus up to 6 parallel
-    // file requests, and a reconnect overlaps the old socket for a moment
-    static final int MAX_GUEST_CONNS = 24, MAX_CONNS_PER_IP = 12, MAX_SEATS = 6, MAX_CHAT = 200;
+    // 0.3.6: five friends in one house fit: each holds the lobby and table sockets, twice that for a moment at a reload (32
+    // WebSockets per address), and a plain browser up to 6 parallel file requests besides (64 connections of any kind)
+    static final int MAX_GUEST_CONNS = 128, MAX_CONNS_PER_IP = 64, MAX_SOCKETS_PER_IP = 32, MAX_SEATS = 6, MAX_CHAT = 200;
     static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final String[] AI_NAMES = {"Aria", "Bram", "Cyra", "Dorn", "Esme"};
     /**
@@ -1495,14 +1495,14 @@ final class OnlineHost {
 
     // ------------------------------------------------------------------ home network: a listener for friends only
 
-    private final Map<String, Integer> perIp = new ConcurrentHashMap<>();
+    private final Map<String, Integer> perIp = new ConcurrentHashMap<>(), socketsPerIp = new ConcurrentHashMap<>();
     private final Map<String, Deque<Long>> attempts = new ConcurrentHashMap<>(), fileRequests = new ConcurrentHashMap<>();
     private final Map<String, Long> blockedUntil = new ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicInteger guestConns = new java.util.concurrent.atomic.AtomicInteger();
 
     /** Rate limit for game/lobby socket attempts (WebSocket upgrades) per address. False = refuse. */
     boolean allowAttempt(String ip) {
-        return !blocked(ip) && withinRate(attempts, ip, 30);   // at most 30 socket attempts a minute from one address
+        return !blocked(ip) && withinRate(attempts, ip, 120);   // at most 120 socket attempts a minute from one address
     }
 
     /**
@@ -1549,8 +1549,9 @@ final class OnlineHost {
         long now = System.currentTimeMillis();
         synchronized (d) {
             while (!d.isEmpty() && now - d.peekFirst() > 60_000) d.removeFirst();
+            if (d.size() >= perMinute) return false;   // (a refused one is not counted: who keeps trying gets in again)
             d.addLast(now);
-            return d.size() <= perMinute;
+            return true;
         }
     }
 
@@ -1656,7 +1657,7 @@ final class OnlineHost {
             String code = path.matches("/r/[A-Za-z0-9]{4,12}/?") ? path.replaceAll("^/r/|/$", "") : null;
             boolean codeOk = code != null && room == r && r.code.equalsIgnoreCase(code);
             if (upgrade) {
-                if (!allowAttempt(ipOf(ctx))) {   // R15 live-friends: the strict limit is for sockets only
+                if (!allowAttempt(ipOf(ctx)) || socketsPerIp.getOrDefault(ipOf(ctx), 0) >= MAX_SOCKETS_PER_IP) {   // R15 live-friends: the strict limit is for sockets only
                     req.release();
                     respond(ctx, HttpResponseStatus.TOO_MANY_REQUESTS, "text/plain; charset=utf-8", "Slow down.".getBytes(StandardCharsets.UTF_8), false);
                     return;
@@ -1747,6 +1748,7 @@ final class OnlineHost {
                 }, r);
                 // R16 upnp: the socket is open; it must say hello (lobby) or join (table) soon
                 ch.attr(UPGRADED).set(true);
+                socketsPerIp.merge(ip, 1, Integer::sum);
                 Session s0 = session;
                 ctx.executor().schedule(() -> { if (ch.isActive() && s0.kind == null) ch.close(); }, FIRST_MESSAGE_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
             }
@@ -1761,7 +1763,10 @@ final class OnlineHost {
 
         @Override
         public void channelInactive(ChannelHandlerContext ctx) throws Exception {
-            if (session != null) session.onClose();
+            if (session != null) {
+                socketsPerIp.computeIfPresent(ipOf(ctx), (k, v) -> v <= 1 ? null : v - 1);
+                session.onClose();
+            }
             session = null;
             super.channelInactive(ctx);
         }

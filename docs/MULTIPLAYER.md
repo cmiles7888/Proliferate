@@ -118,8 +118,9 @@ it. The rules:
   (bursts to 400) at the table (a seat answers as fast as the game asks; R15), card lookups 3 a second, chat one
   a second (8 at once; the friend is told when one was not sent), deck checks one every 5 seconds (each on its own
   thread: a list full of typos keeps nobody waiting). Nothing a person does is lost: the relay slows a friend down
-  before the host's limit is reached, an answer over it is asked for again, settings over it are sent together. Home network: 24 friend connections at most, 12 per address,
-  30 new game/lobby sockets a minute per address, 600 file requests a minute per address (a plain browser loads the
+  before the host's limit is reached, an answer over it is asked for again, settings over it are sent together. Home network: 128 connections at most, 64 per
+  address, 32 of them game/lobby sockets (a friend holds two, a reload two more for a moment, so a whole table in one
+  house fits), 120 new game/lobby sockets a minute per address, 600 file requests a minute per address (a plain browser loads the
   table as ~40 separate files; R15); 10 wrong room codes block that address for 10 minutes.
 - **The relay forwards and forgets.** It keeps nothing on disk, logs only room counts (no codes with addresses, no game
   messages), and has its own limits (see below).
@@ -225,7 +226,7 @@ masked).
 Listener hardening for an internet-facing port (R16 upnp): a connection must finish its request (or WebSocket handshake)
 within 10 s (half-sent headers are cut: slowloris), and an open friends' socket must say `hello` or `join` within 30 s;
 per-address bookkeeping is forgotten after a minute without traffic (scanners from many addresses don't grow memory).
-The code-guess block (10 wrong codes = 10 minutes), the per-address limits and the 24-connection cap apply to every
+The code-guess block (10 wrong codes = 10 minutes), the per-address limits and the connection caps apply to every
 address alike. Tests: `UpnpTests.java` (`upnpRouter`, `upnpListenerLimits`, `upnpEndToEnd`: a mock router on
 loopback that really forwards the ports it maps).
 
@@ -327,8 +328,8 @@ a day), `--rooms-per-ip 3` (rooms one host address may hold), `--tls-keystore re
 RELAY_TLS_PASS` to serve `wss://` directly.
 
 Limits built in: rooms close after 12 hours, after 30 minutes without traffic, or 2 minutes after the host's link
-dropped; guest messages 64 KB, host messages 2 MB; 8 guest connections per room; 500 rooms; 16 connections and
-30 new connections a minute per address; 20 unknown codes per address per 10 minutes, then that address waits 10
+dropped; guest messages 64 KB, host messages 2 MB; 24 guest connections per room; 500 rooms; 32 connections and
+120 new connections a minute per address; 20 unknown codes per address per 10 minutes, then that address waits 10
 minutes; a connection that falls 8 MB behind is closed. It stores nothing.
 
 Traffic budget (R15), so nobody who finds the relay's address can use it as a free pipe on your hosting bill: at most

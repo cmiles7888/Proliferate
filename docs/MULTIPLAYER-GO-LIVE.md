@@ -73,7 +73,7 @@ Working numbers used below (all estimates):
 
 If the "one state per flush" fix (perf finding P1) and compression are done (part 5, S2/S3), divide these by roughly 4-10.
 
-CPU and memory are not the limit: the relay only copies bytes. Its built-in caps are 500 rooms, 8 friends per room,
+CPU and memory are not the limit: the relay only copies bytes. Its built-in caps are 500 rooms, 24 friend connections per room,
 2,000 connections in all (`Relay.java:52-53`). Each connection uses two Java threads, so plan about 0.5-1 MB of memory
 per connection; a 256-512 MB machine carries roughly 50-150 simultaneous games, 1 GB several hundred.
 
@@ -371,7 +371,7 @@ that puts your two computers on a private network:
 
 ## Verified OK (read in code and docs; nothing was run)
 
-- Relay protocol and limits in `MULTIPLAYER.md` match `Relay.java` (frame sizes, 8 guests, 500 rooms, 16/30 per
+- Relay protocol and limits in `MULTIPLAYER.md` match `Relay.java` (frame sizes, 24 guests, 500 rooms, 32/120 per
   address, 20 unknown codes then 10-minute block, 12 h / 30 min / 2 min room expiry, 8 MB queue cap, `/health`).
 - Host relay link retries with backoff 2 -> 30 s and re-registers the same code and key; a relay restart is survivable
   inside the 3-minute grace (`OnlineHost.java:1239-1353`, `Relay.java:253-262`).

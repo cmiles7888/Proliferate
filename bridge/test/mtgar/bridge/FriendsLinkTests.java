@@ -17,6 +17,7 @@ import com.google.gson.JsonParser;
  *   relayKeepsClicks 1,000 messages at once from one friend: all arrive, in order, and the friend stays connected
  *   friendCutSeatWaits  the host cuts a friend's connection over the relay: the seat is "away" at once and its time runs
  *   friendDeckTypos  a deck list full of typos keeps nobody else waiting
+ *   fourFriendsHome, fourFriendsOnline  a host and four friends, all behind one address, each in the lobby and at the table, one reloading
  */
 public class FriendsLinkTests {
     static void check(boolean ok, String what) { LiveTests.check(ok, what); }
@@ -265,6 +266,41 @@ public class FriendsLinkTests {
             long deck = System.currentTimeMillis() - t0;
             System.out.println("  Ben's message took " + chat + " ms, Ann's list " + deck + " ms");
             check(chat < 2000 || chat < deck / 3, "Ben does not wait for Ann's list: " + chat + " of " + deck + " ms");
+        }
+    }
+
+    /** Fix 3: 12 connections per address: two friends in one house, each with a browser loading files, were the most. */
+    static void fourFriendsHome() throws Exception {
+        List<java.net.Socket> files = new ArrayList<>();
+        try (Party p = new Party(4, 0, false)) {
+            for (int i = 0; i < 24; i++) files.add(new java.net.Socket("127.0.0.1", p.lan));   // four browsers, six files each on their way
+            List<OnlineTests.Ws> all = new ArrayList<>();
+            for (int i = 0; i < 16; i++) {   // lobby and table of each, and all four reload at once
+                OnlineTests.Ws w = OnlineTests.Ws.tryOpen(p.url(false));
+                check(w != null, "connection " + (i + 1) + " of 16 opens");
+                all.add(w);
+            }
+            for (int i = 16; i < 60; i++) { OnlineTests.Ws w = OnlineTests.Ws.tryOpen(p.url(false)); if (w == null) break; all.add(w); }
+            check(all.size() <= 32, "one address still can't take them all: " + all.size());
+            check(OnlineTests.httpStatus("http://127.0.0.1:" + p.lan + "/app/table/table.js", "GET") == 200, "files are still served");
+            for (OnlineTests.Ws w : all) w.abort();
+        } finally {
+            for (java.net.Socket s : files) try { s.close(); } catch (java.io.IOException e) { /* closed */ }
+        }
+    }
+
+    static void fourFriendsOnline() throws Exception {
+        try (Party p = new Party(4, 0, true)) {
+            for (String n : List.of("Ann", "Ben", "Cid", "Dot")) p.join(n, true);
+            p.start();
+            for (Friend f : p.friends) OnlineTests.waitFor(() -> f.welcome != null && f.asked.get() >= 1, 120000, () -> f.name + " is at the table and asked: " + f.error);
+            Friend d = p.friends.get(3);   // a reload: lobby and table again, before the old ones are gone
+            OnlineTests.Ws oldLobby = d.lobby, oldTable = d.ws;
+            check("lobby".equals(ScriptPolicy.str(d.hello(""), "type")), "Dot's page is back in the room");
+            d.sit();
+            OnlineTests.waitFor(() -> d.rejoined, 20000, () -> "Dot has her seat back: " + d.error);
+            check(oldLobby.waitClosed(5000) && oldTable.waitClosed(5000), "the old page's connections are closed");
+            for (Friend f : p.friends) check(f.ws.closeCode < 0 && f.lobby.closeCode < 0, f.name + " is connected");
         }
     }
 }

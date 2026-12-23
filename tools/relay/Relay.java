@@ -19,7 +19,7 @@
 //   GET /health      "ok" (for the hosting platform's health check)
 //
 // Limits: rooms expire (12 h, or 30 min without traffic, or 2 min after the host's link dropped), guest frames 64 KB,
-// host frames 2 MB, 8 guest connections per room, 500 rooms, 16 connections and 30 new connections a minute per address,
+// host frames 2 MB, 24 guest connections per room, 500 rooms, 32 connections and 120 new connections a minute per address,
 // 20 unknown room codes per address per 10 minutes, then that address waits 10 minutes.
 // R15 live-friends (traffic budget, so nobody can use a public relay as a free pipe on the owner's bill): at most
 // --rooms-per-ip rooms per host address; each room may pass --room-mb MB in its life (then it closes with "Elimit" and
@@ -58,8 +58,9 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 
 public class Relay {
-    static final int GUEST_FRAME = 64 * 1024, HOST_FRAME = 2 * 1024 * 1024, MAX_GUESTS = 8, MAX_ROOMS = 500;
-    static final int MAX_CONNS_PER_IP = 16, MAX_NEW_PER_MIN = 30, MAX_UNKNOWN_CODES = 20, MAX_CONNS = 2000;
+    static final int GUEST_FRAME = 64 * 1024, HOST_FRAME = 2 * 1024 * 1024, MAX_GUESTS = 24, MAX_ROOMS = 500;
+    // 0.3.6: a friend holds two connections (room and table), a reload two more for a moment: a host and five friends in one house fit
+    static final int MAX_CONNS_PER_IP = 32, MAX_NEW_PER_MIN = 120, MAX_UNKNOWN_CODES = 20, MAX_CONNS = 2000;
     static final long ROOM_LIFE_MS = 12 * 3600_000L, IDLE_MS = 30 * 60_000L, HOST_GONE_MS = 2 * 60_000L, PING_MS = 30_000L;
     static final long QUEUE_BYTES = 8L * 1024 * 1024;   // a connection that falls this far behind is closed
     static final String GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -330,8 +331,9 @@ public class Relay {
         long now = System.currentTimeMillis();
         synchronized (d) {
             while (!d.isEmpty() && now - d.peekFirst() > windowMs) d.removeFirst();
+            if (d.size() >= max) return false;   // (a refused one is not counted: who keeps trying gets in again)
             d.addLast(now);
-            return d.size() <= max;
+            return true;
         }
     }
 
@@ -360,8 +362,9 @@ public class Relay {
             if (until != null && until > System.currentTimeMillis()) { http(out, 429, "slow down"); s.close(); return; }
             if (!rate(newConns, ip, MAX_NEW_PER_MIN, 60_000)) { http(out, 429, "slow down"); s.close(); return; }
             AtomicInteger n = perIp.computeIfAbsent(ip, k -> new AtomicInteger());
-            if (n.incrementAndGet() > MAX_CONNS_PER_IP || conns.incrementAndGet() > MAX_CONNS) {
-                n.decrementAndGet();
+            int mine = n.incrementAndGet(), all = conns.incrementAndGet();   // (both counted before either is asked: the total drifted down)
+            if (mine > MAX_CONNS_PER_IP || all > MAX_CONNS) {
+                if (n.decrementAndGet() <= 0) perIp.remove(ip, n);
                 conns.decrementAndGet();
                 http(out, 429, "too many connections");
                 s.close();
