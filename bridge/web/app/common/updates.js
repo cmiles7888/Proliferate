@@ -211,7 +211,7 @@ function takeNotices(st) { notices = [...(st && Array.isArray(st.notices) ? st.n
 }
 
 // ------------------------------------------------------------------ quiet notices (shell)
-import { cardFailText, failedCardsKey } from './cardfail.js';
+import { cardFailText, cardsWaitText, failedCardsKey } from './cardfail.js';
 import { mixedVersion } from './mixedversion.js';
 let box = null, timer = null, busyKey = null;
 const hiddenNow = new Set();   // R8: progress notices closed with × stay away for this session
@@ -332,7 +332,7 @@ function render(st) {
   // 3) cards from Forge
   if (cardsAsked && cards.job && !cards.job.running) {   // fb-0215: all of them wait for a newer version: no error, but not silent either
     cardsAsked = false;
-    if (!cards.job.error && !cards.pendingRestart && (cards.job.result || {}).needsNewerEngine) toast('No card was installed: these cards need a newer version of Proliferate. You have every card this version can use.', '', 8000);
+    if (!cards.job.error && !cards.pendingRestart && (cards.job.result || {}).needsNewerEngine) toast(cardsWaitText(cards.job.result.needsNewerEngine), '', 8000);
   }
   if (cards.installing) {
     const job = cards.job || {};

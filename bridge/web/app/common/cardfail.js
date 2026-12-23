@@ -3,6 +3,9 @@
 /** The key of a failed card update ("" = none failed): each failure has its own, so "Later" hides only this one. */
 export const failedCardsKey = job => job && job.kind === 'update' && !job.running && (job.error || job.phase === 'Failed') ? 'cards-failed:' + job.startedAt : '';
 
+/** fb-0215: only cards this version can't use are left (n of them): nothing went wrong, and trying again would change nothing. */
+export const cardsWaitText = n => `You have every card this version can use. ${n === 1 ? '1 newer one waits' : `${n} newer ones wait`} for the next update.`;
+
 /** The server's job.error (often a Java message) as a sentence that says what to do. */
 export function cardFailText(error) {
   const e = String(error || '').trim(), is = re => re.test(e);
