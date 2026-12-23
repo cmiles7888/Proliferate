@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- Proliferate: join a friend's room from a plain browser on the home network (docs/MULTIPLAYER.md). Served by the
-     host's OnlineHost at http://<host>:7780/r/<CODE>; only static table files come with it. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later. -->
+     host's OnlineHost at http://<host>:7780/r/<CODE>; only static table files come with it. The online relay serves the same page at
+     https://<relay>/<CODE> (tools/relay-cloudflare); there the page may be of another version than the host's app. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -47,12 +48,22 @@
 import { connectLobby, rememberSeat, QUICK_CHAT, seatLine, saveRoom, savedSeats, forgetRoom, seatGone } from '/app/common/lobby.js';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const code = (location.pathname.split('/')[2] || '').toUpperCase();
-const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/r/${code}`;
+const path = location.pathname.split('/').filter(Boolean), atHost = path[0] === 'r' && path.length > 1;   // /r/<CODE> = from the host's PC, /<CODE> = from the relay
+const code = (path[atHost ? 1 : 0] || '').toUpperCase();
+const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/${atHost ? 'r' : 'g'}/${code}`;
+const pageVersion = atHost ? '' : fetch('version.json').then(r => r.json()).then(j => String(j.version || ''), () => '');   // the host's PC serves its own version
+/** Said once, before the game: this page and the host's app are not the same version. They can play (the protocol fits), but something may look odd. */
+let saidVersion = false;
+async function checkVersion(host) {
+  const mine = await pageVersion;
+  if (saidVersion || !mine || !host || host === mine) return;
+  saidVersion = true;
+  note('#err', 'warn', `Your host has Proliferate ${host}, this page is for ${mine}. You can play. If something looks wrong, ask your host to update Proliferate.`);
+}
 $('#code').textContent = code;
 // R22 p2p: on an Android phone's browser, offer the Proliferate app (MainActivity opens Join with this invite filled in);
 // if the app is not installed the browser stays on this page (browser_fallback_url)
-if (/Android/i.test(navigator.userAgent) && !/Proliferate-Android/.test(navigator.userAgent) && /^[A-Z2-9]{6}$/.test(code)) {
+if (atHost && /Android/i.test(navigator.userAgent) && !/Proliferate-Android/.test(navigator.userAgent) && /^[A-Z2-9]{6}$/.test(code)) {
   $('#appLinkA').href = `intent://join/${location.host}/${code}#Intent;scheme=proliferate;package=app.proliferate;S.browser_fallback_url=${encodeURIComponent(location.href)};end`;
   $('#appLink').hidden = false;
 }
@@ -86,13 +97,15 @@ function go(name, key, back = '') {
   $('#nameRow').hidden = $('#backRow').hidden = $('#codeRow').hidden = true; $('#lobby').hidden = false;
   lobby = connectLobby(url, { room: code, name, key, back,
     onStatus: (st, t) => { $('#status').textContent = st === 'open' ? 'Connected' : t || (st === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'); },
-    onLobby: m => { sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); },
+    onLobby: m => { sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); if (!atHost) checkVersion(m.app); },
     onDeckOk: m => note('#deckNote', 'good', `${m.name}${m.commander ? ' · ' + m.commander : ''} · ${m.cards} cards${m.legality ? ' (not format-legal: ' + m.legality + ')' : ''}${m.banned ? '. ' + m.banned : ''}`),
     onDeckError: t => note('#deckNote', 'bad', t),
     onChat: m => { const d = document.createElement('div'); d.innerHTML = `<b>${esc(m.from)}</b> ${esc(m.text)}`; $('#chat').append(d); },
     onNotice: t => note('#err', '', t),
     onGone: (t, why) => {   // R15 live-friends: can try again
       if (seatGone(why)) { sessionStorage.removeItem('join.key.' + code); forgetRoom(url, (lobby && lobby.key) || 'none'); }
+      // (the words of the app, and of the host's, say "update Proliferate": here is none, only this page)
+      if (!atHost && (why === 'version' || /can't play together/.test(t))) t = "Your host's Proliferate and this page are too far apart to play together. Ask your host to update Proliferate, then reload this page.";
       note('#err', 'bad', t); $('#lobby').hidden = true; $('#nameRow').hidden = false; $('#codeRow').hidden = why !== 'back'; lobby = null; offerBack();
     },
     onStart: async m => {
