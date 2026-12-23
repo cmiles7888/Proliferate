@@ -806,7 +806,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   /** R2-12: {"type":"ended"} from the server, or a stopped game found after reconnect attempts. */
   function showEnded(m = {}) {
     if (gameOver) { serverGone(m.text || m.reason || 'The game was ended on the server.'); return; }   // R15 live-friends: the server sends "reason" (e.g. "The host closed the room.")
-    ended = true; dropConcede(); joinKey.done(); showAway(false);
+    ended = true; dropConcede(); joinKey.done(); showAway(false); showWaiting(null);
     clearTimeout(reconnectTimer); reconnectTimer = 0;
     ctx.decision = null; dialogs.close(); arrows.stopAim(); inspect.hide(); decide.render();
     root.classList.add('tw-gameover'); root.classList.remove('tw-myturn');
