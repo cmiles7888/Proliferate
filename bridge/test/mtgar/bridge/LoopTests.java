@@ -34,7 +34,7 @@ final class LoopTests {
     static final String[][] TESTS = {
         {"loopVitoOffer", "always"}, {"loopVitoNoStops", "always"}, {"loopVitoCount", "always"}, {"loopVitoStop", "always"},
         {"loopNoNagSeparate", "always"}, {"loopNoNagSimultaneous", "always"}, {"loopVitoCap", "always"},
-        {"loopBloodchief", "always"}, {"loopAiDrain", "always"},
+        {"loopBloodchief", "always"}, {"loopAiDrain", "always"}, {"loopLife", "always"}, {"loopChangedBoard", "always"},
     };
 
     static void run(String name) throws Exception {
@@ -48,6 +48,8 @@ final class LoopTests {
             case "loopNoNagSimultaneous" -> noNagSimultaneous();
             case "loopBloodchief" -> bloodchief();
             case "loopAiDrain" -> aiDrain();
+            case "loopLife" -> life();
+            case "loopChangedBoard" -> changedBoard();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
     }
@@ -425,5 +427,87 @@ final class LoopTests {
         check(pressed[0] && before[0] <= 3, "the same trigger stopping you again is said by the 2nd or 3rd stop: " + before[0]);
         check(after[0] == 0, "Resolve all lets the rest of the loop through: " + after[0] + " more stops");
         check("Opponent".equals(ScriptPolicy.str(r, "winner")), "the loop ran to its end (you lost): " + r.get("winner"));
+    }
+
+    // ------------------------------------------------------------------ never your last life, never past a changed board
+
+    /** Plays `spell`, answers every question of the loop with one of `answers` and accepts each offer; { offer, the first question after the repeat }. */
+    private static JsonObject[] repeated(Bot[] seat, String spell, List<String> board, S[] others, String... answers) throws Exception {
+        JsonObject[] got = new JsonObject[2];
+        boolean[] cast = { false };
+        seat[0] = new Bot(d -> {
+            if (turn(d) > 1) return BoardsQaTests.concede();
+            if (is(d, "priority")) {
+                if (got[0] != null && stackEmpty(d)) { if (got[1] == null) got[1] = d; return BoardsQaTests.concede(); }
+                if (cast[0] || !stackEmpty(d) || opt(d, spell) < 0) return null;
+                cast[0] = true;
+                return pick(d, opt(d, spell));
+            }
+            if (!is(d, "target") && !is(d, "confirm")) return null;
+            int o = -1;
+            for (String a : answers) if (o < 0) { o = playerOpt(d, a); if (o < 0) o = opt(d, a); }
+            if (o < 0) return null;
+            if (got[0] != null && got[1] == null) got[1] = d;
+            JsonObject r = pick(d, o);
+            if (d.has("loopOffer") && got[0] == null) {
+                got[0] = d;
+                r.add("loop", d.getAsJsonObject("loopOffer").has("players") ? j("{'mode':'untilOut','order':['Ashling','Brannoc']}") : j("{'mode':'same'}"));
+            } else if (got[1] != null) return BoardsQaTests.concede();
+            return r;
+        });
+        seat[0].smartStops = true;
+        S[] seats = new S[others.length + 1];
+        seats[0] = new S("You", seat[0]);
+        System.arraycopy(others, 0, seats, 1, others.length);
+        play(board, 60, seats);
+        System.out.println("  offer " + (got[0] == null ? null : got[0].get("loopOffer")) + "\n  end " + lastStop(seat[0]) + "\n  then " + (got[1] == null ? null : got[1].get("prompt") + " " + lives(got[1].getAsJsonObject("state"))));
+        return got;
+    }
+
+    /** What Lich's Mastery takes: Swamps, never itself. */
+    private static JsonObject swamps(JsonObject d) {
+        if (is(d, "priority") || !d.has("min") || opt(d, "Lich's Mastery") < 0) return null;
+        List<Integer> ids = new ArrayList<>();
+        for (JsonElement e : d.getAsJsonArray("options")) if (ScriptPolicy.str(e.getAsJsonObject(), "label").startsWith("Swamp") && ids.size() < d.get("min").getAsInt()) ids.add(e.getAsJsonObject().get("id").getAsInt());
+        return ids.isEmpty() ? null : pick(d, ids.stream().mapToInt(i -> i).toArray());
+    }
+
+    private static List<String> table(String... lines) {
+        List<String> b = new ArrayList<>(List.of("turn=1", "activeplayer=p0", "activephase=MAIN1", "removesummoningsickness=true", "p0life=12", "p1life=100", "p0hand=", "p1hand=", "p1battlefield=Island",
+                "p0library=" + BoardsQaTests.many("Island", 60), "p1library=" + BoardsQaTests.many("Island", 60)));
+        for (String l : lines) { String k = l.substring(0, l.indexOf('=') + 1); b.removeIf(x -> x.startsWith(k)); b.add(l); }
+        return b;
+    }
+
+    private static void stillAlive(String what, Bot you, JsonObject[] got, int life) {
+        check(got[0] != null, what + ": the repeat is offered");
+        check(got[1] != null, what + ": you are asked again while you're alive: " + lastStop(you) + " " + you.gameOver);
+        int left = player(got[1].getAsJsonObject("state"), "You").get("life").getAsInt();
+        check(left == life && ScriptPolicy.str(lastStop(you), "reason").contains("life"), what + ": it stops at " + life + " life and says why: " + left + " " + lastStop(you));
+    }
+
+    /**
+     * Two loops that cost you 2 life a round, 12 life: "Yes, pay 2 life" to Erebos, Bleak-Hearted for The Locust God's Insect that dies at once draws
+     * the next one; Niv-Mizzet, Parun and Curiosity draw under an opponent's Sheoldred. The repeat used to go on until you were dead.
+     */
+    static void life() throws Exception {
+        Bot[] you = new Bot[1];
+        S[] foe = { new S(OPPS[0], new Bot(d -> null)) };
+        JsonObject[] got = repeated(you, "Cast Reach Through Mists", table("p0hand=Reach Through Mists", "p0battlefield=The Locust God;Erebos, Bleak-Hearted;Night of Souls' Betrayal;Island"), foe, "Yes");
+        stillAlive("Erebos", you[0], got, 2);
+        got = repeated(you, "Cast Elvish Visionary", table("p0hand=Elvish Visionary", "p0battlefield=Niv-Mizzet, Parun|Id:700;Curiosity|AttachedTo:700;Forest;Forest", "p1battlefield=Sheoldred, the Apocalypse"), foe, OPPS[0], "Yes");
+        stillAlive("Sheoldred", you[0], got, 2);
+    }
+
+    /** Vito + Exquisite Blood, Ashling first, then Brannoc, who loses permanents of his own to Lich's Mastery with each drain: you are asked once the board changes. */
+    static void changedBoard() throws Exception {
+        Bot[] you = new Bot[1];
+        JsonObject[] got = repeated(you, "Cast Chaplain", table("p0hand=Chaplain's Blessing", "p0battlefield=Vito, Thorn of the Dusk Rose;Exquisite Blood;Plains", "p1life=40",
+                "p2life=100", "p2hand=", "p2library=" + BoardsQaTests.many("Island", 60), "p2battlefield=Lich's Mastery;" + BoardsQaTests.many("Swamp", 20),
+                "p3life=100", "p3hand=", "p3library=" + BoardsQaTests.many("Island", 60)),
+                new S[] { new S(OPPS[0], new Bot(d -> null)), new S(OPPS[1], new Bot(LoopTests::swamps)), new S(OPPS[2], new Bot(d -> null)) }, OPPS[0], OPPS[1]);
+        check(got[0] != null && got[1] != null, "offered, and asked again: " + lastStop(you[0]));
+        check(ScriptPolicy.str(lastStop(you[0]), "reason").startsWith("The board changed"), "it says why: " + lastStop(you[0]));
+        check(player(got[1].getAsJsonObject("state"), OPPS[0]).get("life").getAsInt() <= 0, "Ashling losing the game is no reason to ask: " + lives(got[1].getAsJsonObject("state")));
     }
 }
