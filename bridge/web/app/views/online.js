@@ -469,9 +469,10 @@ export async function render(view, params = {}) {
       <div class="ol-main"><div class="ol-who">${esc(who)}${s.you ? ' <span class="dim small">(you)</span>' : ''}</div>
         <div class="dim small">${s.kind === 'open' ? 'Waiting for a friend…' : esc(deck || (s.kind === 'friend' ? 'Choosing a deck…' : ''))}</div></div>
       <div class="ol-badges">${badges.join('')}</div>
-      ${other ? muteButton(s.name) : ''}
+      ${other ? '<div class="ol-acts">' + muteButton(s.name) : ''}
       ${s.id ? (s.back ? `<span class="small">Return code <b>${esc(s.back)}</b></span>` : `<button type="button" class="btn sm ghost" data-back="${esc(s.id)}" title="They changed to another device or browser: a code gives them this seat there">Other device</button>`) : ''}
       ${s.id ? `<button type="button" class="btn sm ghost" data-kick="${esc(s.id)}" data-ingame="${s.inGame ? 1 : 0}" aria-label="Remove ${esc(who)}${s.inGame ? ' from the game' : ''}">${icon('close', 'sm')}</button>` : ''}
+      ${other ? '</div>' : ''}
     </div>`;
   }
 

@@ -223,6 +223,9 @@ final class FriendsSoak {
             return b.toString();
         }
 
+        /** As the page: one number for this join until the key is here (lobby.js). */
+        final String ask = java.util.UUID.randomUUID().toString();
+
         JsonObject hello() throws Exception {
             long t0 = System.currentTimeMillis();
             for (int i = 0; ; i++) try { lobby = OnlineTests.Ws.open(url); break; } catch (java.util.concurrent.CompletionException e) {
@@ -231,7 +234,7 @@ final class FriendsSoak {
                 System.err.println("the room didn't answer: " + url + " after " + (System.currentTimeMillis() - t0) + " ms, " + String.valueOf(e.getCause()).replace("Exception", " exc."));
             }
             for (int i = 0; ; i++) {
-            lobby.send(obj("{'type':'hello','room':'" + url.substring(url.length() - 6) + "','name':'" + name + "','v':1" + (key.isEmpty() ? "" : ",'key':'" + key + "'") + "}"));
+            lobby.send(obj("{'type':'hello','room':'" + url.substring(url.length() - 6) + "','name':'" + name + "','v':1" + (key.isEmpty() ? ",'ask':'" + ask + "'" : ",'key':'" + key + "'") + "}"));
             String t = lobby.next(12000);
             if (t != null || i > 3) return t == null ? new JsonObject() : JsonParser.parseString(t).getAsJsonObject();
             injected.merge("room silent, page tried again", 1, Integer::sum);
@@ -480,7 +483,15 @@ final class FriendsSoak {
             for (Page p : friends) {
                 p.url = p.relay ? "ws://127.0.0.1:" + relayPort + "/g/" + code : "ws://127.0.0.1:" + lan + "/r/" + code;
                 JsonObject l = p.hello();
+                if ("lobby".equals(str(l, "type")) && r.nextInt(4) == 0) {   // the answer gets lost: the page never read it, and asks again
+                    injected.merge("lost answer to a join", 1, Integer::sum);
+                    String was = str(l, "you");
+                    if (r.nextBoolean()) p.lobby.abort();   // (else the first line still hangs)
+                    l = p.hello();
+                    if (!was.equals(str(l, "you"))) fail("a lost answer to a join costs the seat", p.name + ": " + l);
+                }
                 if (!"lobby".equals(str(l, "type"))) throw new Over(p.name + " can't join the room: " + l);
+                if (!p.name.equals(str(l, "name"))) fail("a friend got a second seat", p.name + " is " + str(l, "name"));
                 p.key = str(l, "key");
                 ready(p);
             }

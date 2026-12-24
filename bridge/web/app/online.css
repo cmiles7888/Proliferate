@@ -115,3 +115,7 @@ html.online-off .nav-item[data-route="online"] .label::after { content: "Soon"; 
   .ol-join-ready { position: sticky; bottom: 0; z-index: 5; margin: 14px -12px 0; padding: 10px 12px; background: var(--bg1); border-top: 1px solid var(--line); }
   .ol-join-ready .btn { flex: 1 1 100%; min-height: 48px; }
 }
+/* a person's row: the name and the deck keep their room, the buttons go to a second line when it gets tight */
+.ol-row { flex-wrap: wrap; row-gap: 6px; }
+.ol-row > .ol-main { flex: 1 1 190px; }
+.ol-acts { display: flex; align-items: center; gap: 4px; margin-left: auto; }

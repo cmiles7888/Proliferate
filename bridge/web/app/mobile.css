@@ -501,9 +501,10 @@ html.phone .supporter-toggle { text-align: left; max-width: 340px; }
 html.phone .supporter-toggle > input { flex: none; }
 /* Play with friends lobby: a friend with two chips ("Not ready", "Home network") squeezed the name to two lines and cut
    the deck to "Choosing a d...": with two or more chips they go under the name */
+html.phone .ol-row { flex-wrap: wrap; row-gap: 6px; }
 html.phone .ol-row:has(> .ol-badges > :nth-child(2)) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px; }
 html.phone .ol-row:has(> .ol-badges > :nth-child(2)) > .ol-badges { grid-column: 2; grid-row: 2; justify-content: flex-start; }
-html.phone .ol-row:has(> .ol-badges > :nth-child(2)) > .btn { grid-column: 3; grid-row: 1; }
+html.phone .ol-row > .ol-acts { grid-column: 1 / -1; flex: 1 1 100%; justify-content: flex-start; }
 /* Play at 360 px: "Watch AI play it" broke onto two lines in the start bar, and Variant's "Team battle" too */
 @media (max-width: 380px) {
   html.phone .start-bar .btn.lg { white-space: nowrap; padding-left: 10px; padding-right: 10px; gap: 6px; font-size: 14.5px; }
@@ -815,6 +816,10 @@ html.phone .ol-startrow {
 html.phone .ol-startrow > .spacer { display: none; }
 html.phone .ol-startrow > #olStart, html.phone .ol-startrow > #olBack { flex: 1 1 auto; }
 html.phone .ol-startrow > #olClose { flex: 0 0 auto; }
+html.phone .ol-startrow > p { display: none; }   /* 0.3.6: the bar has room for the deck and the buttons, not for a text beside them */
+html.phone .ol-startrow { flex-wrap: wrap; }
+html.phone .ol-startrow #olMyDeckF { flex: 1 1 100%; order: -1; min-width: 0; }
+html.phone .ol-startrow #olMyDeckF select { width: 100%; }
 html.phone.m-kbd .ol-startrow { position: static; margin-top: 12px !important; }
 
 /* ---------------------------------------------------------------- m08: finger-sized targets */
