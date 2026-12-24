@@ -578,11 +578,14 @@ final class CastWhy {
             for (StaticAbility st : ca.getStaticAbilities()) {
                 if (!st.checkConditions(StaticAbilityMode.CantBeCast)) continue;
                 if (StaticAbilityCantBeCast.applyCantBeCastAbility(st, spell, card, player))
-                    return ca == card ? ownRule(st) : ca.getName() + " stops you casting this right now";
+                    return ca == card ? ownRule(st) : stopper(ca.getName()) + " stops you casting this right now";
             }
         }
         return "Something stops you casting this right now";
     }
+
+    /** "Single Combat (38)'s Effect" (Forge's name for what a resolved card leaves behind) is Single Combat to a player. */
+    static String stopper(String name) { return ViewJson.plain(name).replaceFirst("'s (?:Effect|Emblem|Boon)$", ""); }
 
     /** 0.3.3 (CO-22: Rakdos, Lord of Riots only said "Its own rules stop you casting this right now"): with the rule quoted. */
     private static String ownRule(StaticAbility st) {

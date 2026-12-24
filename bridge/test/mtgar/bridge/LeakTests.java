@@ -243,7 +243,7 @@ final class LeakTests {
 
         private void names(String text) {
             for (String n : truth.names) if (!knows.contains(n) && text.contains(n)) {
-                if (text.contains(" names " + n + " (") || text.contains(" triggered " + n)) { knows.add(n); continue; }   // somebody named that card (Liar's Pendulum), or showed it (miracle)
+                if (text.contains(" names " + n + " (") || text.contains(" triggered " + n) || text.contains(" clashed and put " + n + " to the ")) { knows.add(n); continue; }   // somebody named that card (Liar's Pendulum), or showed it (miracle, clash)
                 int at = text.indexOf(n);
                 leak("name of an unknown card", n + ": ..." + text.substring(Math.max(0, at - 150), Math.min(text.length(), at + 420)) + where(n) + "\n      after " + truth.last + "\n      in " + text.substring(0, Math.min(text.length(), 300)));
             }

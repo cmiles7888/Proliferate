@@ -189,6 +189,7 @@ public class FriendSeatTests {
         check("Opal Palace's Effect".equals(ViewJson.plain("Opal Palace (277)'s Effect")), "no number: " + ViewJson.plain("Opal Palace (277)'s Effect"));
         check("Ride the Avalanche's Effect (Ann's) targets your Insect Token".equals(ViewJson.plain("Ride the Avalanche (144)'s Effect (Ann's) targets your Insect Token")), "nor in a line of text");
         for (String n : List.of("Opal Palace", "B.F.M. (Big Furry Monster)", "Erase (Not the Urza's Legacy One)")) check(n.equals(ViewJson.plain(n)), n + " stays");
+        check("Single Combat".equals(CastWhy.stopper("Single Combat (38)'s Effect")) && "Rule of Law".equals(CastWhy.stopper("Rule of Law")), "what stops a spell is called by its card: " + CastWhy.stopper("Single Combat (38)'s Effect"));
     }
 
     /** 0.3.6 (FriendsSoak): whenever somebody has to decide, the others' last board has the same stack, turn and step. */
