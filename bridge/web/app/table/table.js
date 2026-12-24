@@ -370,7 +370,20 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // reached. Now a pile stays a pile while you aim (its cards are the same: a click picks one of them); only cards that
   // differ in what you can do with them (not a legal target, already chosen) stand in a pile of their own.
   let aimSplit = null;   // {sig, legal: Set, picked: Set}
-  const splitKey = id => !aimSplit ? '' : aimSplit.picked.has(id) ? '|picked' : aimSplit.legal.has(id) ? '|legal' : '';
+  const splitKey = id => (!aimSplit ? '' : aimSplit.picked.has(id) ? '|picked' : aimSplit.legal.has(id) ? '|legal' : '') + combatSplit(id);
+  // fb-0260 (seven Zombies in one pile, four of them couldn't block, and "All 3 are blocking"): while you declare attackers or
+  // blockers only creatures that may do the same stand in one pile: who may attack whom, who may block or be blocked by whom
+  let canDo = { d: null, m: null };
+  function combatSplit(id) {
+    const d = incoming?.options ? incoming : ctx.decision;
+    if (d?.kind !== 'attack' && d?.kind !== 'block') return '';
+    if (canDo.d !== d) {
+      const lists = new Map(), add = (c, x) => { if (c) { if (!lists.has(c.id)) lists.set(c.id, []); lists.get(c.id).push(x); } };
+      for (const o of d.options || []) { add(o.card, d.kind === 'block' ? o.attacker?.id + (o.mustBlock ? '!' : '') : o.defender); if (d.kind === 'block') add(o.attacker, o.card?.id); }
+      canDo = { d, m: new Map([...lists].map(([c, l]) => [c, '|' + l.join(',')])) };
+    }
+    return canDo.m.get(id) || '|no';
+  }
   ctx.splitPiles = (legal, picked = []) => {
     const sig = [...legal].join(',') + '/' + [...picked].join(',');
     if (aimSplit?.sig === sig) return;
@@ -2395,12 +2408,14 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // fb-0190: a token new this turn stands apart only while that makes a difference: it has a {T} ability, or it is its player's turn
   // and it could attack. The Squirrels made last turn and those made this turn are one pile on everybody else's turn
   const sickSig = (c, turn) => !!c.summoningSick && isCreature(c) && (/\{[TQ]\}/.test(c.text || '') || turn && !(c.keywords || []).some(k => /^defender$/i.test(k)));
+  // fb-0260: what a token can do (a Zombie with decayed never hides under one without); the order of the lines says nothing
+  const abilitySig = c => [...(c.keywords || []), ...(c.text || '').split('\n')].sort().join('/');
   /** turn: it is this card's player's turn (their creatures may attack). */
   function pileKey(c, paying, mine, turn = true) {
     if (mine && ctx.settings.landsApart && isLand(c) && !isCreature(c)) return null;   // fb-0121: every land of mine on its own
     if (isLand(c) && !isCreature(c)) return `L|${c.name}|${paying ? '' : !!c.tapped}|${countersSig(c)}|${attSig(c)}|${markSig(c)}`;   // 0.3.3: two Caverns of Souls with different types chosen
     // R18 attack: goaded tokens and tokens in combat (attacking whom / blocking which attacker) stack apart from the others
-    if (c.token) return `T|${c.name}|${!!c.tapped}|${c.power}/${c.toughness}|${countersSig(c)}|${attSig(c)}|${sickSig(c, turn)}|${c.damage || 0}|${(c.goadedBy || []).join(',')}|${combatRole(c.id)}|${markSig(c)}`;
+    if (c.token) return `T|${c.name}|${!!c.tapped}|${c.power}/${c.toughness}|${countersSig(c)}|${attSig(c)}|${sickSig(c, turn)}|${c.damage || 0}|${(c.goadedBy || []).join(',')}|${combatRole(c.id)}|${markSig(c)}|${abilitySig(c)}`;
     // Round 6: identical plain artifacts / enchantments (mana rocks too) pile up like lands
     if (!isCreature(c) && !isWalker(c) && !c.commander && c.attachedTo == null && !(c.attachments || []).length && !Object.values(c.counters || {}).some(v => v)) {
       return `P|${c.name}|${paying && isManaSource(c) ? '' : !!c.tapped}|${markSig(c)}`;
@@ -3115,7 +3130,9 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       const shownOpp = $('.tw-opps > .tw-opp:not([hidden])')?.dataset.name;
       const busy = [ctx.me, shownOpp].reduce((k, nm) => k + (ctx.player(nm)?.battlefield || []).filter(c => !isLand(c)).length, 0);
       const maxRows = busy <= 2 ? 3 : busy <= 5 ? 2 : 1;
-      const rows = !port ? 1 : Math.min(maxRows, n <= 5 ? 1 : n <= 12 ? 2 : 3);
+      const want = !port ? 1 : Math.min(maxRows, n <= 5 ? 1 : n <= 12 ? 2 : 3), fits = Math.floor((W + 4) / 56);   // (52 px cards, 4 px apart)
+      // fb-0262: 20 cards in three rows need seven side by side; six fit, so a fourth row slid under the buttons: one row that scrolls then
+      const rows = n > want * fits ? 1 : want;
       hand.classList.toggle('tw-p2-hrows', port && rows > 1);
       if (port && rows === 1 && n > 5) root.style.removeProperty('--p2-hand-h');
       if (port && (rows > 1 || n <= 5)) {
@@ -3156,7 +3173,13 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         const vis1 = n > 1 ? Math.min(cw1, (W - cw1) / (n - 1)) : cw1;           // what of each card shows in one row
         const per = Math.ceil(n / 2);
         const cw2 = n >= 6 ? Math.max(52, Math.min(maxCw, (W - 4 * (per - 1)) / per, (free - padY - 6) / (2 * CH))) : 0;
-        const two = cw2 > 0 && (W - 4 * (per - 1)) / per >= cw2 && cw2 >= Math.min(cw1, vis1 * 1.6) * 0.95;   // (two rows, never three)
+        // fb-0262: two rows make "Playable now" beside them wider, then they no longer fit, then it is narrower again: the hand
+        // jumped between the two for ever and its last cards couldn't be tapped. Once two rows didn't fit it stays one row
+        const same = [n, innerWidth, innerHeight, $('.tw-pz-cards').children.length].join();
+        const fits2 = cw2 > 0 && (W - 4 * (per - 1)) / per >= cw2 && cw2 >= Math.min(cw1, vis1 * 1.6) * 0.95;   // (two rows, never three)
+        if (!fits2 && hand._two === same) hand._one = same;
+        const two = fits2 && hand._one !== same;
+        hand._two = two ? same : null;
         const useH = Math.ceil(Math.max(base, two ? 2 * cw2 * CH + 6 + padY + 2 : cw1 * CH + padY + 2));
         const hv = useH + 'px';
         hand.classList.toggle('tw-p2-hrows', two);
@@ -3245,7 +3268,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       const b = handBtns[i];
       b.hidden = !c;
       const t = i ? `${c} ›` : `‹ ${c}`;
-      if (b.textContent !== t) { b.textContent = t; b.title = `${c} more card${c > 1 ? 's' : ''} in your hand this way (the mouse wheel scrolls too)`; b.setAttribute('aria-label', `${c} more card${c > 1 ? 's' : ''} to the ${i ? 'right' : 'left'}`); }
+      if (b.textContent !== t) { b.textContent = t; b.title = `${c} more card${c > 1 ? 's' : ''} in your hand this way (the mouse wheel and the arrow keys scroll too)`; b.setAttribute('aria-label', `${c} more card${c > 1 ? 's' : ''} to the ${i ? 'right' : 'left'}`); }
     });
   }
 
@@ -4453,7 +4476,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       <label class="tw-field-l">Opponents view <select class="tw-oppview">${[['', 'Automatic (Focus for 3+, Split for 2)'], ['focus', 'Focus: one board large, tabs for the rest'], ['split', 'Split: two boards side by side'], ['all', 'All: every board at once']].map(([v, l]) => `<option value="${v}" ${(savedView() || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <p class="tw-dim">Focus follows the game: the active player on their turn, whoever attacks or targets you, whoever you attack. Click a tab to pin a board; click it again or Auto to follow the game.</p>
       <h4>Keys</h4>
-      <p class="tw-keys"><kbd>Space</kbd> pass / next · hold over a card to inspect<br><kbd>E</kbd> end turn · <kbd>H</kbd> hold · <kbd>R</kbd> resolve all · <kbd>Z</kbd> undo<br><kbd>Tab</kbd> next target · <kbd>Enter</kbd> confirm · <kbd>Esc</kbd> cancel / close<br><kbd>L</kbd> log (by turn) · <kbd>W</kbd> log (about you) · <kbd>S</kbd> settings · <kbd>M</kbd> click counter · <kbd>V</kbd> shrink a question<br><kbd>P</kbd> pause / play (top bar: Pause and Slow / Normal / Fast)<br><kbd>?</kbd> how to play: turn steps, buttons, every key<br>Drag a hand card onto the battlefield to play it · right-click a card for details</p>
+      <p class="tw-keys"><kbd>Space</kbd> pass / next · hold over a card to inspect<br><kbd>E</kbd> end turn · <kbd>H</kbd> hold · <kbd>R</kbd> resolve all · <kbd>Z</kbd> undo<br><kbd>←</kbd> <kbd>→</kbd> scroll a big hand · <kbd>Tab</kbd> next target · <kbd>Enter</kbd> confirm · <kbd>Esc</kbd> cancel / close<br><kbd>L</kbd> log (by turn) · <kbd>W</kbd> log (about you) · <kbd>S</kbd> settings · <kbd>M</kbd> click counter · <kbd>V</kbd> shrink a question<br><kbd>P</kbd> pause / play (top bar: Pause and Slow / Normal / Fast)<br><kbd>?</kbd> how to play: turn steps, buttons, every key<br>Drag a hand card onto the battlefield to play it · right-click a card for details</p>
       </div>`;
     // R29 (m4): on a touch screen the settings say "tap", without keys ("click sources... Space accepts"); the Keys part goes
     if (root.classList.contains('tw-touch')) {
@@ -4709,6 +4732,11 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {   // fb-0262: a hand too big for its place
+      const h = $('.tw-hand.tw-hand-scroll');
+      if (h && !dlgOpen) { e.preventDefault(); h.scrollBy({ left: (k === 'ArrowLeft' ? -2 : 2) * (h._row?.step || 46), behavior: 'auto' }); }
+      return;
+    }
     if (e.repeat) return;   // 0.3.3 (split B #45): holding H flipped Hold on and off, and E, R, L, S, V the same
     if (dialogs.current && !dialogs.minimized && dialogs.pressKey(k.toLowerCase())) { e.preventDefault(); return; }
     switch (k.toLowerCase()) {
