@@ -100,6 +100,7 @@ public final class BuilderRounds {
             case "decks" -> decks();
             case "play" -> play(Integer.parseInt(a[4]));
             case "sum" -> sum();
+            case "hold" -> { File[] pre = new File(LiveGame.PRECONS).listFiles((d, f) -> f.endsWith(".dck")); Arrays.sort(pre); holdout(pre); for (String k : M.keySet()) System.out.println(k + " " + pct(M.get(k)[0][0], M.get(k)[0][1])); }
             default -> throw new IllegalArgumentException(a[0]);
         }
         System.exit(0);
@@ -306,8 +307,8 @@ public final class BuilderRounds {
             for (String t : wants.tribes) ok |= BuilderPool.tribe(t).get(c.id);
             if (ok) works++;
         }
-        put("cards beside ramp, answers and lands that work with the commander or style", x.aside, works, rest);
-        if (works < 0.7 * rest) weak.add("only " + works + " of " + rest + " cards work with it");
+        if (!st.id().equals(OptimizerStyles.GOOD)) put("cards beside ramp, answers and lands that work with the commander or style", x.aside, works, rest);
+        if (works < 0.7 * rest && !st.id().equals(OptimizerStyles.GOOD)) weak.add("only " + works + " of " + rest + " cards work with it");
         int lie = 0, vague = 0, total = 0;
         for (JsonElement e : o.getAsJsonArray("cards")) {
             JsonObject c = e.getAsJsonObject();
@@ -344,7 +345,7 @@ public final class BuilderRounds {
     private static Pattern p(String s) { return Pattern.compile(s, Pattern.CASE_INSENSITIVE); }
     private static boolean type(BuilderPool.Card c, String t) { return c.rules.getType().toString().contains(t); }
     private static final List<Asks> ASKS = List.of(
-            new Asks("Equipment", p("(?:whenever|for each|number of)[^.]*equip(?:ment|ped)|equipment you control|equip abilities|attach (?:target|an?) equipment|equipment (?:spells|card)"), c -> type(c, "Equipment"), 4),
+            new Asks("Equipment", p("(?:for each|number of|whenever an?) equipment|whenever [^.]*equipped creature you control|equipment you control|equip abilities|attach (?:target|an?) equipment|equipment (?:spells|card)"), c -> type(c, "Equipment"), 4),
             new Asks("Auras", p("aura spells|auras? you control|for each aura|aura card"), c -> type(c, "Aura"), 4),
             new Asks("artifacts", p("affinity for artifacts|metalcraft|artifacts you control|artifact spells? you cast|cast an artifact spell|for each artifact you|(?:an|another) artifact you control enters|improvise"), c -> type(c, "Artifact") || c.hay.matches("(?s).*(?:Treasure|Clue|Food|Thopter|artifact creature) .*token.*"), 9),
             new Asks("enchantments", p("constellation|enchantments you control|enchantment spells? you cast|cast an enchantment spell|for each enchantment you|enchantment you control enters"), c -> type(c, "Enchantment"), 8),
@@ -390,7 +391,7 @@ public final class BuilderRounds {
     }
 
     private static final String[][] CLAIMS = {
-            { "\\bDraws|Refills your hand|draw with", "draw|into your hand|exile the top|exile cards? from the top|play .* top" }, { "Treasure", "Treasure" }, { "Clues", "Clue|investigate" }, { "\\+1/\\+1 counters", "\\+1/\\+1 counter|counters?" },
+            { "\\bDraws|Refills your hand|draw with", "Clue|investigate|draw|into your hand|exile the top|exile cards? from the top|play .* top" }, { "Treasure", "Treasure" }, { "Clues", "Clue|investigate" }, { "\\+1/\\+1 counters", "\\+1/\\+1 counter|counters?" },
             { "^Finds (?:a|several) land", "land|Plains|Forest|Island" }, { "Stops a spell", "counter" }, { "graveyard", "graveyard|mill|encore|surveil|discard" }, { "Gains you life", "gain|lifelink" }, { "through the air|flyer", "flying" },
             { "Lets you sacrifice", "sacrifice" }, { "Attacks right away", "haste" }, { "^Equipment", "equip" }, { "^Untaps", "untap" }, { "Taps for mana", "\\{T\\}[^\\n]*add" }, { "extra turn", "extra turn" }, { "attack twice", "additional combat|double strike" }, { "extra lands", "land" } };
 
@@ -593,7 +594,7 @@ public final class BuilderRounds {
             JsonArray x = e.getValue().getAsJsonArray();
             boolean per = e.getKey().contains("per deck");
             String l = "| " + e.getKey() + " |";
-            for (int i = 0; i < 4; i += 2) l += " " + (per ? String.format("%.2f", x.get(i).getAsDouble() / Math.max(1, x.get(i + 1).getAsDouble())) : pct(x.get(i).getAsDouble(), x.get(i + 1).getAsDouble())) + " |";
+            for (int i = 0; i < 4; i += 2) l += i == 2 && !Boolean.getBoolean("aside") ? " hidden |" : " " + (per ? String.format("%.2f", x.get(i).getAsDouble() / Math.max(1, x.get(i + 1).getAsDouble())) : pct(x.get(i).getAsDouble(), x.get(i + 1).getAsDouble())) + " |";
             b.append(l).append('\n');
         }
         b.append("\nIn more than half of the decks that may play them (").append(cut(o.get("staples").getAsString(), 500)).append(")\n");

@@ -180,7 +180,7 @@ final class DeckBuilder {
         if (cmd > req.budget) throw new Cant("Your commander alone costs about " + BuilderWords.money(cmd) + ", which is more than your budget of " + BuilderWords.money(req.budget) + ".");
         State best = null;
         double lo = 0, hi = 0.02;
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 6; i++) {
             State t = again(s);
             t.lambda = i == 0 ? 0.0004 : best == null ? hi : (lo + hi) / 2;
             finish(t);
@@ -702,7 +702,7 @@ final class DeckBuilder {
             if (t >= 0.3) s.text.set(c.id);
             double v = wOwn * own + wLike * like + wStyle * sty + good * (wPlan * (on ? 1 : 0) + wText * t) + (s.style.id().equals(OptimizerStyles.GOOD) ? 0.30 * Math.min(1, staple) : 0)
                     + wPop * Math.min(1, on || t >= 0.3 ? 1.3 * c.pop : Math.min(1.3 * c.pop, staple));   // popular for ONE kind of deck is no reason in another
-            v += 0.30 * mate;
+            v += MATE * mate;
             if (!c.land()) {
                 v -= 0.028 * Math.max(0, c.cost() - 3) + (c.cost() >= 7 ? 0.03 : 0);
                 v += quality(s, c);
@@ -728,6 +728,8 @@ final class DeckBuilder {
         double both = and(h, plan).cardinality() / (double) Math.max(1, h.cardinality());
         return both >= 0.4 ? 1.15 : both >= 0.2 ? 0.8 : 0.45;
     }
+
+    private static final double MATE = 0.5;   // how much the cards of a deck already begun count (0.15-0.7 tried on 138 precons: little difference)
 
     private static double hash(String name, int version) {
         long h = 1125899906842597L + version * 7919L;
@@ -1132,6 +1134,7 @@ final class DeckBuilder {
         boolean win = out.pile().equals("win") || out.pile().equals("plan");
         double[] v = new double[s.all.size()];
         for (int round = 0; round < 2 && l.size() < n; round++) for (BuilderPool.Card c : round == 0 ? from : s.all) {   // the whole pool only when the shortlist runs dry
+            s.relaxed = relaxed || round == 1;
             if (c == out || round == 1 && (!s.pool.get(c.id) || l.contains(c)) || !(c.pile().equals(out.pile()) || win && (c.pile().equals("win") || c.pile().equals("plan")))) continue;
             double x = value(s, c, 1);
             if (x <= NO / 2 || s.req.budget != null && s.req.budget > 0 && s.spent + s.price(c) > s.req.budget) continue;

@@ -79,6 +79,11 @@ final class CommanderPick {
                 if (only && can.cardinality() < 63) continue;                  // not enough cards for a whole deck
             }
             double v = 0.40 * fit + (mine ? 0.35 : 0.05) * enough + 0.30 * Math.min(1, 1.15 * c.pop) + (has ? 0.12 : 0) + (beginner ? 0.22 * easy(c) : 0) - (c.info.printed() >= 7 ? 0.05 : 0);
+            if (only && Integer.bitCount(c.mask) >= 3) {                       // many colours need lands that make several of them
+                int lands = 0, many = Integer.bitCount(c.mask);
+                for (BuilderPool.Card x : all) if (x.land() && !x.basic && (x.mask & ~c.mask) == 0 && Integer.bitCount(OptimizerPlan.makes(x.rules, c.mask)) >= 2 && q.owned.getOrDefault(BuilderPool.key(x.name), 0) > 0) lands++;
+                v -= 0.35 * Math.max(0, 1 - lands / (5.0 * (many - 1)));
+            }
             String main = st.id() + (type == null ? "" : type);
             double top = 0;
             if (style != null) for (int i = 0; i < w.features.size(); i++) if (w.weights.get(i) > top) { top = w.weights.get(i); main = w.features.get(i).id(); }
