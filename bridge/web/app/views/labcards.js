@@ -1,14 +1,14 @@
 // fb-0136 ("a view where you can see the cards of the chosen deck, like in a grid / gallery / stacks"): the Lab's "Cards"
 // tab. The deck as card pictures, by type, cheapest first. Grid shows whole cards; Stacks lays each type in one column
 // with only the names showing. Hovering (or a tap on a phone) shows a card big, as everywhere else in the Lab.
-import { h, esc, icon } from '../common/ui.js';
+import { h, esc, icon, glyph } from '../common/ui.js';
 import { typeLine } from '../common/cards.js';
 import { groupCards } from '../common/cardgroups.js';
 import { cardImage } from '../common/images.js';
 
 const KEY = 'stackwise.labCards';
 /** Draws the tab. opts: editor, find(name), loading() (card details are on their way). Returns the clean-up. */
-export function renderCards(body, { editor, find, loading }) {
+export function renderCards(body, { editor, find, loading, change }) {
   const r = editor.result;
   if (!editor.text().trim()) {
     body.innerHTML = `<div class="empty">${icon('decks', 'lg')}<h3>No cards yet</h3><p>Paste a list into Deck list, or open a deck from the <a href="#/decks">Deck Library</a>.</p></div>`;
@@ -30,16 +30,19 @@ export function renderCards(body, { editor, find, loading }) {
     if (!e.isIntersecting) return;
     near.unobserve(e.target);
     const c = e.target.cardShown;
-    const pic = cardImage({ name: c.name, set: c.card?.set, art: c.card?.art, typeLine: c.card ? typeLine(c.card) : '' });
+    const set = c.set || c.card?.set, art = c.set ? c.art : c.card?.art;
+    const pic = cardImage({ name: c.name, set, collectorNumber: c.number, art, typeLine: c.card ? typeLine(c.card) : '' });
     pic.dataset.tapPreview = '';
     pic.tabIndex = 0;   // the keyboard shows a card big too
-    if (c.card?.set) { pic.dataset.set = c.card.set; if (c.card.art) pic.dataset.art = c.card.art; }
+    if (set) { pic.dataset.set = set; if (c.number) pic.dataset.number = c.number; if (art) pic.dataset.art = art; }
+    pic.addEventListener('click', () => { if (!document.documentElement.classList.contains('touch')) change(c); });   // (a tap shows the card big)
     e.target.prepend(pic);
   }), { rootMargin: '400px' });
   for (const g of groups) {
     const sec = h(`<section class="lc-group"><h4>${esc(g.title)} <span class="dim">${g.count}</span></h4><div class="lc-cards"></div></section>`);
     for (const c of g.cards) {
-      const cell = h(`<div class="lc-card">${c.count > 1 ? `<b class="lc-n" aria-label="${c.count} copies">×${c.count}</b>` : ''}</div>`);
+      const cell = h(`<div class="lc-card">${c.count > 1 ? `<b class="lc-n" aria-label="${c.count} copies">×${c.count}</b>` : ''}<button type="button" class="lc-pr" aria-label="Change printing of ${esc(c.name)}" title="Change printing">${glyph('cards', 'sm')}<span>Change printing</span></button></div>`);
+      cell.lastElementChild.onclick = () => change(c);
       cell.cardShown = c;
       sec.lastElementChild.append(cell);
       near.observe(cell);

@@ -109,7 +109,7 @@ function showCard(t) {
   pv.setAttribute('role', 'dialog');
   pv.setAttribute('aria-label', name);
   pv.setAttribute('data-no-back', '');
-  pv.append(cardImage({ name, set: t.dataset.set, art: t.dataset.art }, { width: 300, noPreview: true }));
+  pv.append(cardImage({ name, set: t.dataset.set, collectorNumber: t.dataset.number, art: t.dataset.art }, { width: 300, noPreview: true }));
   const hint = document.createElement('div');
   hint.className = 'touch-preview-hint';
   hint.textContent = 'Tap anywhere to close';

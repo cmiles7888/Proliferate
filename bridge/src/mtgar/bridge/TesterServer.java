@@ -671,7 +671,7 @@ public final class TesterServer {
             try {
                 File pf = LiveGame.precon(name.substring(7));
                 forge.deck.Deck pd = forge.deck.io.DeckSerializer.fromFile(pf);
-                out.addProperty("text", DeckImport.toText(pd));
+                out.addProperty("text", DeckImport.toText(pd, DeckImport.readText(pf.toPath())));
                 out.addProperty("name", pf.getName().replaceFirst("\\.dck$", ""));
                 out.add("aiSkips", aiSkips(pd));   // 0.2.4 import audit (D2): what the AI will not play when it plays this precon
             } catch (Exception e) {
@@ -695,7 +695,7 @@ public final class TesterServer {
                 out.addProperty("error", name + ": " + DeckImport.notADeck(r));
                 return out;
             }
-            out.addProperty("text", DeckImport.toText(r.parsed()));
+            out.addProperty("text", DeckImport.toText(r.parsed(), DeckImport.readText(f.toPath())));
         } else {
             // 0.3.3 (deck audit): a list saved by Notepad as ANSI or UTF-16 imported fine but Open / Share / Play failed with
             // "Server error 500: MalformedInputException": read it as DeckImport does (BOM-aware, UTF-8 else Windows-1252)

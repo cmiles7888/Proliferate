@@ -5,6 +5,8 @@
 // for the session, in memory and in sessionStorage, so a reload asks nothing twice. The image itself is
 // never altered or cropped.
 
+import { scrySet, foreignPicked } from '../common/printfacts.js';
+
 const SS_KEY = 'tw.img.v2';
 const cache = new Map();          // card key -> url | 'none'
 const waiting = new Map();        // card key -> Promise<url|null>
@@ -150,7 +152,7 @@ async function resolveToken(c, t) {
 // R15 live-modes: Forge numbers the oversized planes / phenomena "OHOP9" in set HOP ("OPCA70" in PCA, "OPC21" in PC2);
 // Scryfall files them as ohop/9, opca/70, opc2/1. The old request was a 404 (a console error) for every plane.
 function scryPrinting(set, num) {
-  const s = String(set).toLowerCase(), n = String(num), pre = 'o' + s;
+  const s = scrySet(set), n = String(num), pre = 'o' + s;
   const rest = n.toLowerCase().startsWith(pre) ? n.slice(pre.length) : '';
   return /^\d+[a-z]?$/i.test(rest) ? [pre, rest] : [s, n];
 }
@@ -185,7 +187,7 @@ async function resolveExact(c, t) {
   if (c.set && c.collectorNumber) {
     const [ss, sn] = scryPrinting(c.set, c.collectorNumber);
     const j = await scryJson(`/cards/${encodeURIComponent(ss)}/${encodeURIComponent(sn)}`, t);
-    if (j && (j.lang || 'en') === 'en') { const u = imageOf(j, c.name); if (u) return u; }
+    if (j && ((j.lang || 'en') === 'en' || foreignPicked(c.set, c.collectorNumber))) { const u = imageOf(j, c.name); if (u) return u; }
   }
   // fb-0123 (a Tarmogoyf token): a token with a card's own printing is a copy of that card, so its name finds the card;
   // any other token is never looked up by a card's name
