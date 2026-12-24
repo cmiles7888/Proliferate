@@ -202,6 +202,9 @@ final class CollectionApi {
         o.addProperty("free", free);
         o.addProperty("inDecks", all - free);
         o.addProperty("inOpenDecks", open);   // in decks that may be broken down
+        JsonArray decks = new JsonArray();
+        in.forEach((d, n) -> { JsonObject x = new JsonObject(); x.addProperty("name", d); x.addProperty("count", n); decks.add(x); });
+        o.add("decks", decks);
         StringBuilder t = new StringBuilder(all == 0 ? "You don't own this card." : "You own " + all + ".");
         if (!in.isEmpty()) {
             t.append(" In decks: ").append(all - free).append(" (");
@@ -264,6 +267,7 @@ final class CollectionApi {
         }
         if (str(q, "sort").equals("count")) names.sort(java.util.Comparator.comparingInt((String n) -> -s.owned(n)).thenComparing(String.CASE_INSENSITIVE_ORDER));
         else names.sort(String.CASE_INSENSITIVE_ORDER);
+        if (!want.isEmpty()) names.sort(java.util.Comparator.comparing(n -> !key(n).startsWith(want)));   // "sol": Sol Ring before Absolute Grace
         int from = num(q, "offset", 0), max = Math.min(500, num(q, "limit", 100));
         JsonArray rows = new JsonArray();
         for (int i = from; i < Math.min(names.size(), from + max); i++) rows.add(line(s, names.get(i)));
@@ -658,7 +662,7 @@ final class CollectionApi {
         CollectionState s = store.state();
         int from = num(q, "offset", 0), max = Math.min(200, num(q, "limit", 50));
         JsonArray a = new JsonArray();
-        for (int i = from; i < Math.min(s.problems.size(), from + max); i++) a.add(s.problems.get(i));
+        s.problems.stream().sorted(java.util.Comparator.comparing(p -> str(p, "kind").equals("token"))).skip(from).limit(max).forEach(a::add);   // tokens last
         JsonObject o = new JsonObject();
         o.addProperty("lines", s.problems.size());
         o.addProperty("copies", s.problems.stream().mapToInt(p -> p.get("count").getAsInt()).sum());

@@ -10,6 +10,7 @@ import { deckMeta, renameDeckFlow, deleteDeckFlow, saveDeckFlow, belongsTo } fro
 import { removeRecent, recentSaved, recentEditSaved, looseName } from './store.js';
 import { cardImage } from './images.js';
 import { get, decksSnapshot } from './api.js';
+import { ownedDecks, ownDeck, lockDeck, releaseDeck } from './owned.js';   // My Collection: the decks owned on paper
 import { longPress } from './mobile.js';   // R21 mscreens: a long-press on a tile opens its menu (phones have no hover or right-click)
 
 // pictures load when a tile comes near the screen (Library and Play can list a hundred decks)
@@ -251,6 +252,7 @@ function openMenu(el, btn, d, recent = null) {
       <button type="button" role="menuitem" data-m="paste">${icon('import', 'sm')} Paste a new list…</button>
       <button type="button" role="menuitem" data-m="share">${icon('external', 'sm')} Share deck</button>
       <button type="button" role="menuitem" data-m="rename">${glyph('pencil', 'sm')} Rename… <kbd>F2</kbd></button>
+      ${ownItems(d)}
       <button type="button" role="menuitem" data-m="delete" class="danger">${icon('trash', 'sm')} Delete… <kbd>Del</kbd></button>
     </div>`);
   el.appendChild(menu);
@@ -266,6 +268,9 @@ function openMenu(el, btn, d, recent = null) {
     if (m === 'open' || m === 'cards') import('../views/home.js').then(x => x.openInLab(d, m === 'cards' ? 'cards' : ''));   // fb-0136: + the deck as pictures
     else if (recent) recentRun(el, d, recent, m);
     else if (m === 'paste') import('./pastelist.js').then(x => x.pasteNewList(d.file));   // fb-0045
+    else if (m === 'own') ownDeck({ file: d.file });
+    else if (m === 'lock') lockDeck(ownOf(d), !ownOf(d).locked);
+    else if (m === 'unown') releaseDeck(ownOf(d));
     else if (m === 'share') import('./share.js').then(x => x.shareDeckFile(d.file, name));   // R21 connect
     else if (m === 'rename') renameDeckFlow(d.file);
     else del(el, d);
@@ -324,7 +329,11 @@ export function newDeckTile(label, sub, onClick, href) {
 // One shared answer per page for every tile: GET /api/bracket/decks (my decks' estimated brackets), /api/bracket/precons
 // and /api/records/summary. Tiles show "B3" (the bracket, estimated) and "7–3" (wins–losses) at the bottom left of the
 // picture; every tile on the page is repainted when the answers arrive (keepTiles keeps old tiles, so this updates them).
-const extras = { brackets: null, precons: null, records: null };
+const extras = { brackets: null, precons: null, records: null, owned: {} };
+const ownOf = d => extras.owned[d.file];
+const ownItems = d => !ownOf(d) ? `<button type="button" role="menuitem" data-m="own">${icon('collection', 'sm')} I own this deck</button>`
+  : `<button type="button" role="menuitem" data-m="lock">${icon(ownOf(d).locked ? 'unlock' : 'lock', 'sm')} ${ownOf(d).locked ? 'Unlock: may be taken apart' : 'Lock: never take apart'}</button>
+      <button type="button" role="menuitem" data-m="unown">${icon('collection', 'sm')} Not a paper deck any more…</button>`;
 let extrasAt = 0, extrasLoading = null, retries = 0;
 
 /** Bracket of a tile key ("file:x.txt" / "precon:Name"), or null. */
@@ -342,7 +351,8 @@ export function ensureExtras(force = false) {
   if (extrasLoading) return extrasLoading;
   if (!force && Date.now() - extrasAt < 5000) return Promise.resolve(extras);
   extrasAt = Date.now();
-  extrasLoading = Promise.allSettled([get('/api/bracket/decks'), get('/api/records/summary'), get('/api/bracket/precons')]).then(([b, r, p]) => {
+  extrasLoading = Promise.allSettled([get('/api/bracket/decks'), get('/api/records/summary'), get('/api/bracket/precons'), ownedDecks()]).then(([b, r, p, o]) => {
+    if (o.status === 'fulfilled') extras.owned = Object.fromEntries(o.value.filter(x => x.file).map(x => [x.file, x]));
     let waiting = false;
     if (b.status === 'fulfilled' && b.value && b.value.ok) { if (b.value.ready) extras.brackets = b.value.decks || {}; else waiting = true; }
     if (r.status === 'fulfilled' && r.value && r.value.ok) extras.records = r.value.decks || {};
@@ -375,17 +385,20 @@ function paintBadges(el) {
     const tip = `${r.wins} win${r.wins === 1 ? '' : 's'}, ${r.losses} loss${r.losses === 1 ? '' : 'es'}${r.draws ? `, ${r.draws} draw${r.draws === 1 ? '' : 's'}` : ''}`;
     html += `<span class="dbadge wl" title="${tip}">${r.wins}–${r.losses}${r.draws ? `–${r.draws}` : ''}</span>`;
   }
+  const own = key && key.startsWith('file:') && extras.owned[key.slice(5)];
+  if (own) html += `<span class="dbadge own" title="You own this deck on paper. ${own.locked ? 'It is locked.' : 'It may be taken apart.'}">Owned</span>`;
   if (box.innerHTML !== html) box.innerHTML = html;
   const main = el.querySelector('.dtile-main');
   if (main && !main.dataset.baseLabel) main.dataset.baseLabel = main.getAttribute('aria-label') || '';
   if (main) {
-    const extra = [b && b.applies !== false && b.bracket ? `bracket ${b.bracket} (estimated)` : '', r && r.games ? `record ${r.wins} win${r.wins === 1 ? '' : 's'} ${r.losses} loss${r.losses === 1 ? '' : 'es'}` : ''].filter(Boolean).join(', ');
+    const extra = [b && b.applies !== false && b.bracket ? `bracket ${b.bracket} (estimated)` : '', r && r.games ? `record ${r.wins} win${r.wins === 1 ? '' : 's'} ${r.losses} loss${r.losses === 1 ? '' : 'es'}` : '', own ? 'owned on paper' : ''].filter(Boolean).join(', ');
     main.setAttribute('aria-label', main.dataset.baseLabel + (extra ? `, ${extra}` : ''));
   }
 }
 
 window.addEventListener('decks-changed', () => setTimeout(() => ensureExtras(true), 300));
 window.addEventListener('records-changed', () => ensureExtras(true));
+window.addEventListener('collection-changed', () => ensureExtras(true));
 // a game just closed (common/game.js takes "in-game" off <html>): its result may be on these tiles now
 let wasInGame = document.documentElement.classList.contains('in-game');
 new MutationObserver(() => {

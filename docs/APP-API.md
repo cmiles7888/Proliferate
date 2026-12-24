@@ -627,11 +627,12 @@ POST (JSON), changes only POST. The limit of 16 MB per request holds here too (4
 
 | Route | What it does |
 |---|---|
-| `GET /api/collection` | `{"owned","free","inDecks","names","notSure","ownedDecks","questions","notRecognised","binders":[{"name","cards"}],"imports":[newest first],"undoImport","undoLast","text","notice"?}`. `questions` = owned decks that wait for an answer; `notice` = the saved file was damaged and a backup is in use |
+| `GET /api/collection` | `{"owned","free","inDecks","names","notSure","ownedDecks","questions","notRecognised","tokens","addedByHand","binders":[{"name","cards"}],"imports":[newest first],"undoImport","undoLast","text","notice"?}`. `questions` = owned decks that wait for an answer; `notice` = the saved file was damaged and a backup is in use |
+| `GET /api/collection/names?q=sol r` | card names while typing: `{"names":[{"name","owned"}]}`, at most 8, those that begin so first |
 | `POST /api/collection/preview` | the same as import, but nothing is saved. Show its answer before the player says yes |
 | `POST /api/collection/import` | `{"text"}` or `{"files":[{"name","text" \| "base64"}]}` plus the choices below. Any layout: it finds out by itself what the file is |
 | `GET /api/collection/card?name=` | `{"name","owned","free","inDecks","inOpenDecks","text":"You own 7. In decks: 5 (Atraxa 1, Krenko 4). Free: 2.","places":[{"set","setName","scryfallSet","number","finish","condition","language","notes","notSure"?,"count","binder","deck"?,"deckName"?,"locked"?}],"missingIn":[{"deck","deckName","count"}]}`. `inOpenDecks` = copies in decks that may be broken down |
-| `GET /api/collection/cards` | `?q=&place=&sort=name\|count&offset=&limit=` (at most 500) -> `{"names","copies","offset","cards":[as above without places]}`; `place` = `free`, `decks`, `open`, `notsure`, `binder:<name>`, `deck:<id>` |
+| `GET /api/collection/cards` | `?q=&place=&sort=name\|count&offset=&limit=` (at most 500) -> `{"names","copies","offset","cards":[as above without places, plus "decks":[{"name","count"}]]}`; with `q`, names that begin so come first; `place` = `free`, `decks`, `open`, `notsure`, `binder:<name>`, `deck:<id>` |
 | `GET /api/collection/decks` | `{"decks":[deck]}`, see below |
 | `GET /api/collection/deck?deck=<id>` | one deck with its `cards`, its `list` as text, and `listChanged`: the file in My Decks isn't the deck on paper any more (offer `deck/update`) |
 | `POST /api/collection/deck/own` | "I own this deck": `{"file" \| "precon", "locked":true, "answer":"in"\|"out"?, "again"?}` -> the deck. The app finds out by itself if the list has it already, or asks (`how: "ask"`) |
@@ -642,7 +643,7 @@ POST (JSON), changes only POST. The limit of 16 MB per request holds here too (4
 | `POST /api/collection/deck/release` | `{"deck","cards":"free"\|"gone"}`: free = taken apart, all its cards are free; gone = sold or marked by mistake, the cards it had brought itself go |
 | `POST /api/collection/add` | `{"name","count","set"?,"number"?,"finish"?,"condition"?,"language"?,"binder"?}` |
 | `POST /api/collection/remove`, `move` | `{"name","count","from"?,"set"?,"number"?,"finish"?,...}`, move also `"to":"<binder>"`. Only free copies; a deck is never touched |
-| `GET /api/collection/problems` | `?offset=&limit=` -> `{"lines","copies","problems":[{"id","file","line","text","count","kind":"unknown"\|"token"\|"count"\|"empty","reason"}]}`: lines not recognised, kept until fixed |
+| `GET /api/collection/problems` | `?offset=&limit=` -> `{"lines","copies","problems":[{"id","file","line","text","count","kind":"unknown"\|"token"\|"count"\|"empty","reason","name"?}]}`: lines not recognised, kept until fixed; tokens last |
 | `POST /api/collection/problems/fix`, `dismiss` | `{"id","name","set"?,"number"?,"count"?}`; `{"id"}` or `{"all":true}` |
 | `GET /api/collection/export?format=csv\|text` | `{"name","text","cards"}`: everything, also the decks and what was set aside. Reads back in without loss |
 | `GET /api/collection/undo?last=` | what Undo would take back: `{"ok","what","at","alsoUndoes":[changes made since]}` |
@@ -650,12 +651,14 @@ POST (JSON), changes only POST. The limit of 16 MB per request holds here too (4
 | `GET /api/collection/backups`, `POST .../restore` | `{"backups":[{"name","at",...}]}`; `{"name"}` |
 
 **Import choices** (all optional): `mode` `"add"` (default) or `"replace"` (this is the newer list: the old list goes, owned decks and their
-copies stay, nothing is doubled; `keepOwn:true` also keeps free cards added by hand), `as` `"collection"` | `"deck"` when the guess is wrong,
+copies stay, nothing is doubled), `added` = the cards added by hand that a list
+doesn't have: `""` (default) keep them, `"drop"` they go, `"more"` (first list only) they are other copies than the ones in the list, `as` `"collection"` | `"deck"` when the guess is wrong,
 `countLists:["name"]` = these lists/wish lists are owned after all, `foldersAsDecks:["name"]`, `answers:{"<deck>":"in"|"out"}`, `again:true`.
 
-**Import answer**: `{"ok","text":"1,204 cards in your file, 1,199 imported, 5 not recognised.","app","cards","imported","notRecognised","leftOut",
+**Import answer**: `{"ok","text":"1,204 cards in your file, 1,199 imported, 5 not recognised.","app","cards","imported","notRecognised","tokens","leftOut",
 "leftOutLists":{},"bulk","inDeckLists","notSure","before","after","notes":[sentences],"lists":[{"name","cards"}],"folderDecks":[{"name","cards"}],
-"sameDecks":[{"name","like"}],"decks":[deck],"problems":[first 200]}`. Always cards = imported + notRecognised + leftOut. Ask about `lists` ("Is this a
+"sameDecks":[{"name","like"}],"decks":[deck],"problems":[first 200]}`. Always cards = imported + notRecognised + tokens + leftOut.
+`added` (only when it matters) = `{"cards","inList","others","first","answer"}`: cards added by hand, how many of them the new list has too (counted once), how many it doesn't have. Ask about `lists` ("Is this a
 wish list or do you own these cards?"), `folderDecks` ("This folder looks like a deck. Is it one?") and `sameDecks` ("Do you own two of them?").
 With `ok:false`: `why` = `"sameFile"` (this list was added already) | `"newer"` (most of it is there already: offer replace, or
 `again:true`) | `"empty"`.

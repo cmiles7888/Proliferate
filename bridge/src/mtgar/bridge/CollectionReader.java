@@ -335,7 +335,7 @@ final class CollectionReader {
             boolean tok = token(name, set, setName);
             rest = new Row(new CollectionState.Card("", set, num, finish, cond(g.apply("cond")), lang(g.apply("lang")), extra, false, sid), n[0] + foils, deckRow ? "" : place, line, 0, false);
             out.problems.add(new Problem(file, line, raw, n[0] + foils, name.isBlank() ? "empty" : tok ? "token" : "unknown", name.isBlank() ? "This line has no card name."
-                    : tok ? "A token or an extra card: the collection keeps real cards only." : "No card is called \"" + name + "\".", null, rest));
+                    : tok ? "A token or an extra card: the collection keeps real cards only." : "No card is called \"" + name + "\".", name.isBlank() ? null : name, rest));
             return;
         }
         CollectionState.Card c;
@@ -585,7 +585,7 @@ final class CollectionReader {
         if (card == null) {
             Row rest = new Row(new CollectionState.Card("", p.set(), p.number(), p.finish(), "", "", "", false, ""), p.count(), "", line, 0, false);
             boolean tok = p.name().matches("(?i).*\\btoken\\b.*");
-            out.problems.add(new Problem(file, line, raw, p.count(), tok ? "token" : "unknown", tok ? "A token: the collection keeps real cards only." : "No card is called \"" + p.name() + "\".", null, rest));
+            out.problems.add(new Problem(file, line, raw, p.count(), tok ? "token" : "unknown", tok ? "A token: the collection keeps real cards only." : "No card is called \"" + p.name() + "\".", p.name(), rest));
             return;
         }
         if (p.count() > 0) to.add(new Row(make(out, card, p.set(), "", p.number(), "", p.finish(), "", "", ""), p.count(), "", line, 0, commander));
@@ -743,7 +743,7 @@ final class CollectionReader {
             Map<String, String> o = new HashMap<>();
             for (String f : x.split("; ")) { int q = f.indexOf('='); o.put(q < 0 ? f.trim() : f.substring(0, q).trim(), q < 0 ? "" : f.substring(q + 1)); }
             String card = db.name(name);
-            if (card == null) { if (!miss) { out.cards += n; out.problems.add(new Problem(file, i + 1, all[i], n, "unknown", "No card is called \"" + name + "\".", null, null)); } continue; }
+            if (card == null) { if (!miss) { out.cards += n; out.problems.add(new Problem(file, i + 1, all[i], n, "unknown", "No card is called \"" + name + "\".", name, null)); } continue; }
             CollectionState.Card c = new CollectionState.Card(card, set, num, finish, o.getOrDefault("condition", ""), o.getOrDefault("language", ""), o.getOrDefault("notes", ""), !o.containsKey("version not sure"), o.getOrDefault("id", ""));
             if (miss) { if (deck != null) deck.missing.add(new CollectionState.Want(c, n, o.containsKey("commander"))); continue; }
             out.cards += n;

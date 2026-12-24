@@ -454,6 +454,8 @@ public final class CollectionTests {
         same(o.get("owned") + " " + o.getAsJsonObject("added").get("inList"), "408 1", "the Sol Ring is in the list, Reanimate isn't");
         same(call(a, "import", "{\"added\":\"more\",\"text\":" + q(list) + "}").get("owned"), 409, "\"no, other copies\"");
         same(call(a, "names", "{'q':'sol r'}").get("names"), "[{\"name\":\"Sol Ring\",\"owned\":4}]", "typed letters");
+        call(a, "add", "{'name':'Atraxa, Praetors\u2019 Voice'}");
+        same(call(a, "cards", "{'q':'r'}").getAsJsonArray("cards").get(0).getAsJsonObject().get("name"), "\"Reanimate\"", "a name that begins so comes before Atraxa");
         // tokens are said apart
         o = call(a, "preview", "{\"text\":" + q("Quantity,Name,Set Name\n2,Clue,Extras: Test\n3,Nobody Knows This,\n1,Reanimate,\n") + "}");
         same(o.get("text").getAsString(), "6 cards in your file, 1 imported, 3 not recognised, 2 tokens (not kept).", "tokens apart from unknown cards");
