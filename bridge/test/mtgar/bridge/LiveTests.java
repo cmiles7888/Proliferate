@@ -337,6 +337,9 @@ public class LiveTests {
         run("aiTakesSeat", only, FriendSeatTests::aiTakesSeat);
         run("aiAnyMoment", only, FriendSeatTests::aiAnyMoment);
         run("roomAgain", only, FriendSeatTests::roomAgain);
+        run("othersSeeTheStack", only, FriendSeatTests::othersSeeTheStack);
+        run("gameUnreachableKeepsTicket", only, FriendSeatTests::gameUnreachableKeepsTicket);
+        run("effectNamesPlain", only, FriendSeatTests::effectNamesPlain);
         run("onlineHostAndGuests", only, OnlineTests::hostAndGuests);
         run("onlineRelayLimits", only, OnlineTests::relayLimits);   // R15 live-friends: relay traffic budget, addresses
         run("lanDiscovery", only, DiscoveryTests::lanDiscovery);    // R22 p2p: "Games on your Wi-Fi" answers only while hosting (DiscoveryTests.java)

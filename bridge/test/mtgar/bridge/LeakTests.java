@@ -71,7 +71,7 @@ final class LeakTests {
     // ------------------------------------------------------------------ the truth
 
     /** What everybody at the table knows, kept beside the game. */
-    private static final class Truth {
+    static final class Truth {
         final List<Wire> seats = new ArrayList<>();
         volatile Game game;
         /** Card names of all decks (basic lands left out: everybody has them). */
@@ -79,6 +79,7 @@ final class LeakTests {
 
         synchronized void begin(Game g) {
             if (g == null || g == game) return;
+            if (game != null && g.getMaingame() == null) for (Wire w : seats) w.forget();   // play again (FriendsSoak)
             game = g;
             g.subscribeToEvents(this);
             look();
@@ -151,7 +152,7 @@ final class LeakTests {
         final String name;
         final Truth truth;
         final Channel inner;
-        final Set<String> knows = new HashSet<>();
+        final Set<String> knows = java.util.concurrent.ConcurrentHashMap.newKeySet();
         final Set<Integer> dark = new HashSet<>();
         /** card -> how often this seat lost sight of it */
         final Map<Integer, Integer> lost = new HashMap<>();
@@ -175,6 +176,12 @@ final class LeakTests {
 
         Wire(String name, Truth truth, ScriptPolicy policy) { this.name = name; this.truth = truth; inner = LiveTests.connect(policy); truth.seats.add(this); }
 
+        /** FriendsSoak: only looks; the messages go out by themselves. */
+        Wire(String name, Truth truth) { this.name = name; this.truth = truth; inner = null; truth.seats.add(this); }
+
+        /** Another game at the same table: the cards of the last one are nobody's any more. */
+        void forget() { view = null; dark.clear(); lost.clear(); hiddenAs.clear(); lastMove.clear(); story.clear(); shown.clear(); }
+
         PlayerView view() {
             if (view == null && truth.game != null) for (Player p : truth.game.getRegisteredPlayers()) if (p.getName().equals(name)) view = p.getView();
             return view;
@@ -182,6 +189,12 @@ final class LeakTests {
 
         @Override public void send(JsonObject m) {
             if (m.has("state")) truth.begin(ViewJson.lastViewedGame());
+            read(m);
+            look.accept(m);
+            inner.send(m);
+        }
+        /** Everything this message says, against what this seat may know right now. */
+        void read(JsonObject m) {
             String text = m.toString();
             messages++;
             if (ai) aiMessages++;
@@ -192,8 +205,6 @@ final class LeakTests {
                 walk(m, "", text);
                 names(text);
             }
-            look.accept(m);
-            inner.send(m);
         }
         @Override public JsonObject receive() {
             JsonObject r = inner.receive();
@@ -214,7 +225,7 @@ final class LeakTests {
 
         private void names(String text) {
             for (String n : truth.names) if (!knows.contains(n) && text.contains(n)) {
-                if (text.contains(" names " + n + " (")) { knows.add(n); continue; }   // somebody named that card (Liar's Pendulum)
+                if (text.contains(" names " + n + " (") || text.contains(" triggered " + n)) { knows.add(n); continue; }   // somebody named that card (Liar's Pendulum), or showed it (miracle)
                 int at = text.indexOf(n);
                 leak("name of an unknown card", n + ": ..." + text.substring(Math.max(0, at - 150), Math.min(text.length(), at + 120)) + "\n      after " + truth.last + "\n      in " + text.substring(0, Math.min(text.length(), 300)));
             }
@@ -278,7 +289,7 @@ final class LeakTests {
             hiddenCards++;
             if (!unknown) return;
             hiddenAs.add(says);
-            for (String k : SECRET) if (o.has(k)) leak("a hidden card says \"" + k + "\"", path + " " + o);
+            for (String k : SECRET) if (o.has(k) && !(k.startsWith("comm") || k.equals("colorIdentity")) || o.has(k) && !CommanderTrack.shows(c, view())) leak("a hidden card says \"" + k + "\"", path + " " + o);
         }
 
         private void hand(JsonObject p) {
