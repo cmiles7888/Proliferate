@@ -33,7 +33,11 @@ export default async ({ eq, page }) => {
       const store = new Map(), had = globalThis.sessionStorage;
       globalThis.sessionStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
       try {
-        const { muted } = await page('common/lobby.js');
+        const { muted, talk } = await page('common/lobby.js');
+        eq('no voice room: no link', talk.link, '');
+        talk.link = 'https://relay.example/talk/K7QP4M'; eq('Talk on Discord: the table knows the link of the room', talk.link, 'https://relay.example/talk/K7QP4M');
+        talk.link = 'javascript:alert(1)//talk/K7QP4M'; eq('... only a web address', talk.link, '');
+        talk.link = undefined; eq('... gone with the next home game', talk.link, '');
         eq('nobody is muted by itself', f.mutes('Olga'), false);
         muted.set('Olga', true); eq('muted: only she', [f.mutes('Olga'), f.mutes('Hana')], [true, false]);
         const n = toasts.length; globalThis.document.hidden = false;

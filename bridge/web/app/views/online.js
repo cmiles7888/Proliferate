@@ -3,7 +3,7 @@
 import { api, get, post } from '../common/api.js';
 import { h, esc, icon, toast, confirmDialog, deckTitle, isDeckFile } from '../common/ui.js';
 import { mountGame, unmountGame, gameMounted, gameState, lastWs } from '../common/game.js';
-import { QUICK_CHAT, guestTarget, cleanRelay, connectLobby, rememberSeat, seatLine, saveRoom, savedSeats, forgetRoom, seatGone, muted, muteButton } from '../common/lobby.js';
+import { QUICK_CHAT, guestTarget, cleanRelay, connectLobby, rememberSeat, seatLine, saveRoom, savedSeats, forgetRoom, seatGone, muted, muteButton, talk } from '../common/lobby.js';
 import { returnCode } from '../common/backcode.js';
 import { qrSvg } from '../common/qr.js';            // R21 connect: the invite as a QR code (made here, no outside service)
 import { androidApp } from '../common/platform.js';   // R21 connect: "this phone" wording when the phone app hosts
@@ -285,6 +285,7 @@ export async function render(view, params = {}) {
     function paint(v) {
       if (!alive || !v) return;
       if (!v.hosting) { info.hosting = false; renderTab(); return; }
+      talk.link = v.talk;
       body.querySelector('#olCode').textContent = v.code;
       body.querySelector('#olFmt').textContent = v.format === 'constructed' ? 'Constructed' : 'Commander';
       { // 2026-12-17 house rules: the host's switch, live (re-sends the room with the same settings)
@@ -479,15 +480,17 @@ export async function render(view, params = {}) {
   const muteButtons = (el, again) => el.querySelectorAll('[data-mute]').forEach(b => b.onclick = () => { muted.set(b.dataset.mute, !muted.has(b.dataset.mute)); again(); });
 
   function chatBox(el, onSend) {
-    el.innerHTML = `<div class="ol-chat-h small dim">Chat</div><div class="ol-chat-log" aria-live="polite"></div>
+    el.innerHTML = `<div class="ol-chat-h small dim">Chat</div><button type="button" class="btn sm ol-talk" title="${esc(talk.tip)}" hidden>${icon('external', 'sm')} Talk on Discord</button><div class="ol-chat-log" aria-live="polite"></div>
       <div class="ol-quick">${QUICK_CHAT.map(q => `<button type="button" class="btn sm" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
       <form class="row ol-chat-form"><input type="text" maxlength="200" placeholder="Say something…" aria-label="Chat message"><button class="btn sm" type="submit">Send</button></form>`;
-    const log = el.querySelector('.ol-chat-log');
+    const log = el.querySelector('.ol-chat-log'), voice = el.querySelector('.ol-talk');
+    voice.onclick = () => talk.open();
     let shown = '';
     el.querySelectorAll('[data-q]').forEach(b => b.onclick = () => onSend(b.dataset.q));
     el.querySelector('form').onsubmit = e => { e.preventDefault(); const i = el.querySelector('input'); if (i.value.trim()) onSend(i.value.trim()); i.value = ''; };
     return {
       set(all) {
+        voice.hidden = !talk.link;
         const list = all.filter(c => !muted.has(c.from));
         const key = JSON.stringify(list.map(c => c.at));
         if (key === shown) return;

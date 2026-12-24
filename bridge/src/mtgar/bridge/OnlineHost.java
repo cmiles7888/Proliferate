@@ -968,6 +968,7 @@ final class OnlineHost {
         o.addProperty("strict", r.strict);
         o.addProperty("houseRules", r.houseRules);   // 2026-12-17
         o.addProperty("started", r.started && anyInGame(r));
+        if (talk(r) != null) o.addProperty("talk", talk(r));
         JsonObject lan = new JsonObject();
         lan.addProperty("enabled", r.lan);
         lan.addProperty("listening", r.listener != null);
@@ -1089,6 +1090,12 @@ final class OnlineHost {
         return a;
     }
 
+    /** 0.3.6 "Talk on Discord": our relay sends whoever opens this to the voice room this table has. Null: a home game, or somebody's own relay. */
+    private String talk(Room r) {
+        if (!r.online || !"ready".equals(r.relayStatus) || r.relayUrl == null || !r.relayUrl.equals(cleanRelay(defaultRelay()))) return null;
+        return r.relayUrl.replaceFirst("^ws", "http") + "/talk/" + r.code;
+    }
+
     private JsonObject lobbyFor(Room r, Guest g) {
         JsonObject o = new JsonObject();
         o.addProperty("type", "lobby");
@@ -1101,6 +1108,7 @@ final class OnlineHost {
         o.addProperty("name", g.name);
         o.addProperty("key", g.key);
         o.addProperty("started", r.started && g.inGame);
+        if (talk(r) != null) o.addProperty("talk", talk(r));
         o.addProperty("protocol", PROTOCOL);          // R15 live-friends (M3)
         o.addProperty("app", Release.current());
         o.add("seats", seatsJson(r, g, false));

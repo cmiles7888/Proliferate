@@ -2257,6 +2257,7 @@ button.tw-stat[data-tip] { cursor: pointer; }
   border-radius: 14px; background: var(--t-bg1); border: 1px solid var(--t-line); box-shadow: 0 14px 40px rgba(0, 0, 0, .5); color: var(--t-ink); }
 .tw-fr-words { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .tw-fr-say, .tw-fr-b { font: inherit; font-size: 13.5px; font-weight: 600; color: inherit; cursor: pointer; min-height: 36px; padding: 4px 10px; border-radius: 9px; border: 1px solid var(--t-line); background: rgba(255, 255, 255, .05); }
+.tw-fr-talk { width: 100%; margin-bottom: 8px; border-color: var(--t-accent); }
 .tw-fr-say:hover, .tw-fr-b:hover:not(:disabled) { background: rgba(255, 255, 255, .12); }
 .tw-fr-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--t-line); }
 .tw-fr-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }

@@ -21,7 +21,7 @@ export class Relay extends Real {
 }
 export default { fetch: (q, env) => new URL(q.url).pathname.startsWith('/test/') ? env.RELAY.getByName('relay').fetch(q) : front.fetch(q, env) };`;
 
-export function start({ port, state, roomMb, ipMbDay, roomsPerIp, header, probe }) {
+export function start({ port, state, roomMb, ipMbDay, roomsPerIp, header, probe, talk }) {
   const pages = existsSync(join(root, 'public'));
   return new Miniflare(convertV4MiniflareOptions({
     host: '127.0.0.1', port, telemetry: { enabled: false },
@@ -30,7 +30,7 @@ export function start({ port, state, roomMb, ipMbDay, roomsPerIp, header, probe 
     durableObjects: { RELAY: { className: 'Relay', useSQLite: true } },
     durableObjectsPersist: state || false,
     ...(pages ? { assets: { directory: join(root, 'public'), binding: 'ASSETS', routerConfig: { has_user_worker: true }, assetConfig: { html_handling: 'none', not_found_handling: 'none' } } } : {}),
-    bindings: { ROOM_MB: roomMb || '3072', IP_MB_DAY: ipMbDay || '6144', ROOMS_PER_IP: roomsPerIp || '3', CLIENT_IP_HEADER: header || '' },
+    bindings: { ROOM_MB: roomMb || '3072', IP_MB_DAY: ipMbDay || '6144', ROOMS_PER_IP: roomsPerIp || '3', CLIENT_IP_HEADER: header || '', TALK_LINKS: talk || '' },
   }));
 }
 

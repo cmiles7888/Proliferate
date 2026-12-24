@@ -91,7 +91,7 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
           const problem = versionProblem(m.protocol, m.app);
           if (problem) { closed = true; clearTimeout(timer); try { my.close(); } catch { /* gone */ } call('onGone', problem, 'version'); break; }
           if (app && m.app && m.app !== app && !warned) { warned = true; call('onNotice', `Your host has Proliferate ${m.app}, you have ${app}. You can play together; if anything looks odd, both update.`); }
-          opened = true; lastOk = Date.now(); retry = 0; if (m.key) { lobbyKey = m.key; joined(url); } call('onStatus', 'open'); call('onLobby', m); break;
+          opened = true; lastOk = Date.now(); retry = 0; if (m.key) { lobbyKey = m.key; joined(url); } talk.link = m.talk; call('onStatus', 'open'); call('onLobby', m); break;
         }
         case 'start': call('onStart', m); break;
         case 'deckOk': call('onDeckOk', m); break;
@@ -172,6 +172,18 @@ export async function whyNoRoom(url, code, ask = typeof fetch === 'function' ? f
   return home ? "Your host's PC doesn't answer. Ask them to keep Proliferate open and the PC awake, and check that you are on the same Wi-Fi. Then press Join again."
     : "The online rooms can't be reached from here. Check your internet, wait a minute, then press Join again.";
 }
+
+/**
+ * 0.3.6 "Talk on Discord": the voice room of this table. The room page learns the link from the host, the table shows the button too
+ * (it runs in the same tab). Only for online games: without our relay there is no link and no button.
+ */
+const TALK = 'online.talk';
+export const talk = {
+  get link() { try { const l = sessionStorage.getItem(TALK) || ''; return /^https?:\/\/[^\s"'<>]+\/talk\/[A-Z0-9]{6}$/.test(l) ? l : ''; } catch { return ''; } },
+  set link(l) { try { if (l) sessionStorage.setItem(TALK, l); else sessionStorage.removeItem(TALK); } catch { /* private mode: no button */ } },
+  tip: 'Opens the voice room of your table on the Proliferate Discord. Everybody at this table gets the same room.',
+  open() { if (this.link) window.open(this.link, '_blank', 'noopener'); },
+};
 
 /** The Mute button at a person's name in the room (join.html, views/online.js). */
 export function muteButton(name) {

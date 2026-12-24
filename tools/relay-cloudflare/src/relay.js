@@ -91,7 +91,7 @@ export class Relay extends DurableObject {
 
   store(r) {
     r.stored = r.bytes;
-    this.kv.put('room:' + r.code, { key: r.key, created: r.created, seen: r.seen, gone: r.gone, next: r.next, bytes: r.bytes });
+    this.kv.put('room:' + r.code, { key: r.key, created: r.created, seen: r.seen, gone: r.gone, next: r.next, bytes: r.bytes, talk: r.talk });
   }
 
   // ------------------------------------------------------------------ a new connection
@@ -100,6 +100,7 @@ export class Relay extends DurableObject {
     const now = Date.now(), ip = request.headers.get('x-relay-ip'), path = new URL(request.url).pathname;
     if (this.blocked.get(ip) > now) return refuse(429, 'slow down');
     if (!rate(this.news, ip, MAX_NEW_PER_MIN, MIN, now)) return refuse(429, 'slow down');
+    if (path.startsWith('/talk/')) return this.talk(path.slice(6).toUpperCase(), Number(request.headers.get('x-relay-tables')) || 0, ip, now);
     let mine = 0;
     for (const c of this.conns.values()) if (c.ip === ip) mine++;
     for (const x of this.leaving.values()) if (x === ip) mine++;
@@ -128,6 +129,27 @@ export class Relay extends DurableObject {
     this.keep(c, now, true);
     if (await this.ctx.storage.getAlarm() == null) await this.ctx.storage.setAlarm(Date.now() + SWEEP);
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /**
+   * Which voice room a table has: the first free one, its own until the room closes. The rooms of one host are one table ("New code" opens a
+   * second room while friends still come in by the first).
+   */
+  talk(code, tables, ip, now) {
+    const r = this.rooms.get(code);
+    if (!r) {
+      if (this.guessing(code, now) && !rate(this.unknown, ip, MAX_UNKNOWN_CODES, UNKNOWN_MS, now)) this.blocked.set(ip, now + UNKNOWN_MS);
+      return refuse(404, 'no such room');
+    }
+    if (!(r.talk > 0 && r.talk <= tables)) {
+      const all = [...this.rooms.values()], same = r.hostIp && all.find(x => x !== r && x.hostIp === r.hostIp && x.talk > 0 && x.talk <= tables);
+      let n = same ? same.talk : 1;
+      if (!same) while (all.some(x => x.talk === n)) n++;
+      if (n > tables) return refuse(503, 'all taken');
+      r.talk = n;
+      this.store(r);
+    }
+    return new Response(String(r.talk));
   }
 
   /** Friends who keep trying while their host is away are not guessing: the codes of the last half hour are known, and in the very first minutes nobody's is. */
@@ -340,12 +362,14 @@ export class Relay extends DurableObject {
     const now = Date.now();
     while (c.waiting.length && this.rooms.get(r.code) === r) this.next(c, now);   // what it said before it left still counts
     c.waiting = [];
-    if (c.kind === 'host') { if (r.host === c) this.hostLeft(r); }
+    if (c.kind === 'host') { if (r.host !== c) return; if (c.over) { r.host = null; this.closeRoom(r, 'closed by its host'); } else this.hostLeft(r); }
     else if (r.guests.get(c.id) === c) { r.guests.delete(c.id); this.send(r.host, 'C' + c.id); }
   }
 
-  webSocketClose(ws) {
+  /** A host that closes its room says so (1000 "closed"): the room goes at once and doesn't count for its address any more. A lost link waits. */
+  webSocketClose(ws, code, reason) {
     const c = this.conns.get(ws) || this.adopt(ws);
+    if (c) c.over = code === 1000 && reason === 'closed';
     this.leaving.delete(ws);
     if (c) this.forget(c);
     try { ws.close(); } catch { /* closed already */ }

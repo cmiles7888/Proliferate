@@ -39,6 +39,7 @@
       <div id="house" style="margin-top:10px"></div><!-- 2026-12-17: the host's house rules, seen before ready -->
       <div class="row ol-join-ready"><button type="button" class="btn primary" id="ready" disabled>I'm ready</button><span class="small dim" id="readyNote"></span></div>
       <div class="divider"></div>
+      <button type="button" class="btn sm ol-talk" id="talk" hidden>Talk on Discord</button>
       <div class="ol-chat-log" id="chat"></div>
       <div class="ol-quick" id="quick"></div>
     </div>
@@ -48,7 +49,7 @@
 <div class="table-layer" id="tableLayer" hidden style="position:fixed;inset:0"></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <script type="module">
-import { connectLobby, rememberSeat, QUICK_CHAT, seatLine, saveRoom, savedSeats, forgetRoom, seatGone, muted, muteButton } from '/app/common/lobby.js';
+import { connectLobby, rememberSeat, QUICK_CHAT, seatLine, saveRoom, savedSeats, forgetRoom, seatGone, muted, muteButton, talk } from '/app/common/lobby.js';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const path = location.pathname.split('/').filter(Boolean), atHost = path[0] === 'r' && path.length > 1;   // /r/<CODE> = from the host's PC, /<CODE> = from the relay
@@ -74,12 +75,14 @@ $('#name').value = localStorage.getItem('join.name') || '';
 let room = null, lobby = null, me = null, wasPlaying = false, closeTable = null;   // (closeTable: the table is up; the host can bring everybody back to this page after a game)
 const note = (el, kind, text) => { $(el).innerHTML = text ? `<div class="notice ${kind}"><div>${esc(text)}</div></div>` : ''; };
 $('#quick').innerHTML = QUICK_CHAT.map(q => `<button type="button" class="btn sm" data-q="${esc(q)}">${esc(q)}</button>`).join('');
+$('#talk').title = talk.tip; $('#talk').onclick = () => talk.open();
 $('#quick').onclick = e => { const b = e.target.closest('[data-q]'); if (b && lobby) lobby.chat(b.dataset.q); };
 function paint(m) {
   room = m;
   $('#page').classList.add('ol-in');   // (the way in is done: a phone needs the room)
   me = m.seats.find(s => s.you) || null;
   $('#code').textContent = m.room || code;   // (the host may have made a new one)
+  $('#talk').hidden = !talk.link;
   $('#seats').innerHTML = m.seats.map(s => { const { who, deck } = seatLine(s);
     return `<div class="ol-row ${s.kind === 'open' ? 'ol-open' : ''} ${s.you ? 'ol-you' : ''}"><span class="ol-num">${s.seat}</span><div class="ol-main"><div class="ol-who">${esc(who)}${s.you ? ' (you)' : ''}</div><div class="dim small">${esc(deck || (s.kind === 'ai' ? 'AI' : s.kind === 'open' ? 'An AI plays it if nobody comes' : s.kind === 'friend' ? 'Choosing a deck…' : ''))}</div></div>${s.kind === 'host' || s.kind === 'friend' && !s.you ? muteButton(s.name) : ''}<div class="ol-badges">${s.kind === 'friend' ? (s.ready ? '<span class="chip ol-good">Ready</span>' : '<span class="chip ol-wait">Not ready</span>') : `<span class="chip">${s.kind === 'host' ? 'Host' : s.kind === 'ai' ? 'AI' : 'Open'}</span>`}</div></div>`; }).join('');
   $('#seats').querySelectorAll('[data-mute]').forEach(b => b.onclick = () => { muted.set(b.dataset.mute, !muted.has(b.dataset.mute)); paint(room); });

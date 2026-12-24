@@ -512,7 +512,10 @@ public class Relay {
                 }
             }
         } finally {
-            if (room.host == c) {
+            if (room.host == c && c.hostClosed) {
+                room.host = null;
+                closeRoom(room, "closed by its host");   // (doesn't count for its address any more; a lost link waits)
+            } else if (room.host == c) {
                 room.host = null;
                 room.hostGoneAt = System.currentTimeMillis();
                 // friends reconnect on their own; the room waits HOST_GONE_MS for its host to come back
@@ -610,7 +613,7 @@ public class Relay {
         final LinkedBlockingQueue<byte[]> queue = new LinkedBlockingQueue<>();
         final AtomicLong queued = new AtomicLong();
         final Thread writer;
-        volatile boolean closed, over;
+        volatile boolean closed, over, hostClosed;
 
         Conn(Socket socket, InputStream in, OutputStream out, int maxFrame) {
             this.socket = socket;
@@ -743,7 +746,7 @@ public class Relay {
                     if (p.length < len) return null;
                     for (int i = 0; i < p.length; i++) p[i] ^= mask[i & 3];
                     switch (op) {
-                        case 8 -> { close(1000, ""); return null; }
+                        case 8 -> { hostClosed = p.length == 8 && (p[0] & 255) == 3 && (p[1] & 255) == 232 && new String(p, 2, 6, StandardCharsets.UTF_8).equals("closed"); close(1000, ""); return null; }   // hostClosed: a host that closes its room on purpose (1000 "closed")
                         case 9 -> enqueue(frame(10, p));   // ping -> pong
                         case 10 -> { /* pong */ }
                         case 1, 2, 0 -> {

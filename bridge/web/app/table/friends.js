@@ -2,7 +2,7 @@
 // the AI on a friend's seat. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 // Nobody ever loses by time: everything here is said or offered, and only a click does something.
 
-import { QUICK_CHAT, muted } from '../common/lobby.js';
+import { QUICK_CHAT, muted, talk } from '../common/lobby.js';
 import { icon } from './util.js';
 
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -146,7 +146,7 @@ export function createFriends(o) {
     if (!people.length) { b?.remove(); closePanel(); return; }
     if (b || !bar) return;
     b = el('button', 'tw-ibtn tw-b-friends', icon('chat'));
-    b.type = 'button'; b.title = 'Say something to your friends'; b.setAttribute('aria-label', 'Friends'); b.setAttribute('aria-expanded', 'false');
+    b.type = 'button'; b.title = talk.link ? 'Talk to your friends' : 'Say something to your friends'; b.setAttribute('aria-label', 'Friends'); b.setAttribute('aria-expanded', 'false');
     b.onclick = () => { if (panel) closePanel(); else openPanel(); };   // (the click goes on: on a phone it closes the More menu)
     bar.insertBefore(b, bar.querySelector('.tw-b-log'));
     ctx.refold?.();
@@ -159,6 +159,7 @@ export function createFriends(o) {
     panel = root.appendChild(el('div', 'tw-friends'));
     panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Friends');
     root.querySelector('.tw-b-friends')?.setAttribute('aria-expanded', 'true');
+    if (talk.link) { const v = panel.appendChild(el('button', 'tw-fr-say tw-fr-talk', 'Talk on Discord')); v.type = 'button'; v.title = talk.tip; v.onclick = () => { talk.open(); closePanel(); }; }
     const words = panel.appendChild(el('div', 'tw-fr-words'));
     for (const q of QUICK_CHAT) { const b = words.appendChild(el('button', 'tw-fr-say')); b.type = 'button'; b.textContent = q; b.onclick = () => { say(q); closePanel(); }; }
     for (const p of people) {

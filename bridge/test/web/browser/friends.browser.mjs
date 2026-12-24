@@ -65,6 +65,17 @@ for (const [name, w, h, phone] of [['360x740', 360, 740, true], ['390x844', 390,
   eq(`${name}: his words stay away, hers come`, await p.locator('#chat').textContent(), 'Olga Good luck, have funHana One sec');
   await close();
 };
+cases['voice'] = async b => {
+  const { p, host, ctx, close } = await joinPage(b, { phone: true, w: 360, h: 740 }), opened = [];
+  await ctx.route(/\/talk\/[A-Z0-9]{6}$/, r => { opened.push(r.request().url()); r.fulfill({ body: 'voice', contentType: 'text/plain' }); });
+  await join(p); await p.waitForSelector('#seats .ol-row');
+  eq('a home game has no Discord button', await p.locator('#talk').isVisible(), false);
+  host.lobby({ talk: `${ORIGIN}/talk/${CODE}` }); await p.waitForSelector('#talk:not([hidden])');
+  eq('voice, 360x740: everything fits and can be tapped', await misfits(p, true), []);
+  await p.click('#talk'); await sleep(400);
+  eq('Talk on Discord opens the room of this table, in a new tab', [opened, ctx.pages().length], [[`${ORIGIN}/talk/${CODE}`], 2]);
+  await close();
+};
 cases['lost answer'] = async b => {
   let n = 0;
   const { p, host, close } = await joinPage(b, {}, { onHello: (h, m) => { if (++n === 1) h.sockets.at(-1).close({ code: 1011 }); else h.lobby(); } });
