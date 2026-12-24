@@ -8,7 +8,6 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -105,7 +104,7 @@ final class LandBuilder {
         return r;
     }
 
-    private static void take(DeckBuilder.State s, Result r, BuilderPool.Card c) {
+    static void take(DeckBuilder.State s, Result r, BuilderPool.Card c) {
         if (c.basic) { r.copies.merge(c, 1, Integer::sum); r.basics++; }
         if (!r.lands.contains(c)) r.lands.add(c);
         r.total++;
@@ -123,12 +122,12 @@ final class LandBuilder {
         if (utility(s, m) && r.utility >= UTILITY[s.colours]) return false;
         if (c.info.printed() > 0 && r.lands.stream().filter(x -> x.info.printed() > 0).count() >= 3) return false;   // spells with a land on the back: a few
         int gc = 0, fast = 0;
-        for (BuilderPool.Card x : r.lands) if (!s.in.get(x.id)) { if (s.gameChanger(x)) gc++; if (s.req.data.isFastMana(x.name)) fast++; }
+        for (BuilderPool.Card x : r.lands) if (!s.in.get(x.id)) { if (s.gameChanger(x)) gc++; if (s.fasts.get(x.id)) fast++; }
         if (s.gameChanger(c) && s.gc + gc >= BracketAnalyzer.gcLimit(s.req.bracket)) return false;
-        if (s.req.data.isFastMana(c.name) && s.fast + fast >= BracketAnalyzer.fastLimit(s.req.bracket)) return false;
+        if (s.fasts.get(c.id) && s.fast + fast >= BracketAnalyzer.fastLimit(s.req.bracket)) return false;
         if (s.req.bracket < 4) {
-            Set<String> with = s.combos.get(BuilderPool.key(c.name));
-            if (with != null) for (List<BuilderPool.Card> l : List.of(s.picks, s.commanders)) for (BuilderPool.Card x : l) if (with.contains(BuilderPool.key(x.name))) return false;
+            java.util.BitSet with = s.pairs.get(c.id);
+            if (with != null && (with.intersects(s.in) || s.commanders.stream().anyMatch(x -> with.get(x.id)))) return false;
         }
         return s.req.budget == null || !Double.isNaN(s.price(c));
     }
@@ -186,7 +185,9 @@ final class LandBuilder {
 
     private static final Pattern TAPPED = Pattern.compile("(?i)\\benters(?: the battlefield)? tapped\\b(?! unless)"), MAY_PAY = Pattern.compile("(?i)you may (?:pay|reveal)[^.]*\\. if you don't|if [^.]*, (?:it|this land) enters tapped|unless");
 
-    static boolean tapped(BuilderPool.Card c) { return TAPPED.matcher(c.hay).find() && !MAY_PAY.matcher(c.hay).find(); }
+    private static final Pattern FINDS_TAPPED = Pattern.compile("(?i)search your library for a basic land card, put (?:it|that card) onto the battlefield tapped");
+
+    static boolean tapped(BuilderPool.Card c) { return TAPPED.matcher(c.hay).find() && !MAY_PAY.matcher(c.hay).find() || FINDS_TAPPED.matcher(c.hay).find(); }
 
     static String why(DeckBuilder.State s, BuilderPool.Card c) {
         int m = makes(s, c);

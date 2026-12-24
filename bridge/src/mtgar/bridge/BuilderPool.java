@@ -358,7 +358,8 @@ final class BuilderPool {
                 // a theme only few cards have says more about the deck than one that half of all cards fit
                 o.weights.add(Math.max(0.35, Math.min(1, 1 - 0.13 * (Math.log(Math.max(60, f.hits().cardinality())) / Math.log(2) - 9.5))));
             }
-            for (String type : types()) if (o.text.contains(type) && names(type).matcher(o.text).find()) o.tribes.add(type);
+            String noTokens = o.text.replaceAll("(?i)creates?[^.]*?tokens?\\b(?: that are [^.]*)?", "create");   // "create a Drake token" is no Drake deck
+            for (String type : types()) if (noTokens.contains(type) && names(type).matcher(noTokens).find()) o.tribes.add(type);
             return o;
         });
     }

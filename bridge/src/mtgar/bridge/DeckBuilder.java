@@ -98,13 +98,16 @@ final class DeckBuilder {
         int lands;
         boolean landsLocked;
         Map<String, Set<String>> combos;
+        BitSet gcs = new BitSet(), fasts = new BitSet();    // Game Changers, and those that are fast mana
+        Map<Integer, BitSet> pairs = new HashMap<>();       // card -> the cards it makes a two-card combo with
         Set<Integer> pinned = new LinkedHashSet<>(), banned = new HashSet<>();
         // the deck so far
         List<BuilderPool.Card> picks = new ArrayList<>();
         BitSet in = new BitSet();
         Map<String, Integer> pile = new HashMap<>();
         int[] curve = new int[8];
-        int gc, fast, extra, tutors;
+        int gc, fast, tutors, nonland, costSum, ones;
+        double aimCost = 3;
         double spent;
         LandBuilder.Result base;
         final List<String> notes = new ArrayList<>();
@@ -124,9 +127,17 @@ final class DeckBuilder {
             return p;
         }
         double[] prices;
-        String cmdName() { String n = commanders.get(0).name; n = n.contains(" // ") ? n.substring(0, n.indexOf(" // ")) : n; return n.replaceFirst(",.*", ""); }
+        String cmdName() { return shortName(commanders.get(0).name); }
         int count(String p) { return pile.getOrDefault(p, 0); }
-        boolean gameChanger(BuilderPool.Card c) { return named(req.data.gameChangers, c.name); }
+        boolean gameChanger(BuilderPool.Card c) { return gcs.get(c.id); }
+    }
+
+    /** "Meren of Clan Nel Toth" -> "Meren", "Krenko, Mob Boss" -> "Krenko", "Lord of Tresserhorn" stays. */
+    static String shortName(String n) {
+        if (n.contains(" // ")) n = n.substring(0, n.indexOf(" // "));
+        if (n.contains(",")) return n.substring(0, n.indexOf(','));
+        String s = n.replaceFirst(" (?:of|the) .*", "");
+        return s.matches("(?i)(?:lord|queen|king|child|keeper|master|mistress|eye|hand|heart|soul|spirit|avatar|champion|guardian|scion|voice|prince|princess|light|mother|father|sword|the)") ? n : s;
     }
 
     static boolean named(Map<String, String> m, String name) {
@@ -196,7 +207,7 @@ final class DeckBuilder {
         t.req = s.req; t.all = s.all; t.commanders = s.commanders; t.mask = s.mask; t.colours = s.colours; t.size = s.size;
         t.style = s.style; t.style2 = s.style2; t.tribe = s.tribe; t.styleWhy = s.styleWhy; t.wants = s.wants; t.like = s.like; t.styled = s.styled;
         t.pool = s.pool; t.plan = s.plan; t.text = s.text; t.score = s.score; t.prices = s.prices; t.target.putAll(s.target); t.low.putAll(s.low); t.high.putAll(s.high);
-        t.locked = s.locked; t.slotNote.putAll(s.slotNote); t.landsLocked = s.landsLocked; t.lands = s.lands; t.combos = s.combos; t.pinned = s.pinned;
+        t.locked = s.locked; t.slotNote.putAll(s.slotNote); t.landsLocked = s.landsLocked; t.lands = s.lands; t.combos = s.combos; t.gcs = s.gcs; t.fasts = s.fasts; t.pairs = s.pairs; t.pinned = s.pinned;
         t.banned.addAll(s.banned);
         t.notes.addAll(s.notes);
         for (Pack p : s.packs) t.packs.add(new Pack(p.id, p.label, p.cards, p.min, p.weight));
@@ -210,8 +221,15 @@ final class DeckBuilder {
         s.req = req;
         s.all = BuilderPool.cards();
         s.prices = new double[s.all.size()];
+        for (BuilderPool.Card c : s.all) if (named(req.data.gameChangers, c.name)) { s.gcs.set(c.id); if (req.data.isFastMana(c.name)) s.fasts.set(c.id); }
         commanders(s);
         s.combos = BuilderPool.combos(req.data);
+        for (Map.Entry<String, Set<String>> e : s.combos.entrySet()) {
+            BuilderPool.Card a = BuilderPool.find(e.getKey());
+            if (a == null) continue;
+            BitSet b = s.pairs.computeIfAbsent(a.id, x -> new BitSet());
+            for (String n : e.getValue()) { BuilderPool.Card c = BuilderPool.find(n); if (c != null) b.set(c.id); }
+        }
         s.wants = BuilderPool.wants(rules(s.commanders));
         style(s);
         pool(s);
@@ -294,7 +312,7 @@ final class DeckBuilder {
         List<Suits> out = new ArrayList<>();
         int mask = 0;
         for (BuilderPool.Card c : commanders) mask |= c.mask;
-        String who = commanders.get(0).name.replaceFirst(",.*| // .*", "");
+        String who = shortName(commanders.get(0).name);
         for (OptimizerStyles.Style st : OptimizerStyles.STYLES) {
             double plays = -1;
             for (BuilderPool.Card c : commanders) plays = Math.max(plays, BuilderPool.plays(c.name, st.id()));
@@ -311,6 +329,7 @@ final class DeckBuilder {
                 fit = (says ? 0.65 : 0) + (plays < 0 ? (says ? 0.35 : 0) : 0.6 * Math.min(1.3, plays));
                 if (st.id().equals("control") || st.id().equals("combo") || st.id().equals("stax") || st.id().equals("tempo") || st.id().equals("blink")) fit -= 0.2;   // their patterns fit nearly every deck a little
                 if (st.id().equals("grouphug") && !says) fit -= 0.3;
+                if (st.id().equals("artifacts") && mask == 0) fit += 0.55;   // colourless cards are mostly artifacts
                 why = says ? who + "'s own text supports it." : "Decks with " + who + " usually play this way.";
             }
             out.add(new Suits(st, fit, why));
@@ -354,7 +373,7 @@ final class DeckBuilder {
             if (q.bracket < 5 && named(q.data.massLandDenial, c.name)) continue;
             boolean gc = s.gameChanger(c);
             if (gc && BracketAnalyzer.gcLimit(q.bracket) == 0) continue;
-            if (q.data.isFastMana(c.name) && BracketAnalyzer.fastLimit(q.bracket) == 0) continue;
+            if (s.fasts.get(c.id) && BracketAnalyzer.fastLimit(q.bracket) == 0) continue;
             if (q.bracket < 4 && BracketAnalyzer.isExtraTurn(Optimizer.oracle(c.rules))) continue;
             if (onlyMine && !s.owns(c)) continue;
             if (q.budget != null && q.budget > 0) { double p = s.price(c); if (Double.isNaN(p) || p > Math.max(0.35 * q.budget, 1)) continue; }
@@ -444,6 +463,16 @@ final class DeckBuilder {
     private static final Pattern CREATURE = p("^[^\\n]*\\bcreature\\b");
     private static final Pattern OVERRUN = p("creatures you control (?:get|gain|have)[^.]*(?:\\+[2-9x]/|trample|double strike|can't be blocked)|additional combat phase|creatures you control get \\+(?:x|[2-9])|(?:double|twice) [^.]*(?:power|damage)|you win the game|each opponent loses (?:x|half|life equal|that much|[3-9])|deals? (?:x|[4-9]|\\d\\d|that much|damage equal)[^.]*damage to (?:each opponent|any target|each player)|whenever (?:a|another|one or more)[^.]*(?:enters|dies|attacks?)[^.]*(?:each opponent (?:loses|gets)|damage to (?:each opponent|any target|target player|that player)|(?:player|opponent) loses)");
 
+    private static final Pattern DOUBLES = p("(?:double|twice|triple) [^.]*(?:power|damage)"), ENDS = p("you win the game|additional combat phase");
+
+    /** 3 = ends games by itself, 2 = grinds everybody down, 1 = a big threat, 0 = none of these. */
+    static int ends(BuilderPool.Card c) {
+        if (c.land()) return 0;
+        if (c.info.role().equals(RealCurve.WINCON) && c.info.printed() >= 4 || BuilderPool.hits(ENDS).get(c.id)) return 3;
+        if (BuilderPool.hits(OVERRUN).get(c.id) && (c.info.permanent() || !BuilderPool.hits(DOUBLES).get(c.id))) return c.info.printed() >= 4 ? 3 : 2;
+        return c.info.printed() >= 5 && (c.power >= 5 && c.rules.getType().isCreature() || c.rules.getType().isPlaneswalker()) ? 1 : 0;
+    }
+
     private static void pack(State s, String id, String label, Pattern p, int min, double w) { pack(s, id, label, BuilderPool.hits(p), min, w); }
     private static void pack(State s, String id, String label, BitSet cards, int min, double w) {
         BitSet b = (BitSet) cards.clone();
@@ -462,15 +491,16 @@ final class DeckBuilder {
         if (s.style2 != null) packs(s, s.style2, 0.5);
         BitSet creatures = BuilderPool.hits(CREATURE);
         boolean few = List.of("spellslinger", "control", "enchantress", "artifacts", "stax", "grouphug", "combo", "burn").contains(s.style.id());
-        pack(s, "win", "ways to end the game", or(BuilderPool.hits(OVERRUN), ids(c -> c.info.role().equals(RealCurve.WINCON))), 6, 0.10);
+        pack(s, "win", "ways to end the game", ids(c -> ends(c) > 0), 8, 0.14);
         pack(s, "answers", "answers to artifacts and enchantments", and(BuilderPool.hits(ANSWERS), ids(c -> c.info.interaction())), 4, 0.10);
         pack(s, "creatures", "creatures", creatures, few ? 13 : s.style.id().equals("tribal") ? 30 : s.style.id().equals("voltron") ? 13 : 22, 0.05);
         pack(s, "cheap", "plays for one or two mana", ids(c -> c.cost() <= 2), 18, 0.05);
         BitSet plan = (BitSet) s.plan.clone();
         pack(s, "plan", "cards on plan", plan, (int) Math.round(63 * s.style.share()), 0.05);
         // the cards the commander's own text asks for: its strongest theme first
+        BitSet on = BuilderPool.onPlan(s.style, s.tribe, Set.of());
         for (int i = 0, n = 0; i < s.wants.features.size() && n < 3; i++) {
-            if (s.wants.weights.get(i) < 0.5) continue;
+            if (s.wants.weights.get(i) < 0.5 || agrees(s, on, i) < 0.6) continue;
             pack(s, "wants:" + s.wants.features.get(i).id(), "cards for " + s.cmdName(), s.wants.features.get(i).hits(), 12, 0.05);
             n++;
         }
@@ -605,7 +635,7 @@ final class DeckBuilder {
         double[] text = new double[s.all.size()];
         Arrays.fill(text, 1);
         for (int i = 0; i < s.wants.features.size(); i++) {
-            double w = 0.75 * s.wants.weights.get(i);
+            double w = 0.75 * s.wants.weights.get(i) * agrees(s, plan, i);
             BitSet b = s.wants.features.get(i).hits();
             for (int c = b.nextSetBit(0); c >= 0; c = b.nextSetBit(c + 1)) text[c] *= 1 - w;
         }
@@ -626,10 +656,12 @@ final class DeckBuilder {
             // a card that fits by its words but that nobody plays anywhere is usually a weak card
             double good = 0.25 + 0.75 * Math.min(1, Math.max(1.7 * c.pop, 1.6 * seen));
             boolean on = plan.get(c.id);
+            double staple = 1.6 * Math.sqrt(OptimizerPool.baseline(c.name, s.mask));   // played by all kinds of decks in these colours
             if (on) s.plan.set(c.id);
             double t = 1 - text[c.id];
             if (t >= 0.3) s.text.set(c.id);
-            double v = wOwn * own + wLike * like + wStyle * sty + good * (wPlan * (on ? 1 : 0) + wText * t) + wPop * Math.min(1, 1.3 * c.pop);
+            double v = wOwn * own + wLike * like + wStyle * sty + good * (wPlan * (on ? 1 : 0) + wText * t) + (s.style.id().equals(OptimizerStyles.GOOD) ? 0.30 * Math.min(1, staple) : 0)
+                    + wPop * Math.min(1, on || t >= 0.3 ? 1.3 * c.pop : Math.min(1.3 * c.pop, staple));   // popular for ONE kind of deck is no reason in another
             if (!c.land()) {
                 v -= 0.028 * Math.max(0, c.cost() - 3) + (c.cost() >= 7 ? 0.03 : 0);
                 v += quality(s, c);
@@ -646,6 +678,14 @@ final class DeckBuilder {
             s.packs.set(s.packs.indexOf(x), new Pack(x.id, x.label, b, Math.min(b.cardinality(), s.style.id().equals(OptimizerStyles.GOOD) ? 0 : x.min == 0 ? (int) Math.round(60 * s.style.share()) : x.min), x.weight));
             break;
         }
+    }
+
+    /** A commander with many abilities pulls in many directions: what goes with the chosen style counts in full, the rest less. */
+    private static double agrees(State s, BitSet plan, int feature) {
+        if (s.wants.features.size() <= 2 || plan.isEmpty()) return 1;
+        BitSet h = s.wants.features.get(feature).hits();
+        double both = and(h, plan).cardinality() / (double) Math.max(1, h.cardinality());
+        return both >= 0.4 ? 1.15 : both >= 0.2 ? 0.8 : 0.45;
     }
 
     private static double hash(String name, int version) {
@@ -707,14 +747,16 @@ final class DeckBuilder {
         int b = Math.min(7, c.cost());
         double cap = CURVE[b] * (0.6 + 0.4 * s.style.curveTarget() / 3.4) * (b >= 5 && is(s, "reanimator") ? 1.7 : 1);
         if (b >= 2 && s.curve[b] >= cap) v -= 0.035 * (s.curve[b] - cap + 1);
+        // the average cost is steered to what the style wants: a pile of one-drops runs out of things to do
+        if (s.nonland >= 12) v += 0.03 * (Math.min(7, c.info.printed()) - 3) * Math.max(-1.5, Math.min(1.5, (s.aimCost - (double) s.costSum / s.nonland) / 0.35));
+        if (c.info.printed() <= 1 && s.ones >= 9 && !pile.equals("ramp")) v -= 0.03 * (s.ones - 8);
         // bracket
         int br = s.req.bracket;
         if (s.gameChanger(c) && s.gc >= BracketAnalyzer.gcLimit(br)) return NO;
-        if (s.req.data.isFastMana(c.name) && s.fast >= BracketAnalyzer.fastLimit(br)) return NO;
+        if (s.fasts.get(c.id) && s.fast >= BracketAnalyzer.fastLimit(br)) return NO;
         if (br < 4) {
-            Set<String> with = s.combos.get(BuilderPool.key(c.name));
-            if (with != null) for (BuilderPool.Card x : s.picks) if (with.contains(BuilderPool.key(x.name))) return NO;
-            if (with != null) for (BuilderPool.Card x : s.commanders) if (with.contains(BuilderPool.key(x.name))) return NO;
+            BitSet with = s.pairs.get(c.id);
+            if (with != null && (with.intersects(s.in) || s.commanders.stream().anyMatch(x -> with.get(x.id)))) return NO;
             if (c.info.role().equals(RealCurve.TUTOR) && s.tutors >= (br == 3 ? 4 : 2) && !s.relaxed) return NO;
         }
         // money
@@ -737,9 +779,14 @@ final class DeckBuilder {
 
     private static void count(State s, BuilderPool.Card c, int d) {
         s.pile.merge(c.pile(), d, Integer::sum);
-        if (!c.land()) s.curve[Math.min(7, c.cost())] += d;
+        if (!c.land()) {
+            s.curve[Math.min(7, c.cost())] += d;
+            s.nonland += d;
+            s.costSum += d * Math.min(9, c.info.printed());
+            if (c.info.printed() <= 1) s.ones += d;
+        }
         if (s.gameChanger(c)) s.gc += d;
-        if (s.req.data.isFastMana(c.name)) s.fast += d;
+        if (s.fasts.get(c.id)) s.fast += d;
         if (c.info.role().equals(RealCurve.TUTOR)) s.tutors += d;
         double p = s.price(c);
         if (!Double.isNaN(p)) s.spent += d * p;
@@ -808,6 +855,7 @@ final class DeckBuilder {
     }
 
     private static void finish(State s) {
+        s.aimCost = s.style.curveTarget() - (s.req.bracket >= 5 ? 1.1 : s.req.bracket == 4 ? 0.8 : s.req.bracket == 3 ? 0.45 : 0.3);
         for (int i : s.pinned) add(s, s.all.get(i));
         for (String p : PILES) if (s.locked.contains(p) && s.count(p) > s.target.get(p))
             throw new Cant("You asked for " + s.target.get(p) + " cards in \"" + PILE_LABEL.get(p) + "\", but the cards you want to keep have " + s.count(p) + " of them already.");
@@ -959,6 +1007,20 @@ final class DeckBuilder {
         if (bad != null) throw new Cant("I couldn't make a legal deck from these wishes (the deck " + bad.replace('\n', ' ') + ").");
         int b = bracket(s).get("bracket").getAsInt();
         if (b > s.req.bracket) throw new Cant("I couldn't keep this deck in Bracket " + s.req.bracket + ".");
+        return s;
+    }
+
+    /** A deck the player has already changed by hand, so that swaps are judged against what is in it now. Cards it doesn't know are skipped. */
+    static State resume(Req req, Map<String, Integer> cards) {
+        State s = setup(req);
+        s.base = new LandBuilder.Result();
+        for (Map.Entry<String, Integer> e : cards.entrySet()) {
+            BuilderPool.Card c = BuilderPool.find(e.getKey());
+            if (c == null || s.in.get(c.id) || s.commanders.contains(c)) continue;
+            if (c.land()) for (int i = 0; i < (c.basic ? e.getValue() : 1); i++) LandBuilder.take(s, s.base, c);
+            else add(s, c);
+        }
+        s.lands = s.base.total;
         return s;
     }
 

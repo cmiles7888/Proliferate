@@ -186,7 +186,7 @@ final class BuilderAnswer {
         String who = s.cmdName();
         List<BuilderPool.Card> ends = new ArrayList<>();
         for (DeckBuilder.Pack k : s.packs) if (k.id.equals("win")) for (BuilderPool.Card c : s.picks) if (k.cards.get(c.id)) ends.add(c);
-        ends.sort(Comparator.comparingDouble((BuilderPool.Card c) -> -s.score[c.id]));
+        ends.sort(Comparator.comparingInt((BuilderPool.Card c) -> -DeckBuilder.ends(c)).thenComparingDouble(c -> -s.score[c.id]));
         List<String> best = new ArrayList<>();
         for (BuilderPool.Card c : ends) if (best.size() < 3) best.add(c.name);
         String how = switch (s.style.id()) {
