@@ -51,7 +51,7 @@ final class FriendPulse {
             while (open.getAsBoolean()) {
                 try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
                 long now = System.currentTimeMillis();
-                boolean slept = now - last > 5_000, link = r.relay == null || r.relay.alive(now);
+                boolean slept = now - last > 5_000, link = r.linkAlive(now);
                 last = now;
                 java.util.List<OnlineHost.Session> all;
                 synchronized (r.sessions) { all = new java.util.ArrayList<>(r.sessions); }

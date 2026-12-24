@@ -1565,6 +1565,13 @@ public final class AppServer {
         return w != null && w.aiPlays(token);
     }
 
+    /** 0.3.6: something for the host's own table: what a friend says. */
+    void tellHost(JsonObject m) {
+        GameSession s = game;
+        WebSocketServer w = s == null || s.tokens == null ? null : s.ws;
+        if (w != null) w.tellHost(m);
+    }
+
     /** 0.3.6: the online link of the friends' game is down or up again (OnlineHost). */
     void linkDown(boolean down) {
         GameSession s = game;

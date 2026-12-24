@@ -532,8 +532,8 @@ with `"running":false` and a `reason` if it ended early. The table's Stop (as fo
   checkpoint from just before that action (everything it did is undone: tapped lands untap, mana leaves the pool, a
   played land or a cast spell returns to your hand with its costs refunded), sends
   `{"type":"update","event":"Undo","undone":"Cast Grizzly Bears","state":...,"log":[]}` and asks the same priority again
-  (it is always asked, whatever the smart stops say). The other seats get `{"type":"update","event":"TakenBack","state":...}`:
-  the same restored game as they see it, without what was undone (it can be a face-down card). An undo reply while `can` is false gets an `error`
+  (it is always asked, whatever the smart stops say). The other seats get `{"type":"update","event":"TakenBack","player":"Hana","state":...}`:
+  the same restored game as they see it; `"what":"Cast Grizzly Bears"` only when all of them saw it (0.3.6: never a face-down card or a cancelled cast). An undo reply while `can` is false gets an `error`
   ("Can't undo now: ...") and the same decision. Forge takes a checkpoint right before each priority question it asks
   you; undo goes back one question. The history is cleared (no undo past it) when: a new step or turn begins, a card is
   drawn or milled, anything random happens (shuffle, coin flip, die roll), you see hidden cards (scry, surveil, reveal,

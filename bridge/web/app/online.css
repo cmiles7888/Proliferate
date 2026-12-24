@@ -98,3 +98,27 @@ html.online-off .nav-item[data-route="online"] .label { white-space: nowrap; }
 html.online-off .nav-item[data-route="online"] .label::after { content: "Soon"; position: absolute; top: -7px; right: 8px; padding: 1px 7px; border-radius: 999px;
   font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); background: var(--bg1);
   border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+
+/* 0.3.6: the join page on a phone: the deck first, the way forward always in sight, nothing wider than the screen */
+.ol-join-h { margin: 0 0 8px; font-size: 16px; }
+.ol-join-deck { gap: 10px; }
+.ol-join-deck .btn { flex: 1 1 200px; }
+#ownList { margin-top: 12px; }
+.ol-join-ready { margin-top: 14px; align-items: center; }
+.ol-row .btn[data-mute] { flex: none; }
+.btn[data-mute][aria-pressed="true"] { opacity: 0.7; }
+@media (max-width: 520px) {
+  .ol-join-page { padding: 18px 12px 90px; }
+  .ol-join-page .ol-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 0; padding-block: 8px; }
+  .ol-join-page .ol-row > .ol-num, .ol-join-page .ol-row > .ol-main { grid-row: 1 / span 2; }
+  .ol-join-page .ol-row > .ol-badges { grid-column: 3; }
+  .ol-join-page .ol-row > .btn[data-mute] { grid-column: 3; justify-self: end; min-height: 40px; }
+  .ol-join-page.ol-in .page-head p { display: none; }
+  .ol-join-page #nameRow .btn, .ol-join-page #codeRow .btn, .ol-join-page #sendDeck { flex: 1 1 100%; }
+  .ol-join-ready { position: sticky; bottom: 0; z-index: 5; margin: 14px -12px 0; padding: 10px 12px; background: var(--bg1); border-top: 1px solid var(--line); }
+  .ol-join-ready .btn { flex: 1 1 100%; min-height: 48px; }
+}
+/* a person's row: the name and the deck keep their room, the buttons go to a second line when it gets tight */
+.ol-row { flex-wrap: wrap; row-gap: 6px; }
+.ol-row > .ol-main { flex: 1 1 190px; }
+.ol-acts { display: flex; align-items: center; gap: 4px; margin-left: auto; }
