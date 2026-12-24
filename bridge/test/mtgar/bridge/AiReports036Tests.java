@@ -31,4 +31,27 @@ final class AiReports036Tests {
         }
         f.done();
     }
+
+    /** fb-0258: the AI's removal takes what keeps you from losing, before a creature with better numbers; at 0 life or less whatever else there is. */
+    static void cantLoseFirst() throws Exception {
+        AiChoiceTests.Findings f = new AiChoiceTests.Findings();
+        String lands = BoardsQaTests.many("Plains", 3) + ";" + BoardsQaTests.many("Swamp", 3) + ";" + BoardsQaTests.many("Mountain", 2) + ";" + BoardsQaTests.many("Island", 2);
+        for (boolean strong : new boolean[] { false, true }) for (int life : new int[] { 20, -3 }) for (String card : List.of("Murder", "Swords to Plowshares", "Vindicate", "Unsummon")) {
+            String other = life > 0 ? "Colossal Dreadmaw" : "Blightsteel Colossus|Counters:P1P1=1".replace("Blightsteel Colossus", card.equals("Murder") ? "Ghalta, Primal Hunger" : "Blightsteel Colossus");
+            AiChoiceTests.Seat s = board(strong, 4, "p1hand=" + card, "p1battlefield=" + lands, "p1life=30", "p0life=" + life, "p0battlefield=Forest;Platinum Angel;" + other);
+            List<String> cast = s.cast("Opponent", card);
+            f.check(!cast.isEmpty() && cast.get(0).contains("Platinum Angel"), (strong ? "Strong" : "Standard") + ", you have " + life + " life: " + card + " takes Platinum Angel first: " + cast);
+        }
+        for (boolean strong : new boolean[] { false, true }) {
+            String who = strong ? "Strong: " : "Standard: ", board = "p0battlefield=Forest;Darksteel Angel;Colossal Dreadmaw";
+            List<String> exile = board(strong, 4, "p1hand=Swords to Plowshares", "p1battlefield=" + lands, board).cast("Opponent", "Swords");
+            f.check(!exile.isEmpty() && exile.get(0).contains("Darksteel Angel"), who + "exile takes Darksteel Angel: " + exile);
+            List<String> destroy = board(strong, 4, "p1hand=Murder", "p1battlefield=" + lands, board).cast("Opponent", "Murder");
+            f.check(destroy.isEmpty() || !destroy.get(0).contains("Darksteel Angel"), who + "destroying it does nothing: " + destroy);
+            // only you could lose with Abyssal Persecutor away; its owner can't win with it: no reason to take it before a bigger creature
+            List<String> demon = board(strong, 4, "p1hand=Murder", "p1battlefield=" + lands, "p0battlefield=Forest;Abyssal Persecutor;Ghalta, Primal Hunger").cast("Opponent", "Murder");
+            f.check(!demon.isEmpty() && demon.get(0).contains("Ghalta"), who + "Abyssal Persecutor keeps nobody alive but the AI: " + demon);
+        }
+        f.done();
+    }
 }
