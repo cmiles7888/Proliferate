@@ -338,7 +338,7 @@ final class DeckBuilder {
         return out;
     }
 
-    static String many(String type) { return type.endsWith("f") ? type.substring(0, type.length() - 1) + "ves" : type.endsWith("man") ? type.substring(0, type.length() - 2) + "en" : type.matches(".*(?:s|x|ch|sh)") ? type + "es" : type.endsWith("y") && !type.matches(".*[aeiou]y") ? type.substring(0, type.length() - 1) + "ies" : type + "s"; }
+    static String many(String type) { return type.endsWith("f") ? type.substring(0, type.length() - 1) + "ves" : type.endsWith("man") ? type.substring(0, type.length() - 2) + "en" : type.matches(".*(?:s|x|ch|sh|Hero)") ? type + "es" : type.endsWith("y") && !type.matches(".*[aeiou]y") ? type.substring(0, type.length() - 1) + "ies" : type + "s"; }
 
     /** The creature type a tribal deck of this commander would play: one its text names, else its own with the most support. */
     static String tribeOf(List<BuilderPool.Card> commanders, BuilderPool.Wants w, int mask) {
@@ -670,7 +670,7 @@ final class DeckBuilder {
             }
             if (c.noAi) v -= 0.035;    // the AI can't play it when it pilots this deck (Test vs AI); a person can, so only a small minus
             if (s.gameChanger(c)) v += q.bracket == 3 ? 0.05 : q.bracket >= 4 ? 0.12 : 0;
-            if (q.version > 0) v += 0.09 * (hash(c.name, q.version) - 0.5);
+            if (q.version > 0) v += 0.34 * (hash(c.name, q.version) - 0.5);
             s.score[c.id] = v;
         }
         for (Pack x : s.packs) if (x.id.equals("plan")) {   // now known
@@ -759,6 +759,8 @@ final class DeckBuilder {
             if (with != null && (with.intersects(s.in) || s.commanders.stream().anyMatch(x -> with.get(x.id)))) return NO;
             if (c.info.role().equals(RealCurve.TUTOR) && s.tutors >= (br == 3 ? 4 : 2) && !s.relaxed) return NO;
         }
+        // a deck for Bracket 3 or 4 that holds none of the strongest cards is really one for the bracket below
+        if (br >= 3 && s.gameChanger(c) && s.gc < (br == 3 ? 2 : 6)) v += br == 3 ? 0.16 : 0.20;
         // money
         double pr = s.price(c);
         if (pr != 0) {
@@ -1035,8 +1037,8 @@ final class DeckBuilder {
         List<BuilderPool.Card> from = s.shortlist;
         boolean win = out.pile().equals("win") || out.pile().equals("plan");
         double[] v = new double[s.all.size()];
-        for (BuilderPool.Card c : from) {
-            if (c == out || !(c.pile().equals(out.pile()) || win && (c.pile().equals("win") || c.pile().equals("plan")))) continue;
+        for (int round = 0; round < 2 && l.size() < n; round++) for (BuilderPool.Card c : round == 0 ? from : s.all) {   // the whole pool only when the shortlist runs dry
+            if (c == out || round == 1 && (!s.pool.get(c.id) || l.contains(c)) || !(c.pile().equals(out.pile()) || win && (c.pile().equals("win") || c.pile().equals("plan")))) continue;
             double x = value(s, c, 1);
             if (x <= NO / 2 || s.req.budget != null && s.req.budget > 0 && s.spent + s.price(c) > s.req.budget) continue;
             v[c.id] = x;

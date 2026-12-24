@@ -103,6 +103,8 @@ final class BuilderAnswer {
         int weak = 0;
         for (BuilderPool.Card c : s.picks) if (!c.land() && !s.pinned.contains(c.id) && s.score[c.id] < 0.13) weak++;
         if (weak >= 5) notes.add(weak + " of these cards are only fillers" + (s.req.budget != null && s.req.budget <= 0 ? ": your collection has little more for this plan. A few cards to buy would help a lot." : "."));
+        int is = b.get("bracket").getAsInt();
+        if (is < s.req.bracket) notes.add("You asked for Bracket " + s.req.bracket + "; by its cards this deck comes out as Bracket " + is + ", so it is a little milder than you wanted.");
         o.add("notes", notes);
         JsonArray like = new JsonArray();
         s.like.like.forEach(like::add);

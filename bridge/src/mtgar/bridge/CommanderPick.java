@@ -44,7 +44,7 @@ final class CommanderPick {
         for (String x : q.never) never.add(BuilderPool.key(x));
 
         record Pick(BuilderPool.Card c, double v, String main, OptimizerStyles.Style style, String tribe) {}
-        List<Pick> l = new ArrayList<>();
+        List<Pick> l = new ArrayList<>(), loose = new ArrayList<>();
         Map<Integer, BitSet> byMask = new HashMap<>();
         for (BuilderPool.Card c : all) {
             if (!DeckFormat.Commander.isLegalCommander(c.rules) || c.rules.canBeBackground() || never.contains(BuilderPool.key(c.name))) continue;
@@ -69,7 +69,7 @@ final class CommanderPick {
                 boolean says = st.cmd() != null && st.cmd().matcher(w.text).find();
                 fit = plays < 0 ? (says ? 0.75 : 0) : (says ? 0.4 : 0) + 0.6 * Math.min(1, plays);
             }
-            if (fit < 0.3) continue;
+            if (fit < 0.1) continue;
             double enough = 1;
             if (mine) {
                 BitSet can = byMask.computeIfAbsent(c.mask, m -> { BitSet b = new BitSet(); for (int i = owned.nextSetBit(0); i >= 0; i = owned.nextSetBit(i + 1)) if ((all.get(i).mask & ~m) == 0) b.set(i); return b; });
@@ -82,8 +82,10 @@ final class CommanderPick {
             String main = st.id() + (type == null ? "" : type);
             double top = 0;
             if (style != null) for (int i = 0; i < w.features.size(); i++) if (w.weights.get(i) > top) { top = w.weights.get(i); main = w.features.get(i).id(); }
-            l.add(new Pick(c, v, main, st, type));
+            (fit < 0.3 ? loose : l).add(new Pick(c, v, main, st, type));
         }
+        loose.sort(Comparator.comparingDouble((Pick p) -> -p.v()).thenComparing(p -> p.c().name));
+        for (Pick p : loose) if (l.size() < n) l.add(p);   // few commanders really suit this: the next best ones, last
         if (l.isEmpty()) return cant(only ? "None of your own cards can lead such a deck: it needs a legendary creature in these colours and enough cards to go with it. Try other colours, or allow a few cards to buy."
                 : "I found no commander in " + (want < 0 ? "any colours" : BuilderWords.colours(want)) + (style == null ? "" : " that suits " + (tribe != null ? DeckBuilder.many(tribe) : style.label())) + ". Try other colours or another style.");
         l.sort(Comparator.comparingDouble((Pick p) -> -p.v()).thenComparing(p -> p.c().name));
@@ -155,7 +157,7 @@ final class CommanderPick {
     static String sentence(BuilderPool.Card c) {
         BuilderPool.Wants w = BuilderPool.wants(List.of(c.rules));
         List<BuilderPool.Feature> f = new ArrayList<>(w.features);
-        f.sort(Comparator.comparingDouble(x -> -w.weights.get(w.features.indexOf(x)) - (x.id().equals("makestokens") ? 1 : 0)));
+        f.sort(Comparator.comparingDouble(x -> -w.weights.get(w.features.indexOf(x)) + (x.id().equals("makestokens") || x.id().equals("untap") ? 1 : 0)));
         List<String> parts = new ArrayList<>();
         if (!w.tribes.isEmpty()) parts.add("helps " + DeckBuilder.many(w.tribes.iterator().next()));
         for (BuilderPool.Feature x : f) if (parts.size() < 2) parts.add(x.says());
