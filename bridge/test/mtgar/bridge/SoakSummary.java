@@ -32,6 +32,8 @@ final class SoakSummary {
         b.add("# Friends soak: " + out.getFileName());
         b.add(games.size() + " tables, " + played + " games, " + secs / 60 + " minutes, " + turns + " turns, " + answers + " answers, " + looks + " times all boards compared; " + bad + " tables with a fault");
         b.add("Trouble: " + trouble);
+        int rep = rows(out.resolve("repeated.tsv")).size();
+        if (rep > 0) b.add("Played again because this PC's own network stood still: " + rep + " tables (what they said: stalled.tsv)");
         Map<String, List<String[]>> groups = new LinkedHashMap<>();
         for (String[] f : faults) groups.computeIfAbsent(f[1], k -> new ArrayList<>()).add(f);
         List<Map.Entry<String, List<String[]>>> sorted = new ArrayList<>(groups.entrySet());

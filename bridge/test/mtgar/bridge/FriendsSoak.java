@@ -75,17 +75,41 @@ final class FriendsSoak {
     /** One fault: cause (the same for the same fault), and up to three lines. Once per game and cause. */
     static synchronized void fail(String cause, String... lines) {
         if (!toldInGame.add(cause)) return;
-        failures++;
+        if (!stalled()) failures++;
         StringBuilder b = new StringBuilder(seed + "\t" + cut(cause, 200));
         for (int i = 0; i < 3; i++) b.append('\t').append(i < lines.length ? cut(lines[i], 420) : "");
-        add("failures.tsv", b + "\n");
+        add(stalled() ? "stalled.tsv" : "failures.tsv", b + "\n");
         add("details-" + seed + ".txt", "FAIL " + cause + "\n  doing: " + doing + "\n  " + String.join("\n  ", lines) + "\n");
-        OUT.println("FAIL seed " + seed + ": " + cut(cause, 200));
+        OUT.println((stalled() ? "(network stall) " : "") + "FAIL seed " + seed + ": " + cut(cause, 200));
     }
 
     static void add(String file, String text) {
         try { Files.writeString(out.resolve(file), text, StandardOpenOption.CREATE, StandardOpenOption.APPEND); } catch (java.io.IOException e) { OUT.println("can't write " + file + ": " + e); }
     }
+
+    // ------------------------------------------------------------------ this PC's own network
+
+    static volatile long stalledAt, stalls;
+    static volatile boolean netOk = true;
+
+    /**
+     * This PC now and then can't connect to itself for up to a minute (seen with a ten-line Python program too). A table played meanwhile says
+     * nothing about the app: its faults go to stalled.tsv and the same seed is played again.
+     */
+    static void watchNetwork() throws java.io.IOException {
+        java.net.ServerSocket s = new java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress());
+        Thread a = new Thread(() -> { while (true) try { s.accept().close(); } catch (java.io.IOException e) { /* next */ } }, "net-probe");
+        Thread b = new Thread(() -> {
+            while (true) {
+                try (java.net.Socket c = new java.net.Socket()) { c.connect(s.getLocalSocketAddress(), 900); netOk = true; }
+                catch (java.io.IOException e) { if (netOk) stalls++; netOk = false; stalledAt = System.currentTimeMillis(); }
+                try { Thread.sleep(300); } catch (InterruptedException e) { return; }
+            }
+        }, "net-probe");
+        a.setDaemon(true); b.setDaemon(true); a.start(); b.start();
+    }
+    static long tableAt;
+    static boolean stalled() { return stalledAt >= tableAt - 1500; }
 
     // ------------------------------------------------------------------ the logs
 
@@ -171,6 +195,7 @@ final class FriendsSoak {
         final Set<String> sent = ConcurrentHashMap.newKeySet();
         volatile JsonObject lastReply;
         LeakTests.Wire wire;
+        volatile String gameAsked = "", gameHeard = "";   // at the game's end of the line
         volatile JsonObject wasOpen;                      // the question that was open when the line went
 
         Page(String name, boolean relay, boolean host, long seed) { this.name = name; this.relay = relay; this.host = host; mind = new Mind(seed); r = new Random(seed + 9); }
@@ -186,8 +211,9 @@ final class FriendsSoak {
         JsonObject hello() throws Exception {
             long t0 = System.currentTimeMillis();
             for (int i = 0; ; i++) try { lobby = OnlineTests.Ws.open(url); break; } catch (java.util.concurrent.CompletionException e) {
-                if (!(e.getCause() instanceof java.util.concurrent.TimeoutException) || i > 2) throw e;
-                fail("the room doesn't answer within 10 s", says() + " " + url, "since " + t0, "threads: " + threads().keySet());
+                if (i > 2) throw e;
+                injected.merge("PC refused a line", 1, Integer::sum);   // (the page tries again)
+                System.err.println("the room didn't answer: " + url + " after " + (System.currentTimeMillis() - t0) + " ms, " + String.valueOf(e.getCause()).replace("Exception", " exc."));
             }
             lobby.send(obj("{'type':'hello','room':'" + url.substring(url.length() - 6) + "','name':'" + name + "','v':1" + (key.isEmpty() ? "" : ",'key':'" + key + "'") + "}"));
             String t = lobby.next(20000);
@@ -195,7 +221,7 @@ final class FriendsSoak {
         }
 
         /** Opens the table (again); keeps trying as the page does. */
-        void sit() throws Exception {
+        synchronized void sit() throws Exception {
             welcome = null;
             open = ended = null;
             error = "";
@@ -219,7 +245,7 @@ final class FriendsSoak {
                 String s = w.next(25);
                 if (s != null) read(w, s);
                 else if (w.closeCode >= 0) return;
-                if (open != null && !hold && !dead && !away && System.currentTimeMillis() >= answerAt) answer(w);
+                if (ws == w && open != null && !hold && !dead && !away && System.currentTimeMillis() >= answerAt) answer(w);
             } catch (InterruptedException e) {
                 return;
             } catch (RuntimeException e) {
@@ -268,9 +294,9 @@ final class FriendsSoak {
 
         private volatile JsonObject lastOpen;
 
-        private void answer(OnlineTests.Ws w) {
+        private synchronized void answer(OnlineTests.Ws w) {
             JsonObject q = open;
-            if (q == null) return;
+            if (q == null || ws != w) return;
             open = null;
             lastOpen = q;
             JsonObject a = mind.decide(q);
@@ -290,7 +316,7 @@ final class FriendsSoak {
 
         private static int[] first(JsonObject q) { int n = q.has("min") ? q.get("min").getAsInt() : 1; int[] a = new int[n]; for (int i = 0; i < n; i++) a[i] = i; return a; }
 
-        void send(OnlineTests.Ws w, JsonObject a) { sent.add(key(a)); try { w.send(a); } catch (RuntimeException e) { /* the line is down: the question comes again */ } }
+        void send(OnlineTests.Ws w, JsonObject a) { sent.add(key(a)); try { w.send(a); } catch (RuntimeException e) { /* the question comes again with the next line */ } }
 
         /** The page's table settings: no waiting for animations; some people let the smart stops pass for them, some see every step. */
         JsonObject stops() {
@@ -304,7 +330,7 @@ final class FriendsSoak {
         String says() {
             JsonObject q = open;
             return name + (relay ? "(relay" : host ? "(host" : "(home") + (away ? ", away" : dead ? ", silent" : ws == null || ws.closeCode >= 0 ? ", cut off " + (ws == null ? "" : ws.closeCode) : "") + (aiPlays ? ", AI plays" : "")
-                    + (q != null ? ", asked " + str(q, "kind") + " #" + q.get("seq") : ", nothing open") + (out ? ", conceded" : "") + ")";
+                    + (q != null ? ", asked " + str(q, "kind") + " #" + q.get("seq") : ", nothing open") + (out ? ", conceded" : "") + (over != null ? ", over" : "") + "; game asked " + gameAsked + ", heard " + gameHeard + ", sent " + (lastReply == null ? "-" : lastReply.get("seq")) + ")";
         }
     }
 
@@ -354,12 +380,15 @@ final class FriendsSoak {
 
     static Process relay;
     static int relayPort;
-    static void relayUp() throws Exception { if (relayPort == 0) relayPort = OnlineTests.freePort(); if (relay == null || !relay.isAlive()) relay = OnlineTests.startRelay(relayPort); }
+    private static int nextPort = 30000 + (int) (ProcessHandle.current().pid() % 1500) * 12;
+    /** Not from the range Windows gives to outgoing connections: a line to a port nobody listens on yet could take that port. */
+    static int port() { while (true) { nextPort = nextPort > 48900 ? 30000 : nextPort + 1; try (var x = new java.net.ServerSocket(nextPort)) { return nextPort; } catch (java.io.IOException e) { /* taken */ } } }
+    static void relayUp() throws Exception { if (relayPort == 0) relayPort = port(); if (relay == null || !relay.isAlive()) relay = OnlineTests.startRelay(relayPort, "--rooms-per-ip", "400"); }
 
     static final class Room {
         final Random r;
         final Path tmp = Files.createTempDirectory("friends-soak");
-        final int wsPort = OnlineTests.freePort(), lan = OnlineTests.freePort();
+        final int wsPort = port(), lan = port();
         final AppServer app;
         final OnlineHost on;
         final Page host;
@@ -397,7 +426,13 @@ final class FriendsSoak {
             for (int i = 0; i < f; i++) seats.add(obj("{'kind':'friend'}"));
             for (int i = 0; i < ais; i++) { JsonObject s = obj("{'kind':'ai'}"); s.add("deck", deck()); seats.add(s); }
             h.add("seats", seats);
-            JsonObject o = on.host(h);
+            plan = h;
+        }
+        private final JsonObject plan;
+
+        void open() throws Exception {
+            JsonObject o = on.host(plan);
+            for (int i = 0; i < 9 && o.toString().contains("banned"); i++) { plan.add("deck", deck()); o = on.host(plan); }
             if (!o.has("code")) throw new Over("test: no room: " + o);
             code = str(o, "code");
             if (online) relayReady();
@@ -408,7 +443,7 @@ final class FriendsSoak {
                 p.key = str(l, "key");
                 ready(p);
             }
-            note("table: " + (f + 1) + " people (" + friends.stream().filter(p -> p.relay).count() + " over the relay), " + ais + " AI, " + str(h, "format"));
+            note("table: " + all.size() + " people (" + friends.stream().filter(p -> p.relay).count() + " over the relay), " + ais + " AI, " + str(plan, "format"));
         }
 
         JsonObject deck() { JsonObject d = new JsonObject(); d.addProperty("precon", precons.get(r.nextInt(precons.size()))); return d; }
@@ -432,7 +467,21 @@ final class FriendsSoak {
             long end = System.currentTimeMillis() + ms;
             while (!ok.getAsBoolean()) {
                 if (System.currentTimeMillis() > end) { fail(cause, table(), thread()); throw new Over(cause); }
+                heal();
                 Thread.sleep(15);
+            }
+        }
+
+        /** Nobody cut this line: the page connects again after a second, as the real one does. */
+        void heal() throws InterruptedException {
+            for (Page p : all) {
+                OnlineTests.Ws w = p.ws;
+                if (w == null || w.closeCode < 0 || p.away || p.dead || p.over != null || p.ended != null || p.stop) continue;
+                // a full PC now and then refuses a connection to itself ("game unreachable"): counted, no fault as long as the friend gets back
+                if (w.closeCode == 1011 && "game unreachable".equals(w.closeReason)) count("PC refused a line");
+                else fail("a player's line broke by itself (" + w.closeCode + ")", p.name + ": " + w.closeReason, table(), String.join(" | ", lastLines.stream().skip(Math.max(0, lastLines.size() - 5)).toList()));
+                Thread.sleep(1000);
+                try { p.sit(); } catch (Over e) { throw e; } catch (Exception e) { throw new Over("test: " + e); }
             }
         }
 
@@ -530,6 +579,7 @@ final class FriendsSoak {
         final Set<String> commanders = new HashSet<>();
 
         private void outgoing(Page p, JsonObject m) {
+            if ("decision".equals(str(m, "type"))) p.gameAsked = str(m, "kind") + m.get("seq");
             boolean seat2 = p == friends.get(0) && m.has("state") && p.answered > 5;
             if (BREAK.equals("board") && seat2) m.getAsJsonObject("state").getAsJsonArray("players").get(0).getAsJsonObject().addProperty("life", 77);
             if (BREAK.equals("exception") && seat2 && !broke) { broke = true; new IllegalStateException("made up").printStackTrace(); System.err.println("next line"); }
@@ -550,6 +600,7 @@ final class FriendsSoak {
         private JsonObject incoming(Page p, JsonObject m, Channel inner) {
             if (BREAK.equals("wrong") && p != host && host.lastReply != null && p.answered > 5 && m != null && m.has("choose")) { m = m.deepCopy(); m.add("choose", JsonParser.parseString("[4242]")); }
             while (BREAK.equals("stuck") && p != host && p.answered > 8 && m != null && m.has("choose")) m = inner.receive();
+            p.gameHeard = m == null ? "gone" : m.has("seq") ? String.valueOf(m.get("seq")) : cut(m.toString(), 40);
             if (m != null && !m.has("standIn") && !m.has("gone") && !m.has("type") && !(m.has("concede") && p.out) && !p.sent.contains(Page.key(m)))
                 fail("an answer counted that this player never gave", p.name + " got " + cut(m.toString(), 200), "its last own answer: " + p.lastReply);
             return m;
@@ -777,11 +828,7 @@ final class FriendsSoak {
                 Thread.sleep(15);
                 int n = answers();
                 long now = System.currentTimeMillis();
-                for (Page p : all) if (!p.away && p.ws.closeCode >= 0 && !over()) {   // nobody cut this one; the page connects again
-                    fail("a player's line broke by itself (" + p.ws.closeCode + ")", p.name + ": " + p.ws.closeReason, table(), String.join(" | ", lastLines.stream().skip(Math.max(0, lastLines.size() - 5)).toList()));
-                    p.wasOpen = null;
-                    back(p, null);
-                }
+                heal();
                 if (!plan.isEmpty() && n >= plan.firstKey()) { trouble(plan.pollFirstEntry().getValue()); news(); continue; }
                 if (n >= nextLook) { nextLook = n + 60; if (freeze(8000)) agree("in the middle"); go(); continue; }
                 if (n - at > decisions && plan.isEmpty() || now - t0 > seconds * 1000) break;
@@ -898,8 +945,12 @@ final class FriendsSoak {
         Map<String, Integer> threads0 = null;
         long mem0 = 0, mem = 0;
         int n = 0;
+        watchNetwork();
+        int again = 0;
         for (; n < max && System.currentTimeMillis() - t0 < minutes * 60000; n++) {
-            seed = first + n;
+            seed = first + n - again;
+            for (int i = 0; !netOk || System.currentTimeMillis() - stalledAt < 3000; i++) { if (i > 400) break; Thread.sleep(500); }
+            tableAt = System.currentTimeMillis();
             toldInGame.clear();
             injected.clear();
             hold = false;
@@ -909,10 +960,11 @@ final class FriendsSoak {
             String end = "ok";
             try {
                 room = new Room(seed, precons);
+                room.open();
                 room.start(room.r.nextInt(5) == 0);
                 boolean closes = room.r.nextInt(8) == 0;
                 int long_ = 120 + room.r.nextInt(400);
-                room.play(QUICK ? 40 : long_, QUICK ? 25 : 75);
+                room.play(QUICK ? 40 : long_, QUICK ? BREAK.equals("stuck") ? 90 : 25 : 75);
                 if (closes && !room.over()) room.hostCloses();
                 else {
                     room.finish();
@@ -920,7 +972,7 @@ final class FriendsSoak {
                 }
             } catch (Over e) {
                 end = "stopped: " + e.getMessage();
-                if (failures == f0) fail("test: " + e.getMessage(), room == null ? "" : room.table());
+                if (toldInGame.isEmpty()) fail("test: " + e.getMessage(), room == null ? "" : room.table());
             } catch (Exception | AssertionError e) {
                 end = "broke: " + e;
                 fail("test: the game broke off: " + e, String.valueOf(e.getStackTrace()[0]), List.of(e.getStackTrace()).stream().filter(x -> x.getClassName().contains("FriendsSoak")).findFirst().map(String::valueOf).orElse(""));
@@ -937,10 +989,13 @@ final class FriendsSoak {
             if (n % 4 == 3 || n == 1) {
                 Thread.sleep(3000);   // (sockets and timers of the last game end by themselves)
             }
-            add("games.tsv", seed + "\t" + (rm == null ? 0 : rm.games) + "\t" + (System.currentTimeMillis() - g0) / 1000 + "\t" + turns + "\t" + (rm == null ? 0 : rm.answers()) + "\t" + (rm == null ? 0 : rm.checked) + "\t" + (failures - f0) + "\t"
+            boolean spoilt = stalled() && !toldInGame.isEmpty();
+            if (spoilt) add("repeated.tsv", seed + "\t" + String.join("; ", toldInGame) + "\n");
+            else add("games.tsv", seed + "\t" + (rm == null ? 0 : rm.games) + "\t" + (System.currentTimeMillis() - g0) / 1000 + "\t" + turns + "\t" + (rm == null ? 0 : rm.answers()) + "\t" + (rm == null ? 0 : rm.checked) + "\t" + (failures - f0) + "\t"
                     + (rm == null ? 0 : rm.slowest) + "\t" + inj + "\t" + cut(end, 150) + "\t" + (rm == null ? "" : cut(rm.slowestWhat, 500)) + "\t" + cut(story, 700) + "\n");
             OUT.println("seed " + seed + " " + (System.currentTimeMillis() - g0) / 1000 + " s, turn " + turns + ", faults " + (failures - f0) + ", " + cut(end, 100));
             rm = null;
+            if (spoilt) again++;
             if (n == 1 || n % 4 == 3) {
                 mem = memory();
                 Map<String, Integer> now = threads();
