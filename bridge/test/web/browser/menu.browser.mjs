@@ -17,8 +17,8 @@ function hand(ways) {
     ability: `Way ${w}`, ...(w ? { altCost: 'Way' + w, altCostText: `Pay ${w} life and exile a blue card from your hand` } : {}) });
   return m;
 }
-const b = await browser();
-for (const [width, height, phone] of [[1366, 768], [1920, 1080], [900, 620], [390, 844, true]]) for (const size of ['100', '115', '130']) for (const ways of [2, 9, 25]) {
+const b = await browser(), jobs = [];
+for (const [width, height, phone] of [[1366, 768], [1920, 1080], [900, 620], [390, 844, true]]) for (const size of ['100', '115', '130']) for (const ways of [2, 9, 25]) jobs.push(async () => {
   const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB, phone: !!phone });
   await p.setViewportSize({ width, height });
   await ctx.route('**/fixtures/made-up.json', r => r.fulfill({ json: hand(ways) }));
@@ -44,8 +44,9 @@ for (const [width, height, phone] of [[1366, 768], [1920, 1080], [900, 620], [39
     await p.keyboard.press('Escape'); await sleep(200);
   }
   await close();
-}
+});
+await Promise.all(Array.from({ length: 6 }, async () => { while (jobs.length) { const j = jobs.shift(); try { await j(); } catch (e) { failed++; console.log(`FAIL stopped: ${e && e.message || e}`); } } }));
 eq('no page errors', b.errors, []);
 await b.close();
 console.log(failed ? `${failed} FAILED, ${passed} passed` : `ALL ${passed} PASSED`);
-process.exitCode = failed ? 1 : 0;
+process.exitCode = failed || !passed ? 1 : 0;
