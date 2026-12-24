@@ -1513,6 +1513,12 @@ public final class AppServer {
     }
 
     /** R10: true while the current game is still the one these seat tokens belong to (OnlineHost's guests). */
+    /** 0.3.6: the result is on the screen (or was); nobody is playing any more. */
+    boolean gameFinished() {
+        GameSession s = game;
+        return s == null || !s.running() || "over".equals(s.status);
+    }
+
     boolean gameHasToken(String token) {
         GameSession s = game;
         return s != null && s.running() && s.tokens != null && token != null && s.tokens.contains(token);
@@ -1542,6 +1548,20 @@ public final class AppServer {
         GameSession s = game;
         WebSocketServer w = s == null ? null : s.ws;
         if (gameHasToken(token) && w != null) w.moreTime(token);
+    }
+
+    /** 0.3.6: the host passes for a friend this once ("pass"), or the AI plays their seat ("ai") or not any more ("back"). Null = done, else why not. */
+    String friendSeat(String token, String what) {
+        GameSession s = game;
+        WebSocketServer w = s == null ? null : s.ws;
+        if (!gameHasToken(token) || w == null) return "That player is not in a running game.";
+        return what.equals("pass") ? w.passFor(token) : w.aiSeat(token, what.equals("ai"));
+    }
+
+    boolean aiPlays(String token) {
+        GameSession s = game;
+        WebSocketServer w = s == null || s.tokens == null ? null : s.ws;
+        return w != null && w.aiPlays(token);
     }
 
     /** 0.3.6: the online link of the friends' game is down or up again (OnlineHost). */
@@ -1673,6 +1693,7 @@ public final class AppServer {
                     }
                     // 0.3.3: alone against the AI nobody is waiting, so the game waits for you (10 years = no limit; it conceded after 5 minutes away)
                     s.setGraceSeconds(tokens != null ? OnlineHost.GRACE_SECONDS : 10L * 365 * 24 * 3600);
+                    s.setAiTakesOver(tokens != null);   // 0.3.6: friends who stay away: the AI plays for them
                     try {
                         s.start();
                         ws = s;
@@ -1961,6 +1982,9 @@ public final class AppServer {
             if (g != null && !g.isGameOver()) end(g);
             return CONCEDE.deepCopy();
         }
+
+        @Override
+        public boolean aiPlays() { return !stopped && inner.aiPlays(); }   // 0.3.6
 
         @Override
         public JsonObject takeConcede() { return stopped ? left() : inner.takeConcede(); }   // 0.3.3 (J-2)

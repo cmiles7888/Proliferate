@@ -9,6 +9,9 @@ import { setGameServer } from './images.js';
 import { createAnimator } from './anim.js';
 import { createArrows } from './arrows.js';
 import { questionKey } from './util.js';   // 0.3.3 (J-32)
+import { createFriends } from './friends.js';   // 0.3.6
+import { canUnpack, readPacked } from '../common/packed.js';   // 0.3.6
+import { createPulse } from '../common/pulse.js';   // 0.3.6
 import { createOpenWatch, createJoinKey, longWait } from './openwatch.js';   // 0.3.3 (J-38)
 import { createRowGuide } from './rowguide.js';   // 0.3.3 (J-36)
 import { reducedMotion } from './commander-fx.js';
@@ -370,7 +373,20 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // reached. Now a pile stays a pile while you aim (its cards are the same: a click picks one of them); only cards that
   // differ in what you can do with them (not a legal target, already chosen) stand in a pile of their own.
   let aimSplit = null;   // {sig, legal: Set, picked: Set}
-  const splitKey = id => !aimSplit ? '' : aimSplit.picked.has(id) ? '|picked' : aimSplit.legal.has(id) ? '|legal' : '';
+  const splitKey = id => (!aimSplit ? '' : aimSplit.picked.has(id) ? '|picked' : aimSplit.legal.has(id) ? '|legal' : '') + combatSplit(id);
+  // fb-0260 (seven Zombies in one pile, four of them couldn't block, and "All 3 are blocking"): while you declare attackers or
+  // blockers only creatures that may do the same stand in one pile: who may attack whom, who may block or be blocked by whom
+  let canDo = { d: null, m: null };
+  function combatSplit(id) {
+    const d = incoming?.options ? incoming : ctx.decision;
+    if (d?.kind !== 'attack' && d?.kind !== 'block') return '';
+    if (canDo.d !== d) {
+      const lists = new Map(), add = (c, x) => { if (c) { if (!lists.has(c.id)) lists.set(c.id, []); lists.get(c.id).push(x); } };
+      for (const o of d.options || []) { add(o.card, d.kind === 'block' ? o.attacker?.id + (o.mustBlock ? '!' : '') : o.defender); if (d.kind === 'block') add(o.attacker, o.card?.id); }
+      canDo = { d, m: new Map([...lists].map(([c, l]) => [c, '|' + l.join(',')])) };
+    }
+    return canDo.m.get(id) || '|no';
+  }
   ctx.splitPiles = (legal, picked = []) => {
     const sig = [...legal].join(',') + '/' + [...picked].join(',');
     if (aimSplit?.sig === sig) return;
@@ -573,9 +589,24 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   let reconnectTimer = 0, replaced = false, outage = false, welcomedAt = 0, ended = false;
   const lookups = new Map(); let lookupRef = 1;
 
+  // 0.3.6: a friend's table: the host asks every few seconds whether we are here, and its silence tells us that the line is dead
+  const pulse = createPulse({ answer: text => { if (sock?.readyState === 1) sock.send(text); } });
+  const packs = isRemote && canUnpack();   // ... and packs what it sends over the relay, if this browser can unpack it
+  const pulseTimer = isRemote ? setInterval(() => pulse.check(), 2000) : 0;
+  signal.addEventListener('abort', () => clearInterval(pulseTimer));
+  // 0.3.6: the network is back, or a friend looks at the table again: try now, not at the end of a wait that grew to 15 s
+  const tryNow = () => {
+    if (!isRemote || !outage || document.hidden || ended || replaced || gameOver && !reconnectTimer) return;
+    if (sock?.readyState === 1 || sock?.readyState === 0 && Date.now() - triedAt < 3000) return;
+    retry = 0; triedAt = Date.now(); connect();
+  };
+  let triedAt = 0;
+  window.addEventListener('online', tryNow, { signal });
+  document.addEventListener('visibilitychange', tryNow, { signal });
+
   // 0.3.3 (J-38): the first connection, and every one after it
   // (a friend's page never tries again by key: the host may still have a version that doesn't know it)
-  const joinKey = createJoinKey('play.joinKey.' + wsUrl), joinMsg = token => token ? { type: 'join', token } : { type: 'join', key: joinKey.get() };
+  const joinKey = createJoinKey('play.joinKey.' + wsUrl), joinMsg = token => token ? { type: 'join', token, ...(isRemote ? { hb: 1, ...(packs ? { pack: 1 } : {}) } : {}) } : { type: 'join', key: joinKey.get() };
   const mayRejoin = () => joinedWithToken ? !!myToken() : !isRemote;
   let pageAt = Date.now(), openAt = 0, ghosts = [];
   // a friend's host opens the inner connection only when the join arrives, so the late join of a try we gave up counts as newer
@@ -594,12 +625,14 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     // it never opened, or nobody answers: as if it had closed, and nothing more is heard from it
     const drop = () => { const closed = my.onclose; my.onopen = my.onmessage = my.onclose = my.onerror = null; if (my.readyState === 1) ghosts.push(Date.now()); try { my.close(); } catch { /* gone */ } closed?.({ code: 0 }); checkStopped(); };
     if (typeof ws === 'string') opening.started(my, drop);
+    pulse.start(drop);
     const token = myToken();
     const first = joinMsg(token);   // (its key is made and kept before anything is sent: a reload from here on finds it)
     const join = () => { openAt = Date.now(); if (typeof ws === 'string') opening.opened(my, drop); joinedWithToken = !!token; send(first); };
     my.onopen = join;
     if (my.readyState === 1) join();
-    my.onmessage = e => { if (sock !== my) return; opening.heard(); let m; try { m = JSON.parse(e.data); } catch { return; } if (!/"name":\s*""/.test(e.data)) m._named = true; onMessage(m); };
+    const take = text => { if (sock !== my) return; opening.heard(); if (isRemote && pulse.heard(text)) return; let m; try { m = JSON.parse(text); } catch { return; } if (!/"name":\s*""/.test(text)) m._named = true; onMessage(m); };
+    my.onmessage = e => take(e.data);
     my.onclose = ev => {
       if (signal.aborted || sock !== my) return;
       opening.stop();
@@ -623,6 +656,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (ev?.code === 1012) hostGone = true;   // the relay is there, the host is not
       scheduleReconnect();
     };
+    if (packs) readPacked(my, { onText: take, onClose: my.onclose, onBad: drop });
   }
   /** 0.3.6: a friend's table while the way to the host is down: what happened, as far as this page can know, and that nothing is lost. */
   let hostGone = false, awayTimer = 0;
@@ -677,42 +711,11 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     } catch { /* the app server is down too: keep trying */ }
   }
   /** R10 online: "Waiting for Bob…" / "Waiting for Bob to reconnect (2:52)…" while another human decides. */
-  let waitTimer = 0;
   let withFriends = false;   // 0.3.3: another person plays at this table (only then does the server say who it waits for)
-  signal.addEventListener('abort', () => clearInterval(waitTimer));   // R15 live-friends: no timer after the table closes
-  function showWaiting(m) {
-    let w = root.querySelector('.tw-waiting');
-    clearInterval(waitTimer); waitTimer = 0;
-    if (!m || !m.name || gameOver) { if (w) w.hidden = true; return; }
-    if (!w) { w = el('div', 'tw-waiting'); w.setAttribute('role', 'status'); root.appendChild(w); }
-    w.hidden = false;
-    if (m.disconnected && typeof m.graceLeft === 'number') {
-      let left = m.graceLeft;
-      w.textContent = '';
-      const says = w.appendChild(el('span', ''));
-      if (!isRemote) {   // 0.3.6: the host's table: they changed to their phone, or another browser
-        const b = w.appendChild(el('button', 'tw-link', 'Other device?'));
-        b.type = 'button'; b.title = 'A code that gives them this seat on another device';
-        b.style.cssText = 'pointer-events:auto;margin-left:8px;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit';
-        b.onclick = async () => { b.disabled = true; try { ctx.tell(await (await import('../common/backcode.js')).returnCode({ name: m.name })); } catch (e) { toast(e.message, 'bad'); } b.disabled = false; };
-      }
-      if (m.link) { says.textContent = 'The online connection is down. It comes back by itself, and everybody keeps their seat.'; return; }   // 0.3.6
-      const paint = () => { says.textContent = `Waiting for ${m.name} to reconnect (${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})…`; };
-      paint();
-      waitTimer = setInterval(() => { left = Math.max(0, left - 1); paint(); if (!left) { clearInterval(waitTimer); waitTimer = 0; } }, 1000);
-    } else {
-      // R15 live-friends (M4): count up after 30 s, so a friend who stopped answering is visible; after 2 minutes the
-      // host's table says the host can remove them (Play with friends: their seat concedes)
-      const t0 = Date.now() - 1000 * (Number(m.for) || 0);   // (0.3.6: the server says it a few seconds late, on purpose)
-      const paint = () => {
-        const s = Math.floor((Date.now() - t0) / 1000);
-        w.textContent = s < 30 ? `Waiting for ${m.name}…` : `Waiting for ${m.name}… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-          + (s >= 120 && !isRemote ? ' · You can remove an idle player in Play with friends.' : '');
-      };
-      paint();
-      waitTimer = setInterval(paint, 1000);
-    }
-  }
+  // 0.3.6: who the game waits for, reminders, the AI on a friend's seat (friends.js)
+  const friends = createFriends({ root, ctx, el, toast, isRemote, send, signal, chime: () => sfx.nudge(), redraw: () => { if (ctx.state) renderOpponents(ctx.state); },
+    dropQuestion() { if (!ctx.decision) return; ctx.decision = null; decide.reset(); dialogs.close(); arrows.stopAim(); decide.render(); } });
+  function showWaiting(m) { friends.waiting(gameOver ? null : m); }
 
   const againBtn = () => $('.tw-over .tw-over-again') || $('.tw-over .tw-wagain');
   let lostAt = 0;
@@ -910,7 +913,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     // R19 pause: a paused game is quiet on purpose: no resend, no "Still waiting", no reconnect counts that time
     if (ctx.paused) lastMsgAt = Date.now();
     if (!ctx.state && !gameOver && !ended && !replaced && !ctx.paused && $('.tw-turn-who').textContent !== 'Could not join') {
-      const t = longWait({ ms: Date.now() - pageAt, seated: !!ctx.me, open: sock?.readyState === 1 && Date.now() - openAt > 10000, mayRejoin: mayRejoin() });
+      const t = longWait({ ms: Date.now() - pageAt, seated: !!ctx.me, open: sock?.readyState === 1 && Date.now() - openAt > 10000, mayRejoin: mayRejoin(), others: friends.othersFirst });
       if (t && $('.tw-prompt').textContent !== t) $('.tw-prompt').innerHTML = `<span class="tw-ptext tw-longwait">${esc(t)}</span>`;   // (the first board or question draws over it)
     }
     // 0.3.3 (J-38): seated, and no first board: a big game may take its time to start, so ask first (a server that is there
@@ -971,6 +974,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         send({ type: 'settings', smartStops: { packStack: true } });   // 0.3.3 (A-143): this page reads a short stack; asked again at every join (and with every answer, decide.js)
         if (!ctx.state) $('.tw-turn-who').textContent = 'Shuffling…';
         pace.onWelcome(m);   // R19 pause: paused right now? (before the state, which may be older)
+        friends.welcome(m);   // 0.3.6: the AI may play this seat
         seatToken = m.token;
         if (concedeLater && concedeLater.token !== m.token) dropConcede(true);
         else if (concedeLater) { concedeLater.ok = false; pace.release(); }   // (a held game never asks: the concession would wait for Play)
@@ -1046,6 +1050,9 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       case 'gameOver': if (resultAgain(m)) break; if (sandbox.gameOver(m, newGameReset)) break; showGameOver(m); watch.gameOver(m, $('.tw-over')); addWatchSaveLog(); break;   // R18 watch: its own results   // R10 goldfish: Reset = next game
       case 'sandbox': sandbox.onReply(m); break;         // R10 goldfish: a practice tool's answer
       case 'ended': showEnded(m); break;                 // R2-12: the server stopped the game
+      case 'nudge': friends.nudged(m); break;            // 0.3.6: the others wait for you
+      case 'seatAi': friends.seatAi(m); break;           // ... the AI plays a friend's seat, or not any more
+      case 'passedFor': friends.passed(m); break;        // ... the host passed for you, this once
       case 'waitingFor': withFriends = true; showWaiting(m); break;          // R10 online: another human is deciding (or reconnecting)
       case 'chat': if (m.text) { addLog([{ text: `${m.from || 'Friend'}: ${m.text}`, hidden: true }], ctx.state); toast(`${m.from || 'Friend'}: ${m.text}`); } break;
       case 'notice': showNotice(m); break;               // a targeted spell you could not answer (server, Dec 10)
@@ -2118,7 +2125,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       const cms = p.commanders || [];
       const th = threatOf(p);
       const reason = reasonText(p.lostBecause) || 'eliminated';
-      const sub = p.eliminated ? `Out: ${reason}` : cms.length ? cms.map(c => c.name).join(' & ') : (s.activePlayer === p.name ? 'Active turn' : '');
+      const sub = p.eliminated ? `Out: ${reason}` : friends.playedByAi(p.name) ? 'The AI plays for them' : cms.length ? cms.map(c => c.name).join(' & ') : (s.activePlayer === p.name ? 'Active turn' : '');
       const sig = [p.life, p.handSize, th.power, th.n, sub, p.eliminated, myLife].join('|');
       if (t._sig !== sig) {
         t._sig = sig;
@@ -2271,6 +2278,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       panel.classList.toggle('tw-out', !!p.eliminated);
       panel.classList.toggle('tw-pinned', pinned === p.name);
       panel.querySelector('.tw-opp-status').textContent = p.eliminated ? `Out: ${reasonText(p.lostBecause) || 'eliminated'}`
+        : friends.playedByAi(p.name) && !gameOver ? 'The AI plays for them'   // 0.3.6
         : gameOver ? '' : s.priorityPlayer === p.name ? 'Thinking…' : s.activePlayer === p.name ? 'Active turn' : '';   // R6 QA: nobody thinks after the end
       setLife(panel.querySelector('.tw-life-n'), p.life);
       setMarks(panel.querySelector('.tw-opp-marks'), p.eliminated ? '' : marksHtml(p));   // R10: status markers
@@ -2395,12 +2403,14 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // fb-0190: a token new this turn stands apart only while that makes a difference: it has a {T} ability, or it is its player's turn
   // and it could attack. The Squirrels made last turn and those made this turn are one pile on everybody else's turn
   const sickSig = (c, turn) => !!c.summoningSick && isCreature(c) && (/\{[TQ]\}/.test(c.text || '') || turn && !(c.keywords || []).some(k => /^defender$/i.test(k)));
+  // fb-0260: what a token can do (a Zombie with decayed never hides under one without); the order of the lines says nothing
+  const abilitySig = c => [...(c.keywords || []), ...(c.text || '').split('\n')].sort().join('/');
   /** turn: it is this card's player's turn (their creatures may attack). */
   function pileKey(c, paying, mine, turn = true) {
     if (mine && ctx.settings.landsApart && isLand(c) && !isCreature(c)) return null;   // fb-0121: every land of mine on its own
     if (isLand(c) && !isCreature(c)) return `L|${c.name}|${paying ? '' : !!c.tapped}|${countersSig(c)}|${attSig(c)}|${markSig(c)}`;   // 0.3.3: two Caverns of Souls with different types chosen
     // R18 attack: goaded tokens and tokens in combat (attacking whom / blocking which attacker) stack apart from the others
-    if (c.token) return `T|${c.name}|${!!c.tapped}|${c.power}/${c.toughness}|${countersSig(c)}|${attSig(c)}|${sickSig(c, turn)}|${c.damage || 0}|${(c.goadedBy || []).join(',')}|${combatRole(c.id)}|${markSig(c)}`;
+    if (c.token) return `T|${c.name}|${!!c.tapped}|${c.power}/${c.toughness}|${countersSig(c)}|${attSig(c)}|${sickSig(c, turn)}|${c.damage || 0}|${(c.goadedBy || []).join(',')}|${combatRole(c.id)}|${markSig(c)}|${abilitySig(c)}`;
     // Round 6: identical plain artifacts / enchantments (mana rocks too) pile up like lands
     if (!isCreature(c) && !isWalker(c) && !c.commander && c.attachedTo == null && !(c.attachments || []).length && !Object.values(c.counters || {}).some(v => v)) {
       return `P|${c.name}|${paying && isManaSource(c) ? '' : !!c.tapped}|${markSig(c)}`;
@@ -3115,7 +3125,9 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       const shownOpp = $('.tw-opps > .tw-opp:not([hidden])')?.dataset.name;
       const busy = [ctx.me, shownOpp].reduce((k, nm) => k + (ctx.player(nm)?.battlefield || []).filter(c => !isLand(c)).length, 0);
       const maxRows = busy <= 2 ? 3 : busy <= 5 ? 2 : 1;
-      const rows = !port ? 1 : Math.min(maxRows, n <= 5 ? 1 : n <= 12 ? 2 : 3);
+      const want = !port ? 1 : Math.min(maxRows, n <= 5 ? 1 : n <= 12 ? 2 : 3), fits = Math.floor((W + 4) / 56);   // (52 px cards, 4 px apart)
+      // fb-0262: 20 cards in three rows need seven side by side; six fit, so a fourth row slid under the buttons: one row that scrolls then
+      const rows = n > want * fits ? 1 : want;
       hand.classList.toggle('tw-p2-hrows', port && rows > 1);
       if (port && rows === 1 && n > 5) root.style.removeProperty('--p2-hand-h');
       if (port && (rows > 1 || n <= 5)) {
@@ -3156,7 +3168,13 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         const vis1 = n > 1 ? Math.min(cw1, (W - cw1) / (n - 1)) : cw1;           // what of each card shows in one row
         const per = Math.ceil(n / 2);
         const cw2 = n >= 6 ? Math.max(52, Math.min(maxCw, (W - 4 * (per - 1)) / per, (free - padY - 6) / (2 * CH))) : 0;
-        const two = cw2 > 0 && (W - 4 * (per - 1)) / per >= cw2 && cw2 >= Math.min(cw1, vis1 * 1.6) * 0.95;   // (two rows, never three)
+        // fb-0262: two rows make "Playable now" beside them wider, then they no longer fit, then it is narrower again: the hand
+        // jumped between the two for ever and its last cards couldn't be tapped. Once two rows didn't fit it stays one row
+        const same = [n, innerWidth, innerHeight, $('.tw-pz-cards').children.length].join();
+        const fits2 = cw2 > 0 && (W - 4 * (per - 1)) / per >= cw2 && cw2 >= Math.min(cw1, vis1 * 1.6) * 0.95;   // (two rows, never three)
+        if (!fits2 && hand._two === same) hand._one = same;
+        const two = fits2 && hand._one !== same;
+        hand._two = two ? same : null;
         const useH = Math.ceil(Math.max(base, two ? 2 * cw2 * CH + 6 + padY + 2 : cw1 * CH + padY + 2));
         const hv = useH + 'px';
         hand.classList.toggle('tw-p2-hrows', two);
@@ -3245,7 +3263,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       const b = handBtns[i];
       b.hidden = !c;
       const t = i ? `${c} ›` : `‹ ${c}`;
-      if (b.textContent !== t) { b.textContent = t; b.title = `${c} more card${c > 1 ? 's' : ''} in your hand this way (the mouse wheel scrolls too)`; b.setAttribute('aria-label', `${c} more card${c > 1 ? 's' : ''} to the ${i ? 'right' : 'left'}`); }
+      if (b.textContent !== t) { b.textContent = t; b.title = `${c} more card${c > 1 ? 's' : ''} in your hand this way (the mouse wheel and the arrow keys scroll too)`; b.setAttribute('aria-label', `${c} more card${c > 1 ? 's' : ''} to the ${i ? 'right' : 'left'}`); }
     });
   }
 
@@ -4453,7 +4471,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       <label class="tw-field-l">Opponents view <select class="tw-oppview">${[['', 'Automatic (Focus for 3+, Split for 2)'], ['focus', 'Focus: one board large, tabs for the rest'], ['split', 'Split: two boards side by side'], ['all', 'All: every board at once']].map(([v, l]) => `<option value="${v}" ${(savedView() || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <p class="tw-dim">Focus follows the game: the active player on their turn, whoever attacks or targets you, whoever you attack. Click a tab to pin a board; click it again or Auto to follow the game.</p>
       <h4>Keys</h4>
-      <p class="tw-keys"><kbd>Space</kbd> pass / next · hold over a card to inspect<br><kbd>E</kbd> end turn · <kbd>H</kbd> hold · <kbd>R</kbd> resolve all · <kbd>Z</kbd> undo<br><kbd>Tab</kbd> next target · <kbd>Enter</kbd> confirm · <kbd>Esc</kbd> cancel / close<br><kbd>L</kbd> log (by turn) · <kbd>W</kbd> log (about you) · <kbd>S</kbd> settings · <kbd>M</kbd> click counter · <kbd>V</kbd> shrink a question<br><kbd>P</kbd> pause / play (top bar: Pause and Slow / Normal / Fast)<br><kbd>?</kbd> how to play: turn steps, buttons, every key<br>Drag a hand card onto the battlefield to play it · right-click a card for details</p>
+      <p class="tw-keys"><kbd>Space</kbd> pass / next · hold over a card to inspect<br><kbd>E</kbd> end turn · <kbd>H</kbd> hold · <kbd>R</kbd> resolve all · <kbd>Z</kbd> undo<br><kbd>←</kbd> <kbd>→</kbd> scroll a big hand · <kbd>Tab</kbd> next target · <kbd>Enter</kbd> confirm · <kbd>Esc</kbd> cancel / close<br><kbd>L</kbd> log (by turn) · <kbd>W</kbd> log (about you) · <kbd>S</kbd> settings · <kbd>M</kbd> click counter · <kbd>V</kbd> shrink a question<br><kbd>P</kbd> pause / play (top bar: Pause and Slow / Normal / Fast)<br><kbd>?</kbd> how to play: turn steps, buttons, every key<br>Drag a hand card onto the battlefield to play it · right-click a card for details</p>
       </div>`;
     // R29 (m4): on a touch screen the settings say "tap", without keys ("click sources... Space accepts"); the Keys part goes
     if (root.classList.contains('tw-touch')) {
@@ -4556,6 +4574,18 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       const again = over.querySelector('.tw-over-again');
       again.disabled = true; again.textContent = 'Waiting for the host'; again.title = 'The host starts the next game for everyone';
     }
+    else if (withFriends) {   // 0.3.6: everybody back to the room, the same people and code, for a game with other decks
+      const b = el('button', 'tw-btn tw-over-room', 'Back to the room'); b.title = 'Same friends, same code. Everybody can take another deck.';
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          const r = await (await import('../common/api.js')).post('/api/online/again', {});
+          if (!r || r.ok === false || r.error) throw new Error((r && r.error) || 'That did not work. Try again.');
+          exit(); setTimeout(() => { location.hash = '#/online'; }, 50);
+        } catch (e) { b.disabled = false; toast(e.message, 'bad'); }
+      };
+      over.querySelector('.tw-over-btns').insertBefore(b, over.querySelector('.tw-over-again'));
+    }
     over.querySelector('.tw-over-exit').onclick = () => exit();
     const saveLog = over.querySelector('.tw-over-log');
     if (saveLog) saveLog.onclick = () => downloadGameLog();
@@ -4636,7 +4666,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     clearTimeout(exitTimer);
     exitTimer = setTimeout(() => { exitArmed = 0; b.classList.remove('tw-armed'); b.blur(); }, armMs);
     // 0.3.3: alone against the AI the game waits as long as you like; only a game with friends has a limit (OnlineHost.GRACE_SECONDS)
-    toast(`Click again to leave. The game waits for you until you rejoin${isRemote || withFriends ? ' (up to 3 minutes, then you concede)' : ''}. To give up, use Concede.`, '', root.classList.contains('tw-touch') ? 6000 : undefined);
+    toast(`Click again to leave. The game waits for you until you rejoin${isRemote ? ' (up to 3 minutes, then the AI plays for you until you are back)' : withFriends ? ' (up to 3 minutes, then you concede)' : ''}. To give up, use Concede.`, '', root.classList.contains('tw-touch') ? 6000 : undefined);
   };
 
   root.addEventListener('click', e => {
@@ -4709,6 +4739,11 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {   // fb-0262: a hand too big for its place
+      const h = $('.tw-hand.tw-hand-scroll');
+      if (h && !dlgOpen) { e.preventDefault(); h.scrollBy({ left: (k === 'ArrowLeft' ? -2 : 2) * (h._row?.step || 46), behavior: 'auto' }); }
+      return;
+    }
     if (e.repeat) return;   // 0.3.3 (split B #45): holding H flipped Hold on and off, and E, R, L, S, V the same
     if (dialogs.current && !dialogs.minimized && dialogs.pressKey(k.toLowerCase())) { e.preventDefault(); return; }
     switch (k.toLowerCase()) {

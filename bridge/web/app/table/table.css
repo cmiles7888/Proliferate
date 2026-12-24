@@ -260,6 +260,7 @@
   line-height: 1; white-space: nowrap; box-shadow: 0 2px 6px rgba(0, 0, 0, .55); pointer-events: auto; cursor: pointer; }
 .tw-stackn b { font-weight: inherit; }
 .tw-stackn-blk { background: color-mix(in srgb, var(--t-block) 86%, #000); }
+.tw-stackn-open { background: color-mix(in srgb, var(--t-attack) 82%, #000); white-space: nowrap; }   /* fb-0261: "3 unblocked" on an attacking pile */
 .tw-stackn-minus { display: grid; place-items: center; width: 1.08em; height: 1.08em; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .38);
   color: #fff; font: inherit; font-size: .95em; line-height: 1; cursor: pointer; }
 .tw-stackn-minus:hover, .tw-stackn-minus:focus-visible { background: #fff; color: var(--t-bg0); }
@@ -587,8 +588,7 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-actions .tw-dyn.tw-dyn:has(> .tw-btn-atk + .tw-btn-atk + .tw-btn-atk) { flex-wrap: wrap; padding-top: 5px; overflow: visible; max-height: none; min-height: 0; }
 .tw-dyn:has(> .tw-btn-atk + .tw-btn-atk + .tw-btn-atk) > .tw-btn { flex: 1 1 74px; min-width: min(74px, 100%);   /* 0.3.3: with planeswalkers out, six buttons shared one line at 40 px each */ padding: 0 6px; position: relative; }
 .tw-dyn:has(> .tw-btn-atk + .tw-btn-atk + .tw-btn-atk) > .tw-btn:not(.tw-btn-atk) { flex: none; padding: 0 9px; }
-.tw-dyn:has(> .tw-btn-atk + .tw-btn-atk + .tw-btn-atk) > .tw-btn-atk > .tw-ic,
-.tw-dyn:has(> .tw-btn-atk + .tw-btn-atk + .tw-btn-atk) .tw-all-l { display: none; }
+.tw-dyn:has(> .tw-btn-atk + .tw-btn-atk + .tw-btn-atk) > .tw-btn-atk > .tw-ic { display: none; }
 .tw-dyn:has(> .tw-btn-atk + .tw-btn-atk + .tw-btn-atk) .tw-atk-n { display: inline-grid; }
 .tw-actions:has(.tw-btn-atk + .tw-btn-atk + .tw-btn-atk) .tw-chips > .tw-chip-atk { display: none; }
 @media (max-height: 820px) {
@@ -1535,6 +1535,20 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-waiting, .tw-conceding { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); z-index: 40; pointer-events: none;
   padding: 5px 14px; border-radius: 999px; font-size: 13px; color: #e9dcc0; background: rgba(12, 18, 34, .88);
   border: 1px solid rgba(244, 184, 96, .35); box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
+/* 0.3.6: what you can do about it (friends.js); your own seat played by the AI; somebody waits for you */
+.tw-waiting { width: max-content; max-width: min(calc(100% - 16px), 720px); box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; text-align: center; border-radius: 16px; }
+.tw-waiting[hidden], .tw-wait-btns:empty { display: none; }
+.tw-wait-btns { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.tw-wait-b { pointer-events: auto; font: inherit; font-weight: 600; color: inherit; cursor: pointer; min-height: 28px; padding: 2px 11px; border-radius: 999px; border: 1px solid rgba(244, 184, 96, .45); background: rgba(244, 184, 96, .14); }
+.tw-wait-b:hover:not(:disabled) { background: rgba(244, 184, 96, .3); }
+.tw-wait-b:disabled { opacity: .6; cursor: default; }
+.tw-touch .tw-wait-b { min-height: 38px; }
+.tw-m .tw-aiseat { top: 56%; }   /* the short messages stand above it */
+.tw-aiseat { position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%); z-index: 45; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; width: max-content; max-width: calc(100% - 16px); box-sizing: border-box;
+  padding: 12px 18px; border-radius: 14px; font-size: 15px; color: #e9dcc0; background: rgba(12, 18, 34, .94); border: 1px solid rgba(244, 184, 96, .5); box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
+.tw-nudged .tw-actions { animation: tw-nudge 1s ease-in-out 5; border-radius: 12px; }
+@keyframes tw-nudge { 50% { box-shadow: 0 0 0 3px rgba(244, 184, 96, .85), 0 0 26px rgba(244, 184, 96, .55); } }
+@media (prefers-reduced-motion: reduce) { .tw-nudged .tw-actions { animation: none; box-shadow: 0 0 0 3px rgba(244, 184, 96, .85); } }
 .tw-conceding { top: 92px; }   /* 0.3.3 (hunt): a concession waiting for the connection, under "Waiting for Bob" */
 /* R11 "Playable now": cards you may play from exile, a graveyard or the top of a library. The tray shares the hand's
    grid cell (left side); the hand gets that much more left padding, so the tray never covers a hand card, the action

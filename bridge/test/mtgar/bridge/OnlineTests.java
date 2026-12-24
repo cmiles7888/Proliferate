@@ -167,6 +167,16 @@ final class OnlineTests {
             w.request(1);
             return null;
         }
+        java.util.function.Function<byte[], String> unpack;   // 0.3.6: packed messages (null = this one can't read them)
+        private final java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        @Override public CompletionStage<?> onBinary(WebSocket w, java.nio.ByteBuffer data, boolean last) {
+            byte[] b = new byte[data.remaining()];
+            data.get(b);
+            bytes.write(b, 0, b.length);
+            if (last) { in.add(unpack == null ? "{\"type\":\"binary\"}" : unpack.apply(bytes.toByteArray())); bytes.reset(); }
+            w.request(1);
+            return null;
+        }
         @Override public CompletionStage<?> onClose(WebSocket w, int code, String reason) { closeCode = code; closeReason = reason; return null; }
         @Override public void onError(WebSocket w, Throwable error) { if (closeCode < 0) closeCode = 1006; }
     }

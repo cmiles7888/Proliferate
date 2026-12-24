@@ -69,7 +69,7 @@ if (atHost && /Android/i.test(navigator.userAgent) && !/Proliferate-Android/.tes
   $('#appLink').hidden = false;
 }
 $('#name').value = localStorage.getItem('join.name') || '';
-let lobby = null, me = null;
+let lobby = null, me = null, wasPlaying = false, closeTable = null;   // (closeTable: the table is up; the host can bring everybody back to this page after a game)
 const note = (el, kind, text) => { $(el).innerHTML = text ? `<div class="notice ${kind}"><div>${esc(text)}</div></div>` : ''; };
 $('#quick').innerHTML = QUICK_CHAT.map(q => `<button type="button" class="btn sm" data-q="${esc(q)}">${esc(q)}</button>`).join('');
 $('#quick').onclick = e => { const b = e.target.closest('[data-q]'); if (b && lobby) lobby.chat(b.dataset.q); };
@@ -98,7 +98,7 @@ function go(name, key, back = '') {
   $('#nameRow').hidden = $('#backRow').hidden = $('#codeRow').hidden = true; $('#lobby').hidden = false;
   lobby = connectLobby(url, { room: code, name, key, back,
     onStatus: (st, t) => { $('#status').textContent = st === 'open' ? 'Connected' : t || (st === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'); },
-    onLobby: m => { sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); if (!atHost) checkVersion(m.app); },
+    onLobby: m => { if (wasPlaying && !m.started && closeTable) { closeTable(); note('#deckNote', '', 'The game is over. Keep your deck or pick another one, then press I\'m ready.'); } wasPlaying = !!m.started; sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); if (!atHost) checkVersion(m.app); },
     onDeckOk: m => note('#deckNote', 'good', `${m.name}${m.commander ? ' · ' + m.commander : ''} · ${m.cards} cards${m.legality ? ' (not format-legal: ' + m.legality + ')' : ''}${m.banned ? '. ' + m.banned : ''}`),
     onDeckError: t => note('#deckNote', 'bad', t),
     onChat: m => { const d = document.createElement('div'); d.innerHTML = `<b>${esc(m.from)}</b> ${esc(m.text)}`; $('#chat').append(d); },
@@ -117,7 +117,8 @@ function go(name, key, back = '') {
       const box = document.createElement('div'); box.style.cssText = 'position:absolute;inset:0'; layer.append(box);
       try {
         const t = await import('/app/table/table.js');
-        t.mountTable(box, { ws: url, onExit: () => { layer.innerHTML = ''; layer.hidden = true; $('#page').hidden = false; } });
+        const h = t.mountTable(box, { ws: url, onExit: () => closeTable && closeTable() });
+        closeTable = () => { closeTable = null; try { h && (h.unmount || h.destroy)?.call(h); } catch { /* gone */ } layer.innerHTML = ''; layer.hidden = true; $('#page').hidden = false; };
       } catch (e) {
         // R15 live-friends: never an empty black screen: say so; a reload goes straight back to the seat
         layer.innerHTML = ''; layer.hidden = true; $('#page').hidden = false;

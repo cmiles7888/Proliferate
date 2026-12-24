@@ -171,6 +171,7 @@ public class LiveTests {
         run("repeatReminder", only, RepeatsTests::repeatReminder);   // fb-0197
         run("squirrelTriggers", only, RepeatsTests::squirrelTriggers);   // fb-0183
         run("swarmTriggers", only, RepeatsTests::swarmTriggers);   // fb-0203, fb-0206
+        run("plainBoard", only, RepeatsTests::plainBoard);   // fb-0263
         run("swarmAnswer", only, RepeatsTests::swarmAnswer);
         if (!only.isEmpty()) run("squirrelMeasure", only, RepeatsTests::squirrelMeasure);   // fb-0183, measurements: only when named
         if (!only.isEmpty()) run("squirrelMeasureAi", only, RepeatsTests::squirrelMeasureAi);
@@ -325,6 +326,14 @@ public class LiveTests {
         run("hostCloses", only, FriendsLinkTests::hostCloses);
         run("waitingHidesAnswers", only, FriendsLinkTests::waitingHidesAnswers);
         run("hostPcSlept", only, FriendsLinkTests::hostPcSlept);
+        run("friendGoesSilent", only, FriendsLinkTests::friendGoesSilent);
+        run("friendPack", only, FriendPackTests::friendPack);   // 0.3.6: packed messages over the relay (FriendPackTests.java)
+        run("relayPacked", only, FriendPackTests::relayPacked);
+        run("slowFriend", only, FriendSeatTests::slowFriend);   // 0.3.6: a friend is slow or gone (FriendSeatTests.java)
+        run("hostPassesFor", only, FriendSeatTests::hostPassesFor);
+        run("aiTakesSeat", only, FriendSeatTests::aiTakesSeat);
+        run("aiAnyMoment", only, FriendSeatTests::aiAnyMoment);
+        run("roomAgain", only, FriendSeatTests::roomAgain);
         run("onlineHostAndGuests", only, OnlineTests::hostAndGuests);
         run("onlineRelayLimits", only, OnlineTests::relayLimits);   // R15 live-friends: relay traffic budget, addresses
         run("lanDiscovery", only, DiscoveryTests::lanDiscovery);    // R22 p2p: "Games on your Wi-Fi" answers only while hosting (DiscoveryTests.java)

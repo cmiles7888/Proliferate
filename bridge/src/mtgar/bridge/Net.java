@@ -120,6 +120,8 @@ public final class Net {
 
         CompletableFuture<?> sendText(String text);
 
+        CompletableFuture<?> sendBinary(byte[] data);   // 0.3.6: packed messages to friends (FriendPack)
+
         /** As java.net.http's sendText(text, last); only whole messages are sent (last is always true here). */
         default CompletableFuture<?> sendText(String text, boolean last) { return sendText(text); }
 

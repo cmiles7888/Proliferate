@@ -9,7 +9,8 @@
  * The first three tries get the same time, the next ones twice that and then 30 s: a slow line must not be cut off for ever.
  */
 /** 0.3.3 (J-38): the line under "Connecting…" when the first board takes long ('' = not yet). ms = since the page opened. */
-export function longWait({ ms, seated, open, mayRejoin }) {
+export function longWait({ ms, seated, open, mayRejoin, others = false }) {
+  if (others) return 'Somebody else has to choose something first.';   // 0.3.6: nothing is slow, a friend is thinking
   if (ms < 20000) return '';
   if (!seated && open && !mayRejoin) return ms < 30000 ? '' : "The game doesn't answer. If this stays, leave and start it again.";   // (no second try: see mayRejoin below)
   return 'This is taking longer than usual. Still trying…';
