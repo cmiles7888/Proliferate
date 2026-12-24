@@ -233,18 +233,34 @@ public final class TesterServer {
         try {
             handle(ex);
         } catch (LinkageError e) {   // 0.3.3: a class could not be read. The page got no answer at all and waited for a minute
-            if (!FilesReplaced.lookNow()) throw e;
+            if (!FilesReplaced.lookNow()) {
+                failed(ex, e);
+                return;
+            }
             try {
                 send(ex, 200, "application/json", REPLACED);
             } catch (Exception ignored) {
                 ex.close();
             }
+        } catch (Error e) {
+            failed(ex, e);
         } catch (Exception e) {
             try {
                 send(ex, 500, "text/plain", String.valueOf(e).getBytes(StandardCharsets.UTF_8));
             } catch (Exception ignored) {
                 ex.close();
             }
+        }
+    }
+
+    /** An Error in a route: the JDK's server drops the connection without a word and logs nothing. Say it in the log, and answer. */
+    private static void failed(HttpCall ex, Error e) {
+        System.err.println("App server: " + ex.getRequestURI().getPath() + " failed: " + e);
+        e.printStackTrace();
+        try {
+            send(ex, 500, "text/plain", String.valueOf(e).getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+            ex.close();
         }
     }
 
