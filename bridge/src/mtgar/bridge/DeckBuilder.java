@@ -108,6 +108,7 @@ final class DeckBuilder {
         int[] curve = new int[8];
         int gc, fast, tutors, nonland, costSum, ones;
         double aimCost = 3;
+        boolean quick;                          // looking for the price level: one round of improving is enough
         int[] around;                           // per BuilderPool.asks(): how many cards in the deck give it
         List<BuilderPool.Card> begun = List.of();   // the player's own cards when he brings a good part of a deck
         double spent;
@@ -182,10 +183,17 @@ final class DeckBuilder {
         double lo = 0, hi = 0.02;
         for (int i = 0; i < 6; i++) {
             State t = again(s);
+            t.quick = true;
             t.lambda = i == 0 ? 0.0004 : best == null ? hi : (lo + hi) / 2;
             finish(t);
-            if (t.spent + cmd <= req.budget + 0.001) { best = t; hi = t.lambda; if (i == 0 || hi - lo < 0.0006 || t.spent + cmd > 0.88 * req.budget) break; }
+            if (t.spent + cmd <= req.budget + 0.001) { best = t; hi = t.lambda; if (i == 0 || hi - lo < 0.0006 || t.spent + cmd > (i < 3 ? 0.88 : 0.75) * req.budget) break; }
             else { lo = t.lambda; if (best == null) hi = Math.min(6, Math.max(t.lambda * 4, 0.01)); }
+        }
+        if (best != null) {   // the price level is found: once more with full care
+            State t = again(s);
+            t.lambda = best.lambda;
+            finish(t);
+            if (t.spent + cmd <= req.budget + 0.001) best = t;
         }
         if (best == null) {
             State t = again(s);
@@ -443,6 +451,10 @@ final class DeckBuilder {
             }
             if (p.equals("ramp") && cost >= 6) { t++; s.slotNote.putIfAbsent(p, s.cmdName() + " costs " + cost + ", so one more than usual."); }
             if (p.equals("protection") && (a.id().equals("voltron") || !jobs.isEmpty())) t++;
+            // whatever the style or the commander brings along: a deck that never draws, answers or clears anything loses
+            int floor = switch (p) { case "draw", "ramp" -> 8; case "removal" -> 7; case "wipes" -> 1; default -> 0; };
+            t = Math.max(t, floor);
+            lo = Math.max(lo, floor);
             s.low.put(p, Math.min(t, (int) Math.round(lo)));
             s.target.put(p, t);
             s.high.put(p, Math.max(t, (int) Math.round(hi)));
@@ -917,7 +929,7 @@ final class DeckBuilder {
         have(s);
         for (int round = 0; ; round++) {
             fill(s, from);
-            improve(s, from, 2);
+            improve(s, from, s.quick ? 1 : 2);
             int n = lands(s);
             if (n != s.lands && !s.landsLocked && round < 3) {
                 s.lands = n;
