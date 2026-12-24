@@ -713,14 +713,13 @@ final class OptimizerPlan {
         }
         if (best == null) return null;
         // not "makes room..." on purpose: the page folds those into one "the weakest off-plan cards" footnote, and this one is on plan
-        return new Room(best, "the least-played card of your plan (in " + OptimizerPool.pct(Math.max(0, OptimizerPool.with(c.commanders, best)))
-                + " of the sample decks with your commander, costs " + Optimizer.costFor(c.deckInfo.get(best), c.costs) + "): every off-plan card is needed");
+        return new Room(best, "the least-played card of your plan with your commander (costs " + Optimizer.costFor(c.deckInfo.get(best), c.costs) + "): every off-plan card is needed");
     }
 
     /** 0.3.3 (optimize audit): "rarely played with your commander" only when it is (under 10% of the sample decks; it was said up to 30%). */
     private static String offPlanWhy(Ctx c, String name) {
         double w = OptimizerPool.with(c.commanders, name);
-        return "makes room: off plan" + (OptimizerPool.known(c.commanders) && w >= 0 && w < 0.10 ? ", and rarely played with your commander in the sample decks" : "");
+        return "makes room: off plan" + (OptimizerPool.known(c.commanders) && w >= 0 && w < 0.10 ? ", and rarely played with your commander" : "");
     }
 
     // ------------------------------------------------------------------ adds
@@ -1014,18 +1013,15 @@ final class OptimizerPlan {
             syn.addProperty("lift", Math.round(100 * x.lift()));
             syn.addProperty("base", Math.round(100 * x.base()));
             syn.addProperty("n", x.n());
-            // R15 lab-advice: a share near zero is not a reason to add the card; say "rarely" plainly instead of "in 0% of ..."
-            if (x.with() < 0.05 && x.lift() <= 0.02) reasons.add("rarely played with your commander in the sample decks (" + OptimizerPool.pct(x.with()) + " of " + x.n() + ")");
-            else reasons.add("in " + OptimizerPool.pct(x.with()) + " of " + x.n() + " sample decks with your commander vs. " + OptimizerPool.pct(x.base())
-                    + " of same-colour decks (" + (Math.round(100 * x.lift()) > 0 ? "+" : "") + Math.round(100 * x.lift()) + ")");   // R15 lab-polish: "+0" and "0" both appeared
+            reasons.add(playedWith(x.with(), x.lift()));
         }
         if (f.plan()) reasons.add("on plan for your style");
         else if (f.tag()) reasons.add("tagged for your style (Scryfall Tagger)");
         if (f.text()) reasons.add("matches your commander's text");
         if (f.combo()) reasons.add("completes a known combo with your deck");
         if (f.rank() > 0) reasons.add("popular in Commander (rank " + f.rank() + ", via Scryfall)");
-        if (x.with() < 0) reasons.add("your commander is not in the sample decks");
-        else if (x.n() < 5) reasons.add("only " + x.n() + " sample deck" + (x.n() == 1 ? "" : "s") + " with your commander");
+        if (x.with() < 0) reasons.add("no deck data for your commander");
+        else if (x.n() < 5) reasons.add("very little deck data for your commander");
         if (reasons.isEmpty()) reasons.add("a common pick in these colours");
         syn.addProperty("label", "Our estimate: " + String.join(" · ", reasons));
         syn.addProperty("fit", Math.round(100 * Math.max(0, score(c, x))));
@@ -1040,6 +1036,16 @@ final class OptimizerPlan {
             if (p != null && !p.isNaN()) c.spent += p; else c.unknownPrices++;
         }
         return o;
+    }
+
+    /**
+     * 0.3.6: how much the card is played with this commander, in words. Forge's numbers are weights against the commander's
+     * most-played card, not decks: "in 33% of 8000 sample decks" was never true.
+     */
+    static String playedWith(double with, double lift) {
+        if (with < 0.05) return lift <= 0.02 ? "rarely played with your commander" : "sometimes played with your commander";
+        String s = with >= 0.30 ? "a favourite with your commander" : with >= 0.12 ? "often played with your commander" : "sometimes played with your commander";
+        return lift >= 0.10 ? s + ", more than in other decks of these colours" : s;
     }
 
     /** Ring points gained (+1) or lost (-1) by one card of that ring, under the goal's band. */
@@ -1298,7 +1304,7 @@ final class OptimizerPlan {
     private static String outWhy(Ctx c, Map<String, OptimizerPool.Cand> known, String n, String why) {
         if ((c.deckRules.get(n).getColorIdentity().getColor() & ~c.mask) != 0) return "outside your commander's colour identity: a Commander deck can't play it";
         OptimizerPool.Cand x = known.get(n);
-        return BASICS.contains(n) || x == null ? why : why + ": decks like yours rarely play " + n + " (" + OptimizerPool.pct(landShare(x)) + " of the sample decks)";
+        return BASICS.contains(n) || x == null ? why : why + ": decks like yours rarely play " + n;
     }
 
     private static String landWhy(Ctx c, OptimizerPool.Cand x) {

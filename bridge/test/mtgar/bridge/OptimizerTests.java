@@ -490,8 +490,11 @@ final class OptimizerTests {
         for (JsonElement e : p.getAsJsonArray("adds")) {
             String l = e.getAsJsonObject().getAsJsonObject("synergy").get("label").getAsString();
             LiveTests.check(l.startsWith("Our estimate") && !l.contains("EDHREC"), "labelled our estimate: " + l);
+            LiveTests.check(!l.contains("% of") && !l.contains("sample deck"), "0.3.6: no made-up share of decks: " + l);
             LiveTests.check(e.getAsJsonObject().has("buy"), "each add carries its buy links object");
         }
         LiveTests.check(p.getAsJsonObject("data").get("source").getAsString().contains("Forge"), "plan names its data source: " + p.get("data"));
+        LiveTests.check(OptimizerPlan.playedWith(0.01, 0).startsWith("rarely") && OptimizerPlan.playedWith(0.2, 0).equals("often played with your commander")
+                && OptimizerPlan.playedWith(0.5, 0.3).startsWith("a favourite with your commander, more than"), "how much it is played, in words");
     }
 }

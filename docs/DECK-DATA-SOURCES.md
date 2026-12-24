@@ -230,6 +230,8 @@ identity running it). That needs a large, permitted decklist corpus. Findings:
 - A large EDHREC snapshot used in a blog analysis (jordanpruett.github.io) was private, not a public dataset.
 
 ### 4.8 What we can legally use as a corpus today
+0. Correction (Dec 23, 2026): Forge made `Commander.dat` from EDHREC pages (forge-gui/tools/README-edhrec_to_forge.md). Its
+   numbers are weights against the commander's most-played card, not decks. Kept by the owner's decision of Dec 23, 2026.
 1. **Forge's bundled Commander deck data** `res/deckgendecks/Commander.dat` (6.9 MB, ships with the GPL Forge
    engine, already used by `bridge/src/mtgar/bridge/OptimizerPool.java`, lines 20-26, labelled "Forge deck data").
 2. **MTGJSON Commander precons** (206 decks, MIT).

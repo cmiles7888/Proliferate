@@ -686,9 +686,10 @@ cost,unknown,note}], prices{loaded,known,oldest,deckTotal}}`; `card = {name, act
 effective, ring?, ringLabel?, gain? (ring points), price? (USD, absent = unknown), why, gameChanger, onPlan,
 synergy?{with,lift,label,onPlan} (adds)}`.
 - Candidates (OptimizerPool): Commander-legal (Forge's Commander format), inside the colour identity, not in the deck,
-  seen in Forge's bundled deck data `res/deckgendecks/Commander.dat`. `with` = share of Forge's sample decks with this
-  commander that run the card; `lift` = with minus the card's usual share across commanders that could run it.
-  Labelled "Forge deck data", never EDHREC (EDHREC's Terms forbid automated queries: docs/NEXT-UP section 0.1).
+  seen in Forge's bundled deck data `res/deckgendecks/Commander.dat`. `with` = the card's weight with this
+  commander against its most-played card (0-1, not a share of decks; the page says it in words since 0.3.6); `lift` = with minus the card's usual share across commanders that could run it.
+  Labelled "Forge deck data". Forge made that file from EDHREC pages (forge-gui/tools/README-edhrec_to_forge.md); the app
+  itself never queries EDHREC (its Terms forbid automated queries: docs/NEXT-UP section 0.1).
 - Picks (OptimizerPlan): bracket cuts (Dec 2026 rules: MLD below 5, Permanent Fast Mana Game Changers past the target's
   allowance, a piece of each two-card combo below 4, Game Changers past the allowance, a second extra-turn card below 4;
   a Game Changer land goes out for a basic land), the style cuts, then one add per missing point of each ring
