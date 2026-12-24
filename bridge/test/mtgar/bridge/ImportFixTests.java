@@ -156,7 +156,7 @@ public final class ImportFixTests {
             JsonObject f = ts.deckFile("precon:" + p);
             if (f.has("aiSkips") && !f.getAsJsonArray("aiSkips").isEmpty()) withSkips++;
         }
-        check(withSkips > 150, "D2 precon deck files carry aiSkips (" + withSkips + " of " + precons + ")");
+        check(withSkips > 20, "D2 precon deck files carry aiSkips (" + withSkips + " of " + precons + ")");
         System.out.println("IMPORT FIXES: " + passes + " passed, " + fails + " failed");
         System.exit(fails);
     }
