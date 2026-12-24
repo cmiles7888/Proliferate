@@ -115,7 +115,7 @@ export default async ({ eq, page, root }) => {
     eq('a dead line on the board, then stuck, silent, fine', [w.socks.map(x => x[1]), w.boards, w.socks[3]?.[0] < 75], [how, 2, true]);
   }
   eq('what the page says while it waits', [5, 21, 31].map(s => longWait?.({ ms: s * 1000, seated: false, open: false, mayRejoin: false }) ?? null), ['', 'This is taking longer than usual. Still trying…', 'This is taking longer than usual. Still trying…']);
-  eq('0.3.6: a friend chooses an opening hand first: nothing is slow', [2, 40].map(s => longWait?.({ ms: s * 1000, seated: true, open: true, mayRejoin: true, others: true }) ?? null), Array(2).fill('The others choose their opening hands first.'));
+  eq('0.3.6: a friend chooses who begins, or an opening hand: nothing is slow', [2, 40].map(s => longWait?.({ ms: s * 1000, seated: true, open: true, mayRejoin: true, others: true }) ?? null), Array(2).fill('Somebody else has to choose something first.'));
   eq('... and when no second try is safe', [21, 31].map(s => longWait?.({ ms: s * 1000, seated: false, open: true, mayRejoin: false }) ?? null), ['', "The game doesn't answer. If this stays, leave and start it again."]);
   eq('a board, and the server answers (a long think of the AI): never', quiet(240, { board: true, answers: true })[1], []);
 };
