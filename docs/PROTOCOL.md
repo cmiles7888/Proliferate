@@ -189,6 +189,8 @@ Three decision kinds take a different answer:
   (Ghostly Prison). A goaded creature has no option to attack its goader while another player can be attacked by
   any number of creatures (Forge's rule), so a client's "all at X" must send it to one of its `mustBest` defenders instead. Identical tokens are separate
   options (one per token): choosing N of them attacks with exactly N (the same holds for `block`).
+  `"cantAttack":[{"id":122,"name":"Llanowar Elves","defender":"Bob","by":"Bob's Blazing Archon"}]` (0.3.6, absent when empty): creatures
+  that can't attack somebody because of another card's rule, and that card (also a spell of an earlier turn that has left the table).
 - `block`: options like `Runeclaw Bear (You, #133) blocks Hill Giant (Opponent, #147)` with `card` and `attacker` details.
   0.3.3: `hitBlocker` and `hitAttacker`, each `[assigned, shown, sure]` as in `hits` and only when it isn't simply the creature's power:
   what the attacker's full combat damage comes to when dealt to this blocker, and the blocker's when dealt to this attacker (doublers,
