@@ -23,7 +23,7 @@ html.phone.portrait .nav {
   background: linear-gradient(180deg, rgba(14, 20, 38, 0.97), rgba(8, 11, 22, 0.99));
 }
 html.phone.portrait .nav .brand, html.phone.portrait .nav .nav-sep, html.phone.portrait .nav .nav-foot,
-html.phone.portrait .nav a.nav-item[data-route="settings"], html.phone.portrait .nav a.nav-item[data-route="support"],
+html.phone.portrait .nav a.nav-item[data-route="collection"], html.phone.portrait .nav a.nav-item[data-route="settings"], html.phone.portrait .nav a.nav-item[data-route="support"],
 html.phone.portrait .nav a.nav-item[data-route="about"] { display: none; }
 html.phone.portrait .nav a.nav-item, html.phone.portrait .nav .nav-more {
   flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; align-items: center; gap: 3px;
@@ -605,7 +605,7 @@ html.phone :is(.view[data-route="play"], .view[data-route="online"], .view[data-
 /* the rail on its side: the five main screens + More (Settings, Support, About in the More sheet); 48 px items, no logo,
    so it never runs past a 340 px tall screen */
 html.phone.landscape .nav .brand, html.phone.landscape .nav .nav-sep,
-html.phone.landscape .nav a.nav-item[data-route="settings"], html.phone.landscape .nav a.nav-item[data-route="support"],
+html.phone.landscape .nav a.nav-item[data-route="collection"], html.phone.landscape .nav a.nav-item[data-route="settings"], html.phone.landscape .nav a.nav-item[data-route="support"],
 html.phone.landscape .nav a.nav-item[data-route="about"] { display: none; }
 html.phone.landscape .nav a.nav-item, html.phone.landscape .nav .nav-more { min-height: 48px; padding: 0; flex: none; justify-content: center; align-items: center; border-radius: 12px; }
 html.phone.landscape .nav .nav-more { display: flex; border: 0; background: transparent; color: var(--ink-dim); font-family: inherit; cursor: pointer; }

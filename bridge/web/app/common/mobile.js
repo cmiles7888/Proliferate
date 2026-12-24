@@ -54,7 +54,7 @@ function buildSheet() {
   sheet.setAttribute('data-no-back', '');
   sheet.innerHTML = '<div class="more-scrim" data-close></div><div class="more-panel"><div class="more-grip" aria-hidden="true"></div><nav class="more-links" aria-label="More screens"></nav><div class="more-foot"></div></div>';
   const links = sheet.querySelector('.more-links');
-  for (const r of ['settings', 'support', 'about']) {
+  for (const r of ['collection', 'settings', 'support', 'about']) {
     const a = $(`.nav a.nav-item[data-route="${r}"]`);
     if (!a) continue;
     const c = a.cloneNode(true);
@@ -95,7 +95,7 @@ export function closeMore() {
 }
 function moreCurrent() {   // the More tab looks selected while one of its screens is open
   const cur = (location.hash.replace(/^#\/?/, '').split(/[?/]/)[0] || 'home').toLowerCase();
-  $('#navMore')?.classList.toggle('current', ['settings', 'support', 'about'].includes(cur));
+  $('#navMore')?.classList.toggle('current', ['collection', 'settings', 'support', 'about'].includes(cur));
 }
 
 // ------------------------------------------------------------------ card preview by touch
@@ -247,7 +247,7 @@ export function importText(text, name = '') {
 // One bar above every screen: Back (when the screen was drilled into: the shell's own Back button is used, so the
 // history rules stay in shell.js), the screen's name, and a thin progress line while a screen loads. The page's own
 // eyebrow / big heading / Back button are hidden on a phone (mobile.css), so nothing is said twice.
-const TITLES = { home: '', play: 'Play', online: 'Play with friends', decks: 'Deck Library', lab: 'Deck Lab', settings: 'Settings', support: 'Support', about: 'About & Help' };
+const TITLES = { home: '', play: 'Play', online: 'Play with friends', decks: 'Deck Library', collection: 'My Collection', lab: 'Deck Lab', settings: 'Settings', support: 'Support', about: 'About & Help' };
 let bar = null, loadTimer = 0;
 const routeName = () => (location.hash.replace(/^#\/?/, '').split(/[?/]/)[0] || 'home').toLowerCase();
 function buildBar() {

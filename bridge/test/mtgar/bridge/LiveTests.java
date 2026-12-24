@@ -197,6 +197,9 @@ public class LiveTests {
         run("pasteListLink", only, PasteListTests::link);
         run("importLeftOut", only, PasteListTests::leftOut);
         run("importSideboardBlock", only, PasteListTests::sideboardBlock);
+        for (var t : CollectionTests.ALL.entrySet()) run(t.getKey(), only, t.getValue()::run);   // My Collection (CollectionTests: needs no Forge; CollectionForgeTests)
+        run("collectionForgeCards", only, CollectionForgeTests::cards);
+        run("collectionServer", only, CollectionForgeTests::server);
         run("sameOwnTaxBelow", only, SameAnswerTests::sameOwnTaxBelow);
         run("firebendNotice", only, PlayerReportTests::firebendNotice);
         run("stackKeywords", only, PlayerReportTests::stackKeywords);
