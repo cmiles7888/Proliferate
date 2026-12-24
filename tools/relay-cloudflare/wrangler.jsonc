@@ -1,0 +1,26 @@
+{
+  // Proliferate's online relay for "Play with friends". See README.md. Nothing here belongs to an account; the names are placeholders.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "proliferate-relay",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,        // reachable at https://proliferate-relay.<account>.workers.dev for a first test; false once the own address works
+  "preview_urls": false,
+  // The relay's own address. Cloudflare makes the DNS record and the certificate itself when this is deployed.
+  // "routes": [{ "pattern": "relay.example.org", "custom_domain": true }, { "pattern": "play.example.org", "custom_domain": true }],
+  "assets": { "directory": "./public", "binding": "ASSETS", "html_handling": "none", "not_found_handling": "none" },
+  "durable_objects": {
+    "bindings": [{ "name": "RELAY", "class_name": "Relay" }],
+    // a new version waits until nobody plays (the object sleeps after ten quiet seconds), at most a day: an update cuts no game short
+    "code_update_strategy": { "mode": "deferred", "max_delay": 86400 }
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Relay"] }],
+  "send_metrics": false,
+  "observability": { "enabled": false },   // no logs of requests (they would hold addresses and room codes)
+  "vars": {
+    "ROOM_MB": "3072",        // each room may pass this much in its life, then it closes (as Relay.java --room-mb)
+    "IP_MB_DAY": "6144",      // each address a day (--ip-mb-day)
+    "ROOMS_PER_IP": "3",      // rooms one address may hold (--rooms-per-ip)
+    "LOCATION": "enam"        // where the rooms live: enam = eastern North America, weur = western Europe
+  }
+}

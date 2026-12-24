@@ -1,0 +1,106 @@
+// The Cloudflare relay's own tests: what only this version has to get right (sleep, restart, slow links, packed messages, the page).
+// The protocol itself is tested by the Java tests (README.md). Run: npm test. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { address } from '../src/address.js';
+import { KEY, host, open, sleep } from './client.mjs';
+import { ready, start } from './serve.mjs';
+
+const PORT = 27900, HTTP = 'http://127.0.0.1:' + PORT, WS = 'ws://127.0.0.1:' + PORT;
+let mf;
+const state = async () => (await fetch(HTTP + '/test/state')).json();
+before(async () => { mf = start({ port: PORT, header: 'X-Forwarded-For', probe: true }); await ready(mf, PORT); });
+after(() => mf.dispose());
+
+test('sleep: nobody loses the link, the numbers go on, both directions work, the host is answered while it sleeps', async () => {
+  const h = await host(WS, 'SLP234', '10.0.0.1'), g = await open(WS, '/g/SLP234', '10.0.0.2');
+  assert.equal(await h.next(), 'O1');
+  const a = await state();
+  await sleep(6000); h.send('P'); assert.equal(await h.next(), 'P');
+  await sleep(8000);                                       // (14 s without anything that wakes it)
+  const b = await state();
+  assert.notEqual(a.born, b.born, 'the object was taken out of memory and built again');
+  assert.deepEqual(b.rooms, [{ code: 'SLP234', host: true, guests: [1], bytes: 0 }]);
+  g.send('after'); assert.equal(await h.next(), 'M1:after');
+  h.send('M1:back'); assert.equal(await g.next(), 'back');
+  const g2 = await open(WS, '/g/SLP234', '10.0.0.3');
+  assert.equal(await h.next(), 'O2');
+  await sleep(12000);
+  g2.ws.close();                                           // a goodbye that wakes it
+  assert.equal(await h.next(), 'C2');
+  h.ws.terminate();
+  assert.equal(await g.closed(), 1012);
+});
+
+test('restart: all links drop; the room is kept for its host (with the key), friends are told to wait and are not blocked', async () => {
+  const h = await host(WS, 'RST234', '10.0.1.1'), g = await open(WS, '/g/RST234', '10.0.1.2');
+  assert.equal(await h.next(), 'O1');
+  await fetch(HTTP + '/test/abort').catch(() => {});
+  assert.ok(await h.closed()); assert.ok(await g.closed());
+  for (let i = 0; i < 30; i++) assert.equal(await open(WS, '/g/RST234', '10.0.1.2'), null);
+  const thief = await open(WS, '/host', '10.0.1.9'); thief.send('HRST234:' + 'x'.repeat(24));
+  assert.equal(await thief.next(), 'Etaken');
+  const h2 = await host(WS, 'RST234', '10.0.1.1'), g2 = await open(WS, '/g/RST234', '10.0.1.2');
+  assert.match(await h2.next(), /^O\d+$/);
+  h2.ws.close(); g2.ws.close();
+});
+
+test('slow friends are cut, the room and the others go on', async () => {
+  const h = await host(WS, 'SLW234', '10.0.2.1'), slow = [];
+  const good = await open(WS, '/g/SLW234', '10.0.2.2'); await h.next();
+  for (let i = 0; i < 20; i++) { const s = await open(WS, '/g/SLW234', '10.0.3.' + i); assert.ok(s); await h.next(); s.stall(); slow.push(s); }
+  let got = 0; good.onmessage = () => got++;
+  const board = 'x'.repeat(50_000);
+  let top = 0;
+  for (let i = 0; i < 200; i++) { for (let id = 1; id <= 21; id++) h.send('M' + id + ':' + board); await sleep(15); if (i % 20 === 0) top = Math.max(top, (await state()).behind); }
+  await sleep(1000);
+  assert.equal(got, 200, 'the quick friend got everything');
+  assert.equal(h.code, 0);
+  const s = await state();
+  assert.deepEqual(s.rooms.find(r => r.code === 'SLW234').guests, [1], 'only the slow ones are out');
+  assert.ok(top < 41 * 1048576, 'never more than the cap: ' + top);
+  for (const x of slow) x.ws.terminate();
+  await sleep(500);
+  assert.equal((await state()).leaving, 0);
+  h.ws.close();
+});
+
+test('packed (binary) messages pass unread, both ways', async () => {
+  const h = await host(WS, 'BIN234', '10.0.4.1'), g = await open(WS, '/g/BIN234', '10.0.4.2');
+  assert.equal(await h.next(), 'O1');
+  const b = Buffer.from([0, 255, 58, 1, 2, 128]);
+  g.send(b); assert.deepEqual(await h.next(), Buffer.concat([Buffer.from('M1:'), b]));
+  h.send(Buffer.concat([Buffer.from('M1:'), b])); assert.deepEqual(await g.next(), b);
+  const odd = await open(WS, '/host', '10.0.4.3'); odd.send(b); assert.equal(await odd.closed(), 1002, 'a host says which room first');
+  h.send('C1:4001:äöü' + 'ü'.repeat(200)); assert.equal(await g.closed(), 4001);
+  h.ws.close();
+});
+
+test('32 links per address, 24 friends per room', async () => {
+  const h = await host(WS, 'FUL234', '10.0.5.1'), all = [];
+  for (let i = 0; i < 24; i++) { const g = await open(WS, '/g/FUL234', '10.0.5.2'); assert.ok(g); all.push(g); }
+  assert.equal(await open(WS, '/g/FUL234', '10.0.5.2'), null);
+  for (let i = 0; i < 8; i++) { const g = await open(WS, '/host', '10.0.5.2'); assert.ok(g); all.push(g); }
+  assert.equal(await open(WS, '/host', '10.0.5.2'), null, 'the 33rd');
+  assert.ok(await open(WS, '/host', '10.0.5.3'), 'another address');
+  for (const g of all) g.ws.terminate(); h.ws.close();
+});
+
+test('the join page and its files, nothing else', async () => {
+  const get = async p => { const r = await fetch(HTTP + p); return [r.status, (r.headers.get('content-type') || '').split(';')[0], await r.text()]; };
+  assert.deepEqual((await get('/health')).slice(0, 3), [200, 'text/plain', 'ok\n']);
+  const page = await get('/K7QP4M');
+  assert.equal(page[0], 200); assert.equal(page[1], 'text/html'); assert.match(page[2], /Join the game/);
+  assert.equal((await get('/app/table/table.js'))[1], 'text/javascript');
+  assert.equal((await get('/pic?set=x&name=y'))[0], 200);
+  for (const p of ['/app/shell.js', '/app/index.html', '/app/table/fixtures/index.json', '/app/data/x', '/api/game/status', '/r/K7QP4M/x', '/host', '/g/K7QP4M']) assert.ok((await get(p))[0] >= 400, p);
+});
+
+test('addresses', () => {
+  const at = ip => address(new Headers({ 'CF-Connecting-IP': ip }));
+  assert.equal(at('203.0.113.7'), '203.0.113.7');
+  assert.equal(at('2001:db8:0:12::1'), at('2001:0db8:0:12:ffff:1:2:3'));
+  assert.notEqual(at('2001:db8:0:12::1'), at('2001:db8:0:13::1'));
+  assert.equal(at('::ffff:1.2.3.4'), '::ffff:1.2.3.4');
+  assert.equal(address(new Headers({ 'X-Forwarded-For': '6.6.6.6, 203.0.113.7', 'CF-Connecting-IP': '1.1.1.1' }), 'X-Forwarded-For'), '203.0.113.7');
+});

@@ -504,6 +504,7 @@ public class LiveTests {
         for (String[] t : RowsViewTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsViewTests.run(t[0]));
         for (String[] t : RowsCancelLeakTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsCancelLeakTests.run(t[0]));
         for (String[] t : RowsEngineTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsEngineTests.run(t[0]));
+        for (String[] t : FriendsTableTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> FriendsTableTests.run(t[0]));   // 0.3.6: several people at one table
         // 0.3.3 (BigNumberTests.java): numbers in huge combo turns stop at a limit instead of wrapping
         for (String[] t : BigNumberTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> BigNumberTests.run(t[0]));
         run("wireDeflateSocket", only, WireTests::deflateSocket);   // R15 wire: permessage-deflate on the game WebSocket (WireTests.java)
