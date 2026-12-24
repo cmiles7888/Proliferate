@@ -41,6 +41,7 @@ public final class CollectionTests {
         ALL.put("collectionTwoDecksOneCard", CollectionTests::twoDecksOneCard);
         ALL.put("collectionAgain", CollectionTests::again);
         ALL.put("collectionReplace", CollectionTests::replace);
+        ALL.put("collectionByHand", CollectionTests::byHand);
         ALL.put("collectionStorage", CollectionTests::storage);
         ALL.put("collectionExport", CollectionTests::export);
         ALL.put("collectionCalls", CollectionTests::calls);
@@ -409,6 +410,55 @@ public final class CollectionTests {
         same(deck(s, "Orcs").how, "ask", "the player had said \"on top\", the new list says otherwise: ask, never decide over them");
     }
 
+    /** Cards added by hand: a newer list never drops them without a word and never counts them twice. */
+    static void byHand() throws Exception {
+        CollectionApi a = api(null, new HashMap<>(Map.of("Krenko.txt", deck(0, true))));
+        String list = bulk(400, 5);
+        call(a, "import", "{\"text\":" + q(list) + "}");
+        call(a, "add", "{'name':'Reanimate','count':2}");
+        call(a, "add", "{'name':'Atraxa, Praetors\u2019 Voice','count':3}");
+        call(a, "add", "{'name':'Sol Ring','count':1}");
+        CollectionState before = store(a).state();
+        // the newer list has one more Sol Ring (3 -> 4) and one Reanimate; Atraxa isn't in it
+        String newer = list.replace("3 Sol Ring", "4 Sol Ring") + "1 Reanimate\n";
+        JsonObject o = call(a, "preview", "{\"mode\":\"replace\",\"text\":" + q(newer) + "}");
+        same(o.get("added"), "{\"cards\":6,\"inList\":2,\"others\":4,\"first\":false,\"answer\":\"\"}", "the question has its numbers");
+        same(o.get("owned"), 413, "409 + the 4 that aren't in it");
+        call(a, "import", "{\"mode\":\"replace\",\"text\":" + q(newer) + "}");
+        same(all(store(a).state()) + " " + store(a).state().owned("Sol Ring") + " " + store(a).state().owned("Reanimate") + " " + store(a).state().owned("Atraxa, Praetors' Voice"), "413 4 2 3", "kept, and none of them twice");
+        call(a, "import", "{\"mode\":\"replace\",\"text\":" + q(newer) + "}");
+        same(all(store(a).state()), 413, "the same list again: the same cards");
+        call(a, "undo", "{'last':true,'confirm':true}");
+        a = api(null, new HashMap<>(Map.of("Krenko.txt", deck(0, true))));
+        call(a, "import", "{\"text\":" + q(list) + "}");
+        call(a, "add", "{'name':'Atraxa, Praetors\u2019 Voice','count':3}");
+        before = store(a).state();
+        o = call(a, "import", "{\"mode\":\"replace\",\"added\":\"drop\",\"text\":" + q(newer) + "}");
+        same(o.get("owned") + " " + o.get("notes").toString().contains("3 cards you had added by hand aren't in the new list and went out"), "409 true", "the player said no");
+        call(a, "undo", "{'confirm':true}");
+        check(store(a).state().same(before), "undo brings every one of them back");
+        // an owned deck had taken a card added by hand: changing the answer must not lose it
+        a = api(null, new HashMap<>(Map.of("Krenko.txt", deck(0, true))));
+        call(a, "add", "{'name':'Krenko, Mob Boss'}");
+        o = call(a, "deck/own", "{'file':'Krenko.txt','answer':'in'}");
+        same(o.get("owned") + " " + o.get("fromList"), "100 1", "the card added by hand is the deck's");
+        o = call(a, "deck/answer", "{'deck':" + o.get("id") + ",'answer':'out'}");
+        same(o.get("owned") + " " + o.get("free"), "101 1", "on top: it is free again, not gone");
+        o = call(a, "deck/release", "{'deck':" + o.get("id") + ",'cards':'gone'}");
+        same(o.get("owned"), 1, "and stays when the deck goes");
+        // the very first list after a few cards by hand
+        a = api(null, new HashMap<>());
+        call(a, "add", "{'name':'Sol Ring'}");
+        call(a, "add", "{'name':'Reanimate'}");
+        o = call(a, "preview", "{\"text\":" + q(list) + "}");
+        same(o.get("owned") + " " + o.getAsJsonObject("added").get("inList"), "408 1", "the Sol Ring is in the list, Reanimate isn't");
+        same(call(a, "import", "{\"added\":\"more\",\"text\":" + q(list) + "}").get("owned"), 409, "\"no, other copies\"");
+        same(call(a, "names", "{'q':'sol r'}").get("names"), "[{\"name\":\"Sol Ring\",\"owned\":4}]", "typed letters");
+        // tokens are said apart
+        o = call(a, "preview", "{\"text\":" + q("Quantity,Name,Set Name\n2,Clue,Extras: Test\n3,Nobody Knows This,\n1,Reanimate,\n") + "}");
+        same(o.get("text").getAsString(), "6 cards in your file, 1 imported, 3 not recognised, 2 tokens (not kept).", "tokens apart from unknown cards");
+    }
+
     // ------------------------------------------------------------------ disk
 
     static Path tmp() throws Exception { return Files.createTempDirectory("collection"); }
@@ -431,7 +481,7 @@ public final class CollectionTests {
         // nothing changes when a change fails
         CollectionState before = st.state();
         CollectionStore s2 = st;
-        try { s2.change("bad", false, s -> { s.add(new CollectionState.Pile(new CollectionState.Card("Sol Ring", "", "", "", "", "", "", true, ""), "", 99, false), 1); }); check(false, "a copy in no deck must be refused"); } catch (IllegalStateException e) { /* right */ }
+        try { s2.change("bad", false, s -> { s.add(new CollectionState.Pile(new CollectionState.Card("Sol Ring", "", "", "", "", "", "", true, ""), "", 99, 0), 1); }); check(false, "a copy in no deck must be refused"); } catch (IllegalStateException e) { /* right */ }
         try { s2.change("bad", false, s -> s.remove(s.piles(p -> true).get(0).getKey(), 999_999)); check(false, "more than there is must be refused"); } catch (IllegalStateException e) { /* right */ }
         check(st.state() == before && new CollectionStore(dir).state().same(before), "nothing changed");
         // damage: a cut-off file
@@ -458,7 +508,7 @@ public final class CollectionTests {
         Map<String, Integer> m = new TreeMap<>();
         for (var e : s.piles(p -> true)) {
             CollectionState.Pile p = e.getKey();
-            m.merge(p.card() + " @" + p.binder() + (p.deck() == 0 ? "" : " in " + s.decks.get(p.deck()).name + s.decks.get(p.deck()).locked) + p.own(), e.getValue(), Integer::sum);
+            m.merge(p.card() + " @" + p.binder() + (p.deck() == 0 ? "" : " in " + s.decks.get(p.deck()).name + s.decks.get(p.deck()).locked) + p.from(), e.getValue(), Integer::sum);
         }
         for (CollectionState.Deck d : s.decks.values()) s.missing(d).forEach((n, k) -> m.put("missing in " + d.name + ": " + n, k));
         return m;
@@ -584,7 +634,7 @@ public final class CollectionTests {
                 String list = r.nextInt(3) == 0 ? deck(r.nextInt(500), true).replaceAll("Commander\n|Deck\n", "") + plain(c, n, true) : bulk(20 + r.nextInt(200), r.nextLong());
                 switch (k) {
                     case 0, 1 -> { route = "import"; req = "{'text':" + q(list) + ",'as':'collection'}"; }
-                    case 2 -> { route = "import"; req = "{'text':" + q(list) + ",'as':'collection','mode':'replace','keepOwn':" + r.nextBoolean() + "}"; }
+                    case 2 -> { route = "import"; req = "{'text':" + q(list) + ",'as':'collection','mode':'replace','added':'" + (r.nextBoolean() ? "" : "drop") + "'}"; }
                     case 3 -> { route = "import"; req = "{'files':[{'name':'E" + r.nextInt(4) + ".txt','text':" + q(deck(r.nextInt(500), r.nextBoolean())) + "}],'again':" + r.nextBoolean() + "}"; }
                     case 4, 5 -> { route = "deck/own"; req = "{'file':'D" + r.nextInt(6) + ".txt','again':" + r.nextBoolean() + (r.nextBoolean() ? "" : ",'answer':'" + (r.nextBoolean() ? "in" : "out") + "'") + "}"; }
                     case 6, 7 -> { route = "deck/answer"; req = "{'deck':" + deck + ",'answer':'" + (r.nextBoolean() ? "in" : "out") + "'}"; }
@@ -613,7 +663,7 @@ public final class CollectionTests {
                 // a deck just answered or marked has its whole list, but for listed copies another deck has
                 if (route.equals("deck/answer") || route.equals("deck/own")) {
                     CollectionState.Deck d = now.decks.get(o.get("id").getAsInt());
-                    if (!d.how.equals("ask")) for (String m : now.missing(d).keySet()) check(now.free(m) == 0 && now.count(m, p -> p.deck() != 0 && p.deck() != d.id && !p.own()) > 0, at + d.name + " lacks " + m + " and no other deck has it: " + now.cards.get(m) + " wants " + d.names().get(m) + " how " + d.how + " " + o);
+                    if (!d.how.equals("ask")) for (String m : now.missing(d).keySet()) check(now.free(m) == 0 && now.count(m, p -> p.deck() != 0 && p.deck() != d.id && p.from() != CollectionState.DECK) > 0, at + d.name + " lacks " + m + " and no other deck has it: " + now.cards.get(m) + " wants " + d.names().get(m) + " how " + d.how + " " + o);
                 }
                 if (step % 5 == 0 && !route.equals("undo")) {   // undo gives exactly what was there
                     CollectionState b = store(a).undo(false);

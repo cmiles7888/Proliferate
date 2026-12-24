@@ -18,7 +18,8 @@ import com.google.gson.JsonObject;
  */
 final class CollectionImport {
     static final class Opts {
-        boolean replace, again, keepOwn;                    // again: yes, a second time; keepOwn: replace leaves cards added by hand
+        boolean replace, again;                             // again: yes, a second time
+        String added = "";                                  // cards added by hand: "" = keep what the new list doesn't have | "drop" (replace) | "more" (first list: they are other copies)
         Map<String, String> answers = Map.of();             // deck name -> "in" | "out"
     }
 
@@ -52,10 +53,12 @@ final class CollectionImport {
                 return no;
             }
         }
-        int before = s.total(p -> true), ownFree = 0;
+        int before = s.total(p -> true);
+        JsonObject added = r.ours ? null : handAdded();
         r.ids.forEach(s.ids::putIfAbsent);
-        if (o.replace) ownFree = dropList();
-        for (CollectionReader.Row x : r.rows) s.add(new CollectionState.Pile(x.card(), x.binder(), 0, x.own()), x.count());
+        if (o.replace) dropList();
+        for (CollectionReader.Row x : r.rows) s.add(new CollectionState.Pile(x.card(), x.binder(), 0, x.from()), x.count());
+        if (added != null) settleAdded();
         decksInFile();
         if (o.replace && r.ours) said.add("Your collection is exactly as in this file now.");
         else decksBefore();
@@ -72,7 +75,8 @@ final class CollectionImport {
         i.add("files", files);
         i.addProperty("cards", r.cards);
         i.addProperty("imported", r.rowCards() + r.deckCards());
-        i.addProperty("notRecognised", r.bad());
+        i.addProperty("notRecognised", r.bad() - r.tokens());
+        i.addProperty("tokens", r.tokens());
         i.addProperty("leftOut", r.out());
         s.imports.add(i);
         s.check();
@@ -88,8 +92,7 @@ final class CollectionImport {
         out.addProperty("notSure", r.rows.stream().filter(x -> !x.card().sure()).mapToInt(CollectionReader.Row::count).sum() + r.decks.stream().flatMap(d -> d.rows.stream()).filter(x -> !x.card().sure()).mapToInt(CollectionReader.Row::count).sum());
         out.addProperty("before", before);
         out.addProperty("after", s.total(p -> true));
-        out.addProperty("addedByHandDropped", ownFree);
-        if (ownFree > 0) said.add(cards(ownFree) + " that hadn't come with a list (added by hand, or left over from a deck) went out with the old one.");
+        if (added != null) out.add("added", added);
         out.add("lists", counts(r.lists));
         out.add("folderDecks", counts(r.folderDecks));
         out.add("sameDecks", sameDecks);
@@ -98,7 +101,7 @@ final class CollectionImport {
         said.forEach(notes::add);
         out.add("notes", notes);
         out.addProperty("text", fmt(r.cards) + (r.cards == 1 ? " card" : " cards") + " in your file, " + fmt(r.rowCards() + r.deckCards()) + " imported"
-                + (r.bad() > 0 ? ", " + fmt(r.bad()) + " not recognised" : "") + (r.out() > 0 ? ", " + fmt(r.out()) + " left out (" + String.join(", ", r.leftOut.keySet()) + ")" : "") + ".");
+                + (r.bad() > r.tokens() ? ", " + fmt(r.bad() - r.tokens()) + " not recognised" : "") + (r.tokens() > 0 ? ", " + fmt(r.tokens()) + (r.tokens() == 1 ? " token" : " tokens") + " (not kept)" : "") + (r.out() > 0 ? ", " + fmt(r.out()) + " left out (" + String.join(", ", r.leftOut.keySet()) + ")" : "") + ".");
         return out;
     }
 
@@ -137,7 +140,7 @@ final class CollectionImport {
     private int[] overlap() {
         Map<String, Integer> have = new HashMap<>(), here = new HashMap<>();
         int old = 0;
-        for (var e : s.piles(p -> true)) { have.merge(version(e.getKey().card()), e.getValue(), Integer::sum); if (!e.getKey().own() || e.getKey().deck() != 0 && s.decks.get(e.getKey().deck()).source.equals("list")) old += e.getValue(); }
+        for (var e : s.piles(p -> true)) { have.merge(version(e.getKey().card()), e.getValue(), Integer::sum); if (e.getKey().from() == CollectionState.LIST || e.getKey().deck() != 0 && s.decks.get(e.getKey().deck()).source.equals("list")) old += e.getValue(); }
         for (CollectionReader.Row x : r.rows) here.merge(version(x.card()), x.count(), Integer::sum);
         for (CollectionReader.DeckIn d : r.decks) if (d.fromList) for (CollectionReader.Row x : d.rows) here.merge(version(x.card()), x.count(), Integer::sum);
         int all = 0, twice = 0;
@@ -147,20 +150,77 @@ final class CollectionImport {
 
     // ------------------------------------------------------------------ replace
 
-    /** The old list goes, also the copies decks had taken from it (decksBefore gives them the new ones). Returns the cards added by hand that went too. */
-    private int dropList() {
-        int own = 0;
+    /** The old list goes, also the copies decks had taken from it (decksBefore gives them the new ones). Cards added by hand stay (settleAdded). */
+    private void dropList() {
         if (r.ours) {   // our own file has everything: nothing of the old state stays
+            Map<String, Integer> here = new HashMap<>();
+            for (CollectionReader.Row x : r.rows) here.merge(x.card().name(), x.count(), Integer::sum);
+            for (CollectionReader.DeckIn d : r.decks) for (CollectionReader.Row x : d.rows) here.merge(x.card().name(), x.count(), Integer::sum);
+            int gone = 0;
+            for (String n : s.cards.keySet()) gone += Math.max(0, s.owned(n) - here.getOrDefault(n, 0));
+            if (gone > 0) said.add(cards(gone) + " you have now " + (gone == 1 ? "isn't" : "aren't") + " in this file and " + (gone == 1 ? "goes" : "go") + " with the old list.");
             s.cards.clear();
             s.decks.clear();
         }
-        for (var e : s.piles(p -> !p.own() || p.deck() == 0 && !o.keepOwn)) {
-            if (e.getKey().own()) own += e.getValue();
-            s.remove(e.getKey(), e.getValue());
-        }
+        for (var e : s.piles(p -> p.from() == CollectionState.LIST)) s.remove(e.getKey(), e.getValue());
         s.imports.clear();
         s.problems.clear();
-        return own;
+    }
+
+    /** Card name -> copies added by hand that the new list has as well. */
+    private final Map<String, Integer> covered = new HashMap<>();
+
+    /**
+     * Cards the player added here by hand, when a list takes the old one's place or is the first one. A copy the list has more of than
+     * the old one had is that same card, written down there too: it counts once. The others stay, unless the player says no. null = no such cards.
+     */
+    private JsonObject handAdded() {
+        boolean first = !o.replace && s.total(p -> p.from() == CollectionState.LIST) == 0 && r.rowCards() > 0;
+        if (!o.replace && !first) return null;
+        Map<String, Integer> now = new HashMap<>();
+        for (CollectionReader.Row x : r.rows) now.merge(x.card().name(), x.count(), Integer::sum);
+        for (CollectionReader.DeckIn d : r.decks) if (d.fromList) for (CollectionReader.Row x : d.rows) now.merge(x.card().name(), x.count(), Integer::sum);
+        int all = 0, both = 0;
+        for (String n : s.cards.keySet()) {
+            int hand = s.count(n, p -> p.from() == CollectionState.HAND);
+            if (hand == 0) continue;
+            int same = Math.min(hand, Math.max(0, now.getOrDefault(n, 0) - s.count(n, p -> p.from() == CollectionState.LIST)));
+            all += hand;
+            both += same;
+            if (same > 0) covered.put(n, same);
+        }
+        if (all == 0 || first && both == 0) return null;
+        JsonObject a = new JsonObject();
+        a.addProperty("cards", all);
+        a.addProperty("inList", both);
+        a.addProperty("others", all - both);
+        a.addProperty("first", first);
+        boolean drop = o.replace && o.added.equals("drop"), more = first && o.added.equals("more");
+        a.addProperty("answer", drop ? "drop" : more ? "more" : "");
+        if (more) covered.clear();
+        else if (both > 0) said.add(cards(both) + " you had added by hand " + (both == 1 ? "is" : "are") + " in this list too, so " + (both == 1 ? "it counts" : "they count") + " once.");
+        if (o.replace && all > both) said.add(cards(all - both) + " you had added by hand " + (all - both == 1 ? "isn't" : "aren't") + " in the new list and " + (drop ? "went out with the old one." : all - both == 1 ? "stays." : "stay."));
+        return a;
+    }
+
+    /** The list's rows are in: the copies it has as well go; one that sits in a deck is swapped for the list's copy there. */
+    private void settleAdded() {
+        boolean drop = o.replace && o.added.equals("drop");
+        for (String n : new ArrayList<>(s.cards.keySet())) {
+            int go = drop ? Integer.MAX_VALUE : covered.getOrDefault(n, 0);
+            if (go == 0) continue;
+            List<Map.Entry<CollectionState.Pile, Integer>> hand = new ArrayList<>(s.cards.get(n).entrySet().stream().filter(e -> e.getKey().from() == CollectionState.HAND).map(e -> Map.entry(e.getKey(), e.getValue())).toList());
+            List<CollectionState.Card> list = s.cards.get(n).keySet().stream().filter(p -> p.from() == CollectionState.LIST).map(CollectionState.Pile::card).toList();
+            // the same version first, a free copy before one in a deck
+            hand.sort(java.util.Comparator.comparingInt(e -> (list.stream().anyMatch(c -> c.samePrint(e.getKey().card())) ? 0 : 2) + (e.getKey().deck() == 0 ? 0 : 1)));
+            for (var e : hand) {
+                int k = Math.min(go, e.getValue());
+                if (k == 0) break;
+                s.remove(e.getKey(), k);
+                if (go != Integer.MAX_VALUE) go -= k;
+                if (e.getKey().deck() != 0) s.reserve(s.decks.get(e.getKey().deck()), e.getKey().card(), k);
+            }
+        }
     }
 
     // ------------------------------------------------------------------ decks
@@ -228,9 +288,9 @@ final class CollectionImport {
             d.file = in.linked;
             if (in.prior.equals("exact")) {
                 d.by = "file";
-                int brought = in.rows.stream().filter(x -> x.own() && !db.basic(x.card().name())).mapToInt(CollectionReader.Row::count).sum(), listed = in.rows.stream().filter(x -> !x.own()).mapToInt(CollectionReader.Row::count).sum();
+                int brought = in.rows.stream().filter(x -> x.from() == CollectionState.DECK && !db.basic(x.card().name())).mapToInt(CollectionReader.Row::count).sum(), listed = in.rows.stream().filter(x -> x.from() != CollectionState.DECK).mapToInt(CollectionReader.Row::count).sum();
                 d.how = brought > listed ? "out" : "in";
-                for (CollectionReader.Row x : in.rows) s.add(new CollectionState.Pile(x.card(), x.binder(), d.id, x.own()), x.count());
+                for (CollectionReader.Row x : in.rows) s.add(new CollectionState.Pile(x.card(), x.binder(), d.id, x.from()), x.count());
             } else fromFile(d, in);
         }
         if (!o.replace || !r.listKnowsDecks) return;
@@ -266,6 +326,13 @@ final class CollectionImport {
             double part = of == 0 ? 0 : (double) got / of;
             String was = d.how, by = d.by;
             int had = d.have;
+            String told = o.answers.get(d.name);
+            if (told != null && (told.equals("in") || told.equals("out")) && (o.replace || part >= 0.5)) {   // answered in the preview
+                s.letGo(d, false);
+                d.by = "you";
+                open.put(d, v -> told);
+                continue;
+            }
             if (o.replace) {
                 // the deck's copies from the old list are gone: give it the new list's, and what isn't in there stays with the deck
                 double grown = of == 0 ? 0 : (double) (got - had) / of;
@@ -315,9 +382,9 @@ final class CollectionImport {
                 if (need == 0 || !w.card().name().equals(e.getKey())) continue;
                 need -= s.reserve(d, w.card(), Math.min(need, w.count()));
                 if (need == 0 || !bring) continue;
-                if (!db.basic(e.getKey()) && s.count(e.getKey(), p -> p.deck() != 0 && p.deck() != d.id && !p.own()) > 0) break;
+                if (!db.basic(e.getKey()) && s.count(e.getKey(), p -> p.deck() != 0 && p.deck() != d.id && p.from() != CollectionState.DECK) > 0) break;
                 int k = Math.min(need, w.count());
-                s.add(new CollectionState.Pile(w.card(), "", d.id, true), k);
+                s.add(new CollectionState.Pile(w.card(), "", d.id, CollectionState.DECK), k);
                 need -= k;
             }
         }

@@ -26,7 +26,7 @@ import com.google.gson.JsonObject;
  */
 final class CollectionReader {
     /** One line that is a card. binder: where the file says it lies ("" = nothing said). own / missing: only our own export says it. */
-    record Row(CollectionState.Card card, int count, String binder, int line, boolean own, boolean commander) {}
+    record Row(CollectionState.Card card, int count, String binder, int line, int from, boolean commander) {}
 
     /** A line we could not read. kind: "unknown" | "token" | "count" | "empty". */
     record Problem(String file, int line, String text, int count, String kind, String reason, String name, Row rest) {}
@@ -59,6 +59,7 @@ final class CollectionReader {
         int rowCards() { return rows.stream().mapToInt(Row::count).sum(); }
         int deckCards() { return decks.stream().mapToInt(DeckIn::size).sum(); }
         int bad() { return problems.stream().mapToInt(Problem::count).sum(); }
+        int tokens() { return problems.stream().filter(p -> p.kind().equals("token")).mapToInt(Problem::count).sum(); }
         int out() { return leftOut.values().stream().mapToInt(x -> x).sum(); }
         boolean balanced() { return cards == rowCards() + deckCards() + bad() + out(); }
     }
@@ -247,7 +248,7 @@ final class CollectionReader {
                 return;
             }
             DeckIn d = deck(decks, n, "own");   // the folder's cards ARE the deck's cards
-            for (Row r : l) d.rows.add(new Row(r.card(), r.count(), "", r.line(), false, false));
+            for (Row r : l) d.rows.add(new Row(r.card(), r.count(), "", r.line(), 0, false));
             mine.removeAll(l);
         });
         out.rows.addAll(mine);
@@ -332,7 +333,7 @@ final class CollectionReader {
         }
         if (card == null || token(name, set, setName)) {
             boolean tok = token(name, set, setName);
-            rest = new Row(new CollectionState.Card("", set, num, finish, cond(g.apply("cond")), lang(g.apply("lang")), extra, false, sid), n[0] + foils, deckRow ? "" : place, line, false, false);
+            rest = new Row(new CollectionState.Card("", set, num, finish, cond(g.apply("cond")), lang(g.apply("lang")), extra, false, sid), n[0] + foils, deckRow ? "" : place, line, 0, false);
             out.problems.add(new Problem(file, line, raw, n[0] + foils, name.isBlank() ? "empty" : tok ? "token" : "unknown", name.isBlank() ? "This line has no card name."
                     : tok ? "A token or an extra card: the collection keeps real cards only." : "No card is called \"" + name + "\".", null, rest));
             return;
@@ -344,7 +345,7 @@ final class CollectionReader {
         } else c = make(out, card, set, setName, num, sid, finish, cond(g.apply("cond")), lang(g.apply("lang")), extra);
         boolean cmd = !g.apply("cmd").isBlank() && !no(g.apply("cmd")) || cat.matches("(?i)commanders?");
         String deck = col.containsKey("source") ? g.apply("deck") : deckRow ? place.isBlank() ? "Deck" : place : "";
-        boolean own = g.apply("source").equals("own");
+        int own = Math.max(0, SOURCE.indexOf(g.apply("source")));
         List<Row> to = mine;
         String binder = deckRow ? "" : place;
         if (!deck.isBlank()) {
@@ -582,12 +583,12 @@ final class CollectionReader {
         out.cards += p.count();
         String card = db.name(p.name());
         if (card == null) {
-            Row rest = new Row(new CollectionState.Card("", p.set(), p.number(), p.finish(), "", "", "", false, ""), p.count(), "", line, false, false);
+            Row rest = new Row(new CollectionState.Card("", p.set(), p.number(), p.finish(), "", "", "", false, ""), p.count(), "", line, 0, false);
             boolean tok = p.name().matches("(?i).*\\btoken\\b.*");
             out.problems.add(new Problem(file, line, raw, p.count(), tok ? "token" : "unknown", tok ? "A token: the collection keeps real cards only." : "No card is called \"" + p.name() + "\".", null, rest));
             return;
         }
-        if (p.count() > 0) to.add(new Row(make(out, card, p.set(), "", p.number(), "", p.finish(), "", "", ""), p.count(), "", line, false, commander));
+        if (p.count() > 0) to.add(new Row(make(out, card, p.set(), "", p.number(), "", p.finish(), "", "", ""), p.count(), "", line, 0, commander));
     }
 
     /** One deck list; DeckImport says which lines are the deck, our own line reader adds the version it names. */
@@ -646,6 +647,8 @@ final class CollectionReader {
     // ------------------------------------------------------------------ our own export
 
     static final String OURS = "# Proliferate collection";
+    /** CollectionState.LIST, HAND, DECK in our files. */
+    private static final List<String> SOURCE = List.of("list", "added", "own");
 
     static String csv(CollectionState s, CollectionCards db) {
         StringBuilder b = new StringBuilder("Quantity,Name,Set Code,Set Name,Collector Number,Foil,Condition,Language,Scryfall ID,Card Notes,Version,Binder,Deck,Deck Status,Deck File,Commander,Missing,Proliferate Source\r\n");
@@ -654,7 +657,7 @@ final class CollectionReader {
         each(s, (p, n, d, cmd, miss) -> {
             CollectionState.Card c = p.card();
             String[] f = {"" + n, c.name(), db.outCode(c.set()), db.setName(c.set()), c.number(), c.finish(), c.cond(), c.lang(), c.id().isEmpty() ? ids.getOrDefault(c.name() + "|" + c.set() + "|" + c.number(), "") : c.id(), c.notes(),
-                    c.sure() ? "" : "not sure", p.binder(), d == null ? "" : d.name, d == null ? "" : d.locked ? "locked" : "may be broken down", d == null ? "" : d.file, cmd ? "yes" : "", miss == 0 ? "" : "" + miss, p.own() ? "own" : "list"};
+                    c.sure() ? "" : "not sure", p.binder(), d == null ? "" : d.name, d == null ? "" : d.locked ? "locked" : "may be broken down", d == null ? "" : d.file, cmd ? "yes" : "", miss == 0 ? "" : "" + miss, SOURCE.get(p.from())};
             for (int i = 0; i < f.length; i++) b.append(i == 0 ? "" : ",").append(f[i].matches("(?s).*[,\"\\r\\n].*|\\s.*|.*\\s") ? "\"" + f[i].replace("\"", "\"\"") + "\"" : f[i]);
             b.append("\r\n");
         });
@@ -673,7 +676,7 @@ final class CollectionReader {
             for (CollectionState.Want w : d.wants) if (w.commander()) cmd.add(w.card().name());
             for (var e : s.held(d)) to.take(e.getKey(), e.getValue(), d, cmd.contains(e.getKey().card().name()), 0);
             s.missing(d).forEach((name, n) -> {
-                for (CollectionState.Want w : d.wants) if (w.card().name().equals(name)) { to.take(new CollectionState.Pile(w.card(), "", d.id, false), 0, d, w.commander(), n); break; }
+                for (CollectionState.Want w : d.wants) if (w.card().name().equals(name)) { to.take(new CollectionState.Pile(w.card(), "", d.id, 0), 0, d, w.commander(), n); break; }
             });
         }
     }
@@ -694,7 +697,7 @@ final class CollectionReader {
             if (!c.id().isEmpty()) x.append("; id=").append(c.id());
             if (d != null && !p.binder().isEmpty()) x.append("; binder=").append(p.binder());
             if (cmd) x.append("; commander");
-            if (p.own()) x.append("; own");
+            if (p.from() > 0) x.append("; ").append(SOURCE.get(p.from()));
             if (miss > 0) x.append("; missing");
             b.append(miss > 0 ? "# " : "").append(miss > 0 ? miss : n).append(' ').append(c.name());
             if (!c.set().isEmpty()) b.append(" (").append(db.outCode(c.set())).append(')');
@@ -744,7 +747,7 @@ final class CollectionReader {
             CollectionState.Card c = new CollectionState.Card(card, set, num, finish, o.getOrDefault("condition", ""), o.getOrDefault("language", ""), o.getOrDefault("notes", ""), !o.containsKey("version not sure"), o.getOrDefault("id", ""));
             if (miss) { if (deck != null) deck.missing.add(new CollectionState.Want(c, n, o.containsKey("commander"))); continue; }
             out.cards += n;
-            (deck == null ? out.rows : deck.rows).add(new Row(c, n, deck == null ? binder : o.getOrDefault("binder", ""), i + 1, o.containsKey("own"), o.containsKey("commander")));
+            (deck == null ? out.rows : deck.rows).add(new Row(c, n, deck == null ? binder : o.getOrDefault("binder", ""), i + 1, o.containsKey("own") ? 2 : o.containsKey("added") ? 1 : 0, o.containsKey("commander")));
         }
         out.decks.addAll(decks.values());
     }

@@ -61,7 +61,7 @@ final class CollectionApi {
         return call(route, req);
     }
 
-    private static final Set<String> READS = Set.of("", "card", "cards", "decks", "deck", "problems", "export", "undo", "backups");
+    private static final Set<String> READS = Set.of("", "names", "card", "cards", "decks", "deck", "problems", "export", "undo", "backups");
 
     /** null = no such call. */
     JsonObject call(String route, JsonObject q) {
@@ -70,6 +70,7 @@ final class CollectionApi {
                 case "" -> summary();
                 case "preview" -> importLists(q, false);
                 case "import" -> importLists(q, true);
+                case "names" -> names(str(q, "q"));
                 case "card" -> card(str(q, "name"));
                 case "cards" -> list(q);
                 case "decks" -> decks();
@@ -128,7 +129,9 @@ final class CollectionApi {
         o.addProperty("notSure", s.total(p -> !p.card().sure()));
         o.addProperty("ownedDecks", s.decks.size());
         o.addProperty("questions", s.decks.values().stream().filter(d -> d.how.equals("ask")).count());
-        o.addProperty("notRecognised", s.problems.stream().mapToInt(p -> p.get("count").getAsInt()).sum());
+        o.addProperty("notRecognised", s.problems.stream().filter(p -> !str(p, "kind").equals("token")).mapToInt(p -> p.get("count").getAsInt()).sum());
+        o.addProperty("tokens", s.problems.stream().filter(p -> str(p, "kind").equals("token")).mapToInt(p -> p.get("count").getAsInt()).sum());
+        o.addProperty("addedByHand", s.total(p -> p.from() == CollectionState.HAND));
         TreeMap<String, Integer> b = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (var e : s.piles(p -> p.deck() == 0)) b.merge(e.getKey().binder(), e.getValue(), Integer::sum);
         JsonArray binders = new JsonArray();
@@ -225,6 +228,26 @@ final class CollectionApi {
         return x;
     }
 
+    /** What a few typed letters may mean ("sol r"): names that begin so, then names with a word that does; the shortest first. */
+    private JsonObject names(String typed) throws IOException {
+        CollectionState s = store.state();
+        String want = CardLookup.key(typed);
+        List<String> begins = new ArrayList<>(), has = new ArrayList<>();
+        if (want.length() > 1) for (String n : cards.get().names()) {
+            String k = key(n);
+            if (k.startsWith(want)) begins.add(n); else if (k.contains(want)) has.add(n);
+        }
+        java.util.Comparator<String> short1 = java.util.Comparator.comparingInt(String::length).thenComparing(java.util.Comparator.naturalOrder());
+        begins.sort(short1);
+        has.sort(short1);
+        begins.addAll(has.subList(0, Math.min(8, has.size())));
+        JsonArray a = new JsonArray();
+        for (String n : begins.subList(0, Math.min(8, begins.size()))) { JsonObject x = new JsonObject(); x.addProperty("name", n); x.addProperty("owned", s.owned(n)); a.add(x); }
+        JsonObject o = new JsonObject();
+        o.add("names", a);
+        return o;
+    }
+
     /** One row per card: {q, place: "" | "free" | "decks" | "open" | "notsure", binder via place "binder:Red", sort, offset, limit}. */
     private JsonObject list(JsonObject q) throws IOException {
         CollectionState s = store.state();
@@ -268,7 +291,7 @@ final class CollectionApi {
 
     // ------------------------------------------------------------------ import
 
-    /** {files:[{name, text | base64}] | text, mode: "add" | "replace", as, countLists, foldersAsDecks, answers, again, keepOwn}. */
+    /** {files:[{name, text | base64}] | text, mode: "add" | "replace", as, countLists, foldersAsDecks, answers, again, added}. */
     private JsonObject importLists(JsonObject q, boolean save) throws IOException {
         CollectionCards db = cards.get();
         CollectionReader reader = new CollectionReader(db);
@@ -296,7 +319,7 @@ final class CollectionApi {
         CollectionImport.Opts o = new CollectionImport.Opts();
         o.replace = str(q, "mode").equals("replace");
         o.again = yes(q, "again");
-        o.keepOwn = yes(q, "keepOwn");
+        o.added = str(q, "added");
         o.answers = new HashMap<>();
         if (q.has("answers")) for (var e : q.getAsJsonObject("answers").entrySet()) o.answers.put(e.getKey(), e.getValue().getAsString());
         CollectionState next = before.copy();
@@ -370,7 +393,7 @@ final class CollectionApi {
         o.addProperty("how", d.how);
         o.addProperty("decidedBy", d.by);
         int fromList = 0, own = 0;
-        for (var e : s.held(d)) if (e.getKey().own()) own += e.getValue(); else fromList += e.getValue();
+        for (var e : s.held(d)) if (e.getKey().from() == CollectionState.DECK) own += e.getValue(); else fromList += e.getValue();
         o.addProperty("fromList", fromList);
         o.addProperty("brought", own);
         JsonArray cmd = new JsonArray();
@@ -415,7 +438,7 @@ final class CollectionApi {
         }
         if (full) {
             JsonArray w = new JsonArray();
-            for (var e : s.held(d)) { JsonObject x = print(e.getKey().card()); x.addProperty("name", e.getKey().card().name()); x.addProperty("count", e.getValue()); x.addProperty("binder", e.getKey().binder()); x.addProperty("brought", e.getKey().own()); w.add(x); }
+            for (var e : s.held(d)) { JsonObject x = print(e.getKey().card()); x.addProperty("name", e.getKey().card().name()); x.addProperty("count", e.getValue()); x.addProperty("binder", e.getKey().binder()); x.addProperty("brought", e.getKey().from() == CollectionState.DECK); w.add(x); }
             o.add("cards", w);
             StringBuilder t = new StringBuilder();
             boolean any = d.wants.stream().anyMatch(CollectionState.Want::commander);
@@ -539,7 +562,7 @@ final class CollectionApi {
             CollectionState.Deck d = x.decks.get(id);
             if (d.how.equals("ask")) throw new Say("Say first whether your list already has this deck.");
             CollectionImport.fill(x, cards.get(), d, false);
-            for (var e : x.missing(d).entrySet()) for (CollectionState.Want w : d.wants) if (w.card().name().equals(e.getKey())) { x.add(new CollectionState.Pile(w.card(), "", id, true), e.getValue()); break; }
+            for (var e : x.missing(d).entrySet()) for (CollectionState.Want w : d.wants) if (w.card().name().equals(e.getKey())) { x.add(new CollectionState.Pile(w.card(), "", id, CollectionState.DECK), e.getValue()); break; }
         });
         return done(s, "Added.");
     }
@@ -584,7 +607,7 @@ final class CollectionApi {
         if (n < 1 || n > 10_000) throw new Say("How many copies? 1 to 10,000.");
         CollectionCards.Print p = db.print(name, str(q, "set"), "", str(q, "number"), false);
         CollectionState.Card c = new CollectionState.Card(name, p.set(), p.number(), CollectionReader.finish(str(q, "finish"), ""), CollectionReader.cond(str(q, "condition")), CollectionReader.lang(str(q, "language")), "", p.sure(), "");
-        CollectionState s = store.change("Added " + n + " " + name, false, x -> x.add(new CollectionState.Pile(c, str(q, "binder"), 0, true), n));
+        CollectionState s = store.change("Added " + n + " " + name, false, x -> x.add(new CollectionState.Pile(c, str(q, "binder"), 0, CollectionState.HAND), n));
         JsonObject o = done(s, "");
         line(s, name).entrySet().forEach(e -> { if (!e.getKey().equals("free") && !e.getKey().equals("inDecks") && !e.getKey().equals("owned")) o.add(e.getKey(), e.getValue()); });
         return o;
@@ -625,7 +648,7 @@ final class CollectionApi {
         String name = cards.get().name(str(q, "name"));
         if (name == null) throw new Say("No card is called \"" + str(q, "name") + "\".");
         int n = num(q, "count", 1);
-        CollectionState s = store.change("Moved " + n + " " + name, false, x -> take(x, name, q, n, (p, k) -> x.move(p, new CollectionState.Pile(p.card(), str(q, "to"), 0, p.own()), k)));
+        CollectionState s = store.change("Moved " + n + " " + name, false, x -> take(x, name, q, n, (p, k) -> x.move(p, new CollectionState.Pile(p.card(), str(q, "to"), 0, p.from()), k)));
         return done(s, "Moved.");
     }
 
@@ -654,7 +677,7 @@ final class CollectionApi {
             int n = q.has("count") ? num(q, "count", 1) : p.get("count").getAsInt();
             if (n < 1) throw new Say("How many copies?");
             CollectionCards.Print v = db.print(name, q.has("set") ? str(q, "set") : str(p, "set"), "", q.has("number") ? str(q, "number") : str(p, "number"), false);
-            x.add(new CollectionState.Pile(new CollectionState.Card(name, v.set(), v.number(), str(p, "finish"), str(p, "cond"), str(p, "lang"), str(p, "notes"), v.sure(), ""), str(p, "binder"), 0, false), n);
+            x.add(new CollectionState.Pile(new CollectionState.Card(name, v.set(), v.number(), str(p, "finish"), str(p, "cond"), str(p, "lang"), str(p, "notes"), v.sure(), ""), str(p, "binder"), 0, CollectionState.HAND), n);
             x.problems.remove(p);
         });
         return done(s, line(s, name).get("text").getAsString());

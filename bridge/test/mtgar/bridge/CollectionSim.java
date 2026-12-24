@@ -177,7 +177,7 @@ public final class CollectionSim {
             decks.add(d);
             truth.put(d.id, new String[] {part ? "half" : in ? "in" : "out", "deck list " + (v < 2 ? "right versions" : v == 2 ? "names only" : "other versions"), changed == 0 ? "unchanged" : (changed < 12 ? "1-11 changed" : "12-41 changed") + (stale && in ? " after the list" : "")});
         }
-        for (P p : bulk) s.add(new CollectionState.Pile(card(p, codes, r), "", 0, false), 1);
+        for (P p : bulk) s.add(new CollectionState.Pile(card(p, codes, r), "", 0, CollectionState.LIST), 1);
         CollectionMatch.decide(s, db, decks, (d, v) -> {
             String[] t = truth.get(d.id);
             // half in the list: "in" is right (sets aside what is there, adds the rest); "out" would count that half twice

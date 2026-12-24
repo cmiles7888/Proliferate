@@ -33,11 +33,13 @@ final class CollectionState {
 
     /**
      * Equal copies at one place. deck = 0: free, in this binder ("" = bulk); else in that owned deck (binder = where a copy goes back to).
-     * own: not from the imported list. In a deck: the deck brought this copy itself; free: added by hand here.
+     * from: LIST = in the imported list; HAND = added here by the player (a newer list never drops it silently); DECK = its deck
+     * brought it (only in a deck; when it is let go, the player has a card that is in no list: HAND).
      */
-    record Pile(Card card, String binder, int deck, boolean own) {
-        Pile to(int d) { return new Pile(card, d == 0 && own ? "" : binder, d, own); }
+    record Pile(Card card, String binder, int deck, int from) {
+        Pile to(int d) { return d == 0 && from == DECK ? new Pile(card, "", 0, HAND) : new Pile(card, binder, d, from); }
     }
+    static final int LIST = 0, HAND = 1, DECK = 2;
 
     /** One line of an owned deck's list. */
     record Want(Card card, int count, boolean commander) {}
@@ -156,10 +158,10 @@ final class CollectionState {
         return has.sure() ? r : r + 1;
     }
 
-    /** The deck lets go of its cards: copies from the list are free again; the ones it brought itself are gone, or free too (keepOwn). */
+    /** The deck lets go of its cards: its reserved copies are free again; the ones it brought itself are gone, or free too (keepOwn). */
     void letGo(Deck d, boolean keepOwn) {
         for (var e : held(d)) {
-            if (e.getKey().own() && !keepOwn) remove(e.getKey(), e.getValue());
+            if (e.getKey().from() == DECK && !keepOwn) remove(e.getKey(), e.getValue());
             else move(e.getKey(), e.getKey().to(0), e.getValue());
         }
     }
@@ -177,8 +179,8 @@ final class CollectionState {
             int need = w.count();
             if (!how.equals("out")) need -= reserve(d, w.card(), need);
             if (need == 0 || how.equals("ask")) continue;
-            if (how.equals("in") && !db.basic(w.card().name()) && count(w.card().name(), p -> p.deck() != 0 && p.deck() != d.id && !p.own()) > 0) continue;
-            add(new Pile(w.card(), "", d.id, true), need);
+            if (how.equals("in") && !db.basic(w.card().name()) && count(w.card().name(), p -> p.deck() != 0 && p.deck() != d.id && p.from() != DECK) > 0) continue;
+            add(new Pile(w.card(), "", d.id, DECK), need);
         }
     }
 
@@ -213,6 +215,7 @@ final class CollectionState {
                 Pile p = e.getKey();
                 if (e.getValue() <= 0) throw new IllegalStateException("count " + e.getValue() + ": " + p);
                 if (!p.card().name().equals(c.getKey())) throw new IllegalStateException("filed under " + c.getKey() + ": " + p);
+                if (p.from() < LIST || p.from() > DECK || p.deck() == 0 && p.from() == DECK) throw new IllegalStateException("where does it come from? " + p);
                 if (p.deck() == 0) continue;
                 if (!decks.containsKey(p.deck())) throw new IllegalStateException("in a deck that isn't there: " + p);
                 inDeck.merge(p.deck(), e.getValue(), Integer::sum);
@@ -237,7 +240,7 @@ final class CollectionState {
             JsonArray a = json(e.getKey().card());
             a.add(e.getKey().binder());
             a.add(e.getKey().deck());
-            a.add(e.getKey().own() ? 1 : 0);
+            a.add(e.getKey().from());
             a.add(e.getValue());
             c.add(a);
         }
@@ -304,7 +307,7 @@ final class CollectionState {
         s.nextId = o.get("nextId").getAsInt();
         for (JsonElement e : o.getAsJsonArray("cards")) {
             JsonArray a = e.getAsJsonArray();
-            s.add(new Pile(card(a), a.get(9).getAsString(), a.get(10).getAsInt(), a.get(11).getAsInt() == 1), a.get(12).getAsInt());
+            s.add(new Pile(card(a), a.get(9).getAsString(), a.get(10).getAsInt(), a.get(11).getAsInt()), a.get(12).getAsInt());
         }
         for (JsonElement e : o.getAsJsonArray("decks")) {
             JsonObject j = e.getAsJsonObject();
