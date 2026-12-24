@@ -216,6 +216,7 @@ public final class AppServer {
         } else if (path.equals("/api/bracket") || path.startsWith("/api/bracket/") || path.equals("/api/records")
                 || path.startsWith("/api/records/") || path.startsWith("/api/ai/")
                 || path.equals("/api/formats") || path.equals("/api/collection") || path.startsWith("/api/collection/")   // My Collection: CollectionApi
+                || path.startsWith("/api/builder/")   // Deck Builder: BuilderApi
                 || path.equals("/api/curve") || path.startsWith("/api/curve/")) {   // R10 value pack: ValuePack; R10 formats: /api/formats; R10 real curve: /api/curve
             JsonObject out;
             try {

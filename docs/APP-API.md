@@ -839,3 +839,42 @@ The Play with friends routes are documented in `docs/MULTIPLAYER.md` ("Host API"
   address?, invite?, link?, error?}`; seats may have `"via": "internet"`.
 - Environment (tests only): `PROLIFERATE_UPNP_GATEWAY=http://127.0.0.1:<port>/<path>` uses that device description
   instead of SSDP (loopback URLs only; NAT-PMP then only asks that host).
+
+## Deck Builder
+
+A whole Commander deck from zero (`BuilderApi`, `DeckBuilder`, `BuilderPool`, `LandBuilder`, `BuilderAnswer`, `CommanderPick`).
+No call here uses the network; prices are the last ones the app has. While the cards load: `{ok:false, loading:true}`.
+There is always a deck when the commander is one: a wish that can't be met exactly (bracket, budget, too few own cards, sliders, `keep`)
+is met as closely as possible, and `changed[]` says in one plain sentence each what is different and why; show it above the deck.
+Refused, `{ok:false, cant:true, error:"plain words why"}`: no, an unknown, a banned or two unfitting commanders; a style, creature type
+or number nobody understands. `{ok:false, stopped:true}`: a newer build of the same page or a cancel; show nothing.
+
+| Route | Body -> answer |
+|---|---|
+| `GET /api/builder/options` | -> `{ok, ready, styles:[{id,label,blurb}], prices}`. Also gets everything ready in the background: call it when the screen opens |
+| `POST /api/builder/suggest` | wishes + `colours` (`"WU"`, `"C"` colourless, absent = any), `beginner?` -> `{ok, commanders:[{name, colours, cost, why, style, styleLabel, tribe?, owned?, easy, price?}]}`, at most five; `changed[]` when none fitted exactly |
+| `POST /api/builder/build` | wishes -> the deck (below) |
+| `POST /api/builder/swap` | wishes + `deck {name: count}` (as it is now, without the commander) + `out` -> `{ok, out, instead:[card]}`, at most three |
+| `POST /api/builder/cancel` | `{job}` -> `{ok, stopped}`: nobody waits for that build any more |
+| `POST /api/builder/trim` | wishes + `deck {name: count}` with too many cards -> `{ok, cut:[{name,count,why}], deck{name: count}, total}`: what goes, the least useful first, until 100 are left (never a card in `keep`) |
+
+**My Collection**: `collection: true` = use the cards in it (the page never sends them). Free copies always count; `decks: [id, ...]`
+(ids of `GET /api/collection/decks`) or `"open"` = also take cards out of these owned decks. A locked deck is never used, even when
+it is ticked (`changed` says so). Own cards go first, free ones before those in a deck. Then every card has `from[{place: bulk|binder|
+deck|buy|any, count, binder?, deck?, deckName?, set?, number?, finish?}]` and `where` (the same in words; `any` = basic lands beyond
+the counted ones), and the answer has `takes[{deck, deckName, count, left, cards[], text}]`. Nothing is moved or set aside by any call here.
+
+**Wishes** (all optional but the commander): `commander` or `commanders[]` (two partners), `style` (id or `"auto"`), `style2`
+(mixed in), `tribe`, `name`, `bracket` 1-5 (default 2; 1 is built with the limits of 2), `budget` (dollars for cards not owned;
+0 = only my cards; absent = no limit), `slots {lands, ramp, draw, removal, wipes, protection}` (a number = exactly that many,
+absent or null = auto; `removal` counts the wipes too), `owned {name: free copies}` (absent = the collection isn't used),
+`keep[]` (always in), `never[]` (never in), `job` (any name of the page's own: a newer build with the same name stops the older one),
+`version` (0, 1, 2 ...: another deck for the same wishes; the same wishes and
+version always give the same deck).
+
+**The deck**: `{ok, estimated, name, commanders:[card], colours, style{id,label,blurb,also?,tribe?,why?}, bracket{bracket,asked,...},
+cards:[card + instead:[card]], total (100), slots:[{id,label,have,target,auto,note?}], money{owned,missing,cost,noPrice,budget?,
+pricesFrom?,text,list (what is missing, one a line, for a shop's "paste your list")}, plan{wins,finishers[],finisherCount,openingHand}, mana{average,sources{W:{have,aim}},tapped,hardToCast,
+notOnTime}, notes[], changed[], takes?[], like[], version, text (the list, for saving), ms}`.
+`card = {name, count, pile (plan|win|draw|ramp|removal|wipes|protection|lands), job, why, cost, owned?, price? (null = unknown),
+gameChanger?, kept?, aiSkips? (computer players don't play it well)}`.
