@@ -55,6 +55,7 @@ import forge.model.FModel;
  *     minus 0.03 per effective mana above 3. Never a Game Changer or a Permanent Fast Mana Game Changer past the
  *     target's allowance, never mass land denial below Bracket 5, never an extra-turn card or a card that completes a
  *     known two-card combo below Bracket 4; never over the budget when the price is known.
+ *     0.3.6: a card counts only for what works in this deck (OptimizerNeeds: "Goblins you control" needs Goblins).
  *   - At most 10 swaps, so the plan stays readable. The deck keeps its size (adds = cuts).
  */
 final class OptimizerPlan {
@@ -79,7 +80,7 @@ final class OptimizerPlan {
         return null;
     }
 
-    private static boolean fills(RealCurve.Info i, String ring) {
+    static boolean fills(RealCurve.Info i, String ring) {
         return switch (ring) {
             case "draw" -> i.role().equals(RealCurve.DRAW) || i.role().equals(RealCurve.TUTOR);
             case "ramp" -> i.role().equals(RealCurve.RAMP);
@@ -167,7 +168,7 @@ final class OptimizerPlan {
         out.add("data", ds);
 
         // R14 lab: no commander = no colour identity, so no suggestions (it used to suggest cards of every colour)
-        List<OptimizerPool.Cand> pool = c.commanders.isEmpty() ? List.of() : OptimizerPool.candidates(c.commanders, c.mask, c.deckInfo.keySet(), data);
+        List<OptimizerPool.Cand> pool = c.commanders.isEmpty() ? List.of() : pool(c);
         if (landsOnly) {
             if (!c.commanders.isEmpty()) landPlan(c);
         } else {
@@ -248,6 +249,11 @@ final class OptimizerPlan {
         return out;
     }
 
+    /** 0.3.6 (fb-0269): the candidates that do something in this deck: no Tovolar as card draw without Wolves, no Goblin lord without Goblins. */
+    private static List<OptimizerPool.Cand> pool(Ctx c) {
+        return new OptimizerNeeds(RealCurve.linesOf(c.deck), c.sctx.tribe()).works(OptimizerPool.candidates(c.commanders, c.mask, c.deckInfo.keySet(), c.data), OptimizerPlan::fills);
+    }
+
     /** Is any price known for this deck's cards? */
     private static boolean anyPrice(Ctx c) {
         for (String n : c.deckInfo.keySet()) if (OptimizerPrices.cached(n) != null) return true;
@@ -259,7 +265,7 @@ final class OptimizerPlan {
         Ctx c = setup(deck, data, styleId, null, null);
         List<String> out = new ArrayList<>(c.deckInfo.keySet());
         out.addAll(c.commanders);
-        List<OptimizerPool.Cand> pool = new ArrayList<>(OptimizerPool.candidates(c.commanders, c.mask, c.deckInfo.keySet(), data));
+        List<OptimizerPool.Cand> pool = new ArrayList<>(pool(c));
         Map<String, List<OptimizerPool.Cand>> byRing = new HashMap<>();
         for (OptimizerPool.Cand x : pool) {
             String r = ringOf(x.info());

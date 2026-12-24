@@ -691,6 +691,8 @@ synergy?{with,lift,label,onPlan} (adds)}`.
   commander against its most-played card (0-1, not a share of decks; the page says it in words since 0.3.6); `lift` = with minus the card's usual share across commanders that could run it.
   Labelled "Forge deck data". Forge made that file from EDHREC pages (forge-gui/tools/README-edhrec_to_forge.md); the app
   itself never queries EDHREC (its Terms forbid automated queries: docs/NEXT-UP section 0.1).
+  Since 0.3.6 (OptimizerNeeds) a card counts only for the abilities that work in this deck: one whose job or whole text needs a
+  creature type, colour or kind of card the deck has fewer than 8 of (or "the chosen type" without a tribe) is no candidate.
 - Picks (OptimizerPlan): bracket cuts (Dec 2026 rules: MLD below 5, Permanent Fast Mana Game Changers past the target's
   allowance, a piece of each two-card combo below 4, Game Changers past the allowance, a second extra-turn card below 4;
   a Game Changer land goes out for a basic land), the style cuts, then one add per missing point of each ring
