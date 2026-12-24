@@ -58,6 +58,8 @@ final class LandBuilder {
         List<BuilderPool.Card> instead(DeckBuilder.State s, BuilderPool.Card out, int n) {
             List<BuilderPool.Card> l = new ArrayList<>();
             int makes = makes(s, out);
+            boolean was = lands.contains(out);
+            if (was && !out.basic) drop(s, this, out, false);   // its own place counts as free
             for (int i = s.pool.nextSetBit(0); i >= 0; i = s.pool.nextSetBit(i + 1)) {
                 BuilderPool.Card c = s.all.get(i);
                 if (!c.land() || lands.contains(c) || !allowed(s, this, c)) continue;
@@ -66,6 +68,7 @@ final class LandBuilder {
                 l.add(c);
             }
             l.sort(Comparator.comparingDouble((BuilderPool.Card c) -> -worth(s, this, c)).thenComparingInt(c -> c.id));
+            if (was && !out.basic) take(s, this, out);
             return new ArrayList<>(l.subList(0, Math.min(n, l.size())));
         }
     }
@@ -112,6 +115,31 @@ final class LandBuilder {
         for (int i = 0; i < 5; i++) if ((m & 1 << i) != 0) r.sources[i]++;
         if (!c.basic && tapped(c)) r.tapped++;
         if (!c.basic && utility(s, m)) r.utility++;
+    }
+
+    static void drop(DeckBuilder.State s, Result r, BuilderPool.Card c, boolean all) {
+        int n = all ? r.count(c) : 1, m = makes(s, c);
+        if (c.basic) { r.basics -= n; if (r.count(c) > n) r.copies.put(c, r.count(c) - n); else { r.copies.remove(c); r.lands.remove(c); } }
+        else r.lands.remove(c);
+        r.total -= n;
+        for (int i = 0; i < 5; i++) if ((m & 1 << i) != 0) r.sources[i] -= n;
+        if (!c.basic && tapped(c)) r.tapped--;
+        if (!c.basic && utility(s, m)) r.utility--;
+    }
+
+    /** The land a deck misses least (null = none left that may go). */
+    static BuilderPool.Card weakest(DeckBuilder.State s, Result r) {
+        need(s, r);
+        BuilderPool.Card worst = null;
+        double least = Double.MAX_VALUE;
+        for (BuilderPool.Card c : new ArrayList<>(r.lands)) {
+            if (s.pinned.contains(c.id)) continue;
+            drop(s, r, c, false);
+            double v = worth(s, r, c) + (c.basic ? 0.24 : 0);
+            take(s, r, c);
+            if (v < least) { least = v; worst = c; }
+        }
+        return worst;
     }
 
     private static boolean utility(DeckBuilder.State s, int makes) { return Integer.bitCount(makes) < Math.min(2, Math.max(1, s.colours)) || s.colours == 1; }

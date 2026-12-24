@@ -784,6 +784,7 @@ A wish that can't work: `{ok:false, cant:true, error:"plain words why"}`.
 | `POST /api/builder/suggest` | wishes + `colours` (`"WU"`, `"C"` colourless, absent = any), `beginner?` -> `{ok, commanders:[{name, colours, cost, why, style, styleLabel, tribe?, owned?, easy, price?}]}`, at most five |
 | `POST /api/builder/build` | wishes -> the deck (below) |
 | `POST /api/builder/swap` | wishes + `deck {name: count}` (as it is now, without the commander) + `out` -> `{ok, out, instead:[card]}`, at most three |
+| `POST /api/builder/trim` | wishes + `deck {name: count}` with too many cards -> `{ok, cut:[{name,count,why}], deck{name: count}, total}`: what goes, the least useful first, until 100 are left (never a card in `keep`) |
 
 **Wishes** (all optional but the commander): `commander` or `commanders[]` (two partners), `style` (id or `"auto"`), `style2`
 (mixed in), `tribe`, `name`, `bracket` 1-5 (default 2; 1 is built with the limits of 2), `budget` (dollars for cards not owned;

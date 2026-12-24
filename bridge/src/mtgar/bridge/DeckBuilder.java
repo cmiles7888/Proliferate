@@ -1026,6 +1026,51 @@ final class DeckBuilder {
         return s;
     }
 
+    /** A deck with too many cards (or cards that aren't allowed): what goes, the least useful first, until 100 are left. */
+    static JsonObject trim(Req req, Map<String, Integer> cards) {
+        Set<String> kept = new HashSet<>();
+        for (String n : req.keep) kept.add(BuilderPool.key(n));
+        State s = resume(req, cards);
+        for (int i : new ArrayList<>(s.pinned)) if (!cards.keySet().stream().anyMatch(n -> BuilderPool.find(n) == s.all.get(i))) s.pinned.remove(i);
+        com.google.gson.JsonArray cut = new com.google.gson.JsonArray();
+        for (Map.Entry<String, Integer> e : cards.entrySet()) {
+            BuilderPool.Card c = BuilderPool.find(e.getKey());
+            if (c != null && s.commanders.contains(c)) continue;
+            if (c == null) cut.add(gone(e.getKey(), e.getValue(), "Isn't allowed in Commander."));
+            else if ((c.mask & ~s.mask) != 0) { cut.add(gone(c.name, e.getValue(), "Has a colour " + s.cmdName() + " doesn't allow.")); if (s.in.get(c.id)) remove(s, c); else if (s.base.lands.contains(c)) LandBuilder.drop(s, s.base, c, true); }
+            else if (!c.basic && e.getValue() > 1) cut.add(gone(c.name, e.getValue() - 1, "Only one copy is allowed."));
+        }
+        s.aimCost = s.style.curveTarget();
+        while (spells(s) + s.base.total > s.size) {
+            s.lands = lands(s);
+            BuilderPool.Card land = s.base.total > s.lands || spells(s) == 0 ? LandBuilder.weakest(s, s.base) : null;
+            if (land != null) { LandBuilder.drop(s, s.base, land, false); cut.add(gone(land.name, 1, "You have more lands than this deck needs.")); continue; }
+            BuilderPool.Card worst = null;
+            double least = Double.MAX_VALUE;
+            for (BuilderPool.Card c : new ArrayList<>(s.picks)) {
+                if (s.pinned.contains(c.id)) continue;
+                remove(s, c);
+                double v = quality(s, c) + 0.35 * Math.max(-1, value(s, c, 1));   // the card first, then how full its job is
+                add(s, c);
+                if (v < least) { least = v; worst = c; }
+            }
+            if (worst == null) throw new Cant("Everything in this deck is marked as \"keep\", so I can't take anything out.");
+            boolean full = s.target.containsKey(worst.pile()) && s.count(worst.pile()) > s.target.get(worst.pile());
+            remove(s, worst);
+            cut.add(gone(worst.name, 1, full ? "You have more than enough cards for that job (" + PILE_LABEL.get(worst.pile()) + ")." : s.plan.get(worst.id) ? "The weakest of the cards for your plan." : "Does little for " + s.cmdName() + "'s plan."));
+        }
+        JsonObject o = new JsonObject(), deck = new JsonObject();
+        o.addProperty("ok", true);
+        o.add("cut", cut);
+        for (BuilderPool.Card c : s.picks) deck.addProperty(c.name, 1);
+        for (BuilderPool.Card c : s.base.lands) deck.addProperty(c.name, s.base.count(c));
+        o.add("deck", deck);
+        o.addProperty("total", spells(s) + s.base.total + s.commanders.size());
+        return o;
+    }
+
+    private static JsonObject gone(String name, int n, String why) { JsonObject o = new JsonObject(); o.addProperty("name", name); o.addProperty("count", n); o.addProperty("why", why); return o; }
+
     /** What could stand in a card's place: the best cards left out that do the same job (three of them). */
     static List<BuilderPool.Card> instead(State s, BuilderPool.Card out, int n) {
         List<BuilderPool.Card> l = new ArrayList<>();

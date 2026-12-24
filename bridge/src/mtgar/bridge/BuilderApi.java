@@ -47,6 +47,7 @@ final class BuilderApi {
                 case "suggest" -> CommanderPick.suggest(req(q, data), str(q, "colours"), yes(q, "beginner"), 5);
                 case "build" -> DeckBuilder.build(req(q, data));
                 case "swap" -> swap(q, data);
+                case "trim" -> DeckBuilder.trim(req(q, data), deck(q));
                 default -> null;
             };
         } catch (DeckBuilder.Cant c) {
@@ -73,8 +74,7 @@ final class BuilderApi {
     }
 
     private static JsonObject swap(JsonObject q, BracketAnalyzer.Data data) {
-        Map<String, Integer> cards = new LinkedHashMap<>();
-        if (q.has("deck") && q.get("deck").isJsonObject()) for (Map.Entry<String, JsonElement> e : q.getAsJsonObject("deck").entrySet()) cards.put(e.getKey(), Math.max(1, whole(e.getValue(), "deck")));
+        Map<String, Integer> cards = deck(q);
         BuilderPool.Card out = BuilderPool.find(str(q, "out") == null ? "" : str(q, "out"));
         if (out == null || cards.isEmpty()) throw new DeckBuilder.Cant("Say which card should go (\"out\") and send the deck as it is now (\"deck\").");
         DeckBuilder.Req r = req(q, data);
@@ -87,6 +87,12 @@ final class BuilderApi {
         o.addProperty("out", out.name);
         o.add("instead", a);
         return o;
+    }
+
+    private static Map<String, Integer> deck(JsonObject q) {
+        Map<String, Integer> cards = new LinkedHashMap<>();
+        if (q.has("deck") && q.get("deck").isJsonObject()) for (Map.Entry<String, JsonElement> e : q.getAsJsonObject("deck").entrySet()) cards.put(e.getKey(), Math.max(1, Math.min(300, whole(e.getValue(), "deck"))));
+        return cards;
     }
 
     static DeckBuilder.Req req(JsonObject q, BracketAnalyzer.Data data) {
