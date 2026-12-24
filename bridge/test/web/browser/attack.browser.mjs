@@ -54,6 +54,16 @@ for (const phone of [false, true]) {
     await t.card('Hill Giant'); await t.press(/→ Corvina/); await t.press(/→ Brannoc/); await t.shot('attack-5-three'); await t.press(/^Attack/);
     eq(at + 'three players attacked with the buttons alone', await t.sent(), 'Grizzly Bears>Ashling Hill Giant>Corvina Slug Token>Brannoc Slug Token>Brannoc Slug Token>Brannoc Slug Token>Brannoc Slug Token>Brannoc Toxrill, the Corrosive>Brannoc'); await t.close();
   };
+  cases[at + 'barred'] = async b => {
+    // fb-0244: a creature that can't attack the player aimed at went to another one without a word
+    const m = plain(), id = m[0].options.find(o => o.card.name === 'Hill Giant').card.id;
+    m[0].options = m[0].options.filter(o => o.card.id !== id || o.defender !== 'Ashling');
+    m[0].cantAttack = [{ id, name: 'Hill Giant', defender: 'Ashling', by: 'Chronomantic Escape' }];
+    const t = await table(b, m, { phone });
+    await t.player('Ashling'); await t.card('Hill Giant'); await t.shot('attack-6-barred');
+    eq(at + 'why it goes elsewhere is said', (await t.toasts()).at(-1), "Hill Giant can't attack Ashling (Chronomantic Escape), so it attacks Corvina");
+    await t.press(/^Attack/); eq(at + 'and it does', await t.sent(), 'Hill Giant>Corvina'); await t.close();
+  };
   cases[at + 'goaded'] = async b => {
     const t = await table(b, fixture('r18a-goad'), { phone });
     await t.player('Ashling'); await t.press(/^Attack/);

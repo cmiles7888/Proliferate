@@ -54,4 +54,19 @@ final class AiReports036Tests {
         }
         f.done();
     }
+
+    /** fb-0231: Underworld Breach was cast as soon as the mana was there, with nothing in the graveyard it could still cast. */
+    static void breachWaits() throws Exception {
+        AiChoiceTests.Findings f = new AiChoiceTests.Findings();
+        String hand = "p1hand=Underworld Breach", name = "Underworld Breach", rest = ";Mountain;Mountain;Mountain";
+        for (boolean strong : new boolean[] { false, true }) {
+            String who = strong ? "Strong: " : "Standard: ", lands = "p1battlefield=" + BoardsQaTests.many("Mountain", 5);
+            f.check(board(strong, 3, hand, lands).cast("Opponent", name).isEmpty(), who + "an empty graveyard: it is kept");
+            f.check(board(strong, 3, hand, lands, "p1graveyard=Lightning Bolt;Mountain;Mountain").cast("Opponent", name).isEmpty(), who + "too few cards to exile: it is kept");
+            f.check(board(strong, 3, hand, lands, "p1graveyard=Shivan Dragon" + rest).cast("Opponent", name).isEmpty(), who + "no mana left for the Dragon: it is kept");
+            AiChoiceTests.Seat now = board(strong, 3, hand, lands, "p0life=6", "p1graveyard=Lightning Bolt" + rest + rest);
+            f.check(!now.cast("Opponent", name).isEmpty(), who + "Lightning Bolt and enough cards to exile: it is cast " + now.cast("Opponent", ""));
+        }
+        f.done();
+    }
 }

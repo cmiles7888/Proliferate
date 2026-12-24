@@ -516,6 +516,7 @@ public class LiveTests {
         for (String[] t : StopsSelfCountTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsSelfCountTests.run(t[0]));
         for (String[] t : StopsSpreeTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsSpreeTests.run(t[0]));
         for (String[] t : StopsUntargetedTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsUntargetedTests.run(t[0]));
+        for (String[] t : Reports036Tests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> Reports036Tests.run(t[0]));
         for (String[] t : HuntStopsTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntStopsTests.run(t[0]));
         for (String[] t : LethalDoubtTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> LethalDoubtTests.run(t[0]));
         for (String[] t : HuntCombatTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntCombatTests.run(t[0]));
@@ -523,6 +524,7 @@ public class LiveTests {
         run("aiCommanderHome", only, AiCommanderHomeTests::aiCommanderHome);
         run("aiShowdownWaits", only, AiReports036Tests::showdownWaits);   // fb-0254
         run("aiCantLoseFirst", only, AiReports036Tests::cantLoseFirst);   // fb-0258
+        run("aiBreachWaits", only, AiReports036Tests::breachWaits);   // fb-0231
         run("mulliganFreeFirst", only, FreeMulliganTests::freeFirst);   // fb-0242
         for (String[] t : AiChoiceTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiChoiceTests.run(t[0]));
         for (String[] t : AiPlanTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiPlanTests.run(t[0]));

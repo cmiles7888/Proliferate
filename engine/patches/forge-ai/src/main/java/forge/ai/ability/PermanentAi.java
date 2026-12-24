@@ -283,12 +283,40 @@ public class PermanentAi extends SpellAbilityAi {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
 
+        if (nothingToEscape(ai, source)) {
+            return new AiAbilityDecision(0, AiPlayDecision.MissingNeededCards);
+        }
+
         // check for specific AI preferences
         if (castPreferenceSaysNo(ai, source)) {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
 
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    private static final java.util.regex.Pattern ESCAPE = java.util.regex.Pattern.compile("^Escape:.*ExileFromGrave<(\\d+)/.*");
+
+    /**
+     * Proliferate 0.3.6 (fb-0231): Underworld Breach gives the graveyard escape and is sacrificed at the end of the turn, so it is
+     * kept until something there can be cast this turn: a card the mana left over pays for, and enough others to exile.
+     */
+    private static boolean nothingToEscape(final Player ai, final Card source) {
+        int exile = 0;
+        for (final StaticAbility st : source.getStaticAbilities()) {
+            final java.util.regex.Matcher m = "Graveyard".equals(st.getParam("AffectedZone")) && st.hasParam("AddKeyword")
+                    ? ESCAPE.matcher(st.getParam("AddKeyword")) : null;
+            if (m != null && m.matches()) {
+                exile = Integer.parseInt(m.group(1));
+            }
+        }
+        if (exile == 0 || !source.hasSVar("EndOfTurnLeavePlay")) {
+            return false;
+        }
+        final CardCollectionView grave = ai.getCardsIn(ZoneType.Graveyard);
+        final int left = ComputerUtilMana.getAvailableManaEstimate(ai) - source.getCMC();
+        return grave.size() <= exile || !grave.anyMatch(c -> !c.isLand() && c.getCMC() <= left && !c.getName().equals(source.getName())
+                && c.getFirstSpellAbility() != null && c.getFirstSpellAbility().getApi() != ApiType.Counter);
     }
 
     /**

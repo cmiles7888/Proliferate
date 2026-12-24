@@ -3305,6 +3305,9 @@ public class BridgeController extends PlayerControllerHuman {
         why.addProperty("stop", "Declare attackers (" + LogWords.turnOf(player) + "): "   // 0.3.3 (G-15)
                 + (player.isControlled() ? player.getName() + " has" : "you have") + " creatures that can attack");
 
+        com.google.gson.JsonArray cant = cantAttack(attacker, combat);
+        if (cant.size() > 0) why.add("cantAttack", cant);
+
         // 0.3.3 (D31's twin, Master Warcraft: you declare another player's attack): whose creatures, and why
         String forOther = attacker == player ? "" : ChoiceWords.declareFor(attacker.getName(), "attack", ChoiceWords.declareSource(getGame(), "DeclaresAttackers", player));
         if (attacker != player) {
@@ -3352,6 +3355,32 @@ public class BridgeController extends PlayerControllerHuman {
                 return;
             }
         }
+    }
+
+    /**
+     * 0.3.6 (fb-0244: "my creatures were not allowed to attack a player, but nothing in play was blocking them"): which creature can't
+     * attack whom because of a card's rule, and that card's name. It can be a spell of an earlier turn that is no longer in play.
+     */
+    private com.google.gson.JsonArray cantAttack(Player attacker, Combat combat) {
+        com.google.gson.JsonArray out = new com.google.gson.JsonArray();
+        try {
+            for (Card c : attacker.getCreaturesInPlay()) for (GameEntity d : combat.getDefenders()) {
+                if (CombatUtil.getCantAttackReason(c, d) != CombatUtil.CantAttackReason.STATIC_ABILITY) continue;
+                forge.game.staticability.StaticAbility rule = forge.game.staticability.StaticAbilityCantAttackBlock.findCantAttackAbility(c, d);
+                Card host = rule == null ? null : rule.getHostCard();
+                if (host == null || host == c || host.isFaceDown()) continue;   // its own text (defender) is on the card
+                JsonObject o = new JsonObject();
+                o.addProperty("id", Ids.of(c, me()));
+                o.addProperty("name", c.getName());
+                o.addProperty("defender", defenderName(combat, d, me()));
+                o.addProperty("by", host.isInPlay() ? (host.getController() == player ? "your " : host.getController().getName() + "'s ") + host.getName()
+                        : host.getEffectSource() != null ? host.getEffectSource().getName() : host.getName());
+                out.add(o);
+            }
+        } catch (RuntimeException e) {
+            // only words
+        }
+        return out;
     }
 
     /**
