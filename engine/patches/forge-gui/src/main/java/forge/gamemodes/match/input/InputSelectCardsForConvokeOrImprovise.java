@@ -2,10 +2,12 @@ package forge.gamemodes.match.input;
 
 import com.google.common.collect.Maps;
 import forge.card.ColorSet;
+import forge.card.MagicColor;
 import forge.card.mana.ManaCost;
 import forge.card.mana.ManaCostShard;
 import forge.game.card.Card;
 import forge.game.card.CardCollectionView;
+import forge.game.card.CardView;
 import forge.game.mana.ManaCostBeingPaid;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
@@ -105,6 +107,11 @@ public final class InputSelectCardsForConvokeOrImprovise extends InputSelectMany
                 if (colors.isMulticolor()) {
                     //prompt user if more than one option for which color to pay towards convoke
                     chosenColor = player.getController().chooseColorAllowColorless("Convoke " + card.toString() + "  for which color?", card, colors);
+                } else if (lifeCouldPay(colors.getColor())) {
+                    // Proliferate (fb-0217: with K'rrik out, every black creature paid the {B} that 2 life could have paid)
+                    final String pip = "{" + MagicColor.toShortString(colors.getColor()) + "}";
+                    chosenColor = InputConfirm.confirm(getController(), CardView.get(card), "Tap " + card.getName() + " for " + pip + ", or for {1} so you can pay " + pip + " with life?", true, List.of(pip, "{1}"))
+                            ? colors.getColor() : ManaCostShard.COLORLESS.getColorMask();
                 } else {
                     // Since the convoke mana logic can use colored mana as generic if needed,
                     // there is no need to prompt the user when convoking with a mono-color creature.
@@ -124,6 +131,20 @@ public final class InputSelectCardsForConvokeOrImprovise extends InputSelectMany
 
         refresh();
         return true;
+    }
+
+    /** Proliferate: is there a {B} (K'rrik) or Phyrexian part of this one colour that life could pay, and a generic part this creature could pay instead? */
+    private boolean lifeCouldPay(final byte color) {
+        if (remainingCost.getUnpaidShards(ManaCostShard.GENERIC) <= 0) {
+            return false;
+        }
+        final boolean krrik = player.hasKeyword("PayLifeInsteadOf:B");
+        for (final ManaCostShard shard : remainingCost.getDistinctShards()) {
+            if (shard.isMonoColor() && !shard.isOr2Generic() && (shard.getColorMask() & color) != 0 && (shard.isPhyrexian() || krrik && shard == ManaCostShard.BLACK)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
