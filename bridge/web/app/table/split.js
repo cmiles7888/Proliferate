@@ -69,6 +69,28 @@ export function trimAttack(atk, options, rules, first = []) {
   const order = [...atk.keys()].filter(id => !first.includes(id)).reverse().concat([...first].reverse().filter(id => atk.has(id)));
   for (let t; (t = tooMany(atk, options, rules));) atk.delete(order.splice(order.findIndex(id => t.x == null || defenderOf(atk, options, id) === t.x), 1)[0]);
 }
+/**
+ * Goaded by Ben and Cora, and only two creatures can attack Anna (Crawlspace): one more may attack Ben or Cora ("mustNext"), but
+ * only while Anna has her two. Sets mustBest of those options for the attack as it is now.
+ */
+export function goadRoom(atk, options, rules) {
+  if (!options.some(o => o.mustNext)) return;
+  const by = splitOf(atk, [...atk.keys()], options), at = new Map(), first = new Map();
+  for (const o of options) {
+    if (atk.get(o.card.id) === o.id) at.set(o.card.id, o.defender);
+    if (o.mustAttack && o.mustBest !== false && !o.mustNext) first.set(o.card.id, [...(first.get(o.card.id) || []), o.defender]);
+  }
+  for (const o of options) if (o.mustNext) o.mustBest = (first.get(o.card.id) || []).every(x => (by.get(x) || 0) - (at.get(o.card.id) === x ? 1 : 0) >= (rules.each.get(x) ?? Infinity));
+}
+/** These creatures, when there was no room where they must go first: each to x if it may, else to somebody else it may attack. */
+export function sendRest(atk, ids, options, x, rules) {
+  for (const id of ids) {
+    if (atk.has(id)) continue;
+    goadRoom(atk, options, rules);
+    const next = options.filter(o => o.card.id === id && o.mustNext && o.mustBest).sort((a, b) => (b.defender === x) - (a.defender === x));
+    for (const o of next) { atk.set(id, o.id); if (!tooMany(atk, options, rules)) break; atk.delete(id); }
+  }
+}
 /** "Only 2 creatures can attack Bob each combat" */
 export const limitSaid = t => `Only ${t.max} creature${t.max === 1 ? '' : 's'} can attack${t.x == null ? '' : ` ${t.x}`} each combat`;
 

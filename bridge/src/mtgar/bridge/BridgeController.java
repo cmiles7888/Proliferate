@@ -3145,6 +3145,28 @@ public class BridgeController extends PlayerControllerHuman {
         return null;
     }
 
+    /** 0.3.6: a goaded creature attacks who goaded it (or a planeswalker) while there is room at a player only so many can attack (Crawlspace). */
+    private String goadedElsewhere(Combat combat, List<Card> attackers) {
+        try {
+            for (Map.Entry<GameEntity, Integer> e : combat.getAttackConstraints().getGlobalRestrictions().getDefenderMax().entrySet()) {
+                if (!(e.getKey() instanceof Player p)) continue;
+                List<Card> away = new ArrayList<>();
+                int here = 0;
+                for (Card c : attackers) {
+                    GameEntity d = combat.getDefenderByAttacker(c);
+                    if (d == p) here++;
+                    else if (c.isGoaded() && !c.isGoadedBy(p) && (!(d instanceof Player to) || c.isGoadedBy(to))
+                            && CombatUtil.canAttack(c, p) && CombatUtil.getAttackCost(getGame(), c, p) == null) away.add(c);
+                }
+                int more = Math.min(e.getValue() - here, away.size());
+                if (more > 0) return away.get(0).getName() + " is " + mustWhy(away.get(0)).replaceFirst("^Goaded", "goaded").split("; ")[0] + ": " + more + " more creature" + (more == 1 ? "" : "s") + " must attack " + p.getName() + " first";
+            }
+        } catch (RuntimeException e) {
+            // no detail
+        }
+        return null;
+    }
+
     /**
      * 0.3.3 (combat audit #6: Bob and Cara both have Elspeth, Knight-Errant; one "All -> Elspeth" button, and a click on
      * Cara's Elspeth attacked Bob's): the table keys the chosen defender by this name, so two card defenders with the same
@@ -3205,12 +3227,14 @@ public class BridgeController extends PlayerControllerHuman {
             // own weights, no attack cost), so the table can send it to a legal player when "All -> X" can't take it to X
             String why = must ? mustWhy(c) : null;
             Map<GameEntity, Integer> weight = new java.util.HashMap<>();
-            int best = Integer.MIN_VALUE;
+            int best = Integer.MIN_VALUE, free = 0;   // free = the best defender any number can attack
             if (must) {
                 try { for (org.apache.commons.lang3.tuple.Pair<GameEntity, Integer> p : rq.getSortedRequirements()) weight.put(p.getLeft(), p.getRight()); }
                 catch (RuntimeException e) { /* only a hint */ }
                 for (GameEntity d : combat.getDefenders()) {
-                    if (CombatUtil.canAttack(c, d) && CombatUtil.getAttackCost(getGame(), c, d) == null) best = Math.max(best, weight.getOrDefault(d, 0));
+                    if (!CombatUtil.canAttack(c, d) || CombatUtil.getAttackCost(getGame(), c, d) != null) continue;
+                    best = Math.max(best, weight.getOrDefault(d, 0));
+                    if (forge.game.staticability.StaticAbilityAttackRestrict.attackRestrictNum(d) == null) free = Math.max(free, weight.getOrDefault(d, 0));
                 }
             }
             for (GameEntity d : combat.getDefenders()) {
@@ -3233,6 +3257,8 @@ public class BridgeController extends PlayerControllerHuman {
                         boolean cost = CombatUtil.getAttackCost(getGame(), c, d) != null;
                         if (cost) extra.addProperty("attackCost", true);
                         extra.addProperty("mustBest", !cost && best != Integer.MIN_VALUE && weight.getOrDefault(d, 0) == best);
+                        // 0.3.6: goaded by Ben and Cora, and only two can attack Anna (Crawlspace): the third attacks Ben or Cora
+                        if (!cost && weight.getOrDefault(d, 0) < best && weight.getOrDefault(d, 0) > 0 && weight.getOrDefault(d, 0) >= free) extra.addProperty("mustNext", true);
                     }
                     options.add(ViewJson.label(c, me()) + " attacks " + (d instanceof Card dc2 ? ViewJson.label(dc2, me()) : d.getName()), extra);
                     creatures.add(c);
@@ -3288,6 +3314,7 @@ public class BridgeController extends PlayerControllerHuman {
                 // 0.3.3 (combat audit #8: Crawlspace with three attackers only said "a requirement or restriction is broken", and
                 // a goaded creature that WAS attacking was called the problem): an attack limit is named first
                 String limit = attackLimit(combat, added);
+                if (limit == null) limit = goadedElsewhere(combat, added);
                 error = limit != null ? limit
                         : "Forge says this attack is not legal (a requirement or restriction is broken)"
                         + (mustNames.isEmpty() ? "" : ". Must attack if able: " + String.join(", ", mustNames));   // R14 sweep (G-10)

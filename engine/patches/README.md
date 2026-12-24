@@ -539,3 +539,8 @@ run don't have the script patches, so those tests put the patched script in plac
 - `forge-game/.../Match.java` (`preparePlayerZone`, `setCardNumbers`; 0.3.6): the card numbers of a deck are dealt in random order. They
   followed the deck list, so in a game with friends a number alone said which card it was. The order comes from its own generator, never
   from `MyRandom`: draws and dice of a seeded game are what they were. Test: `leakNumbersMixed`.
+- `forge-game/.../combat/AttackRequirement.java` (0.3.6, new copy), `CombatUtil.java`: goad with an attack limit (CR 701.15b, 701.15c,
+  508.1d). Forge bans attacks on the player who goaded while another player can be attacked; with Crawlspace at that other player the
+  third goaded creature could attack nobody. Now such a player doesn't count for the ban, and who attacks whom is counted: one
+  requirement per goading player. Without a limit the ban stays as it was. Goaded by every opponent: a player, not a planeswalker of
+  theirs. Tests: `friendsFaultGoadLimit friendsGoad friendsGoadRefused friendsGoadFree friendsGoadersOnly friendsGoadAi`.

@@ -184,9 +184,10 @@ Three decision kinds take a different answer:
   A creature that must attack if able (goad, "attacks each combat if able") has `"mustAttack":true` on each of its
   options, plus (R18 attack) `"mustWhy"` (plain words: `"Goaded by Corvina"`, `"Attacks each combat if able"`,
   `"Must attack Bob if able"`, joined with `; `), `"mustBest"` (true where attacking that defender meets the most of its
-  requirements, by Forge's own weights, with no attack cost) and `"attackCost":true` where attacking costs something
-  (Ghostly Prison). A goaded creature has no option to attack its goader while another player can be attacked (Forge's
-  rule), so a client's "all at X" must send it to one of its `mustBest` defenders instead. Identical tokens are separate
+  requirements, by Forge's own weights, with no attack cost), `"mustNext":true` (0.3.6: goaded by Bob, and only so many
+  creatures can attack Cara (Crawlspace): Bob can be attacked by the ones for whom Cara has no room) and `"attackCost":true` where attacking costs something
+  (Ghostly Prison). A goaded creature has no option to attack its goader while another player can be attacked by
+  any number of creatures (Forge's rule), so a client's "all at X" must send it to one of its `mustBest` defenders instead. Identical tokens are separate
   options (one per token): choosing N of them attacks with exactly N (the same holds for `block`).
 - `block`: options like `Runeclaw Bear (You, #133) blocks Hill Giant (Opponent, #147)` with `card` and `attacker` details.
   0.3.3: `hitBlocker` and `hitAttacker`, each `[assigned, shown, sure]` as in `hits` and only when it isn't simply the creature's power:
