@@ -22,8 +22,9 @@ function paint(art) {
   art.dataset.painted = '1';
   const names = JSON.parse(art.dataset.cards || '[]');
   if (!names.length) return;
+  const pics = JSON.parse(art.dataset.pics || '{}');   // the deck's own printing of it
   const imgs = names.slice(0, 2).map(name => {
-    const img = cardImage({ name }, { noPreview: true });
+    const img = cardImage({ name, ...pics[name] }, { noPreview: true });
     img.style.setProperty('--w', '100%');
     return img;
   });
@@ -80,7 +81,7 @@ export function deckInfo(d) {
       if (mine.some(f => f !== o.file && deckTitle(f).toLowerCase() === low)) o.name += ` (.${String(o.file).split('.').pop().toLowerCase()})`;
     } catch { /* plain name */ }
     const m = deckMeta(o.file) || {};
-    for (const k of ['commander', 'commanders', 'colors', 'cards', 'top', 'sixty']) if (m[k] !== undefined && m[k] !== null) o[k] = m[k];
+    for (const k of ['commander', 'commanders', 'colors', 'cards', 'top', 'sixty', 'pics']) if (m[k] !== undefined && m[k] !== null) o[k] = m[k];
   }
   return o;
 }
@@ -112,7 +113,7 @@ export function deckTile(input, opts = {}) {
   // it was cut off ("Firesong and Su…") and the card and the tile's tooltip already name it
   const el = h(`<div class="dtile${opts.selected ? ' sel' : ''}" style="${identityGradient(d.colors)}">
       <button type="button" class="dtile-main" ${opts.option ? `role="option" aria-selected="${!!opts.selected}"` : ''}>
-        <span class="dtile-art ${pic.names.length > 1 ? 'pair' : ''}" data-cards="${esc(JSON.stringify(noCmd ? [] : pic.names))}">
+        <span class="dtile-art ${pic.names.length > 1 ? 'pair' : ''}" data-cards="${esc(JSON.stringify(noCmd ? [] : pic.names))}"${d.pics ? ` data-pics="${esc(JSON.stringify(d.pics))}"` : ''}>
           <span class="dtile-ph"><span class="dtile-initial">${esc((name.trim()[0] || '?').toUpperCase())}</span>${d.colors != null ? pips(d.colors) : ''}
             ${noCmd ? `<span class="dtile-nocmd"><b>No commander set</b>${fixHint ? `<small>${esc(fixHint)}</small>` : ''}</span>` : pic.names.length ? `<span class="dtile-phname">${esc(pic.names[0])}</span>` : ''}</span>
           ${pic.names.length === 1 && pic.kind === 'commander' && pic.extra ? `<span class="dtile-chip">+${pic.extra}</span>` : ''}
@@ -135,7 +136,7 @@ export function deckTile(input, opts = {}) {
   if (d.file) el.dataset.file = d.file;
   const key = d.file ? 'file:' + d.file : d.precon ? 'precon:' + d.precon : null;   // R10: bracket + win-loss badges
   if (key) { el.dataset.key = key; paintBadges(el); ensureExtras(); }
-  el.dataset.sig = JSON.stringify([d.file, name, pic.names, d.colors, d.cards, !!opts.selected, d.file ? undefined : d.text]);
+  el.dataset.sig = JSON.stringify([d.file, name, pic.names, d.colors, d.cards, !!opts.selected, d.file ? undefined : d.text, d.pics]);
   const main = el.querySelector('.dtile-main');
   main.title = pic.kind === 'commander' ? `${name} · ${pic.names.join(' + ')}` : noCmd ? `${name} · No commander set${fixHint ? `: ${fixHint.toLowerCase()}` : ''}` : name;
   main.setAttribute('aria-label', opts.label ? opts.label(d) : `Open ${name} in the Deck Lab`);
@@ -242,12 +243,12 @@ function openMenu(el, btn, d, recent = null) {
   const name = d.name || deckTitle(d.file);
   const menu = h(recent ? `<div class="dmenu" role="menu" aria-label="Actions for ${esc(name)}">
       <button type="button" role="menuitem" data-m="open">${icon('lab', 'sm')} Open in Deck Lab</button>
-      <button type="button" role="menuitem" data-m="cards">${glyph('cards', 'sm')} See the cards</button>
+      <button type="button" role="menuitem" data-m="cards">${glyph('cards', 'sm')} Cards and printings</button>
       ${d.text ? `<button type="button" role="menuitem" data-m="save">${icon('save', 'sm')} Save to my decks…</button>` : ''}
       <button type="button" role="menuitem" data-m="forget">${icon('close', 'sm')} Remove from Recent decks</button>
     </div>` : `<div class="dmenu" role="menu" aria-label="Actions for ${esc(name)}">
       <button type="button" role="menuitem" data-m="open">${icon('lab', 'sm')} Open in Deck Lab</button>
-      <button type="button" role="menuitem" data-m="cards">${glyph('cards', 'sm')} See the cards</button>
+      <button type="button" role="menuitem" data-m="cards">${glyph('cards', 'sm')} Cards and printings</button>
       <button type="button" role="menuitem" data-m="paste">${icon('import', 'sm')} Paste a new list…</button>
       <button type="button" role="menuitem" data-m="share">${icon('external', 'sm')} Share deck</button>
       <button type="button" role="menuitem" data-m="rename">${glyph('pencil', 'sm')} Rename… <kbd>F2</kbd></button>

@@ -6,7 +6,7 @@ import { makeDeckEditor, deckCards, deckCount, markCommanders, textWithCommander
 import { lookupMany, primaryType, isLand, typeLine, peekCard } from '../common/cards.js';
 import { cardImage } from '../common/images.js';
 import { barChart, hBars } from '../common/charts.js';
-import { saveDeckFlow, setDeckMeta, fileHolds, keepPlayBox } from '../common/decksave.js';
+import { saveDeckFlow, setDeckMeta, picsOf, fileHolds, keepPlayBox } from '../common/decksave.js';
 import { renderTest, renderTestChooser, unseenResults } from './labtest.js';   // R14 final: + the deck choice for Test vs AI; R18 lab: + unseenResults
 import { renderCards } from './labcards.js';   // fb-0136: the "Cards" tab
 import { renderCurve } from './labcurve.js';   // R10 real curve: the "Real curve" tab
@@ -139,7 +139,8 @@ export async function render(view, params) {
   const state = { format: FORMATS.some(f => f.id === (params && params.format)) ? params.format : 'commander' };
   $('#editor').addEventListener('beforeinput', e => { if (e.target.matches('textarea.list') && startsOver(e)) Object.assign(draft, goOn()); });   // 0.3.3 (lost data): another list from here on
   let booted = false;   // the editor reports results at once; wait until everything below exists
-  const ed = makeDeckEditor($('#editor'), { format: () => state.format, rows: 22, label: 'Deck list', touchRows: true, onResult: () => booted && onEditor() });   // R29 screens: card rows on a phone
+  const ed = makeDeckEditor($('#editor'), { format: () => state.format, rows: 22, label: 'Deck list', touchRows: true, onResult: () => booted && onEditor(),
+    saved: { file: () => draft.file, base: () => draft.base, rebase: t => { draft.base = t; persist(); } } });   // R29 screens: card rows on a phone
   ed.setText(draft.text, draft.commanders || []);
   // 0.3.3: a draft from before the file's text was kept with it: nothing changed yet = that text
   if (draft.file && draft.base == null) { const file = draft.file; fileHolds(file, draft.text).then(same => { if (same && draft.file === file && draft.base == null) { draft.base = draft.text; persist(); } }); }
@@ -316,7 +317,7 @@ export async function render(view, params) {
   let cardsOff = null;   // fb-0136: stops the last drawing of the Cards tab
   function drawCards() {
     if (cardsOff) cardsOff();
-    cardsOff = renderCards($('#tabBody'), { editor: ed, find: n => overview.cards.get(n) || peekCard(n), loading: () => overview.loading });
+    cardsOff = renderCards($('#tabBody'), { editor: ed, find: n => overview.cards.get(n) || peekCard(n), loading: () => overview.loading, change: ed.changePrinting });
   }
 
   function showTab(t) {
@@ -412,7 +413,7 @@ export async function render(view, params) {
   function cmdMeta(meta, r) {
     if (!hasCommander(state.format)) return meta;
     const c = (r && r.commanders) || [];
-    return { ...meta, commander: c[0] || null, commanders: c };
+    return { ...meta, commander: c[0] || null, commanders: c, pics: picsOf(r, c) };
   }
 
   function identityOf(r) {
