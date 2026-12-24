@@ -182,13 +182,8 @@ final class CommanderPick {
     /** One plain sentence: what this commander does or likes. */
     static String sentence(BuilderPool.Card c) {
         BuilderPool.Wants w = BuilderPool.wants(List.of(c.rules));
-        List<BuilderPool.Feature> f = new ArrayList<>(w.features);
-        f.sort(Comparator.comparingDouble(x -> -w.weights.get(w.features.indexOf(x)) + (x.id().equals("makestokens") || x.id().equals("untap") ? 1 : 0)));
-        List<String> parts = new ArrayList<>();
-        if (!w.tribes.isEmpty()) { List<String> t = List.copyOf(w.tribes); parts.add("helps " + DeckBuilder.many(t.size() == 2 ? t.get(0) + " and " + t.get(1) : t.get(0))); }
-        for (BuilderPool.Feature x : f) if (parts.size() < 2) parts.add(x.says());
-        if (parts.isEmpty()) return "A plain " + c.power + "/" + c.toughness + " fighter: the deck around it does the work.";
-        String s = String.join(" and ", parts);
-        return Character.toUpperCase(s.charAt(0)) + s.substring(1) + ".";
+        List<String> t = List.copyOf(w.tribes);
+        String helps = t.isEmpty() ? null : DeckBuilder.many(t.size() == 2 ? t.get(0) + " and " + t.get(1) : t.get(0));
+        return CommanderSays.sentence(BuilderPool.own(c.rules), Optimizer.oracle(c.rules), helps, String.valueOf(c.power), String.valueOf(c.toughness));
     }
 }

@@ -274,7 +274,7 @@ final class BuilderPool {
     static Pattern names(String type) {
         if (type.contains(" and ")) { List<String> l = both(type); return Pattern.compile(names(l.get(0)).pattern() + "|" + names(l.get(1)).pattern()); }
         String t = Pattern.quote(type);
-        String many = type.endsWith("f") ? Pattern.quote(type.substring(0, type.length() - 1)) + "ves" : type.endsWith("man") ? Pattern.quote(type.substring(0, type.length() - 2)) + "en" : t + "e?s";
+        String many = type.endsWith("f") ? Pattern.quote(type.substring(0, type.length() - 1)) + "ves" : type.endsWith("man") && !type.equals("Human") && !type.equals("Shaman") ? Pattern.quote(type.substring(0, type.length() - 2)) + "en" : t + "e?s";
         return Pattern.compile("(?<!non-)(?<!non)\\b(?:" + t + "|" + many + ")\\b");
     }
 
@@ -299,7 +299,7 @@ final class BuilderPool {
 
     static final List<Feature> FEATURES = List.of(
             f("spells", "rewards you for casting instants and sorceries", "is an instant or sorcery, or pays you for casting them",
-                    "\\binstants? (?:and|or|and/or) sorcer|magecraft|noncreature spells?|prowess|\\binstant, sorcery", "^[^\\n]*\\b(?:instant|sorcery)\\b|magecraft|whenever you (?:cast|copy)[^.]*(?:instant|sorcery|noncreature)|instant and sorcery"),
+                    "\\binstants? (?:and|or|and/or) sorcer|magecraft|(?<!can't cast )noncreature spells?|prowess|\\binstant, sorcery", "^[^\\n]*\\b(?:instant|sorcery)\\b|magecraft|whenever you (?:cast|copy)[^.]*(?:instant|sorcery|noncreature)|instant and sorcery"),
             f("makestokens", "makes creature tokens", "makes the most of many creature tokens",
                     "create[^.]*creature tokens?|populate", "(?:creature )?tokens? you control|creatures you control (?:get \\+|have|gain)|populate|if [^.]*tokens? would be created|whenever (?:a|another|one or more) (?:nontoken )?creatures? (?:you control )?enters?|sacrifice (?:a|another) creature\\s*:|convoke|for each creature you control"),
             f("tokens", "cares about tokens", "makes tokens", "tokens? you control|populate|whenever [^.]*\\btokens? |if [^.]*tokens? would be", "(?<!controller )(?<!opponent )(?<!player )create[^.]*\\btokens?\\b|populate|tokens? would be created"),
@@ -308,10 +308,10 @@ final class BuilderPool {
             f("counters", "cares about counters of every kind", "adds or multiplies counters", "proliferate|one or more counters|number of counters|kinds? of counters?|counters? (?:among|on (?:it|them|that|permanents|creatures))",
                     "proliferate|\\+1/\\+1 counters?|(?:charge|loyalty|oil|experience|energy) counters?|double[^.\\n]*counters|additional counter|\\btoxic\\b"),
             f("artifacts", "gets more out of artifacts", "is an artifact, or rewards you for them",
-                    "artifacts? (?:you control|spells?|cards?|creatures? you|enters?|tokens?|and/or|or enchantment you)|sacrifice an? (?:\\w+ )?artifact|noncreature artifact|for each artifact|\\bhistoric\\b|\\bmodular\\b|affinity for artifacts", "^[^\\n]*\\bartifact\\b|artifacts? you control|whenever [^.]*\\bartifact|create[^.]*(?:treasure|clue|food|thopter|servo|artifact) tokens?|affinity for artifacts"),
+                    "artifacts? (?:you control|spells?|cards?|creatures? you|enters?|tokens?|and/or|or enchantment you)|sacrifice (?:an?|another|one|two|three|x) (?:\\w+ )?artifacts?|noncreature artifact|for each artifact|\\bhistoric\\b|\\bmodular\\b|affinity for artifacts", "^[^\\n]*\\bartifact\\b|artifacts? you control|whenever [^.]*\\bartifact|create[^.]*(?:treasure|clue|food|thopter|servo|artifact) tokens?|affinity for artifacts"),
             f("equipment", "wants to carry Equipment", "is Equipment, or makes it better", "\\bequip(?:ment|ped)?\\b", "\\bequip(?:ment|ped)?\\b"),
             f("auras", "wants to be enchanted with Auras", "is an Aura, or pays you for them", "\\bauras?\\b|enchanted (?:creature|permanent|player)|is enchanted", "\\bauras?\\b|enchanted creature"),
-            f("enchantments", "gets more out of enchantments", "is an enchantment, or rewards you for them", "enchantments? (?:you control|spells?|cards?|enters?|or)|constellation|artifact or enchantment", "^[^\\n]*\\benchantment\\b|constellation|enchantments? you control|cast an enchantment"),
+            f("enchantments", "gets more out of enchantments", "is an enchantment, or rewards you for them", "enchantments? (?:you control|spells?|cards?|enters?|or (?!planeswalker|land))|constellation|artifact or enchantment (?:you|spell|card|enters)", "^[^\\n]*\\benchantment\\b|constellation|enchantments? you control|cast an enchantment"),
             f("yourgrave", "uses your graveyard", "fills your graveyard or works from there", "(?:your|from a|from any) graveyard|\\bescape\\b|\\bflashback\\b|self-mill", "you(?:r library)? mills?|\\bmill (?:a|two|three|four|five|x)|surveil|\\bflashback\\b|\\bescape\\b|\\bunearth\\b|\\bdredge\\b|into your graveyard|from your graveyard|cards? in your graveyard"),
             f("reanimate", "brings creatures back from the graveyard", "brings creatures back, or is worth bringing back", "(?:creature|permanent|nonland)[^.]*cards? [^.]*(?:from|in) (?:your|a|their|any) graveyards?", "graveyard (?:to|onto) the battlefield|return target creature card|into your graveyard|you mill|^[^\\n]*creature[\\s\\S]*\\bwhen [^.]*(?:enters|dies)"),
             f("mill", "puts opponents' libraries into the graveyard", "mills opponents, or uses their full graveyards", "(?:opponent|player)s?\\b[^.]*\\bmills?\\b|opponents?' graveyards?|put into an opponent's graveyard", "(?:opponent|player)s?\\b[^.]*\\bmills?\\b|opponents?' graveyards?|each graveyard"),
@@ -319,7 +319,7 @@ final class BuilderPool {
             f("theydiscard", "makes opponents discard", "makes opponents discard, or punishes empty hands", "(?:opponent|each player|that player|target player)s? discards?|cards? in (?:their|that player's) hand", "(?:opponent|each player|that player|target player)s? discards?|cards? in (?:their|that player's) hand"),
             f("cycling", "rewards cycling", "has cycling, or rewards it", "\\bcycl(?:e|ing)\\b", "\\bcycl(?:e|ing)\\b|whenever you discard"),
             f("sacrifice", "sacrifices creatures for value", "is good to sacrifice, or pays you when something is",
-                    "sacrifices? (?:a|an|another|one|two|three|x|any number)(?! (?:\\w+ )?lands?)|whenever you sacrifice|\\bexploits?\\b|\\bdevour", "create[^.]*\\btokens?\\b|when(?:ever)? [^.]*\\bdies\\b|whenever you sacrifice|return this card from your graveyard|\\bundying\\b|\\bpersist\\b|sacrifice (?:a|another) (?:creature|permanent)"),
+                    "\\bsacrifice (?:a|an|another|one|two|three|x|any number)(?! (?:\\w+ )?(?:lands?|treasures?|foods?|clues?|bloods?|tokens?|artifacts?(?!,| or)))|whenever you sacrifice|\\bexploits?\\b|\\bdevour", "create[^.]*\\btokens?\\b|when(?:ever)? [^.]*\\bdies\\b|whenever you sacrifice|return this card from your graveyard|\\bundying\\b|\\bpersist\\b|sacrifice (?:a|another) (?:creature|permanent)"),
             f("dies", "gets something each time a creature dies", "makes creatures die at the right time, or pays you when they do", "\\bdies\\b|\\bdie\\b|died this turn|creatures? [^.]*put into [^.]*graveyard from the battlefield", "sacrifice (?:a|an|another) (?:\\w+ )?(?:creature|permanent)|whenever [^.]*\\bdies\\b|create[^.]*creature tokens?|return this card from your graveyard"),
             f("enters", "rewards creatures that enter the battlefield", "does something when it enters, or makes creatures enter again",
                     "whenever (?:a|an|another|one or more|this creature or)[^.]*(?:creature|permanent|nontoken|human|elf|dragon|\\w+) (?:you control )?enters?|enters(?: the battlefield)? under your control|triggers? an additional time", "^[^\\n]*creature[\\s\\S]*\\bwhen [^.\\n]*\\benters\\b|exile [^.]*you control[^.]*return|create[^.]*creature tokens?|triggers an additional time"),
@@ -343,19 +343,19 @@ final class BuilderPool {
             f("flyers", "leads flying creatures", "flies, or helps creatures that do", "creatures? (?:you control )?with flying|flying creatures?", "#flyer|with flying"),
             f("vehicle", "drives Vehicles", "is a Vehicle, or helps drive them", "\\bvehicles?\\b|\\bcrews?\\b", "\\bvehicles?\\b|\\bcrews?\\b"),
             f("legends", "leads legendary permanents", "is legendary, or rewards you for legends", "legendary (?:creature|permanent|spell|card)s?|\\bhistoric\\b|another legendary", "#legend|legendary (?:creature|permanent|spell)s?|\\bhistoric\\b"),
-            f("walkers", "works with planeswalkers", "is a planeswalker, or keeps them alive", "planeswalkers? (?:you control|spell|card)|loyalty (?:abilit|counter)", "^[^\\n]*planeswalker|loyalty (?:abilit|counter)|planeswalkers? you control|proliferate"),
+            f("walkers", "works with planeswalkers", "is a planeswalker, or keeps them alive", "planeswalkers? you control (?:have|has|enters?|gets?)|planeswalker (?:spell|card)|loyalty (?:abilit|counter)", "^[^\\n]*planeswalker|loyalty (?:abilit|counter)|planeswalkers? you control|proliferate"),
             f("exilecast", "plays cards from exile", "lets you play cards from exile, or pays you for it", "(?:cast|play)[^.]*from exile|exile the top [^.]*(?:\\. |, )(?:you may|until)|from anywhere other than your hand|(?:cast|play) (?:it|that card|them|those cards) this turn", "exile the top [^.]*[\\s\\S]{0,60}(?:play|cast)|from exile|\\bforetell\\b|\\bplot\\b|\\bsuspend\\b|\\bcascade\\b|\\bdiscover\\b|\\badventure\\b|other than your hand"),
             f("topdeck", "uses the top card of your library", "puts the right card on top of your library, or looks there", "top (?:card )?of your library|\\bscry\\b|\\bsurveil\\b|\\bmiracle\\b", "\\bscry\\b|\\bsurveil\\b|top (?:\\w+ )?(?:cards? )?of your library|\\bmiracle\\b"),
             f("offturn", "plays on opponents' turns", "can be played on an opponent's turn", "(?:each|an) opponents?'?s? turns?|\\bflash\\b|not your turn|isn't your turn|during each other", "\\bflash\\b|^[^\\n]*\\binstant\\b|during each other player's|opponent's turn"),
             f("cheat", "puts big things onto the battlefield without paying", "is expensive to cast, so skipping its cost is worth a lot", "from your hand onto the battlefield|put [^.]*(?:creature|permanent|dragon|eldrazi)[^.]*onto the battlefield|without paying", "#mv6|top of your library|from your hand onto the battlefield"),
             f("costly", "wants expensive spells", "costs a lot, which is what it wants", "mana value (?:4|5|6|7|8) or greater|(?:greatest|highest) mana value|equal to (?:its|that (?:spell|card)'s) mana value", "#mv5"),
             f("xspells", "wants spells with X in their cost", "has X in its cost, or makes a lot of mana", "\\{X\\} (?:in|spell)|\\bx spells?\\b|with \\{x\\}|amount of mana", "\\{X\\}|double [^.]*mana|additional mana"),
-            f("colorless", "likes colourless cards", "is colourless", "\\bcolorless\\b|\\bdevoid\\b", "#colorless|\\bcolorless\\b|\\bdevoid\\b"),
+            f("colorless", "likes colourless cards", "is colourless", "\\bcolorless (?:spells?|creatures? (?!tokens?)|cards?|permanents?)|\\bdevoid\\b", "#colorless|\\bcolorless\\b|\\bdevoid\\b"),
             f("multi", "likes cards of several colours", "has several colours", "\\bmulticolored\\b|\\bcolors? (?:of|among)|exactly (?:two|three) colors", "#multi|\\bmulticolored\\b"),
             f("poison", "wins with poison", "gives poison counters, or adds to them", "\\bpoison(?:ed)?\\b|\\binfect\\b|\\btoxic\\b|\\bcorrupted\\b", "\\bpoison(?:ed)?\\b|\\binfect\\b|\\btoxic\\b|\\bproliferate\\b"),
             f("energy", "uses energy", "makes or uses energy", "\\{E\\}|\\benergy\\b", "\\{E\\}|\\benergy\\b"),
             f("extracombat", "adds attack phases", "makes each attack count for more", "additional combat phase", "additional combat|\\bdouble strike\\b|\\bhaste\\b|whenever [^.]*\\battacks?\\b|combat damage to a player"),
-            f("goad", "forces opponents to attack each other", "makes opponents attack somebody else", "\\bgoad|attacks? [^.]*(?:if able|other than you)|attacks one of your opponents", "\\bgoad|attacks? [^.]*if able|can't attack you|attacks (?:one of )?your opponents"),
+            f("goad", "forces opponents to attack each other", "makes opponents attack somebody else", "\\bgoad|attacks? [^.]*other than you|attacks one of your opponents|creatures? (?:your opponents|that player|target player|target opponent) controls? attacks?[^.]*if able", "\\bgoad|attacks? [^.]*if able|can't attack you|attacks (?:one of )?your opponents"),
             f("gifts", "gives the whole table something", "gives everyone something, or keeps you safe", "each (?:player|opponent) (?:may|draws|gains|creates)|\\bjoin forces\\b|\\bvotes?\\b|\\btempting offer\\b", "each (?:player|opponent) (?:may|draws|gains|creates|untaps)|\\bvotes?\\b|can't attack you|\\bjoin forces\\b"),
             f("targets", "makes spells with several targets cheaper", "has several targets, or X of them", "for each target", MANY_TARGETS),
             f("castcreatures", "rewards you for casting creatures", "is a creature you like to cast again, or pays you for casting them", "whenever you cast (?:a|an|another) (?:\\w+ )?creature spell|creature spells? (?:you cast|cost)", "whenever you cast [^.]*creature spell|creature spells?|" + AGAIN),
@@ -401,11 +401,18 @@ final class BuilderPool {
             // a small tax on the others next to something that helps you is a bonus, not the plan
             for (int i = 0; i < o.features.size(); i++) if (o.features.get(i).id().equals("taxes") && o.features.size() > 1) o.weights.set(i, 0.35);
             // the type of a token it makes or of a copy ("except it's a 4/4 black Zombie") is no theme; what it does for a type is
-            String cares = o.text.replaceAll("(?i)creates?[^.]*?tokens?\\b(?: that are [^.]*)?", "create").replaceAll("(?i),? except [^.]*", "")
+            // "non-Human" and "Doctor's companion" name a type without wanting it
+            String cares = o.text.replaceAll("\\b[Nn]on-?[A-Z]\\w+|\\b(?i:doctor's companion)|(?i:whenever an? [a-z]+ deals (?:combat )?damage to you)|(?i:protection from [^.\\n]*)|(?i:partner with [^\\n]*)", "").replaceAll("(?i)creates?[^.]*?tokens?\\b(?: that are [^.]*)?", "create").replaceAll("(?i),? except [^.]*", "")
                     .replaceAll("(?i)\\b(?:it's|it is|that's|is|becomes?|are) an? [^.,]*", "is");
-            for (String type : types()) if (cares.contains(type.endsWith("f") || type.endsWith("man") ? type.substring(0, type.length() - (type.endsWith("f") ? 1 : 2)) : type) && names(type).matcher(cares).find()) o.tribes.add(type);
+            for (String type : types()) if (cares.contains(type.endsWith("f") || type.endsWith("man") ? type.substring(0, type.length() - (type.endsWith("f") ? 1 : 2)) : type) && names(type).matcher(cares).find() && !itself(type, commanders)) o.tribes.add(type);
             return o;
         });
+    }
+
+    /** "When Archer enters" on Captain Jonathan Archer, who is no Archer: a name, not a creature type. */
+    private static boolean itself(String type, List<CardRules> commanders) {
+        for (CardRules r : commanders) if (r.getName().matches("[^,]* " + Pattern.quote(type) + "(?:,.*)?") && !r.getType().hasSubtype(type)) return true;
+        return false;
     }
 
     /** "Whenever a creature enters, it deals 2 damage": the trigger is what the deck has to do, the damage is only the pay. */
