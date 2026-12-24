@@ -194,9 +194,13 @@ final class BuilderPool {
 
     static String key(String name) { return BracketAnalyzer.norm(name); }
 
+    /** Any card Forge knows by this name, allowed or not; null = none. */
+    static PaperCard printed(String name) { return name.matches("(?s).*[\\p{L}\\p{N}].*") ? FModel.getMagicDb().getCommonCards().getCard(name.trim()) : null; }
+
     /** A card by its name (any case, front face alone is fine); null = not one a Commander deck may hold. */
     static Card find(String name) {
         cards();
+        if (name == null || !name.matches("(?s).*[\\p{L}\\p{N}].*")) return null;   // "", "???": nothing Forge's own search can take
         String k = key(name);
         Card c = BY_NAME.get(k);
         if (c == null && k.contains("//")) c = BY_NAME.get(k.substring(0, k.indexOf("//")).trim());

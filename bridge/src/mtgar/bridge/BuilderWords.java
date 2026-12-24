@@ -134,6 +134,16 @@ final class BuilderWords {
         a(ANY, "when [^.]*enters", "Does something useful the moment it enters");
         a(ANY, "\\bmills?\\b|into your graveyard|\\bsurveil", "Fills your graveyard");
         a(ANY, "\\bflying\\b[\\s\\S]*#big|#big[\\s\\S]*#flyer", "A big flyer that ends games");
+        a(ANY, "(?:play|cast)[^.]*from the top of your library", "Lets you play cards from the top of your library");
+        a(ANY, "as though (?:it|they) had flash", "Lets you act on everybody's turn");
+        a(ANY, "(?<!this )\\b(?:spells?|abilit(?:y|ies)|costs?)[^.]* cost[^.]* less|(?<!this spell )costs? \\{\\w+\\} less|costs? up to \\{", "Makes your spells cheaper");
+        a(ANY, "copy (?:it|that ability|target[^.]*ability)|abilities? [^.]*copy", "Uses an ability twice");
+        a(ANY, "\\battach", "Moves your gear onto a creature for free");
+        a(ANY, "search your library for [^.]*\\bland\\b", "Finds the land you need");
+        a(ANY, "(?:additional|for mana)[^.]*\\badds?\\b|\\badds? (?:\\{|one|two|three|x|an amount)", "Makes extra mana");
+        a(ANY, "creatures you control have base power|power and toughness [^.]*equal", "Makes your creatures bigger");
+        a(ANY, "(?:all|other) [^.\\n]*(?:creatures?|s) (?:you control )?have|(?:creatures?|s) you control (?:have|gain)", "Gives an ability to your whole team");
+        a(ANY, "can't be countered", "Makes sure your spells get through");
         a(ANY, "\\bhaste\\b", "Attacks right away");
         a(ANY, "#big", "A big creature to attack with");
         a(ANY, "#flyer", "Attacks through the air");

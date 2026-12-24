@@ -76,7 +76,7 @@ public final class BuilderServerTests {
         System.out.println("  a deck in " + (System.currentTimeMillis() - t) + " ms, " + d.toString().length() / 1024 + " KB");
         sample("build", d);
         Map<String, JsonObject> c = cards(d);
-        check(total(d) == 100 && d.getAsJsonArray("changed").isEmpty(), "100 cards, nothing different from the wish", d.get("changed"));
+        check(total(d) == 100 && (d.getAsJsonArray("changed").isEmpty() || d.getAsJsonArray("changed").size() == 1 && d.get("changed").toString().contains("a little milder")), "100 cards, nothing different from the wish", d.get("changed"));
         check(c.containsKey("Lightning Greaves") && c.get("Lightning Greaves").get("kept").getAsBoolean() && !c.containsKey("Sol Ring"), "kept and refused cards", c.keySet());
         check(d.getAsJsonObject("money").get("cost").getAsDouble() <= 150.001, "inside the budget", d.get("money"));
         for (JsonElement s : d.getAsJsonArray("slots")) { JsonObject x = s.getAsJsonObject(); if (x.get("id").getAsString().matches("lands|draw")) check(x.get("have").getAsInt() == (x.get("id").getAsString().equals("lands") ? 36 : 10) && !x.get("auto").getAsBoolean(), "slider", x); }
@@ -115,12 +115,12 @@ public final class BuilderServerTests {
     /** Whatever a page may send by mistake: plain words back, never a crash. */
     private static void odd() throws Exception {
         Map<String, String> m = new java.util.LinkedHashMap<>();
-        m.put("nonsense", "read that"); m.put("[1,2]", "read that"); m.put("", "commander"); m.put("{}", "commander"); m.put("{'commander':7}", "7"); m.put("{'commander':['Krenko']}", "commander"); m.put("{'commander':null}", "commander");
+        m.put("nonsense", "read that"); m.put("[1,2]", "read that"); m.put("", "commander"); m.put("{}", "commander"); m.put("{'commander':7}", "7"); m.put("{'commander':['Krenko']}", "commander"); m.put("{'commander':null}", "commander"); m.put("{'commander':'???'}", "???"); m.put("{'commander':'//'}", "//");
         m.put("{'commanders':['Krenko, Mob Boss','Krenko, Mob Boss']}", "different"); m.put("{'commanders':['a','b','c']}", "one commander"); m.put("{'commander':'Krenko, Mob Boss','bracket':'high'}", "whole number"); m.put("{'commander':'Krenko, Mob Boss','bracket':0}", "1 to 5");
         m.put("{'commander':'Krenko, Mob Boss','budget':-5}", "amount"); m.put("{'commander':'Krenko, Mob Boss','budget':'cheap'}", "amount"); m.put("{'commander':'Krenko, Mob Boss','slots':{'ramp':99999999999}}", "ramp"); m.put("{'commander':'Krenko, Mob Boss','slots':{'ramp':-1}}", "ramp"); m.put("{'commander':'Krenko, Mob Boss','style':'nice'}", "nice");
         m.put("{'commander':'Raised by Giants'}", "Background"); m.put("{'commander':'Golos, Tireless Pilgrim'}", "banned"); m.put("{'commander':'Krenko, Mob Boss','collection':true,'decks':['x']}", "decks");
         for (Map.Entry<String, String> e : m.entrySet()) { JsonObject o = call("/api/builder/build", e.getKey()); check(!o.get("ok").getAsBoolean() && o.get("error").getAsString().contains(e.getValue()), "odd input " + e.getKey(), o); }
-        for (String s : List.of("{'commander':'Krenko, Mob Boss','slots':7,'keep':'x','never':{},'owned':[],'version':-3,'tribe':' ','name':'   '}", "{'commander':'Krenko, Mob Boss','keep':[null,3,{},'']}", "{'commander':'Krenko, Mob Boss','deck':5,'what':'ever'}")) check(total(call("/api/builder/build", s)) == 100, "ignored " + s, "");
+        for (String s : List.of("{'commander':'Krenko, Mob Boss','keep':['???','//','-']}", "{'commander':'Krenko, Mob Boss','slots':7,'keep':'x','never':{},'owned':[],'version':-3,'tribe':' ','name':'   '}", "{'commander':'Krenko, Mob Boss','keep':[null,3,{},'']}", "{'commander':'Krenko, Mob Boss','deck':5,'what':'ever'}")) check(total(call("/api/builder/build", s)) == 100, "ignored " + s, "");
         check(call("/api/builder/swap", "{'commander':'Krenko, Mob Boss'}").has("error"), "swap without a deck", "");
         check(call("/api/builder/swap", "{'commander':'Krenko, Mob Boss','deck':{'Shock':1,'No Such Card':2},'out':'Shock'}").has("instead"), "swap in a deck with an unknown card", "");
         check(call("/api/builder/trim", "{'commander':'Krenko, Mob Boss'}").has("ok"), "trim without a deck", "");

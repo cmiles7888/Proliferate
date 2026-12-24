@@ -201,13 +201,16 @@ final class DeckBuilder {
         if (!req.open && s.onlyMine()) {
             List<String> l = new ArrayList<>();
             for (BuilderPool.Card c : main(s)) if (!s.owns(c)) l.add(c.name);
-            if (!l.isEmpty()) s.changed.add(BuilderPool.words(l) + (l.size() == 1 ? " isn't" : " aren't") + " among your free cards, but you wanted to keep " + (l.size() == 1 ? "it, so it is a card" : "them, so they are cards") + " to get.");
+            if (!l.isEmpty()) s.changed.add(short3(l) + (l.size() == 1 ? " isn't" : " aren't") + " among your free cards, but you wanted to keep " + (l.size() == 1 ? "it, so it is a card" : "them, so they are cards") + " to get.");
         }
-        for (String p : PILES) if (s.locked.contains(p) && s.count(p) < s.target.get(p) && !p.equals("wipes"))
-            s.changed.add("There was room for " + (s.count(p) + (p.equals("removal") ? s.count("wipes") : 0)) + " cards in \"" + PILE_LABEL.get(p) + "\", not " + (s.target.get(p) + (p.equals("removal") ? s.target.get("wipes") : 0)) + ", next to everything else you asked for.");
+        for (String p : PILES) if (s.locked.contains(p) && s.count(p) < s.target.get(p) && !(p.equals("wipes") && s.locked.contains("removal")))
+            s.changed.add("The deck has " + (s.count(p) + (p.equals("removal") ? s.count("wipes") : 0)) + " cards in \"" + PILE_LABEL.get(p) + "\", not " + (s.target.get(p) + (p.equals("removal") ? s.target.get("wipes") : 0)) + ": there were no more that fit next to everything else you asked for.");
         if (s.landsLocked && s.base.total != s.lands0) s.changed.add("The deck has " + s.base.total + " lands, not " + s.lands0 + ": there weren't enough other cards that fit your wishes.");
         return s;
     }
+
+    /** Names for a sentence: at most four, else three "and 5 more". */
+    private static String short3(List<String> l) { return l.size() <= 4 ? BuilderPool.words(l) : String.join(", ", l.subList(0, 3)) + " and " + (l.size() - 3) + " more"; }
 
     /** The page asked for something else meanwhile. */
     static final class Stopped extends RuntimeException {
@@ -331,7 +334,7 @@ final class DeckBuilder {
         for (String n : s.req.commanders) {
             BuilderPool.Card c = BuilderPool.find(n);
             if (c == null) {
-                forge.item.PaperCard pc = FModel.getMagicDb().getCommonCards().getCard(n.trim());
+                forge.item.PaperCard pc = BuilderPool.printed(n);
                 if (pc == null) throw new Cant("I don't know a card called \"" + n + "\".");
                 forge.game.GameFormat f = FModel.getFormats().get("Commander");
                 throw new Cant(pc.getName() + (f != null && f.getBannedCardNames().contains(pc.getName()) ? " is banned in Commander." : " can't be played in a paper Commander deck."));
@@ -772,7 +775,7 @@ final class DeckBuilder {
         }
         for (BuilderPool.Card c : foreign) names.add(c.name);
         if (foreign.size() == 1) s.changed.add(names.get(0) + " stayed out: it is " + BuilderWords.colours(foreign.get(0).mask) + ", and " + s.cmdName() + " only allows " + BuilderWords.colours(s.mask) + " cards.");
-        else if (!foreign.isEmpty()) s.changed.add(foreign.size() + " cards you want to keep stayed out, because " + s.cmdName() + " only allows " + BuilderWords.colours(s.mask) + " cards: " + (foreign.size() <= 4 ? BuilderPool.words(names) : String.join(", ", names.subList(0, 3)) + " and " + (foreign.size() - 3) + " more") + ".");
+        else if (!foreign.isEmpty()) s.changed.add(foreign.size() + " cards you want to keep stayed out, because " + s.cmdName() + " only allows " + BuilderWords.colours(s.mask) + " cards: " + short3(names) + ".");
         if (over > 0) s.changed.add("You want to keep " + spells + " cards besides lands; only the first " + most + " went in, because a deck needs at least " + (s.size - most) + " lands.");
         if (analyzed(s, with) > s.req.bracket) {   // the bracket is a promise to the table: what breaks it stays out
             List<BuilderPool.Card> ok = new ArrayList<>();
@@ -805,7 +808,7 @@ final class DeckBuilder {
     private static int analyzed(State s, List<BuilderPool.Card> with) { return BracketAnalyzer.analyze(bracketCards(s, with), s.req.data).get("bracket").getAsInt(); }
 
     private static String stays(String n) {
-        forge.item.PaperCard pc = FModel.getMagicDb().getCommonCards().getCard(n.trim());
+        forge.item.PaperCard pc = BuilderPool.printed(n);
         if (pc == null) return "\"" + n + "\" stayed out: I don't know a card of that name.";
         forge.game.GameFormat f = FModel.getFormats().get("Commander");
         return pc.getName() + " stayed out: it " + (f != null && f.getBannedCardNames().contains(pc.getName()) ? "is banned in Commander." : "can't be played in a paper Commander deck.");
