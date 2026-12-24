@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -42,13 +43,14 @@ import forge.game.zone.ZoneType;
  *   leakAnswers        numbers a page sends back ("keep mana open") reach the right card; old and made-up ones are ignored
  *   leakSolo           a game with one person keeps the engine's numbers
  *   leakSpeed          (named) time and size of a view of a big board
+ *   leakSharedFate     Shared Fate: only who exiled a card may look at it
  */
 final class LeakTests {
     private LeakTests() {}
 
     static final String[][] TESTS = {
         { "leakNumbersMixed", "always" }, { "leakWholeGames", "always" }, { "leakSeatAi", "always" }, { "leakFollow", "always" }, { "leakPile", "always" },
-        { "leakAnswers", "always" }, { "leakSolo", "always" }, { "leakSpeed", "named" },
+        { "leakAnswers", "always" }, { "leakSolo", "always" }, { "leakSpeed", "named" }, { "leakSharedFate", "always" },
     };
 
     static void run(String name) throws Exception {
@@ -61,6 +63,7 @@ final class LeakTests {
             case "leakAnswers" -> answers();
             case "leakSolo" -> solo();
             case "leakSpeed" -> speed();
+            case "leakSharedFate" -> sharedFate();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
     }
@@ -508,6 +511,33 @@ final class LeakTests {
         System.out.println("  Ben saw Jeskai Infiltrator as " + open + ", then two face-down creatures as " + down);
         check(!open.isEmpty() && down.size() == 2, "BOARD NOT REACHED: Ben saw Jeskai Infiltrator, and then two face-down creatures: " + open + down);
         check(open.stream().noneMatch(down::contains), "neither has the number Jeskai Infiltrator had");
+        clean(t);
+    }
+
+    /** FriendsSoak, seed 42001: only who exiled a card with Shared Fate may look at it. The first card's player could look at all of them. */
+    private static void sharedFate() throws Exception {
+        Truth t = new Truth();
+        t.names.addAll(List.of("Air Elemental", "Hill Giant", "Grizzly Bears"));
+        String[] who = { "Ann", "Ben", "Cora" }, decks = { "mono-green.dck", "mono-red.dck", "mono-green.dck" };
+        List<LiveGame.Seat> seats = new ArrayList<>();
+        Set<String> right = new TreeSet<>(), wrong = new TreeSet<>();
+        for (int i = 0; i < 3; i++) {
+            Wire w = new Wire(who[i], t, new ScriptPolicy(new ArrayList<>()));
+            w.look = m -> {
+                if (!"priority".equals(str(m, "kind"))) return;
+                for (Card c : t.game.getCardsIn(ZoneType.Exile)) if (c.isFaceDown() && c.getExiledBy() != null) for (Player p : t.game.getPlayers()) {
+                    boolean may = !dark(c, p.getView()), his = c.getExiledBy() == p;
+                    (may == his ? right : wrong).add(p + (may ? " may look at " : " may not look at ") + c.getId() + " of " + c.getOwner() + ", exiled by " + c.getExiledBy());
+                }
+            };
+            seats.add(new LiveGame.Seat(who[i], decks[i], w));
+        }
+        LiveGame.play(LiveTests.decksDir(), seats, 42, List.of(
+                "turn=1", "activeplayer=p0", "activephase=MAIN1", "p0life=20", "p0battlefield=Shared Fate", "p0library=" + ISLANDS.replace("Island", "Air Elemental"),
+                "p1life=20", "p1library=" + ISLANDS.replace("Island", "Hill Giant"), "p2life=20", "p2library=" + ISLANDS.replace("Island", "Grizzly Bears")), GameType.Constructed, 7);
+        System.out.println("  " + right.size() + " right, " + wrong.size() + " wrong: " + wrong);
+        check(right.stream().filter(s -> s.contains(" may look at ")).map(s -> s.substring(0, 3)).distinct().count() == 3, "BOARD NOT REACHED: all three exiled a card: " + right);
+        check(wrong.isEmpty(), "who exiled it may look, nobody else: " + wrong);
         clean(t);
     }
 
