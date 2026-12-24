@@ -1750,6 +1750,9 @@ public final class AppServer {
                     List<String> deckNames = new ArrayList<>();   // R10 value pack: file the game in records.json
                     for (Deck dk : decks) deckNames.add(dk.getName());
                     // R18 watch: a watched game is not yours: never recorded
+                    com.google.gson.JsonArray friends = new com.google.gson.JsonArray();   // 0.3.6: which seats were people
+                    for (int i = 1; i < names.size() && i < remotes.size(); i++) if (remotes.get(i) != null) friends.add(names.get(i));
+                    if (!friends.isEmpty()) result.add("friends", friends);
                     if (!practice && !watch) value.recordGame(names, deckNames, humanSpec, fspec != null ? fspec.commanderDecks() : format == GameType.Commander, result, seed + n - 1, setup,
                             stopped, outBeforeStop, gameStartedAt);
                     endedAt = System.currentTimeMillis();

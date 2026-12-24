@@ -423,6 +423,7 @@ public class LiveGame {
         for (Player p : game.getRegisteredPlayers()) if (!p.hasLost()) survivors.add(p.getName());
         result.add("survivors", survivors);
         result.addProperty("turns", game.getPhaseHandler().getTurn());
+        if (watcher.firstPlayer != null) result.addProperty("firstPlayer", watcher.firstPlayer);   // 0.3.6: Your numbers
         result.addProperty("turnCapReached", watcher.capReached);
         result.add("eliminated", watcher.eliminated);   // [{"player","reason","how","turn"}] in order
         if (timedOut) result.addProperty("timedOut", true);
@@ -537,6 +538,7 @@ public class LiveGame {
         boolean capReached = false;
         volatile boolean cancelled = false;   // 0.3.3: see play(): a cancel during the mulligans is applied when turn 1 begins
         final Map<String, Integer> turnsTaken = new java.util.concurrent.ConcurrentHashMap<>();   // turns each player began
+        volatile String firstPlayer;   // 0.3.6: who began the game
         final JsonObject cast = new JsonObject();   // player -> names of spells they cast (for per-card stats)
         // the last life each player lost: {turn, combat damage?} - to tell combat deaths from other life loss
         private final Map<String, int[]> lastDamage = new HashMap<>();
@@ -622,6 +624,7 @@ public class LiveGame {
                 }
             }
             if (event instanceof forge.game.event.GameEventTurnBegan tb && tb.turnOwner() != null) {
+                if (firstPlayer == null) firstPlayer = tb.turnOwner().getName();
                 turnsTaken.merge(tb.turnOwner().getName(), 1, Integer::sum);
             }
             if (event instanceof forge.game.event.GameEventPlayerDamaged d && d.amount() > 0) {

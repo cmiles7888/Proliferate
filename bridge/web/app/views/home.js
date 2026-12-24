@@ -7,6 +7,7 @@ import { textWithCommanders, pickLost } from '../common/deckeditor.js';   // 202
 import { deckTile, newDeckTile, keepTiles } from '../common/decktile.js';
 import { likelyFormat } from './formats.js';   // 2026-12-18 final QA (P-1)
 import { startGame, mountGame, lastWs, gameState } from '../common/game.js';
+import { numbersLink } from '../common/numbers.js';
 import * as nudge from '../common/supportnudge.js';   // R10: when (not) to mention tipping
 
 const MAX_TILES = 15;   // R9: enough recent decks to fill one row on a wide window
@@ -117,6 +118,16 @@ export async function render(view) {
     banner.querySelector('[data-donate]').onclick = () => { nudge.clicked(); openDonate(settings.donateUrl); banner.remove(); };
     banner.querySelector('[data-already]').onclick = () => { nudge.markSupporter(true); banner.remove(); toast('Thank you so much! ♥ You won’t see this again.'); };
   }
+
+  // 0.3.6: Your numbers, on the decks' own line
+  const drawNumbers = async () => {
+    const a = await numbersLink(), title = view.querySelector('.section-title:has(#recentTitle)');
+    if (!alive || !title) return;
+    title.querySelector('.nb-peek')?.remove();
+    if (a) title.insertBefore(a, title.querySelector('#recentAll'));
+  };
+  drawNumbers();
+  window.addEventListener('records-changed', drawNumbers);
 
   // quick start
   const quick = view.querySelector('[data-quick]');
@@ -234,7 +245,7 @@ export async function render(view) {
   // rename / delete / undo anywhere: list the folder again and redraw
   const onChange = () => draw(false);
   window.addEventListener('decks-changed', onChange);
-  return () => { alive = false; fitObs.disconnect(); sizeObs.disconnect(); window.removeEventListener('decks-changed', onChange); };
+  return () => { alive = false; fitObs.disconnect(); sizeObs.disconnect(); window.removeEventListener('decks-changed', onChange); window.removeEventListener('records-changed', drawNumbers); };
 }
 
 /** R15 screens-firstrun (a Constructed deck played as a duel) until 2026-12-18. 2026-12-18 owner: the quick start is always a four-player Commander game (the deck's last format is not remembered). */

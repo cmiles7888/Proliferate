@@ -40,7 +40,7 @@ function paint(art) {
 // R15 shell-polish: a recent precon tile had no commander (the recent entry only knows the precon's name), so it showed
 // a plain letter. Read the precon's commander once (GET /api/deckfile?name=precon:...) and paint its card.
 const preconCmd = new Map();
-function preconCommanders(name) {
+export function preconCommanders(name) {
   if (!preconCmd.has(name)) {
     preconCmd.set(name, get('/api/deckfile?name=' + encodeURIComponent('precon:' + name))
       .then(f => commandersOf(f && f.text)).catch(() => { preconCmd.delete(name); return []; }));

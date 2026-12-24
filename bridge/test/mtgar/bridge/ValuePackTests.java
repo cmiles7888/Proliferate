@@ -342,6 +342,31 @@ final class ValuePackTests {
             JsonObject pre = ValuePack.buildRecord(names, decks, JsonParser.parseString("{\"random\":true}"), true, result("You", false), 5, null, false, 0);
             LiveTests.check(pre.getAsJsonObject("deck").get("key").getAsString().equals("precon:Atraxa"), "random deck filed as its precon: " + pre.get("deck"));
 
+            // 0.3.6 Your numbers: own turns, who began, a friend's seat; then what a handful of games add up to
+            JsonObject more = result("You", false, el("Alice", "combat damage", 7), el("Bob", "noncombat damage or life loss", 9));
+            more.add("playerStats", JsonParser.parseString("{\"You\":{\"turns\":8},\"Alice\":{\"turns\":7}}"));
+            more.addProperty("firstPlayer", "You");
+            more.add("friends", JsonParser.parseString("[\"Bob\"]"));
+            JsonObject m1 = ValuePack.buildRecord(names, decks, spec, true, more, 5, setup, false, System.currentTimeMillis() - 600_000);
+            LiveTests.check(m1.get("yourTurns").getAsInt() == 8 && m1.get("wentFirst").getAsBoolean() && !m1.getAsJsonArray("opponents").get(0).getAsJsonObject().has("friend")
+                    && m1.getAsJsonArray("opponents").get(1).getAsJsonObject().get("friend").getAsBoolean(), "own turns, first player, friend: " + m1);
+            JsonArray few = new JsonArray();
+            int at = 1000;
+            for (JsonObject g : new JsonObject[] {conc, m1, draw, m1, m1, loss, win}) { JsonObject c = g.deepCopy(); c.addProperty("at", at += 1000); few.add(c); }
+            JsonObject house = win.deepCopy();
+            house.addProperty("houseRules", true);
+            few.add(house);
+            JsonObject num = RecordNumbers.of(few, 0);
+            LiveTests.check(num.get("games").getAsInt() == 7 && num.get("wins").getAsInt() == 4 && num.get("losses").getAsInt() == 2 && num.get("draws").getAsInt() == 1
+                    && num.get("houseRules").getAsInt() == 1 && num.get("ever").getAsInt() == 8, "numbers: tallies, house rules apart: " + num);
+            LiveTests.check(num.get("fair").getAsInt() == 33 && num.get("bestStreak").getAsInt() == 2 && num.getAsJsonObject("streak").toString().equals("{\"result\":\"win\",\"n\":1}")
+                    && num.getAsJsonObject("minutes").get("usual").getAsInt() == 10 && !num.has("ownTurns") && num.getAsJsonObject("first").toString().equals("{\"games\":3,\"wins\":3}"), "numbers: fair share, streaks, length, first: " + num);
+            LiveTests.check(num.getAsJsonArray("won").toString().equals("[{\"by\":\"Other damage or life loss\",\"n\":3},{\"by\":\"Poison\",\"n\":1}]")
+                    && num.getAsJsonArray("lost").toString().contains("You conceded") && num.getAsJsonArray("lost").toString().contains("Commander damage"), "numbers: how they ended: " + num.get("won") + num.get("lost"));
+            LiveTests.check(num.getAsJsonArray("rivals").size() == 1 && num.getAsJsonArray("rivals").get(0).toString().equals("{\"name\":\"Alice\",\"friend\":false,\"games\":7,\"wins\":1}"), "numbers: who beat you: " + num.get("rivals"));
+            LiveTests.check(num.getAsJsonArray("decks").size() == 1 && num.getAsJsonArray("form").size() == 7 && num.getAsJsonArray("form").get(0).getAsJsonObject().get("result").getAsString().equals("loss"), "numbers: decks, form oldest first");
+            LiveTests.check(RecordNumbers.of(few, 7500).get("games").getAsInt() == 1 && !RecordNumbers.of(new JsonArray(), 0).has("streak"), "numbers: since a day, and none at all");
+
             // recordGame: abandoned games are not filed, a stop after you were out is
             ValuePack vp = new ValuePack(dir.resolve("decks").toFile(), LiveTests.bridge.resolve("web/app"));
             vp.setRecords(dir.resolve("r2.json"));

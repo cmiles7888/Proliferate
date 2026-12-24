@@ -4569,6 +4569,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         <div title="Routine questions this window answered for you"><b>${mt.autoAnswered}</b><span>Auto-answers</span></div>
       </div>
       ${seatStats.length > 1 ? `<p class="tw-dim tw-over-seats">Turns taken: ${seatStats.map(([n, v]) => `<b>${esc(n === ctx.me ? 'You' : n)}</b> ${v.turns}`).join(' · ')}</p>` : ''}
+      <p class="tw-dim tw-over-num" aria-live="polite" hidden></p>
       ${sandbox.overHtml(m)}
       ${recap.html(m.state || ctx.state, ctx.me)}
       ${supportNote(m, ctx.me)}
@@ -4577,6 +4578,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       <div class="tw-over-btns"><button class="tw-btn tw-over-board">${icon('eye')} View board</button><button class="tw-btn tw-over-exit">${icon('exit')} Exit</button>${canSaveLog ? `<button class="tw-btn tw-over-log" title="Save the whole game as a text file (to read later or give to an AI)">${icon('download')} Save log</button>` : ''}<button class="tw-primary-btn tw-ready tw-over-again">Rematch</button></div>
     </div>`;
     over.hidden = false;
+    if (!isRemote && !m.practiceGame && !m.houseRules) numbersLine(over.querySelector('.tw-over-num'));
     bindSupportNote(over);   // R10: the occasional support line after a win (supportnote.js)
     over.querySelector('.tw-over-again').onclick = () => { send({ type: 'newGame' }); over.querySelector('.tw-over-note').textContent = ''; over.querySelector('.tw-over-again').textContent = 'Starting…'; over.querySelector('.tw-over-again').disabled = true; };
     showWaiting(null);
@@ -4605,6 +4607,11 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       const peek = over.classList.toggle('tw-peek');
       over.querySelector('.tw-over-board').innerHTML = peek ? `${icon('eye')} Show result` : `${icon('eye')} View board`;
     };
+  }
+  /** 0.3.6 (Your numbers): what this game did to the deck's record, once the server has it on file. */
+  function numbersLine(p) {
+    const since = Date.now();
+    import('../common/numbers.js').then(n => n.resultLine(since)).then(text => { if (text && p.isConnected) { p.textContent = text; p.hidden = false; } }).catch(() => { /* no line */ });
   }
   /** 0.3.3: the result takes the keyboard (Tab started behind it): the box itself has the focus, so Tab goes to its buttons, and a
    *  Space still meant for the game never starts the next one (seen in a real game when Rematch had the focus). Esc leaves. */
