@@ -342,6 +342,7 @@ public class LiveTests {
         run("tableWords", only, FriendsFinishTests::tableWords);
         run("undoSeen", only, FriendsFinishTests::undoSeen);
         run("othersSeeTheStack", only, FriendSeatTests::othersSeeTheStack);
+        run("othersSeeSizes", only, FriendSeatTests::othersSeeSizes);
         run("gameUnreachableKeepsTicket", only, FriendSeatTests::gameUnreachableKeepsTicket);
         run("effectNamesPlain", only, FriendSeatTests::effectNamesPlain);
         run("onlineHostAndGuests", only, OnlineTests::hostAndGuests);

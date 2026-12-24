@@ -219,6 +219,44 @@ public class FriendSeatTests {
         check(old.isEmpty(), old.size() + " of " + looked[0] + " boards were old while somebody was asked, first: " + (old.isEmpty() ? "" : old.get(0)));
     }
 
+    /** 0.3.6 (FriendsSoak seed 63004): Ann kept seeing Tarmogoyf as 0/1 while Hana saw 6/7: sizes must be the same for everybody, too. */
+    static void othersSeeSizes() throws Exception {
+        String[] who = {"Ann", "Ben", "Cora"};
+        int[] looked = {0}, goyfs = {0};
+        List<String> old = new java.util.ArrayList<>();
+        String list = "4 Tarmogoyf\n4 Pyrogoyf\n4 Barrowgoyf\n4 Thought Scour\n4 Lightning Bolt\n4 Gitaxian Probe\n4 Mishra's Bauble\n4 Fatal Push\n4 Seal of Fire\n4 Disa the Restless\n14 Mana Confluence\n6 City of Brass\n";
+        for (int seed = 21; seed < 25; seed++) {
+            LeakTests.Truth t = new LeakTests.Truth();
+            java.util.Map<String, JsonObject> last = new java.util.HashMap<>();
+            List<LiveGame.Seat> seats = new java.util.ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                LeakTests.Wire w = new LeakTests.Wire(who[i], t, new LeakTests.Wild(seed * 10 + i));
+                w.look = m -> {
+                    if ("priority".equals(ScriptPolicy.str(m, "kind"))) try { Thread.sleep(90); } catch (InterruptedException e) { return; }
+                    if (m.has("state")) last.put(w.name, m.getAsJsonObject("state"));
+                    if (!"priority".equals(ScriptPolicy.str(m, "kind")) || last.size() < 3) return;
+                    String mine = sizes(last.get(w.name));
+                    if (mine.contains("goyf")) goyfs[0]++;
+                    for (var o : last.entrySet()) { looked[0]++; if (!mine.equals(sizes(o.getValue()))) old.add(w.name + " sees " + mine + ", " + o.getKey() + " sees " + sizes(o.getValue())); }
+                };
+                DeckImport.Result r = DeckImport.parse("sizes " + i, list, false);
+                seats.add(new LiveGame.Seat(who[i], "sizes" + i, w, r.deck() != null ? r.deck() : r.parsed()));
+            }
+            LiveGame.play(LiveTests.decksDir(), seats, seed, null, forge.game.GameType.Constructed, 20, 60);
+        }
+        System.out.println("  " + looked[0] + " boards looked at, " + goyfs[0] + " questions with a goyf on the table, " + old.size() + " with other sizes");
+        check(looked[0] > 300 && goyfs[0] > 50, "BOARD NOT REACHED: enough questions (" + looked[0] + ", " + goyfs[0] + " with a goyf)");
+        check(old.isEmpty(), old.size() + " of " + looked[0] + " boards showed other sizes, first: " + (old.isEmpty() ? "" : old.get(0)));
+    }
+
+    private static String sizes(JsonObject s) {
+        List<String> l = new java.util.ArrayList<>();
+        for (var p : s.getAsJsonArray("players")) for (var c : p.getAsJsonObject().getAsJsonArray("battlefield")) if (c.getAsJsonObject().has("power"))
+            l.add(ScriptPolicy.str(c.getAsJsonObject(), "name") + " " + c.getAsJsonObject().get("power") + "/" + c.getAsJsonObject().get("toughness"));
+        java.util.Collections.sort(l);
+        return l.toString();
+    }
+
     private static String shows(JsonObject s) { return "turn " + s.get("turn") + " " + s.get("phase") + ", stack " + s.getAsJsonArray("stack").size(); }
 
     static void roomAgain() throws Exception {

@@ -1616,6 +1616,8 @@ public class Decider {
             h = 31 * h + p.getLife();
             h = 31 * h + (p.hasLost() ? 1 : 0);
             for (forge.game.zone.ZoneType z : BOARD_ZONES) h = 31 * h + p.getCardsIn(z).size();
+            // (sizes too: a board built while the engine works them out anew shows Tarmogoyf as 0/1, and no event follows)
+            for (forge.game.card.Card c : p.getCreaturesInPlay()) h = 31 * (31 * h + c.getNetPower()) + c.getNetToughness();
         }
         return h == 0 ? 1 : h;
     }
