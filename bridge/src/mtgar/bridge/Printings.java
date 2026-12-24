@@ -205,8 +205,8 @@ final class Printings {
         return head.replace('\t', ' ') + typed + " (" + code + ") " + number + (tail.isEmpty() || tail.startsWith(" ") ? "" : " ") + tail;
     }
 
-    /** How a list says foil: Moxfield's *F* (and *E*, *F-Etch* for etched). */
-    static final Pattern FOIL = Pattern.compile("\\s*\\*(?:F|FOIL|F-ETCH|E|ETCHED)\\*", Pattern.CASE_INSENSITIVE);
+    /** How a list says foil: Moxfield's *F* (and *E*, *F-Etch* for etched); *SF* is a surge foil: foil. */
+    static final Pattern FOIL = Pattern.compile("\\s*\\*(?:F|SF|FOIL|F-ETCH|E|ETCHED)\\*", Pattern.CASE_INSENSITIVE);
 
     static String finishOf(String line) {
         Matcher m = FOIL.matcher(line);

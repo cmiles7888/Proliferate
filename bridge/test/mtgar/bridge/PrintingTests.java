@@ -51,6 +51,8 @@ final class PrintingTests {
         LiveGame.initForge();
         eq("Moxfield", has("1 Sol Ring (C21) 263", "Sol Ring"), "{C21 263=1}");
         eq("Moxfield, foil", has("1 Sol Ring (C21) 263 *F*", "Sol Ring"), "{C21 263=1}");
+        eq("surge foil", has("1 Sol Ring (C21) 263 *SF*", "Sol Ring"), "{C21 263=1}");
+        eq("surge foil is said as foil", Printings.finishOf("1 Sol Ring (C21) 263 *SF*") + "," + Printings.finishOf("1 Sol Ring (C21) 263 *E*") + "," + Printings.finishOf("1 Sol Ring (C21) 263 *CMDR*"), "foil,etched,");
         eq("Archidekt", has("1x Sol Ring (c21) 263 *F* [Ramp]", "Sol Ring"), "{C21 263=1}");
         eq("two printings of a basic", has("3 Forest (MH3) 319\n4 Forest (BLB) 278", "Forest"), "{BLB 278=4, MH3 319=3}");
         eq("Scryfall's code for a set Forge calls MPS_GRN", has("1 Garruk, Apex Predator (MED) WS5", "Garruk, Apex Predator"), "{MPS_WAR WS5=1}");
