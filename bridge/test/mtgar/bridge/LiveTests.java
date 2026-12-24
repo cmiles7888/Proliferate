@@ -160,6 +160,11 @@ public class LiveTests {
         run("decksOldGames", only, Decks033Tests::oldGames);
         run("missingSetFile", only, PlayerReportTests::missingSetFile);   // reports after 0.3.3 (PlayerReportTests)
         run("sacOutletOffered", only, PlayerReportTests::sacOutletOffered);
+        run("sephirothFourDeaths", only, PlayerReportTests::sephirothFourDeaths);
+        run("sephirothPod", only, PlayerReportTests::sephirothPod);
+        run("aiCommanderDestroyed", only, PlayerReportTests::aiCommanderDestroyed);
+        run("enduringComesBack", only, PlayerReportTests::enduringComesBack);
+        run("ajaniLaterDeath", only, PlayerReportTests::ajaniLaterDeath);
         run("discardBelowZero", only, PlayerReportTests::discardBelowZero);
         run("sameTriggers", only, PlayerReportTests::sameTriggers);
         if (!only.isEmpty()) run("sameTriggersBig", only, PlayerReportTests::sameTriggersBig);   // the player's 390, a measurement: only when named
