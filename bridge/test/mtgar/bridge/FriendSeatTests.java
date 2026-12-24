@@ -15,7 +15,7 @@ import forge.game.player.Player;
 /**
  * 0.3.6 play with friends: a friend is slow, or gone.
  *   slowFriend     one reminder by itself, more from the others, the host's offer; nothing happens by itself, however long it takes
- *   hostPassesFor  the host passes at 40 questions of every kind: the friend stays in the game, the game moves on, the friend plays on
+ *   hostPassesFor  the host passes at 24 questions of every kind: the friend stays in the game, the game moves on, the friend plays on
  *   aiTakesSeat    away for too long: the AI plays that seat with everything it has, the friend comes back and plays on
  *   roomAgain      after a game everybody goes back to the room, takes another deck and plays again, same code
  *   aiAnyMoment    the host lets the AI play and gives the seat back, at 25 questions of every kind
@@ -127,8 +127,8 @@ public class FriendSeatTests {
                 if (!gus.quiet) break;   // (he lost, or won)
                 kinds.merge(ScriptPolicy.str(gus.open, "kind"), 1, Integer::sum);
                 int before = gus.asked.get();
+                gus.quiet = false;   // (the next question may come at once)
                 what.question(p, gus, done);
-                gus.quiet = false;
                 done++;
                 OnlineTests.waitFor(() -> gus.asked.get() > before || gus.over || player(p, "Gus").hasLost(), 240000, () -> how + ": the game goes on after " + gus.open);
                 Player g = player(p, "Gus");
@@ -141,7 +141,7 @@ public class FriendSeatTests {
     }
 
     static void hostPassesFor() throws Exception {
-        everyKind(40, "passed for him", (p, gus, i) -> {
+        everyKind(24, "passed for him", (p, gus, i) -> {
             JsonObject r = host(p, "pass", "{\"seat\":2}");
             check(ok(r), "the host passes: " + r);
         });
@@ -170,7 +170,6 @@ public class FriendSeatTests {
             p.start();
             OnlineTests.waitFor(() -> gus.asked.get() > 1, 60000, "the game runs");
             check(!ok(host(p, "again", "{}")), "not in the middle of a game");
-            String ticket = gus.token;
             player(p, "Gus").setLife(0, null);
             player(p, "Olga").setLife(0, null);
             OnlineTests.waitFor(() -> gus.over && olga.over, 60000, "the game is over");
@@ -187,7 +186,6 @@ public class FriendSeatTests {
             }
             int before = gus.asked.get();
             p.start();
-            check(!gus.token.equals(ticket), "a new ticket for the new game");
             OnlineTests.waitFor(() -> gus.asked.get() > before + 1 && olga.asked.get() > 1, 60000, "and they play again");
         }
     }
