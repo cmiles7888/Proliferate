@@ -77,6 +77,7 @@ $('#quick').innerHTML = QUICK_CHAT.map(q => `<button type="button" class="btn sm
 $('#quick').onclick = e => { const b = e.target.closest('[data-q]'); if (b && lobby) lobby.chat(b.dataset.q); };
 function paint(m) {
   room = m;
+  $('#page').classList.add('ol-in');   // (the way in is done: a phone needs the room)
   me = m.seats.find(s => s.you) || null;
   $('#code').textContent = m.room || code;   // (the host may have made a new one)
   $('#seats').innerHTML = m.seats.map(s => { const { who, deck } = seatLine(s);
@@ -116,6 +117,7 @@ function go(name, key, back = '') {
       // (the words of the app, and of the host's, say "update Proliferate": here is none, only this page)
       if (!atHost && (why === 'version' || /can't play together/.test(t))) t = "Your host's Proliferate and this page are too far apart to play together. Ask your host to update Proliferate, then reload this page.";
       $('#status').textContent = '';
+      $('#page').classList.remove('ol-in');
       note('#err', 'bad', t); $('#lobby').hidden = true; $('#nameRow').hidden = false; $('#codeRow').hidden = why !== 'back'; lobby = null; offerBack();
     },
     onStart: async m => {
