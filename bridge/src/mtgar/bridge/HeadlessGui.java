@@ -85,12 +85,12 @@ public final class HeadlessGui implements InvocationHandler {
     /** The revealed cards as card JSON (Forge has made them visible to us for the reveal). */
     private com.google.gson.JsonArray revealedJson(List<CardView> views) {
         com.google.gson.JsonArray a = new com.google.gson.JsonArray();
-        for (CardView cv : views) {
+        for (CardView cv : (List<CardView>) Ids.fair(views, me())) {   // 0.3.6
             Card c = game().findById(cv.getId());
             if (c != null) a.add(ViewJson.card(c, me()));
             else {
                 JsonObject j = new JsonObject();
-                j.addProperty("id", cv.getId());
+                j.addProperty("id", Ids.of(cv, me()));
                 j.addProperty("name", cv.getName());
                 a.add(j);
             }
@@ -287,6 +287,9 @@ public final class HeadlessGui implements InvocationHandler {
 
     @SuppressWarnings({ "unchecked", "rawtypes" })
     private Object dialog(String name, Object[] a, Class<?> returnType) {
+        // 0.3.6: no list says in which order somebody else drew their cards (Ids.fair); not where the order itself is the question
+        if (a != null && !name.equals("insertInList") && !name.equals("manipulateCardList") && !name.equals("order"))
+            for (int i = 0; i < a.length; i++) if (a[i] instanceof List<?> l) a[i] = Ids.fair(l, me());
         switch (name) {
             case "getChoices": {   // (message, min, max, choices, selected, display)
                 List choices = withoutHeaders((List) a[3]);   // R14 sweep (G-6): Forge's group headers are not choices
@@ -1102,7 +1105,7 @@ public final class HeadlessGui implements InvocationHandler {
         if (display != null) return knownHost(o, display.apply(o));
         if (o instanceof CardView cv) {
             String name = cv.canBeShownTo(me()) ? cv.getName() : "(hidden card)";
-            return name + " (#" + cv.getId() + ")";
+            return name + " (#" + Ids.of(cv, me()) + ")";
         }
         if (o instanceof PlayerView pv) return pv.getName();
         // 0.3.3 (row CA-11b): "Promise Gift - Gift something" says what the opponent gets
@@ -1396,7 +1399,7 @@ public final class HeadlessGui implements InvocationHandler {
                 extra.addProperty("canPay", auto);
                 boolean allBack = input instanceof InputPayMana ip && field(ip, "saPaidFor") instanceof SpellAbility psa && controller.cancelTakesAllBack(psa);   // 0.3.3 (E-8): Cancel goes back to before the cast
                 if (allBack) paidWith = ManaUntap.cancelInstead(paidWith);
-                ManaUntap.describe(paidWith, extra);   // R17 mana: what was tapped for this payment, and what can untap
+                ManaUntap.describe(paidWith, extra, me());   // R17 mana: what was tapped for this payment, and what can untap
                 if (allBack) extra.addProperty("cancelTakesAllBack", true);
                 else {
                     cancelWarning(paidWith, options);   // soak B5: what Cancel can't give back
@@ -2471,7 +2474,7 @@ public final class HeadlessGui implements InvocationHandler {
         // tapped only at the end); the next question listed them like the others, and choosing one again untaps it
         java.util.Set<?> convoked = field(input, "chosenCards") instanceof Map<?, ?> m ? m.keySet() : java.util.Set.of();
         Collection<?> targeted = input instanceof InputSelectTargets && field(input, "targets") instanceof Collection<?> t ? t : List.of();
-        for (Card c : cards) {
+        for (Card c : (List<Card>) Ids.fair(new ArrayList<>(cards), me())) {   // 0.3.6
             JsonObject extra = new JsonObject();
             extra.add("card", ViewJson.card(c, me()));
             if (convoked.contains(c)) extra.addProperty("selected", true);
@@ -2581,7 +2584,7 @@ public final class HeadlessGui implements InvocationHandler {
         for (Object o : sa.getTargets()) {
             if (!now.contains(o)) continue;
             JsonObject t = new JsonObject();
-            if (o instanceof Card c) { t.addProperty("card", c.getId()); t.addProperty("label", ViewJson.label(c, me())); }
+            if (o instanceof Card c) { t.addProperty("card", Ids.of(c, me())); t.addProperty("label", ViewJson.label(c, me())); }
             else if (o instanceof Player p) { t.addProperty("player", p.getName()); t.addProperty("label", p.getName()); }
             else continue;
             out.add(t);

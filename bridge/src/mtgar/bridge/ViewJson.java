@@ -102,7 +102,7 @@ public final class ViewJson {
             // R15 table-polish (boards-c C-8): during a Mindslaver turn the controlling player sees the controlled player's hand
             // (only while they control it; Forge's CardView.canBeShownTo already lets the mind-slave master see those cards)
             if (p == viewer || (p.isControlled() && p.getControllingPlayer() == viewer)) {
-                pj.add("hand", cards(p.getCardsIn(ZoneType.Hand), pv));
+                pj.add("hand", cards(p == viewer ? p.getCardsIn(ZoneType.Hand) : fair(p.getCardsIn(ZoneType.Hand), pv), pv));
                 if (p != viewer) pj.addProperty("handControlled", true);
             } else if (pv != null) {
                 // 0.3.3 (zones audit: Telepathy, "your opponents play with their hands revealed", showed only a count): an
@@ -112,20 +112,20 @@ public final class ViewJson {
                 // Forge lets you know (a tutored card that was revealed) does not open the hand view
                 boolean all = !p.getCardsIn(ZoneType.Hand).isEmpty();
                 for (Card hc : p.getCardsIn(ZoneType.Hand)) if (!CardView.get(hc).canBeShownTo(pv)) { all = false; break; }
-                if (all) { pj.add("hand", cards(p.getCardsIn(ZoneType.Hand), pv)); pj.addProperty("handSeen", true); }
+                if (all) { pj.add("hand", cards(fair(p.getCardsIn(ZoneType.Hand), pv), pv)); pj.addProperty("handSeen", true); }
             }
             if (p == viewer) pj.add("mayPlay", mayPlay(game, viewer, pv));   // R15 final-table (acceptance F4)
             if (p != viewer) CardMarks.addTopCard(pj, p, pv);   // 0.3.3 (B90): "topCard"
             CardMarks.addProtection(pj, p);   // 0.3.3 (D27): "preventNext", "lifeCant", "keywords"
             if (p == viewer) KnownTop.addTo(game, viewer, pj);   // R19 rules (#11): "nextDraw" while your top card is known to you
             pj.add("counters", counters(p));   // player counters, e.g. {"RAD":2} (rad, energy, experience...)
-            pj.add("status", PlayerStatus.of(game, p));   // Round 10: monarch, initiative, ring, speed... (PlayerStatus)
+            pj.add("status", PlayerStatus.of(game, p, pv));   // Round 10: monarch, initiative, ring, speed... (PlayerStatus)
             pj.add("battlefield", cards(p.getCardsIn(ZoneType.Battlefield), pv));
             CardMarks.addPhasedOut(pj, p, pv);   // 0.3.3 (D13): "phasedOut"
             pj.add("lands", landsByColor(p));                       // for the table-edge mana effects
-            pj.add("firstLands", TableLook.firstLands(game, p));    // "the first land of a color sets its look"
+            pj.add("firstLands", TableLook.firstLands(game, p, pv));   // "the first land of a color sets its look"
             pj.add("graveyard", cards(p.getCardsIn(ZoneType.Graveyard), pv));
-            pj.add("exile", cards(p.getCardsIn(ZoneType.Exile), pv));
+            pj.add("exile", cards(fair(p.getCardsIn(ZoneType.Exile), pv), pv));
             // Command zone (public): commanders waiting there, emblems. Forge's hidden rule-helper
             // "effect" cards that also live there are left out.
             List<Card> command = new ArrayList<>();
@@ -177,7 +177,7 @@ public final class ViewJson {
             JsonArray targetCards = new JsonArray(), targetPlayers = new JsonArray();
             for (forge.game.spellability.SpellAbility sa = si.getSpellAbility(); sa != null; sa = sa.getSubAbility()) {
                 if (sa.getTargets() == null) continue;
-                for (Card c : sa.getTargets().getTargetCards()) targetCards.add(c.getId());
+                for (Card c : sa.getTargets().getTargetCards()) targetCards.add(Ids.of(c, pv));
                 for (Player p : sa.getTargets().getTargetPlayers()) targetPlayers.add(p.getName());
             }
             if (!targetCards.isEmpty()) s.add("targetCards", targetCards);
@@ -211,8 +211,8 @@ public final class ViewJson {
                 // a player's name, or a planeswalker/battle as "Name (id)"; attackingId for the card defenders
                 // 0.3.3 (D36): what it attacked left the battlefield; Forge keeps a card named "<Nothing>" with id -1 in its place
                 boolean gone = defender == null || defender instanceof Card nc && nc.getId() < 0;
-                aj.addProperty("attacking", gone ? "nothing" : defender instanceof Player dp ? dp.getName() : String.valueOf(defender));
-                if (!gone && defender instanceof Card dc) aj.addProperty("attackingId", dc.getId());
+                aj.addProperty("attacking", gone ? "nothing" : defender instanceof Player dp ? dp.getName() : Ids.guarded(pv) ? defender.getName() + " (" + Ids.of((Card) defender, pv) + ")" : String.valueOf(defender));
+                if (!gone && defender instanceof Card dc) aj.addProperty("attackingId", Ids.of(dc, pv));
                 // 0.3.3 (hunt batch 2 #21): a battle's attack is on its protector, not its controller (the board the table turns to)
                 if (defender instanceof Card dc && dc.isBattle() && SmartStops.attackedPlayer(dc) != null) aj.addProperty("defendingPlayer", SmartStops.attackedPlayer(dc).getName());
                 // 0.3.3 (hunt batch 2 #15: Gratuitous Violence, "6 damage to you", then 12): what its damage to you comes to
@@ -225,7 +225,7 @@ public final class ViewJson {
                 forge.game.combat.AttackingBand band = combat.getBandOfAttacker(a);
                 if (band != null && band.getAttackers().size() > 1) {
                     JsonArray others = new JsonArray();
-                    for (Card b : band.getAttackers()) if (b.getId() != a.getId()) others.add(b.getId());
+                    for (Card b : band.getAttackers()) if (b.getId() != a.getId()) others.add(Ids.of(b, pv));
                     aj.add("band", others);
                 }
                 aj.add("blockedBy", cards(combat.getBlockers(a), pv));
@@ -306,6 +306,11 @@ public final class ViewJson {
         };
     }
 
+    @SuppressWarnings("unchecked")
+    private static Iterable<Card> fair(Iterable<Card> zone, PlayerView viewer) {
+        return Ids.guarded(viewer) ? Ids.fair(com.google.common.collect.Lists.newArrayList(zone), viewer) : zone;
+    }
+
     static JsonArray cards(Iterable<Card> cards, PlayerView viewer) {
         JsonArray a = new JsonArray();
         for (Card c : cards) a.add(card(c, viewer));
@@ -321,7 +326,7 @@ public final class ViewJson {
     static JsonObject card(Card c, PlayerView viewer, boolean known) {
         JsonObject j = new JsonObject();
         if (c == null) return j;
-        j.addProperty("id", c.getId());
+        j.addProperty("id", Ids.of(c, viewer, known));   // 0.3.6: with friends a stand-in number, never the engine's
         // 0.3.3 (FC7: the others read the card under Rabble Rousing while its owner was asked): face up only for that question
         boolean secret = forge.game.SecretExile.hides(c, viewer);
         if (!known && (secret || !CardView.get(c).canBeShownTo(viewer))) {
@@ -371,7 +376,7 @@ public final class ViewJson {
             }
         }
         if (c.isInPlay()) j.addProperty("tapped", c.isTapped());
-        if (c.isInPlay()) addAttachments(j, c);
+        if (c.isInPlay()) addAttachments(j, c, viewer);
         if (c.isInPlay() && (c.isLand() || isManaArtifact(c))) {
             JsonArray produces = new JsonArray();   // mana colors this permanent can make, e.g. ["G"] or ["W","U"]
             for (String color : produces(c)) produces.add(color);
@@ -590,9 +595,9 @@ public final class ViewJson {
     }
 
     /** attachedTo = the card or player this Equipment/Aura is on; attachments = what is attached to this card. */
-    static void addAttachments(JsonObject j, Card c) {
+    static void addAttachments(JsonObject j, Card c, PlayerView viewer) {
         forge.game.GameEntity on = c.getEntityAttachedTo();
-        if (on instanceof Card host) j.addProperty("attachedTo", host.getId());
+        if (on instanceof Card host) j.addProperty("attachedTo", Ids.of(host, viewer));
         else if (on instanceof Player pl) j.addProperty("attachedToPlayer", pl.getName());
         // 0.3.3 (D13): what is attached to a phased-out permanent phased out with it, and Forge's usual list leaves those out
         var attached = c.isPhasedOut() ? c.getAllAttachedCards() : c.getAttachedCards();
@@ -600,7 +605,7 @@ public final class ViewJson {
             JsonArray a = new JsonArray();
             for (Card att : attached) {
                 JsonObject aj = new JsonObject();
-                aj.addProperty("id", att.getId());
+                aj.addProperty("id", Ids.of(att, viewer));
                 aj.addProperty("name", att.getName());
                 aj.addProperty("kind", att.isEquipment() ? "Equipment" : att.isAura() ? "Aura" : att.isFortification() ? "Fortification" : "Other");
                 a.add(aj);
@@ -684,7 +689,7 @@ public final class ViewJson {
      * All of these are public information (everyone at the table sees them).
      */
     static JsonObject eventDetails(Game game, forge.game.event.GameEvent event, PlayerView viewer) {
-        JsonObject fx = Formats.eventDetails(game, event);   // R10 formats: PlanarDie, Planeswalk, SchemeSetInMotion
+        JsonObject fx = Formats.eventDetails(game, event, viewer);   // R10 formats: PlanarDie, Planeswalk, SchemeSetInMotion
         if (fx != null) return fx;
         JsonObject d = new JsonObject();
         if (event instanceof forge.game.event.GameEventAttackersDeclared e) {
@@ -692,21 +697,21 @@ public final class ViewJson {
             JsonArray attacks = new JsonArray();
             for (Map.Entry<forge.game.GameEntityView, CardView> a : e.attackersMap().entries()) {
                 JsonObject aj = new JsonObject();
-                aj.addProperty("attacker", a.getValue().getId());
+                aj.addProperty("attacker", Ids.of(a.getValue(), viewer));
                 aj.addProperty("name", a.getValue().getName());
                 if (a.getKey() instanceof PlayerView pl) {
                     aj.addProperty("defender", pl.getName());
                 } else {   // a planeswalker or battle
                     aj.addProperty("defender", a.getKey().getName());
-                    aj.addProperty("defenderId", a.getKey().getId());
+                    aj.addProperty("defenderId", a.getKey() instanceof CardView dv ? Ids.of(dv, viewer) : (Number) a.getKey().getId());
                 }
                 attacks.add(aj);
             }
             d.add("attacks", attacks);
         } else if (event instanceof forge.game.event.GameEventCardDamaged e) {
             d.addProperty("event", "DamageDealt");
-            addSource(d, e.source());
-            d.addProperty("targetId", e.card().getId());
+            addSource(d, e.source(), viewer);
+            d.addProperty("targetId", Ids.of(e.card(), viewer));
             d.addProperty("targetName", e.card().getName());
             d.addProperty("amount", e.amount());
             // Forge doesn't mark creature damage as combat damage, so: combat = dealt during a combat damage
@@ -718,20 +723,20 @@ public final class ViewJson {
             d.addProperty("combat", damageStep && combat != null && src != null && (combat.isAttacking(src) || combat.isBlocking(src)));
         } else if (event instanceof forge.game.event.GameEventPlayerDamaged e) {
             d.addProperty("event", "DamageDealt");
-            addSource(d, e.source());
+            addSource(d, e.source(), viewer);
             d.addProperty("target", e.target().getName());
             d.addProperty("amount", e.amount());
             d.addProperty("combat", e.combat());
         } else if (event instanceof forge.game.event.GameEventLandPlayed e) {
             d.addProperty("event", "LandPlayed");
-            d.addProperty("card", e.land().getId());
+            d.addProperty("card", Ids.of(e.land(), viewer));
             d.addProperty("name", e.land().getName());
             d.addProperty("player", e.player().getName());
         } else if (event instanceof forge.game.event.GameEventSpellAbilityCast e) {
             d.addProperty("event", "SpellAbilityCast");
             CardView host = e.sa().getHostCard();
             if (host != null) {
-                d.addProperty("card", host.getId());
+                d.addProperty("card", Ids.of(host, viewer));
                 d.addProperty("name", host.canBeShownTo(viewer) ? host.getName() : "(hidden)");
             }
             if (e.si() != null && e.si().getActivatingPlayer() != null) d.addProperty("player", e.si().getActivatingPlayer().getName());
@@ -741,13 +746,13 @@ public final class ViewJson {
             ZoneType to = e.to().zoneType();
             if (from == ZoneType.Battlefield && to == ZoneType.Graveyard && e.card().getCurrentState().isCreature()) {
                 d.addProperty("event", "CreatureDied");
-                d.addProperty("card", e.card().getId());
+                d.addProperty("card", Ids.of(e.card(), viewer));
                 d.addProperty("name", e.card().getName());
                 d.addProperty("owner", e.from().player() == null ? null : e.from().player().getName());
                 d.addProperty("token", e.card().isToken());
             } else if (to == ZoneType.Battlefield && from == null && e.card().isToken()) {
                 d.addProperty("event", "TokenCreated");
-                d.addProperty("card", e.card().getId());
+                d.addProperty("card", Ids.of(e.card(), viewer));
                 d.addProperty("name", e.card().getName());
                 d.addProperty("controller", e.to().player() == null ? null : e.to().player().getName());
             } else {
@@ -759,9 +764,9 @@ public final class ViewJson {
         return d;
     }
 
-    private static void addSource(JsonObject d, CardView source) {
+    private static void addSource(JsonObject d, CardView source, PlayerView viewer) {
         if (source == null) return;
-        d.addProperty("source", source.getId());
+        d.addProperty("source", Ids.of(source, viewer));
         d.addProperty("sourceName", source.getName());
     }
 
@@ -784,7 +789,7 @@ public final class ViewJson {
             String real = downName(c, viewer);
             name = real != null ? real + " (face down)" : name == null || name.isBlank() ? "Face-down card" : name;
         }
-        return name +" (" + c.getController().getName() + ", #" + c.getId() + ")";
+        return name +" (" + c.getController().getName() + ", #" + Ids.of(c, viewer) + ")";
     }
 
     /** Game log lines added since 'alreadySent' (oldest first). */

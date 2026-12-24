@@ -174,7 +174,9 @@ public class LiveGame {
         if (spec != null) format = spec.baseType();
         if (setup == null) setup = AiStyles.Setup.NONE;
         initForge();
-        MyRandom.setRandom(new Random(seed));
+        // 0.3.6: with friends nobody can work out the next shuffle from the dice and draws they saw (java.util.Random can be)
+        boolean friends = seats.stream().anyMatch(s -> s.channel() != null && s.channel().friend());
+        MyRandom.setRandom(friends ? new java.security.SecureRandom() : new Random(seed));
 
         Map<String, Decider> deciders = new HashMap<>();
         GamePause pause = new GamePause();   // R19 pause: Pause / Play; the first person's seat (the host) may pause
@@ -222,7 +224,7 @@ public class LiveGame {
                     // 0.3.3 (a Mac player "couldn't get back out of End turn"): stopping End turn needs no game thread, and no
                     // question comes while it runs, so {"endTurn":false} applies at once (starting it still waits for a question)
                     if (s.has("endTurn") && s.get("endTurn").isJsonPrimitive() && !s.get("endTurn").getAsBoolean()) decider.stops.stopPassing();
-                    JsonObject c = s.deepCopy(); c.remove("endTurn"); c.remove("pause"); decider.stops.apply(c, null);
+                    JsonObject c = s.deepCopy(); c.remove("endTurn"); c.remove("pause"); decider.stops.apply(decider.realIds(c), null);
                 });
                 rp.setPlayer(new BridgeLobbyPlayer(seat.name(), decider));
             }
@@ -230,10 +232,11 @@ public class LiveGame {
             index++;
         }
 
+        for (Decider d : deciders.values()) d.people = deciders.size();   // 0.3.6
         GameRules rules = new GameRules(format);
         rules.setAppliedVariants(spec != null ? spec.variants() : EnumSet.of(format));   // R10 formats: + Planechase/Archenemy/2HG
         Match match = new Match(rules, players, "mtg-ar live game");
-        match.setCardNumbers(cardNumbers(seed));   // 0.3.6: card numbers in random order, the same for the same seed
+        if (!friends) match.setCardNumbers(cardNumbers(seed));   // 0.3.6: card numbers in random order, the same for the same seed
         Game game = match.createGame();
         made[0] = game;
         if (!deciders.isEmpty()) UndoSupport.openJournals(game);   // before anything registers a journal

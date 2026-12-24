@@ -671,7 +671,7 @@ public final class Formats {
      * {"event":"PlanarDie","result":"Chaos"|"Planeswalk"|"Blank","player"}, {"event":"Planeswalk","card","name"},
      * {"event":"SchemeSetInMotion","card","name","player","ongoing"}. Null for anything else.
      */
-    static JsonObject eventDetails(Game game, GameEvent event) {
+    static JsonObject eventDetails(Game game, GameEvent event, PlayerView viewer) {
         try {
             if (event instanceof GameEventRollDie r && r.planar() != null) {
                 JsonObject d = new JsonObject();
@@ -688,7 +688,7 @@ public final class Formats {
                 JsonObject d = new JsonObject();
                 boolean scheme = c.getType().isScheme();
                 d.addProperty("event", scheme ? "SchemeSetInMotion" : "Planeswalk");
-                d.addProperty("card", c.getId());
+                d.addProperty("card", Ids.of(c, viewer));
                 d.addProperty("name", c.getName());
                 if (scheme) {
                     d.addProperty("player", c.getOwner().getName());
@@ -747,7 +747,7 @@ public final class Formats {
             for (Player p : game.getRegisteredPlayers()) decks.addProperty(p.getName(), p.getCardsIn(ZoneType.PlanarDeck).size());
             o.add("planarDeckSizes", decks);
             if (w != null && w.lastRoll != null) o.add("lastRoll", w.lastRoll);
-            if (w != null && w.lastWalk != null) o.add("lastPlaneswalk", w.lastWalk);
+            if (w != null && w.lastWalk != null) o.add("lastPlaneswalk", numbered(w.lastWalk, pv));
         }
         if (ae) {
             o.addProperty("archenemyGame", true);
@@ -766,7 +766,7 @@ public final class Formats {
                 o.addProperty("schemeDeckSize", p.getCardsIn(ZoneType.SchemeDeck).size());
                 break;
             }
-            if (w != null && w.lastScheme != null) o.add("lastScheme", w.lastScheme);
+            if (w != null && w.lastScheme != null) o.add("lastScheme", numbered(w.lastScheme, pv));
         }
         if (team || ae) {
             if (team) o.addProperty("sharedLife", true);
@@ -794,6 +794,15 @@ public final class Formats {
             o.add("allies", allies);
         }
         v.add("variant", o);
+    }
+
+    /** 0.3.6: what the watcher keeps for everybody has the engine's number; with friends each gets their own (Ids). */
+    private static JsonObject numbered(JsonObject o, PlayerView viewer) {
+        if (!Ids.guarded(viewer)) return o;
+        JsonObject c = o.deepCopy();
+        c.addProperty("id", Ids.of(o.get("id").getAsInt(), viewer));
+        if (c.has("card")) c.getAsJsonObject("card").add("id", c.get("id"));
+        return c;
     }
 
     /** ViewJson: the role of a commander-zone card in Oathbreaker ("Oathbreaker" / "Signature spell"), with its rule. */

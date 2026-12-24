@@ -125,7 +125,7 @@ final class OrderAbout {
             String name = c.isFaceDown() ? c.getState(CardStateName.Original).getName() : c.getName();
             if (name == null || name.isBlank()) continue;
             JsonObject o = new JsonObject();
-            o.addProperty("id", c.getId());
+            o.addProperty("id", Ids.of(c, viewer));
             o.addProperty("name", name);
             if (b.under() != null) o.addProperty("under", b.under().getName());   // = players[].name of the state
             out.add(o);

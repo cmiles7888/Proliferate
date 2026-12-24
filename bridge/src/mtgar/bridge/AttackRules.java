@@ -42,7 +42,7 @@ final class AttackRules {
             if (limits.getMax() != null) o.addProperty("max", limits.getMax());
             JsonArray each = new JsonArray(), legal = new JsonArray();
             for (Map.Entry<GameEntity, Integer> e : limits.getDefenderMax().entrySet()) {
-                JsonObject d = defender(e.getKey());
+                JsonObject d = defender(e.getKey(), viewer.getView());
                 d.addProperty("max", e.getValue());
                 each.add(d);
             }
@@ -52,8 +52,8 @@ final class AttackRules {
             for (Player p : turn.getSharedTeam()) forced |= !forge.game.staticability.StaticAbilityMustAttack.mustAttackSpecific(p, combat.getDefenders()).isEmpty();
             if (o.size() == 0 && !forced) return;
             for (Map.Entry<Card, GameEntity> e : rules.getLegalAttackers().getLeft().entrySet()) {
-                JsonObject d = defender(e.getValue());
-                d.addProperty("card", e.getKey().getId());
+                JsonObject d = defender(e.getValue(), viewer.getView());
+                d.addProperty("card", Ids.of(e.getKey(), viewer.getView()));
                 legal.add(d);
             }
             if (o.size() == 0 && legal.isEmpty()) return;   // nothing that must attack can
@@ -64,10 +64,10 @@ final class AttackRules {
         }
     }
 
-    private static JsonObject defender(GameEntity d) {
+    private static JsonObject defender(GameEntity d, forge.game.player.PlayerView viewer) {
         JsonObject o = new JsonObject();
         o.addProperty("defender", d.getName());
-        if (d instanceof Card c) o.addProperty("defenderId", c.getId());
+        if (d instanceof Card c) o.addProperty("defenderId", Ids.of(c, viewer));
         return o;
     }
 }

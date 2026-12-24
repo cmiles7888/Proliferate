@@ -393,7 +393,7 @@ final class SmartPay {
                     int k = 0;
                     for (Hold h : keep) {
                         JsonObject j = new JsonObject();
-                        j.addProperty("id", h.card().getId());
+                        j.addProperty("id", Ids.of(h.card(), p.player.getView()));
                         j.addProperty("name", h.card().getName());
                         if (h.pinned()) j.addProperty("pinned", true);
                         JsonArray src = new JsonArray();
@@ -401,7 +401,7 @@ final class SmartPay {
                         for (int n = 0; n < h.units().size(); n++, k++) {
                             Source s = after.get(at[k]);
                             JsonObject o = new JsonObject();
-                            o.addProperty("id", s.card.getId());
+                            o.addProperty("id", Ids.of(s.card, p.player.getView()));
                             o.addProperty("name", s.card.getName());
                             src.add(o);
                             names.merge(s.card.getName(), 1, Integer::sum);
@@ -423,7 +423,7 @@ final class SmartPay {
                 List<String> names = new ArrayList<>();
                 for (Hold h : broken) {
                     JsonObject j = new JsonObject();
-                    j.addProperty("id", h.card().getId());
+                    j.addProperty("id", Ids.of(h.card(), p.player.getView()));
                     j.addProperty("name", h.card().getName());
                     arr.add(j);
                     names.add(h.card().getName());

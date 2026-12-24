@@ -33,6 +33,9 @@ public interface Channel {
      */
     default JsonObject takeSaid() { return null; }
 
+    /** 0.3.6: does a friend sit here, somebody else than who runs the game? */
+    default boolean friend() { return false; }
+
     static boolean concedes(JsonObject m) { return m.has("concede") && m.get("concede").isJsonPrimitive() && m.get("concede").getAsBoolean(); }
 
     static JsonObject gone() {
