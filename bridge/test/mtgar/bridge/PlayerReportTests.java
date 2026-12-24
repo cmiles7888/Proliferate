@@ -570,6 +570,7 @@ final class PlayerReportTests {
         pod(you, "p0life=40", "p0hand=Withering Torment", "p0battlefield=" + many("Swamp", 3), "p1life=40", "p1hand=", "p1battlefield=Sek'Kuar, Deathkeeper|IsCommander", "p2life=40", "p3life=40");
         System.out.println("  SEK'KUAR " + cast[0] + ", now in: " + where[0]);
         check(cast[0] && (where[0].startsWith("command ") || where[0].startsWith("graveyard ")), "the destroyed commander is in the command zone or the graveyard: " + where[0]);
+    }
 
     /** What the page is told about the spell on the stack: "aims/left", aims = the cards it points at, left = "gone" when it has no target left. */
     private static List<String> aims(String spell, int targets, boolean sacrifice) throws Exception {
