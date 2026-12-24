@@ -17,7 +17,8 @@ public final class SmartCasts {
     public static volatile BiPredicate<Player, String> test;
 
     /** The cards the AI plays in spite of the mark. Each was tried on boards of its own (AiCastScreen, AiCastTests). */
-    static final Set<String> PLAYS = Set.of("Goblin Bombardment", "Goblin Welder");
+    static final Set<String> PLAYS = Set.of("Goblin Bombardment", "Goblin Welder", "Goblin Recruiter",
+            "Beast Within", "Curse of the Swine", "Toxic Deluge", "Black Sun's Zenith", "Rakdos Charm");
 
     private SmartCasts() { }
 

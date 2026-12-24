@@ -764,6 +764,14 @@ public class PlayerControllerAi extends PlayerController {
                     // fall through to the general ordering
                 }
             }
+            final CardCollectionView goblins = SmartSpells.order(player, cards, source); // Proliferate (0.3.6): Goblin Recruiter
+            if (goblins != null) {
+                final CardCollection order = new CardCollection(goblins);
+                if (orderedMoveToTopOfLibrary(destinationZone, source)) {
+                    Collections.reverse(order);
+                }
+                return order;
+            }
             // Ponder and similar cards
             Player p = cards.getFirst().getController(); // whose library are we reordering?
             CardCollection reordered = new CardCollection();
