@@ -530,6 +530,9 @@ public class WebSocketServer {
         volatile java.util.function.Consumer<JsonObject> settingsSink;   // R15 table-polish (LO-14): see Channel.onSettings
 
         @Override
+        public boolean friend() { return presetToken; }
+
+        @Override
         public void onSettings(java.util.function.Consumer<JsonObject> sink) {
             settingsSink = sink;
             // 0.3.3 (J-18): a new game begins (LiveGame.play), its first board comes later: until then no board, result or

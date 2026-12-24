@@ -137,7 +137,7 @@ final class KnownTop {
             }
             if (c == null) return;
             JsonObject o = new JsonObject();
-            o.addProperty("id", c.getId());
+            o.addProperty("id", Ids.of(c, viewer.getView(), true));
             o.addProperty("name", c.getName());
             pj.add("nextDraw", o);
         } catch (RuntimeException e) {

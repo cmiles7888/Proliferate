@@ -29,7 +29,7 @@ final class PlayerStatus {
     private PlayerStatus() {}
 
     /** The designations of one player that apply right now. Never throws (a missing value is left out). */
-    static JsonObject of(Game game, Player p) {
+    static JsonObject of(Game game, Player p, forge.game.player.PlayerView viewer) {
         JsonObject s = new JsonObject();
         try {
             if (game.getMonarch() == p) s.addProperty("monarch", true);
@@ -49,7 +49,7 @@ final class PlayerStatus {
                 Card bearer = p.getRingBearer();
                 if (bearer != null && bearer.isInPlay()) {
                     JsonObject b = new JsonObject();
-                    b.addProperty("id", bearer.getId());
+                    b.addProperty("id", Ids.of(bearer, viewer));
                     b.addProperty("name", bearer.getName());
                     ring.add("bearer", b);
                 }

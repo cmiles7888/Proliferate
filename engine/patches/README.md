@@ -536,3 +536,6 @@ run don't have the script patches, so those tests put the patched script in plac
   to pay. Test: `cardsConvokeLife`.
 - `forge-game/.../spellability/SpellAbilityRestriction.java` (0.3.6, new copy): a creature chosen for Emerge or Offering can still be tapped
   for mana before it is sacrificed (CR 601.2g, 601.2h); not by an ability that moves the creature itself. Test: `cardsSacrificeMana`.
+- `forge-game/.../Match.java` (`preparePlayerZone`, `setCardNumbers`; 0.3.6): the card numbers of a deck are dealt in random order. They
+  followed the deck list, so in a game with friends a number alone said which card it was. The order comes from its own generator, never
+  from `MyRandom`: draws and dice of a seeded game are what they were. Test: `leakNumbersMixed`.

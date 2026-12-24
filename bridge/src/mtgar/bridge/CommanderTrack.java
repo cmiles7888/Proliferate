@@ -248,7 +248,7 @@ final class CommanderTrack {
         if (!truth) zone = k.shown;
         JsonObject cj = new JsonObject();
         // no id for who can't see the card (in a hand or library): it would point at it once it is manifested
-        if (sees) cj.addProperty("id", listed.getId());
+        if (sees) cj.addProperty("id", Ids.of(now, viewer.getView()));
         cj.addProperty("name", CardMarks.ownName(listed));
         cj.addProperty("zone", zone == null ? null : zone.toString());   // Forge's raw zone name (kept as it was)
         // QA R2-7: a friendly name for the chip ("Command zone", "Battlefield", "Graveyard"...)
@@ -292,7 +292,7 @@ final class CommanderTrack {
             if (n <= 0) continue;
             JsonObject d = new JsonObject();
             d.addProperty("commander", CardMarks.ownName(listed));
-            if (sees) d.addProperty("id", listed.getId());
+            if (sees) d.addProperty("id", Ids.of(now, viewer == null ? null : viewer.getView()));
             d.addProperty("owner", listed.getOwner().getName());
             d.addProperty("damage", n);   // 21 from one commander = that player loses
             out.add(d);

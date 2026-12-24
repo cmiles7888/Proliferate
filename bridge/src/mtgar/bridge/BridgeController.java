@@ -3091,7 +3091,7 @@ public class BridgeController extends PlayerControllerHuman {
      * Cara's Elspeth attacked Bob's): the table keys the chosen defender by this name, so two card defenders with the same
      * name get their controller's name added ("Elspeth, Knight-Errant (Cara)"), and the id if that is still the same.
      */
-    private static String defenderName(Combat combat, GameEntity d) {
+    private static String defenderName(Combat combat, GameEntity d, PlayerView viewer) {
         if (!(d instanceof Card dc)) return d.getName();
         int same = 0, sameOwner = 0;
         for (GameEntity o : combat.getDefenders()) {
@@ -3100,7 +3100,7 @@ public class BridgeController extends PlayerControllerHuman {
             if (oc.getController() == dc.getController()) sameOwner++;
         }
         if (same <= 1) return d.getName();
-        return dc.getName() + " (" + dc.getController().getName() + (sameOwner > 1 ? ", #" + dc.getId() : "") + ")";
+        return dc.getName() + " (" + dc.getController().getName() + (sameOwner > 1 ? ", #" + Ids.of(dc, viewer) : "") + ")";
     }
 
     /** Forge asks: "which creatures attack, and whom?" */
@@ -3158,10 +3158,10 @@ public class BridgeController extends PlayerControllerHuman {
                 if (CombatUtil.canAttack(c, d)) {           // Forge decides who may attack whom
                     JsonObject extra = new JsonObject();
                     extra.add("card", ViewJson.card(c, me()));
-                    extra.addProperty("defender", defenderName(combat, d));
+                    extra.addProperty("defender", defenderName(combat, d, me()));
                     // 0.3.3 (audit: two planeswalkers with the same name, only one could be attacked): which one, by id (the
                     // table already reads defenderId), and the label names it like any card ("... (Opponent, #123)")
-                    if (d instanceof Card dc) extra.addProperty("defenderId", dc.getId());
+                    if (d instanceof Card dc) extra.addProperty("defenderId", Ids.of(dc, me()));
                     // 0.3.3 (combat audit #8): an attack tax (Propaganda, Ghostly Prison) is shown before Attack is pressed
                     try {
                         forge.game.cost.Cost tax = CombatUtil.getAttackCost(getGame(), c, d);
@@ -3266,7 +3266,7 @@ public class BridgeController extends PlayerControllerHuman {
                     extra.add("card", ViewJson.card(c, me()));
                     o.add(ViewJson.label(c, me()), extra);
                 }
-                List<Integer> ids = decider.ask("choose", again + "Attack " + defenderName(combat, d) + " as a band? Choose the creatures that attack together, or none. "
+                List<Integer> ids = decider.ask("choose", again + "Attack " + defenderName(combat, d, me()) + " as a band? Choose the creatures that attack together, or none. "
                         + "A band is any number of creatures with banding and at most one without.", o, 0, alone.size(), false);
                 if (ids.size() < 2) break;
                 forge.game.card.CardCollection band = new forge.game.card.CardCollection();
@@ -3516,8 +3516,8 @@ public class BridgeController extends PlayerControllerHuman {
                 String t = ChoiceWords.oneMustBlock(e.getKey().getName(), e.getValue().stream().map(Card::getName).toList(), blockersNeeded(e.getKey()));
                 ones += " " + t;
                 JsonObject o = new JsonObject();
-                o.addProperty("attacker", e.getKey().getId());
-                o.add("blockers", ChoiceWords.ids(e.getValue()));
+                o.addProperty("attacker", Ids.of(e.getKey(), me()));
+                o.add("blockers", ChoiceWords.ids(e.getValue(), me()));
                 o.addProperty("need", blockersNeeded(e.getKey()));
                 o.addProperty("text", t);
                 list.add(o);

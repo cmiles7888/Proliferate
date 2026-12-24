@@ -19,6 +19,7 @@ Where things are:
 | Host side: room, lobby, guest gate, home-network listener, relay link, the friend's seat connection | `bridge/src/mtgar/bridge/OnlineHost.java` |
 | Several human seats in one game (seat tokens, waiting for friends) | `AppServer.java` (`startOnline`, `GameSession`), `WebSocketServer.java` |
 | Hidden information per seat (face-down cards) | `ViewJson.java` (`faceDownLooks`) |
+| Card numbers per seat that give nothing away (0.3.6) | `Ids.java`; test: `LeakTests.java` |
 | The screen: Host a game / Join a game / Online rooms | `bridge/web/app/views/online.js`, `online.css`, nav entry in `shell.js` and `index.html` |
 | Lobby protocol for the guest (also used by the plain-browser page) | `bridge/web/app/common/lobby.js` |
 | A friend without Proliferate, on the home network | `bridge/web/app/join.html` (served by the host at `http://<host>:7780/r/<CODE>`) |
@@ -179,6 +180,24 @@ Known limits: a friend who has the code and an open seat can join (the host sees
 before the start). Game messages are not end-to-end encrypted: use `wss://` (TLS) for the relay so nobody on the way
 can read them, and run a relay you trust. A malicious friend's table can always concede or play badly; it cannot break
 the rules, because Forge only accepts the options it offered.
+
+### What a cheater can and can't learn (0.3.6)
+
+A friend who reads the raw messages of their own page (the browser's developer tools are enough) learns what their table shows, and
+no more: hidden cards come as `(hidden)`, without name, printing, picture, cost or text, and under a random number that is made for
+this one player and changes whenever a real opponent would lose sight of the card (`Ids.java`; the rules are in PROTOCOL.md, "Card
+numbers in a game with friends"). Before 0.3.6 every card kept the engine's number, dealt in deck list order: with a known deck list
+that number named every face-down card. `LeakTests` plays whole games of four people and compares every message with the true cards.
+Shuffles and dice in a game with friends come from the system's secure random numbers, so what was seen doesn't predict the next shuffle.
+
+Not protected:
+- **The host.** The game runs on the host's PC. Their page is treated like everybody else's, but the program's memory, its log and
+  the saved log are theirs. Who wants to be sure plays with a host they trust.
+- **Somebody reading the relay's traffic** as its owner (see above).
+- **Time.** A long pause says that somebody is thinking ("Waiting for another player...").
+- **What a sharp eye sees at a real table too:** which face-down creature was played when, how many cards somebody holds, that the
+  card turned face down in plain sight is still that card, and that a known card is in somebody's hand after it was returned there.
+- **Players talking to each other** outside the game.
 
 ## Internet play without a relay (UPnP)
 

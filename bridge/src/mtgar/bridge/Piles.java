@@ -72,7 +72,7 @@ final class Piles {
             for (CardView cv : cards.get(p)) {
                 Card c = game.findById(cv.getId());
                 JsonObject j = c != null ? ViewJson.card(c, me) : new JsonObject();
-                if (c == null) { j.addProperty("id", cv.getId()); j.addProperty("name", cv.getName()); }
+                if (c == null) { j.addProperty("id", Ids.of(cv, me)); j.addProperty("name", cv.getName()); }
                 list.add(j);
                 names.add(j.has("name") ? j.get("name").getAsString() : "?");
             }

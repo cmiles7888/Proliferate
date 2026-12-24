@@ -567,9 +567,9 @@ final class ChoiceWords {
         return (need > 1 ? need + " of these" : "One of these") + " must block " + attacker + " if able: " + String.join(", ", names) + ".";
     }
 
-    static JsonArray ids(Collection<Card> cards) {
+    static JsonArray ids(Collection<Card> cards, forge.game.player.PlayerView viewer) {
         JsonArray a = new JsonArray();
-        for (Card c : cards) a.add(c.getId());
+        for (Card c : cards) a.add(Ids.of(c, viewer));
         return a;
     }
 }

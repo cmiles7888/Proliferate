@@ -142,9 +142,27 @@ public class Decider {
     private static final Set<String> NO_SOURCE_KINDS = Set.of("priority", "attack", "block", "mulligan", "mulliganBottom");
 
     /** Called once the in-game player exists. */
+    /** 0.3.6: the settings as the page sent them, with the engine's numbers for its cards ("holdUp"); a number it no longer has is left out. */
+    JsonObject realIds(JsonObject s) {
+        if (player == null || !Ids.guarded(player.getView()) || !s.has("holdUp") || !s.get("holdUp").isJsonArray()) return s;
+        JsonArray out = new JsonArray();
+        for (JsonElement e : s.getAsJsonArray("holdUp")) {
+            int id;
+            try { id = Ids.real(e.getAsInt(), player.getView()); } catch (RuntimeException x) { continue; }
+            if (id >= 0) out.add(id);
+        }
+        JsonObject r = s.deepCopy();
+        r.add("holdUp", out);
+        return r;
+    }
+
+    /** 0.3.6: how many people play this game (LiveGame, before the game is made): with more than one, each gets stand-in card numbers (Ids). */
+    int people = 1;
+
     public void attach(Game game, Player player, Runnable onConcede) {
         this.game = game;
         this.player = player;
+        if (people > 1) Ids.guard(game, player.getView());   // 0.3.6
         this.onConcede = onConcede;
         if (outer.isEmpty()) this.startedAt = System.currentTimeMillis();
     }
@@ -496,7 +514,7 @@ public class Decider {
                 autoPass = phases;
             }
             if (reply.has("smartStops") && reply.get("smartStops").isJsonObject()) {
-                stops.apply(reply.getAsJsonObject("smartStops"), game);
+                stops.apply(realIds(reply.getAsJsonObject("smartStops")), game);
                 readAnimSpeed(reply.getAsJsonObject("smartStops"));
             }
             readAnimSpeed(reply);
@@ -1250,6 +1268,7 @@ public class Decider {
     @Subscribe
     public void onGameEvent(GameEvent event) {
         if (player == null || finished) return;
+        Ids.onEvent(event, player.getView());   // 0.3.6: first of all: nothing about this move is sent under the card's old number
         if (event instanceof GameEventSpellResolved || event instanceof GameEventTurnPhase || event instanceof GameEventGameOutcome) tellFlips();   // 0.3.3 (D44)
         try {
             loop.onEvent(event, game, player);   // R26 loops: resolutions counted; a running loop stops on an opponent's spell / game end

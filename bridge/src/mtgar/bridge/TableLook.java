@@ -28,7 +28,7 @@ final class TableLook {
     private static final Map<Game, Map<String, JsonObject>> seen = new WeakHashMap<>();
 
     /** {"G":{"id":..,"name":"Forest","set":"PIP","collectorNumber":"..","art":1,"turn":1}, ...} */
-    static synchronized JsonObject firstLands(Game game, Player p) {
+    static synchronized JsonObject firstLands(Game game, Player p, forge.game.player.PlayerView viewer) {
         JsonObject mine = seen.computeIfAbsent(game, g -> new HashMap<>()).computeIfAbsent(p.getName(), n -> new JsonObject());
         List<Card> lands = new ArrayList<>();
         for (Card c : p.getCardsIn(ZoneType.Battlefield)) if (c.isLand()) lands.add(c);
@@ -48,6 +48,9 @@ final class TableLook {
                 mine.add(color, info);
             }
         }
-        return mine.deepCopy();
+        JsonObject out = mine.deepCopy();
+        // 0.3.6: no number in a game with friends: that land may lie face down or in a hand by now
+        if (Ids.guarded(viewer)) for (var e : out.entrySet()) e.getValue().getAsJsonObject().remove("id");
+        return out;
     }
 }

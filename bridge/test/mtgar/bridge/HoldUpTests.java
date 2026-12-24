@@ -49,7 +49,7 @@ final class HoldUpTests {
                     if (payMode != null) stops.addProperty("payMode", payMode);
                     JsonArray ids = new JsonArray();
                     if (pin != null) for (JsonElement e : playerIn(d, "You").getAsJsonArray("hand")) {
-                        if (pin.equals(str(e.getAsJsonObject(), "name"))) ids.add(e.getAsJsonObject().get("id").getAsInt());
+                        if (pin.equals(str(e.getAsJsonObject(), "name"))) ids.add(Integer.parseInt(e.getAsJsonObject().get("id").getAsString()));
                     }
                     stops.add("holdUp", ids);
                     r.add("smartStops", stops);
