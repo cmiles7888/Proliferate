@@ -771,3 +771,30 @@ The Play with friends routes are documented in `docs/MULTIPLAYER.md` ("Host API"
   address?, invite?, link?, error?}`; seats may have `"via": "internet"`.
 - Environment (tests only): `PROLIFERATE_UPNP_GATEWAY=http://127.0.0.1:<port>/<path>` uses that device description
   instead of SSDP (loopback URLs only; NAT-PMP then only asks that host).
+
+## Deck Builder
+
+A whole Commander deck from zero (`BuilderApi`, `DeckBuilder`, `BuilderPool`, `LandBuilder`, `BuilderAnswer`, `CommanderPick`).
+No call here uses the network; prices are the last ones the app has. While the cards load: `{ok:false, loading:true}`.
+A wish that can't work: `{ok:false, cant:true, error:"plain words why"}`.
+
+| Route | Body -> answer |
+|---|---|
+| `GET /api/builder/options` | -> `{ok, ready, styles:[{id,label,blurb}], prices}`. Also gets everything ready in the background: call it when the screen opens |
+| `POST /api/builder/suggest` | wishes + `colours` (`"WU"`, `"C"` colourless, absent = any), `beginner?` -> `{ok, commanders:[{name, colours, cost, why, style, styleLabel, tribe?, owned?, easy, price?}]}`, at most five |
+| `POST /api/builder/build` | wishes -> the deck (below) |
+| `POST /api/builder/swap` | wishes + `deck {name: count}` (as it is now, without the commander) + `out` -> `{ok, out, instead:[card]}`, at most three |
+
+**Wishes** (all optional but the commander): `commander` or `commanders[]` (two partners), `style` (id or `"auto"`), `style2`
+(mixed in), `tribe`, `name`, `bracket` 1-5 (default 2; 1 is built with the limits of 2), `budget` (dollars for cards not owned;
+0 = only my cards; absent = no limit), `slots {lands, ramp, draw, removal, wipes, protection}` (a number = exactly that many,
+absent or null = auto; `removal` counts the wipes too), `owned {name: free copies}` (absent = the collection isn't used),
+`keep[]` (always in), `never[]` (never in), `version` (0, 1, 2 ...: another deck for the same wishes; the same wishes and
+version always give the same deck).
+
+**The deck**: `{ok, estimated, name, commanders:[card], colours, style{id,label,blurb,also?,tribe?,why?}, bracket{bracket,asked,...},
+cards:[card + instead:[card]], total (100), slots:[{id,label,have,target,auto,note?}], money{owned,missing,cost,noPrice,budget?,
+pricesFrom?,text}, plan{wins,finishers[],finisherCount,openingHand}, mana{average,sources{W:{have,aim}},tapped,hardToCast,
+notOnTime}, notes[], like[], version, text (the list, for saving), ms}`.
+`card = {name, count, pile (plan|win|draw|ramp|removal|wipes|protection|lands), job, why, cost, owned?, price? (null = unknown),
+gameChanger?, kept?, aiSkips? (computer players don't play it well)}`.
