@@ -51,7 +51,8 @@ Forge decides every rule; the client only ever picks from the options Forge offe
 
 `state` is what **this player may see**: their own hand; for the opponent only `handSize`; no library
 contents for anyone (only `librarySize`); battlefield, graveyards, exile, stack and combat for both.
-Cards have a stable `id` for the whole game (use it to track 3D models), plus `name`, and for creatures
+Cards have a stable `id` for the whole game (use it to track 3D models; with several people in the game it is a stand-in number,
+see "Card numbers in a game with friends"), plus `name`, and for creatures
 `power`, `toughness`, `damage`, `summoningSick`, for planeswalkers `loyalty`, and `tapped`. Each player also has
 `manaPool` (floating mana, e.g. `{"G":1}`; `{}` when empty) and `counters` (player counters, e.g. `{"Rad":2}`,
 energy, experience...). Cards on the battlefield with counters have `counters` (e.g. `{"+1/+1":2}`).
@@ -359,6 +360,14 @@ Options that are buttons carry `"button":"ok"` or `"button":"cancel"`.
   spell on the stack carries `"stackId"` too. Instead of a `None` row such a question has a `"Cancel"` option with
   `"button":"cancel"`, and Forge's `[FINISH TARGETING]` is `"Done choosing targets"` with `"button":"ok"`.
   `state.stack` items also list what they target on the stack: `"targetStack":[stack ids]`.
+- **Card numbers in a game with friends (0.3.6, `Ids.java`):** with more than one person in the game every card number a seat is
+  sent (`id`, `targetCards`, `attackingId`, `attachedTo`, `card` / `source` of an update, `#n` in a label...) is a random stand-in
+  of its own, not the engine's; another seat has another number for the same card. It stays the same while that player could follow
+  the card at a real table: on the battlefield (also when it is turned face down there), to the graveyard, the stack, face-up exile,
+  the command zone, and from and to their own hand. It changes when the card comes from or goes to a library or somebody else's
+  hand, when the library is shuffled, when it is turned face down in exile, and when it leaves exile face down. Numbers sent back
+  (`holdUp`) are the stand-ins; one that is no longer valid is ignored. `firstLands` has no `id`, and a revealed hand and face-down
+  cards in exile come in no particular order. Alone at the table the numbers are the engine's, as before.
 - **Commander zone label:** `commanders[]` entries keep `zone` (Forge's name) and add `zoneLabel` for players:
   `"Command zone"`, `"Battlefield"`, `"Graveyard"`, `"Exile"`, `"Hand"`, `"Library"`, `"On the stack"`, or
   `"Out of the game"` once its owner has lost. A commander Forge reports in no zone is looked up again (a never-cast
