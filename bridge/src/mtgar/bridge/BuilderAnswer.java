@@ -152,26 +152,16 @@ final class BuilderAnswer {
     static String why(DeckBuilder.State s, BuilderPool.Card c) {
         if (c.land()) return LandBuilder.why(s, c);
         String does = BuilderWords.does(c);
-        String link = null;
-        BuilderPool.Feature f = null;
-        double most = 0;
-        for (int i = 0; i < s.wants.features.size(); i++) if (s.wants.features.get(i).hits().get(c.id) && s.wants.weights.get(i) > most) { most = s.wants.weights.get(i); f = s.wants.features.get(i); }
         String tribe = null;
         for (String t : s.wants.tribes) if (c.rules.getType().getCreatureTypes().contains(t)) tribe = t;
         if (s.tribe != null && c.rules.getType().getCreatureTypes().contains(s.tribe)) tribe = s.tribe;
-        String who = s.cmdName();
         for (Map.Entry<Integer, String> e : comboOf(s).entrySet()) if (e.getKey() == c.id) return does + ". Together with " + e.getValue() + " it wins the game.";
-        if (tribe != null) link = "is one of your " + DeckBuilder.many(tribe);
-        else if (f != null) link = who + " " + f.says();
-        else {
-            for (DeckBuilder.Pack k : s.packs) if (link == null && (PACKS.contains(k.id) || BuilderStyles.extra(k.id.replaceAll("\\d$", "")) != null) && k.cards.get(c.id)) link = "one of " + k.have + " " + k.label;
-            if (link == null && s.target.containsKey(c.pile())) link = "one of " + (s.count(c.pile()) + (s.in.get(c.id) ? 0 : 1)) + " " + switch (c.pile()) { case "ramp" -> "cards that give you mana"; case "draw" -> "cards that keep your hand full"; case "removal" -> "answers"; case "wipes" -> "board wipes"; default -> "cards that protect you"; };
-        }
-        if (link == null) return does + ".";
-        if (tribe != null) return does + ", and " + link + ".";
-        return does + (f != null ? ". " + Character.toUpperCase(link.charAt(0)) + link.substring(1) : "; " + link) + ".";
+        // what the commander does stands once, above the list; here only what this card does
+        if (does.equals(BuilderWords.PLAIN)) for (DeckBuilder.Pack k : s.packs) if ((PACKS.contains(k.id) || BuilderStyles.extra(k.id.replaceAll("\\d$", "")) != null) && k.cards.get(c.id)) return "One of your " + k.label + ".";
+        return does + (tribe == null ? "." : "; " + (tribe.matches("[AEIOU].*") ? "an " : "a ") + tribe + ".");
     }
 
+    private static final java.util.regex.Pattern ENTER_PAY = java.util.regex.Pattern.compile("(?i)whenever (?:a|another|one or more|this creature or another) (?:other )?creatures?[^.,]*\\benters?\\b");
     private static final List<String> PACKS = List.of("pay", "make", "outlet", "fodder", "gear", "reach", "back", "fill", "fat", "blink", "etb", "gift", "safe", "tax", "evade", "slow", "late", "stop", "gain", "burn");
 
     private static Map<Integer, String> comboOf(DeckBuilder.State s) {
@@ -195,7 +185,7 @@ final class BuilderAnswer {
             case "spellslinger" -> "Cast many cheap spells and let the cards that reward each one pile up damage, creatures or cards.";
             case "burn" -> "Point damage at everybody, and make each point count double.";
             case "lifegain" -> "Gain a little life all the time; your payoffs turn every bit into damage, counters or cards.";
-            case "tokens" -> "Fill the board with small creatures, make them all bigger, and attack with everything at once.";
+            case "tokens" -> ENTER_PAY.matcher(s.wants.text).find() ? "Make as many creatures as you can: " + who + " pays you for every single one that enters." : "Fill the board with small creatures, make them all bigger, and attack with everything at once.";
             case "voltron" -> "Dress up " + who + " and hit one player at a time: 21 damage from a commander knocks a player out.";
             case "aristocrats" -> "Make small creatures and sacrifice them; every death costs each opponent a little life.";
             case "counters" -> "Keep putting +1/+1 counters on your creatures until nobody can block them.";

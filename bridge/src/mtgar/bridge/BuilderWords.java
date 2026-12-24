@@ -35,7 +35,8 @@ final class BuilderWords {
         a(DRAW, "search your library for (?:a|an|up to|two|three)[^.]*cards?", "Finds the card you need");
         a(DRAW, "whenever [^.]*, (?:you may (?:pay [^.]*\\. if you do, )?)?draw|whenever [^.]*draw (?:a|that many|two) cards?", "Draws you cards again and again");
         a(DRAW, "at the beginning of [^.]*draw", "Draws you an extra card every turn");
-        a(DRAW, "when [^.]*enters[^.]*draw", "Draws when it enters, and leaves you a body");
+        a(DRAW, "^[^\\n]*creature[\\s\\S]*when [^.]*enters[^.]*draw", "Draws when it enters, and leaves you a body");
+        a(DRAW, "when [^.]*enters[^.]*draw", "Draws the moment it enters");
         a(DRAW, "\\{T\\}[^\\n]*: draw|\\}: draw|: draw", "Turns spare mana or cards into new ones");
         a(DRAW, "draw (?:three|four|five|six|seven|x|that many|cards equal)", "Refills your hand");
         a(DRAW, "draw (?:a|two) cards?", "Replaces itself with fresh cards");
@@ -111,6 +112,20 @@ final class BuilderWords {
         a(ANY, "equipped creature (?:gets|has)", "Makes the creature that carries it stronger");
         a(ANY, "enchanted creature (?:gets|has)", "Makes the creature it is on stronger");
         a(ANY, "can't be blocked", "Gets past blockers");
+        a(ANY, "(?:creature|token|flying|#)[^\\n]*creatures (?:with flying )?get \\+|(?<!this )(?<!equipped )(?<!enchanted )\\bcreatures? [^.\\n]*\\bgets? \\+\\d/\\+\\d", "Makes your creatures stronger");
+        a(ANY, "twice that many", "Doubles what you make");
+        a(ANY, "additional time", "Makes effects happen twice");
+        a(ANY, "\\bgoad|attack [^.]*if able", "Sends opponents' creatures at somebody else");
+        a(ANY, "(?:cast|play)[^.]*from (?:your|a|among)[^.]*graveyard|(?:gains?|have|has) flashback", "Lets you use your graveyard as a second hand");
+        a(ANY, "(?:creatures?|return)[^.]*(?:onto|to) the battlefield", "Puts a creature onto the battlefield cheaply");
+        a(ANY, "exile (?:target|any number|all)[^.]*graveyard|graveyards?[^.]*exile", "Keeps graveyards in check");
+        a(ANY, "(?:player|opponent)s?[^.]*discards?", "Makes opponents discard");
+        a(ANY, "copy of", "Becomes a copy of the best thing around");
+        a(ANY, "double strike|gets? \\+", "Makes one attacker hit much harder");
+        a(ANY, "enters? (?:the battlefield )?tapped", "Slows opponents down");
+        a(ANY, "deals? [^.]*damage", "Deals damage");
+        a(ANY, "destroy (?:target|all)|sacrifices?", "Clears something out of the way");
+        a(ANY, "without paying", "Casts something for free");
         a(ANY, "\\bdraws? ", "Draws cards along the way");
         a(ANY, "you gain [^.]*life|lifelink", "Gains you life");
         a(ANY, "\\buntap", "Untaps your things for a second use");
@@ -123,13 +138,14 @@ final class BuilderWords {
     }
 
     /** "Draws you cards again and again" (no full stop). */
+    static final String PLAIN = "Supports the plan";
     static String does(BuilderPool.Card c) {
         String hay = c.hay.replaceAll("\\([^)]*\\)", "");
         List<Say> l = switch (c.pile()) { case "ramp" -> RAMP; case "draw" -> DRAW; case "removal" -> REMOVAL; case "wipes" -> WIPES; case "protection" -> PROTECT; default -> ANY; };
         String s = first(l, hay);
         if (s == null && l != ANY) s = first(ANY, hay);
         if (s != null) return s;
-        return c.rules.getType().isCreature() ? "A solid " + c.power + "/" + c.toughness + " body for " + c.info.printed() + " mana" : "Supports the plan";
+        return c.rules.getType().isCreature() ? "A solid " + c.power + "/" + c.toughness + " body for " + c.info.printed() + " mana" : PLAIN;
     }
 
     private static String first(List<Say> l, String hay) {

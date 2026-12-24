@@ -170,6 +170,14 @@ final class DeckBuilder {
 
     static State solve(Req req) {
         State s = setup(req);
+        if (req.style == null && req.style2 == null && s.begun.isEmpty() && s.style.id().equals(OptimizerStyles.GOOD)) {
+            // nothing in the commander's text says it: then look at what the best cards for it turn out to be
+            State t = again(s);
+            t.quick = true;
+            OptimizerStyles.Style is = null;
+            try { finish(t); is = turnedOut(t); } catch (Cant c) { /* too few cards: the real build explains it */ }
+            if (is != null) s = setup(req, is);
+        }
         if (req.budget == null || req.budget <= 0) {
             finish(s);
             return checked(s);
@@ -221,7 +229,24 @@ final class DeckBuilder {
 
     // ------------------------------------------------------------------ 1-4: wishes -> pool, scores, slots, packages
 
-    static State setup(Req req) {
+    /** The plan most of these cards share although nobody asked for it, or null when they are really just good cards. */
+    private static OptimizerStyles.Style turnedOut(State s) {
+        OptimizerStyles.Style best = null;
+        double most = 0.14;
+        for (OptimizerStyles.Style x : BuilderStyles.ALL) {
+            if (List.of(OptimizerStyles.GOOD, OptimizerStyles.TRIBAL, "control", "combo", "stax", "tempo", "flash", "draw", "bigmana", "legends", "walkers", "artifacts").contains(x.id())) continue;
+            BitSet on = BuilderPool.onPlan(x, null, Set.of());
+            double n = 0, all = 0;
+            for (BuilderPool.Card c : s.picks) if (!c.land()) { all++; if (on.get(c.id)) n++; }
+            double share = n / Math.max(1, all), more = share - 1.3 * and(on, s.pool).cardinality() / Math.max(1, s.pool.cardinality());
+            if (share >= 0.8 * x.share() && more > most) { most = more; best = x; }
+        }
+        return best;
+    }
+
+    static State setup(Req req) { return setup(req, null); }
+
+    private static State setup(Req req, OptimizerStyles.Style found) {
         State s = new State();
         s.req = req;
         s.all = BuilderPool.cards();
@@ -239,6 +264,7 @@ final class DeckBuilder {
         List<BuilderPool.Card> begun = new ArrayList<>();
         for (String n : req.keep) { BuilderPool.Card c = BuilderPool.find(n); if (c != null && !c.land() && !s.commanders.contains(c)) begun.add(c); }
         if (begun.size() >= 15) s.begun = begun;
+        if (found != null) { s.style = found; s.styleWhy = "Most of the best cards for " + s.cmdName() + " play this way."; }
         style(s);
         pool(s);
         slots(s);
@@ -350,16 +376,18 @@ final class DeckBuilder {
         int mask = 0;
         for (BuilderPool.Card c : commanders) mask |= c.mask;
         String who = shortName(commanders.get(0).name);
+        // a cheap fighter with nothing but keywords (first strike, menace, trample) is there to carry weapons
+        boolean bare = commanders.size() == 1 && commanders.get(0).info.printed() <= 3 && w.text.replaceAll("(?i)\\b(?:partner|friends forever)\\b", "").isBlank();
         for (OptimizerStyles.Style st : BuilderStyles.ALL) {
-            boolean says = BuilderStyles.asks(st, w.text);
+            boolean says = BuilderStyles.asks(st, w.text) || st.id().equals("voltron") && bare;
             double fit;
             String why;
             if (st.id().equals(OptimizerStyles.GOOD)) { fit = 0.5; why = "A balanced deck of strong cards fits " + who + " best."; }
             else if (st.id().equals(OptimizerStyles.TRIBAL)) {
                 String t = tribeOf(commanders, w, mask);
-                boolean named = t != null && w.tribes.contains(t);
+                boolean named = t != null && w.tribes.containsAll(BuilderPool.both(t));
                 double stands = 0;
-                if (named) for (BuilderPool.Card c : commanders) { double x = BuilderPool.stands(c.name, st, t); stands = Math.max(stands, x < 0 ? 0.6 : x); }
+                if (named) for (BuilderPool.Card c : commanders) { double x = -1; for (String one : BuilderPool.both(t)) x = Math.max(x, BuilderPool.stands(c.name, st, one)); stands = Math.max(stands, x < 0 ? 0.6 : x); }
                 fit = !named ? 0.1 : (w.tribes.size() >= 3 ? 0.35 : 0.65) + 0.6 * stands;
                 why = named ? who + "'s own text helps " + many(t) + "." : "";
             } else {
@@ -368,15 +396,19 @@ final class DeckBuilder {
                 fit = (says ? 0.35 + 0.35 * BuilderPool.rare(st) : 0) + (stands < 0 ? (says ? 0.35 : 0) : (says ? 0.65 : 0.5) * stands);
                 if (List.of("control", "combo", "stax", "tempo").contains(st.id())) fit -= 0.15;   // their cards are in nearly every deck
                 if (st.id().equals("artifacts") && mask == 0) fit += 0.55;   // colourless cards are mostly artifacts
-                why = says ? who + "'s own text supports it." : "Decks with " + who + " usually play this way.";
+                why = bare && says ? who + " is cheap and has nothing but fighting words: made to carry weapons." : says ? who + "'s own text supports it." : "Decks with " + who + " usually play this way.";
             }
             out.add(new Suits(st, fit, why));
         }
+        // a clause that slows the others never outranks the one that helps you
+        for (int i = 0; i < out.size(); i++) if (out.get(i).style().id().equals("stax") && BuilderStyles.asks(out.get(i).style(), w.text))
+            for (Suits x : List.copyOf(out)) if (x != out.get(i) && !x.style().id().equals("control") && !x.style().id().equals(OptimizerStyles.GOOD) && BuilderStyles.asks(x.style(), w.text) && x.fit() <= out.get(i).fit())
+                out.set(i, new Suits(out.get(i).style(), x.fit() - 0.01, out.get(i).why()));
         out.sort((a, b) -> Double.compare(b.fit(), a.fit()));
         return out;
     }
 
-    static String many(String type) { return type.endsWith("f") ? type.substring(0, type.length() - 1) + "ves" : type.endsWith("man") && !type.equals("Human") ? type.substring(0, type.length() - 2) + "en" : type.matches(".*(?:s|x|ch|sh|Hero)") ? type + "es" : type.endsWith("y") && !type.matches(".*[aeiou]y") ? type.substring(0, type.length() - 1) + "ies" : type + "s"; }
+    static String many(String type) { return type.contains(" and ") ? many(BuilderPool.both(type).get(0)) + " and " + many(BuilderPool.both(type).get(1)) : type.endsWith("f") ? type.substring(0, type.length() - 1) + "ves" : type.endsWith("man") && !type.equals("Human") ? type.substring(0, type.length() - 2) + "en" : type.matches(".*(?:s|x|ch|sh|Hero)") ? type + "es" : type.endsWith("y") && !type.matches(".*[aeiou]y") ? type.substring(0, type.length() - 1) + "ies" : type + "s"; }
 
     /** The creature type a tribal deck of this commander would play: one its text names, else its own with the most support. */
     static String tribeOf(List<BuilderPool.Card> commanders, BuilderPool.Wants w, int mask) {
@@ -391,6 +423,12 @@ final class DeckBuilder {
             if (n < 20) continue;
             double v = Math.log(n) + (w.tribes.contains(t) ? 5 : 0) + (own.contains(t) ? 1.5 : 0) - (t.equals("Human") && !w.tribes.contains(t) ? 3 : 0);
             if (v > most) { most = v; best = t; }
+        }
+        // its text names two types: it leads both
+        if (best != null && w.tribes.size() == 2 && w.tribes.contains(best)) {
+            boolean two = true;
+            for (String t : w.tribes) { int n = 0; BitSet b = BuilderPool.tribeCreatures(t); for (int i = b.nextSetBit(0); i >= 0; i = b.nextSetBit(i + 1)) if ((BuilderPool.cards().get(i).mask & ~mask) == 0) n++; two &= n >= 20; }
+            if (two) return String.join(" and ", w.tribes);
         }
         return best;
     }
@@ -623,7 +661,11 @@ final class DeckBuilder {
                 pack(s, "slow", "ways to slow opponents down", h("\\btap (?:target|up to)|doesn't untap|don't untap|return target [^.]*owner's hand|\\bflash\\b|counter target"), n(12, k), w);
             }
             case "tribal" -> {
-                pack(s, "tribe", many(s.tribe), BuilderPool.tribeCreatures(s.tribe), n(26, k), 0.14);
+                List<String> types = BuilderPool.both(s.tribe);
+                // "whenever a non-Human creature attacks": half the team must be something else
+                boolean others = types.size() == 1 && p("\\bnon-?" + s.tribe).matcher(s.wants.text).find();
+                if (others) { BitSet b = and(BuilderPool.hits(CREATURE), ids(c -> c.cost() <= 3)); b.andNot(BuilderPool.tribeCreatures(s.tribe)); pack(s, "others", "creatures that are no " + many(s.tribe), b, n(15, k), 0.25); }
+                for (String t : types) pack(s, types.size() == 1 ? "tribe" : "tribe:" + t, many(t), types.size() == 1 ? BuilderPool.tribeCreatures(t) : ids(c -> c.rules.getType().isCreature() && c.rules.getType().getCreatureTypes().contains(t)), types.size() == 1 ? n(others ? 16 : 26, k) : 12, types.size() == 1 ? 0.14 : 0.28);
                 BitSet lords = (BitSet) BuilderPool.tribe(s.tribe).clone();
                 Pattern named = BuilderPool.names(s.tribe);
                 for (int i = lords.nextSetBit(0); i >= 0; i = lords.nextSetBit(i + 1)) {
@@ -678,7 +720,7 @@ final class DeckBuilder {
         boolean known = OptimizerPool.known(cmd);
         double plays = -1;
         for (String c : cmd) plays = Math.max(plays, BuilderPool.plays(c, s.style.id()));
-        if (is(s, OptimizerStyles.TRIBAL)) plays = s.wants.tribes.contains(s.tribe) ? 1 : 0.3;
+        if (is(s, OptimizerStyles.TRIBAL)) plays = s.wants.tribes.containsAll(BuilderPool.both(s.tribe)) ? 1 : 0.3;
         if (s.style.id().equals(OptimizerStyles.GOOD)) plays = 1;
         double agree = known ? Math.max(0.15, Math.min(1, plays)) : 0;   // does the known deck of this commander play the wished style?
         double[] text = new double[s.all.size()];

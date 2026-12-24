@@ -62,7 +62,7 @@ final class CommanderPick {
             else if (st.id().equals(OptimizerStyles.TRIBAL)) {
                 if (type == null) type = w.tribes.isEmpty() ? null : DeckBuilder.tribeOf(List.of(c), w, c.mask);
                 if (type == null) continue;
-                fit = w.tribes.contains(type) ? 1 : c.rules.getType().getCreatureTypes().contains(type) ? 0.35 : BuilderPool.CHOSEN_TYPE.matcher(c.hay).find() ? 0.5 : 0;
+                fit = w.tribes.containsAll(BuilderPool.both(type)) ? 1 : c.rules.getType().getCreatureTypes().contains(type) ? 0.35 : BuilderPool.CHOSEN_TYPE.matcher(c.hay).find() ? 0.5 : 0;
             } else if (st.id().equals(OptimizerStyles.GOOD)) fit = 0.5;
             else {
                 double plays = BuilderPool.plays(c.name, st.id());
@@ -164,7 +164,7 @@ final class CommanderPick {
         List<BuilderPool.Feature> f = new ArrayList<>(w.features);
         f.sort(Comparator.comparingDouble(x -> -w.weights.get(w.features.indexOf(x)) + (x.id().equals("makestokens") || x.id().equals("untap") ? 1 : 0)));
         List<String> parts = new ArrayList<>();
-        if (!w.tribes.isEmpty()) parts.add("helps " + DeckBuilder.many(w.tribes.iterator().next()));
+        if (!w.tribes.isEmpty()) { List<String> t = List.copyOf(w.tribes); parts.add("helps " + DeckBuilder.many(t.size() == 2 ? t.get(0) + " and " + t.get(1) : t.get(0))); }
         for (BuilderPool.Feature x : f) if (parts.size() < 2) parts.add(x.says());
         if (parts.isEmpty()) return "A plain " + c.power + "/" + c.toughness + " fighter: the deck around it does the work.";
         String s = String.join(" and ", parts);

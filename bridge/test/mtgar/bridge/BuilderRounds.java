@@ -122,7 +122,7 @@ public final class BuilderRounds {
             StringBuilder next = new StringBuilder();
             for (DeckBuilder.Suits s : DeckBuilder.suits(c, BuilderPool.wants(DeckBuilder.rules(c)))) if (next.length() < 60) next.append(s.style().label()).append(String.format(" %.2f, ", s.fit()));
             JsonObject st = o.getAsJsonObject("style");
-            System.out.println("=== " + n + "\nSTYLE: " + st.get("label").getAsString() + (st.has("why") ? " (" + st.get("why").getAsString() + ")" : "") + "\nALSO CONSIDERED: " + next + "\nHOW IT WINS: " + o.getAsJsonObject("plan").get("wins").getAsString());
+            System.out.println("=== " + n + "\nSTYLE: " + st.get("label").getAsString() + (st.has("why") ? " (" + st.get("why").getAsString() + ")" : "") + "\nALSO CONSIDERED: " + next + "\nCOMMANDER: " + o.getAsJsonArray("commanders").get(0).getAsJsonObject().get("why").getAsString() + "\nHOW IT WINS: " + o.getAsJsonObject("plan").get("wins").getAsString());
             String pile = "";
             for (JsonElement e : o.getAsJsonArray("cards")) {
                 JsonObject x = e.getAsJsonObject();

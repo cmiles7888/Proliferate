@@ -240,6 +240,7 @@ final class BuilderPool {
 
     /** Cards of this creature type, or that name it. */
     static BitSet tribe(String type) {
+        if (type.contains(" and ")) { BitSet b = new BitSet(); for (String t : both(type)) b.or(tribe(t)); return b; }
         return HITS.computeIfAbsent("tribe:" + type, k -> {
             Pattern named = names(type);
             return scan(c -> !c.land() && (c.rules.getType().getCreatureTypes().contains(type) || named.matcher(c.hay).find()
@@ -249,13 +250,18 @@ final class BuilderPool {
 
     /** Only the creatures of the type itself (changelings too). */
     static BitSet tribeCreatures(String type) {
+        if (type.contains(" and ")) { BitSet b = new BitSet(); for (String t : both(type)) b.or(tribeCreatures(t)); return b; }
         return HITS.computeIfAbsent("creatures:" + type, k -> scan(c -> c.rules.getType().isCreature()
                 && (c.rules.getType().getCreatureTypes().contains(type) || c.hay.contains("Changeling"))));
     }
 
     static final Pattern CHOSEN_TYPE = p("(?:creatures?|permanents?)[^.\\n]* of the chosen type|chosen creature type|share(?:s)? a creature type|creature type of your choice");
 
+    /** "Cat and Dog" (a commander that names two types leads both) -> Cat, Dog; "Elf" -> Elf. */
+    static List<String> both(String type) { return List.of(type.split(" and ")); }
+
     static Pattern names(String type) {
+        if (type.contains(" and ")) { List<String> l = both(type); return Pattern.compile(names(l.get(0)).pattern() + "|" + names(l.get(1)).pattern()); }
         String t = Pattern.quote(type);
         String many = type.endsWith("f") ? Pattern.quote(type.substring(0, type.length() - 1)) + "ves" : type.endsWith("man") ? Pattern.quote(type.substring(0, type.length() - 2)) + "en" : t + "e?s";
         return Pattern.compile("(?<!non-)(?<!non)\\b(?:" + t + "|" + many + ")\\b");
@@ -274,6 +280,11 @@ final class BuilderPool {
     private static Feature f(String id, String says, String because, String cmd, String card) { return new Feature(id, says, because, p(cmd), p(card)); }
     /** A named mechanic: a commander that names it wants the cards that name it. */
     private static Feature w(String word, String says) { return f(word, says, "is part of the " + word + " theme", "\\b" + word, "\\b" + word); }
+
+    /** Instants and sorceries that can point at several things, or at X of them. */
+    static final String MANY_TARGETS = "^[^\\n]*\\b(?:instant|sorcery)\\b[\\s\\S]*(?:any number of|up to (?:two|three|four|five|x)|one or two|one, two|\\btwo|\\bthree|\\bx|each of)(?: [\\w-]+){0,2} targets?|^[^\\n]*\\b(?:instant|sorcery)\\b[\\s\\S]*(?:\\bx damage|\\bdraws? x|\\bx cards)";
+    /** Small creatures with an effect when they enter, and ways to take a creature back to your hand. */
+    static final String AGAIN = "^[^\\n]*creature(?![\\s\\S]*#mv5)[\\s\\S]*\\bwhen (?:this creature|[^.\\n,]{0,40}) enters|return (?:a|an|another|target|up to \\w+ target) [^.]*(?:creature|permanent)[^.]* you control to [^.]*hand";
 
     static final List<Feature> FEATURES = List.of(
             f("spells", "rewards you for casting instants and sorceries", "is an instant or sorcery, or pays you for casting them",
@@ -297,7 +308,7 @@ final class BuilderPool {
             f("theydiscard", "makes opponents discard", "makes opponents discard, or punishes empty hands", "(?:opponent|each player|that player|target player)s? discards?|cards? in (?:their|that player's) hand", "(?:opponent|each player|that player|target player)s? discards?|cards? in (?:their|that player's) hand"),
             f("cycling", "rewards cycling", "has cycling, or rewards it", "\\bcycl(?:e|ing)\\b", "\\bcycl(?:e|ing)\\b|whenever you discard"),
             f("sacrifice", "sacrifices creatures for value", "is good to sacrifice, or pays you when something is",
-                    "sacrifices? (?:a|an|another|one|two|three|x|any number)(?! (?:\\w+ )?lands?)|whenever you sacrifice", "create[^.]*\\btokens?\\b|when(?:ever)? [^.]*\\bdies\\b|whenever you sacrifice|return this card from your graveyard|\\bundying\\b|\\bpersist\\b|sacrifice (?:a|another) (?:creature|permanent)"),
+                    "sacrifices? (?:a|an|another|one|two|three|x|any number)(?! (?:\\w+ )?lands?)|whenever you sacrifice|\\bexploits?\\b|\\bdevour", "create[^.]*\\btokens?\\b|when(?:ever)? [^.]*\\bdies\\b|whenever you sacrifice|return this card from your graveyard|\\bundying\\b|\\bpersist\\b|sacrifice (?:a|another) (?:creature|permanent)"),
             f("dies", "gets something each time a creature dies", "makes creatures die at the right time, or pays you when they do", "\\bdies\\b|\\bdie\\b|died this turn|creatures? [^.]*put into [^.]*graveyard from the battlefield", "sacrifice (?:a|an|another) (?:\\w+ )?(?:creature|permanent)|whenever [^.]*\\bdies\\b|create[^.]*creature tokens?|return this card from your graveyard"),
             f("enters", "rewards creatures that enter the battlefield", "does something when it enters, or makes creatures enter again",
                     "whenever (?:a|an|another|one or more|this creature or)[^.]*(?:creature|permanent|nontoken|human|elf|dragon|\\w+) (?:you control )?enters?|enters(?: the battlefield)? under your control|triggers? an additional time", "^[^\\n]*creature[\\s\\S]*\\bwhen [^.\\n]*\\benters\\b|exile [^.]*you control[^.]*return|create[^.]*creature tokens?|triggers an additional time"),
@@ -335,6 +346,8 @@ final class BuilderPool {
             f("extracombat", "adds attack phases", "makes each attack count for more", "additional combat phase", "additional combat|\\bdouble strike\\b|\\bhaste\\b|whenever [^.]*\\battacks?\\b|combat damage to a player"),
             f("goad", "forces opponents to attack each other", "makes opponents attack somebody else", "\\bgoad|attacks? [^.]*(?:if able|other than you)|attacks one of your opponents", "\\bgoad|attacks? [^.]*if able|can't attack you|attacks (?:one of )?your opponents"),
             f("gifts", "gives the whole table something", "gives everyone something, or keeps you safe", "each (?:player|opponent) (?:may|draws|gains|creates)|\\bjoin forces\\b|\\bvotes?\\b|\\btempting offer\\b", "each (?:player|opponent) (?:may|draws|gains|creates|untaps)|\\bvotes?\\b|can't attack you|\\bjoin forces\\b"),
+            f("targets", "makes spells with several targets cheaper", "has several targets, or X of them", "for each target", MANY_TARGETS),
+            f("castcreatures", "rewards you for casting creatures", "is a creature you like to cast again, or pays you for casting them", "whenever you cast (?:a|an|another) (?:\\w+ )?creature spell|creature spells? (?:you cast|cost)", "whenever you cast [^.]*creature spell|creature spells?|" + AGAIN),
             f("taxes", "slows everybody else down", "slows opponents down", "costs? \\{\\d\\} more|can't cast|can't untap|don't untap|can't (?:attack|search|activate)", "costs? \\{\\d\\} more|can't (?:cast|attack|search|activate|untap)|doesn't untap|don't untap"),
             f("treasure", "makes Treasure", "makes or uses Treasure", "\\btreasures?\\b", "\\btreasures?\\b|whenever you sacrifice|whenever [^.]*artifact"),
             f("facedown", "plays creatures face down", "can be played face down, or rewards it", "\\bmorph\\b|\\bface[- ]down\\b|\\bmanifest\\b|\\bdisguise\\b|\\bcloak\\b", "\\bmorph\\b|\\bmegamorph\\b|\\bface[- ]down\\b|\\bmanifest\\b|\\bdisguise\\b|\\bcloak\\b"),
@@ -368,11 +381,14 @@ final class BuilderPool {
             StringBuilder t = new StringBuilder();
             for (CardRules r : commanders) t.append(own(r)).append('\n');
             o.text = t.toString();
-            for (Feature f : FEATURES) if (f.cmd().matcher(o.text).find()) {
+            String asked = asked(o.text);
+            for (Feature f : FEATURES) if (f.cmd().matcher(f.id().equals("burn") ? asked : o.text).find()) {
                 o.features.add(f);
                 // a theme only few cards have says more about the deck than one that half of all cards fit
                 o.weights.add(Math.max(0.35, Math.min(1, 1 - 0.13 * (Math.log(Math.max(60, f.hits().cardinality())) / Math.log(2) - 9.5))));
             }
+            // a small tax on the others next to something that helps you is a bonus, not the plan
+            for (int i = 0; i < o.features.size(); i++) if (o.features.get(i).id().equals("taxes") && o.features.size() > 1) o.weights.set(i, 0.35);
             // the type of a token it makes or of a copy ("except it's a 4/4 black Zombie") is no theme; what it does for a type is
             String cares = o.text.replaceAll("(?i)creates?[^.]*?tokens?\\b(?: that are [^.]*)?", "create").replaceAll("(?i),? except [^.]*", "")
                     .replaceAll("(?i)\\b(?:it's|it is|that's|is|becomes?|are) an? [^.,]*", "is");
@@ -380,6 +396,10 @@ final class BuilderPool {
             return o;
         });
     }
+
+    /** "Whenever a creature enters, it deals 2 damage": the trigger is what the deck has to do, the damage is only the pay. */
+    static String asked(String text) { return PAY.matcher(text).replaceAll("$1."); }
+    private static final Pattern PAY = p("(\\bwhenever [^.,\\n]*\\b(?:enters?|dies|attacks?|sacrifices?|gains?|draws?|discards?|mills?|leaves|put)\\b[^.\\n]*?),[^.\\n]*\\bdamage\\b[^.\\n]*");
 
     /** A commander's rules text without reminder text and without its own name ("Goblin ... " in a name is not a tribe). */
     static String own(CardRules r) {
@@ -402,7 +422,7 @@ final class BuilderPool {
         return types;
     }
 
-    static boolean isType(String t) { return t != null && types().contains(t); }
+    static boolean isType(String t) { return t != null && both(t).size() <= 2 && types().containsAll(both(t)); }
 
     // ------------------------------------------------------------------ commanders like this one
 

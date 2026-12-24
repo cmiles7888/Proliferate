@@ -100,6 +100,15 @@ final class BuilderStyles {
                 half("cards that make them", 18, "(?:create|investigate)[^.]*(?:treasure|food|clue|blood)?"), half("payoffs for them", 8, "whenever you sacrifice|sacrifice an artifact|artifacts? you control|whenever [^.]*artifact"));
         x("goad", "Goad", "Make the others attack each other.", "Force the others to attack each other, and clean up whoever is left.", "control", 0.22, "\\bgoad", "\\bgoad|attacks? [^.]*if able|can't attack you|attacks (?:one of )?your opponents", half("cards that goad", 14, "\\bgoad|attacks? [^.]*if able"));
         x("walls", "Walls", "Creatures with high toughness that win by toughness.", "Hide behind creatures nobody can attack into, then let their toughness do the damage.", "tribal", 0.4, "\\bdefenders?\\b|toughness rather than|total toughness|greatest toughness|toughness greater", "#wall|\\bdefenders?\\b|toughness rather than|(?:total|greatest) toughness", half("creatures with high toughness", 22, "^[^\\n]*creature[\\s\\S]*(?:#wall|\\bdefender\\b)"));
+        x("creatures", "Creature spells", "Cast a creature every turn, take it back and cast it again.", "Cast small creatures with an effect when they enter, take them back to your hand and cast them again: every one of them pays you.", "blink", 0.42,
+                "whenever you cast (?:a|an|another) (?:\\w+ )?creature spell|creature spells? (?:you cast|cost)", "whenever you cast [^.]*creature spell|creature spells?|" + BuilderPool.AGAIN,
+                half("small creatures with an effect when they enter", 20, "^[^\\n]*creature(?![\\s\\S]*#mv5)[\\s\\S]*\\bwhen (?:this creature|[^.\\n,]{0,40}) enters"), half("ways to take a creature back", 6, "return (?:a|an|another|target|up to \\w+ target) [^.]*(?:creature|permanent)[^.]* you control to [^.]*hand"), half("cards that pay you for casting creatures", 7, "whenever you cast [^.]*creature spell|creature spells"));
+        x("targets", "Many targets", "Spells that hit several things at once, or X of them.", "Cast spells that point at three, four or X things at once: each target makes them cheaper or better, and one spell does the work of four.", "spellslinger", 0.35,
+                "for each target|\\{X\\} in (?:its|their) mana cost", BuilderPool.MANY_TARGETS + "|\\{X\\}|\\bmagecraft\\b|whenever you cast [^.]*(?:instant|\\{X\\})",
+                half("spells with several targets or X", 24, BuilderPool.MANY_TARGETS), half("cards that pay you for spells", 7, "\\bmagecraft\\b|whenever you (?:cast|copy)[^.]*(?:instant|sorcery|noncreature|a spell|\\{X\\})"));
+        x("monarch", "Monarch", "Take the crown, keep it, and let the others fight for it.", "Become the monarch and draw an extra card every turn; make it hard to attack you and tempting to attack somebody else.", "control", 0.3,
+                "\\bmonarch\\b", "\\bmonarch\\b|can't attack you|attacks? you [^.]*(?:pays?|unless)|creatures? [^.]*can't attack[^.]*unless|\\bgoad",
+                half("cards that make you the monarch", 11, "\\bmonarch\\b"), half("reasons not to attack you", 9, "can't attack (?:you|[^.]*unless)|whenever [^.]*attacks you|\\bgoad|#small[\\s\\S]*\\bdeathtouch\\b|\\bdeathtouch\\b[\\s\\S]*#small"));
         x("flyers", "Flyers", "An air force that gets stronger together.", "Attack through the air with flyers that make each other bigger.", "tribal", 0.4, "creatures? (?:you control )?with flying|flying creatures?", "#flyer|with flying", half("flyers", 24, "#flyer"), half("help for flyers", 6, "creatures? (?:you control )?with flying"));
     }
 
@@ -117,14 +126,14 @@ final class BuilderStyles {
             Map.entry("spellslinger", p("instants? (?:or|and|and/or) sorcer|noncreature spells?|magecraft|\\bprowess\\b|whenever you cast (?:your|a) (?:second|third|spell)|\\bstorm\\b")),
             Map.entry("burn", p("damage to (?:each opponent|each player|any target|that player)|(?:double|twice|plus \\d)[^.]*damage|noncombat damage|source you control[^.]*deals? [^.]*damage")),
             Map.entry("lifegain", p("whenever you gain[^.]*life|gained [^.]*life|life you gain|you gain (?:\\d+|x|that much) life")),
-            Map.entry("tokens", p("create[^.]*creature tokens?|\\bpopulate\\b|tokens? you control|tokens would be")),
+            Map.entry("tokens", p("create[^.]*creature tokens?|\\bpopulate\\b|tokens? you control|tokens would be|whenever (?:a|another|one or more|this creature or another) (?:other )?creatures?[^.,]*\\benters?\\b")),
             Map.entry("voltron", p("\\bequip(?:ment|ped)?\\b|attached to|commander damage|this creature (?:gets|has|gains)[^.]*(?:double strike|for each)")),
-            Map.entry("aristocrats", p("sacrifices? (?:a|an|another|one or more|x|any number of) (?:other )?(?:\\w+ )?(?:creature|permanent|token|artifact|food|treasure|artifact or creature)|whenever [^.]*\\bdie(?:s|d)?\\b|dying causes|whenever you sacrifice")),
+            Map.entry("aristocrats", p("sacrifices? (?:a|an|another|one or more|x|any number of) (?:other )?(?:\\w+ )?(?:creature|permanent|token|artifact|food|treasure|artifact or creature)|whenever [^.]*\\bdie(?:s|d)?\\b|dying causes|whenever you sacrifice|\\bexploits?\\b|\\bdevour")),
             Map.entry("counters", p("\\+1/\\+1 counters?|\\bproliferate\\b|counters? (?:on|among) (?:permanents|creatures) you control")),
             Map.entry("reanimator", p("(?:creature|permanent) cards? [^.]*graveyard[^.]*(?:to|onto) the battlefield|put (?:it|that card) from [^.]*graveyard onto the battlefield")),
             Map.entry("artifacts", p("artifacts? you control|artifact (?:spells?|cards?|creatures?)|whenever [^.]*\\bartifacts? |for each artifact|sacrifice an artifact|\\bmodular\\b|\\bimprovise\\b")),
             Map.entry("enchantress", p("enchantments? (?:spells?|you control|cards?|enters?)|cast an enchantment|constellation|for each enchantment")),
-            Map.entry("blink", p("exile [^.]*(?:,? then|\\.)[^.]*return|return (?:it|that card|those cards|them) to the battlefield|enter(?:s|ing)[^.]*(?:causes?|triggers?)[^.]*additional time|whenever another [^.]*(?:creature|permanent)[^.]*enters")),
+            Map.entry("blink", p("exile [^.]*(?:,? then|\\.)[^.]*return|return (?:it|that card|those cards|them) to the battlefield|enter(?:s|ing)[^.]*(?:causes?|triggers?)[^.]*additional time|whenever another nontoken [^.]*(?:creature|permanent)[^.]*enters")),
             Map.entry("combo", p("you win the game|\\bcopy (?:target|that) (?:activated|triggered)|\\bstorm\\b")),
             Map.entry("control", p("counter target|whenever an opponent casts|destroy target|exile target (?:creature|permanent|nonland)")),
             Map.entry("stax", p("(?:opponents?|players?|spells|creatures your opponents control|lands)[^.]*\\b(?:can't|don't|cost \\{?\\w+\\}? more|skip)")),
@@ -132,7 +141,7 @@ final class BuilderStyles {
 
     static boolean asks(OptimizerStyles.Style s, String text) {
         Pattern x = ASKS.getOrDefault(s.id(), s.cmd());
-        return x != null && x.matcher(text).find();
+        return x != null && x.matcher(s.id().equals("burn") ? BuilderPool.asked(text) : text).find();
     }
 
     static JsonArray catalog() {
