@@ -98,3 +98,8 @@ docs/mobile-audit-r31/desktop/screens/*
 # QA working notes that contain this PC's absolute paths (same rule as docs/QA-R14/ above). The results file has none.
 docs/QA-PLAN-0.2.1.md
 docs/QA-HANDOFF-2026-12-17.md
+
+# ---- Local app state files (Deck Lab draft, prefs, precon brackets cache) -----------------------------
+prefs.json
+prefs.json.bak
+precon-brackets.json

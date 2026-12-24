@@ -11,6 +11,7 @@ import { renderTest, renderTestChooser, unseenResults } from './labtest.js';   /
 import { renderCards } from './labcards.js';   // fb-0136: the "Cards" tab
 import { renderCurve } from './labcurve.js';   // R10 real curve: the "Real curve" tab
 import { renderOptimize } from './laboptimize.js';   // R11 optimizer: the "Optimize" tab
+import { renderMonteCarlo } from './labmc.js';   // Monte Carlo: the "Monte Carlo" tab (opening-hand land statistics)
 import { api, get, post, askAgainIn } from '../common/api.js';
 import { mountLegalIn } from '../common/legalin.js';   // fb-0024
 import { FORMATS, formatOf, hasCommander } from './formats.js';   // R10 formats: Brawl, Brawl 100, Oathbreaker
@@ -74,7 +75,7 @@ export async function render(view, params) {
   // R18 lab (owner: "It should restart on Overview every single time"): every visit opens on Overview. A tab named in
   // the address (a link such as #/lab?tab=optimize) opens that tab once. Exception, checked at the end of render(): a
   // test that is running, or Test vs AI results not seen yet, open Test vs AI. (QA #26 used to reopen the tab you left.)
-  const TABS = ['overview', 'cards', 'curve', 'optimize', 'hand', 'test'];   // R10 real curve: + 'curve'; R11 optimizer: + 'optimize'
+  const TABS = ['overview', 'cards', 'curve', 'optimize', 'hand', 'montecarlo', 'test'];   // R10 real curve: + 'curve'; R11 optimizer: + 'optimize'
   try { sessionStorage.removeItem(TAB_KEY); } catch { /* private mode */ }
   let tab = TABS.includes(params.tab) ? params.tab : 'overview';
   let tabPicked = false;   // R18 lab: the player chose a tab before the status answer came back
@@ -118,6 +119,7 @@ export async function render(view, params) {
           <button role="tab" data-tab="curve" title="Printed vs effective mana curve, roles and what the deck really did in test games (estimated)">${icon('bolt', 'sm')} Real curve</button>
           <button role="tab" data-tab="optimize" title="Score rings, cards to cut, what the deck needs and a deck intro (estimated)">${icon('star', 'sm')} Optimize</button>
           <button role="tab" data-tab="hand" title="Deal opening hands, mulligan and draw, as in a real game">${icon('hand', 'sm')} Sample hand</button>
+          <button role="tab" data-tab="montecarlo" title="Simulate opening hands and land statistics">${icon('shuffle', 'sm')} Monte Carlo</button>
           <!-- R19 screens: every tab has a tooltip (only Real curve and Optimize had one) -->
           <button role="tab" data-tab="test" title="Forge's AI plays this deck many times for a win rate with an honest range, or plays one game while you watch">${icon('flask', 'sm')} Test vs AI</button>
         </div>
@@ -308,9 +310,9 @@ export async function render(view, params) {
   let tabKey = '', redrawTimer = 0;
   const labKey = () => JSON.stringify([ed.text(), ed.commanders || [], state.format]);
   function redrawAnalysisTab() {
-    if (tab !== 'curve' && tab !== 'optimize') return;
+    if (tab !== 'curve' && tab !== 'optimize' && tab !== 'montecarlo') return;
     clearTimeout(redrawTimer);
-    redrawTimer = setTimeout(() => { if (view.isConnected && (tab === 'curve' || tab === 'optimize') && labKey() !== tabKey) showTab(tab); }, 1200);
+    redrawTimer = setTimeout(() => { if (view.isConnected && (tab === 'curve' || tab === 'optimize' || tab === 'montecarlo') && labKey() !== tabKey) showTab(tab); }, 1200);
   }
 
   let cardsOff = null;   // fb-0136: stops the last drawing of the Cards tab
@@ -333,6 +335,10 @@ export async function render(view, params) {
     tabKey = labKey();   // R14 lab: what the analysis tabs were drawn for
     if (t === 'curve') {   // R10 real curve
       const c = renderCurve(body, { editor: ed, name: () => $('#deckName').value.trim() || 'My deck', format: () => state.format, runTests: () => showTab('test') });
+      if (c) cleanups.push(c);
+    }
+    if (t === 'montecarlo') {   // Monte Carlo opening-hand statistics
+      const c = renderMonteCarlo(body, { editor: ed, name: () => $('#deckName').value.trim() || 'My deck', format: () => state.format });
       if (c) cleanups.push(c);
     }
     if (t === 'optimize') {   // R11 optimizer
