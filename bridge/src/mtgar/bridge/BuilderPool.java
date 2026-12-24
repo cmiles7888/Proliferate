@@ -212,9 +212,21 @@ final class BuilderPool {
         return c;
     }
 
+    /**
+     * The kept answer, or work it out and keep it. Not computeIfAbsent: that holds a part of the map while it works, and the work needs cards()
+     * (this class's lock), while known() and asks() hold that lock and come in here. Two pages asking at the start then waited for each other for
+     * ever (Dec 24, 2026: "Build" while the page was still getting ready). Two at once now both work it out, and the first answer counts.
+     */
+    static <V> V once(Map<String, V> kept, String key, java.util.function.Function<String, V> work) {
+        V v = kept.get(key);
+        if (v != null) return v;
+        V mine = work.apply(key), first = kept.putIfAbsent(key, mine);
+        return first != null ? first : mine;
+    }
+
     /** The cards that match a pattern; worked out once per pattern (a few hundredths of a second), then kept. */
     static BitSet hits(Pattern p) {
-        return HITS.computeIfAbsent(p.pattern(), k -> scan(c -> p.matcher(c.hay).find()));
+        return once(HITS, p.pattern(), k -> scan(c -> p.matcher(c.hay).find()));
     }
 
     private static BitSet scan(java.util.function.Predicate<Card> test) {
@@ -230,7 +242,7 @@ final class BuilderPool {
     static BitSet onPlan(OptimizerStyles.Style s, String tribe, Set<String> comboPieces) {
         if (s.id().equals(OptimizerStyles.GOOD)) return new BitSet();
         if (s.id().equals(OptimizerStyles.TRIBAL)) return tribe == null ? new BitSet() : tribe(tribe);
-        return STYLE.computeIfAbsent(s.id(), k -> {
+        return once(STYLE, s.id(), k -> {
             OptimizerStyles.Ctx ctx = new OptimizerStyles.Ctx(null, comboPieces, List.of());
             Pattern also = ALSO.get(k), not = NOT.get(k);
             return scan(c -> !c.land() && (OptimizerStyles.onPlan(s, ctx, c.info, c.rules, c.hay) || also != null && also.matcher(c.hay).find())
@@ -252,7 +264,7 @@ final class BuilderPool {
     /** Cards of this creature type, or that name it. */
     static BitSet tribe(String type) {
         if (type.contains(" and ")) { BitSet b = new BitSet(); for (String t : both(type)) b.or(tribe(t)); return b; }
-        return HITS.computeIfAbsent("tribe:" + type, k -> {
+        return once(HITS, "tribe:" + type, k -> {
             Pattern named = names(type);
             return scan(c -> !c.land() && (c.rules.getType().getCreatureTypes().contains(type) || named.matcher(c.hay).find()
                     || c.hay.contains("hangeling") || CHOSEN_TYPE.matcher(c.hay).find()));
@@ -262,7 +274,7 @@ final class BuilderPool {
     /** Only the creatures of the type itself (changelings too). */
     static BitSet tribeCreatures(String type) {
         if (type.contains(" and ")) { BitSet b = new BitSet(); for (String t : both(type)) b.or(tribeCreatures(t)); return b; }
-        return HITS.computeIfAbsent("creatures:" + type, k -> scan(c -> c.rules.getType().isCreature()
+        return once(HITS, "creatures:" + type, k -> scan(c -> c.rules.getType().isCreature()
                 && (c.rules.getType().getCreatureTypes().contains(type) || c.hay.contains("Changeling"))));
     }
 
@@ -387,7 +399,7 @@ final class BuilderPool {
     static Wants wants(List<CardRules> commanders) {
         StringBuilder k = new StringBuilder();
         for (CardRules r : commanders) k.append(r.getName()).append('|');
-        return WANTS.computeIfAbsent(k.toString(), x -> {
+        return once(WANTS, k.toString(), x -> {
             Wants o = new Wants();
             StringBuilder t = new StringBuilder();
             for (CardRules r : commanders) t.append(own(r)).append('\n');
@@ -600,7 +612,7 @@ final class BuilderPool {
 
     /** 0 = every second commander's text asks for this style, 1 = hardly any does: the rarer, the more it says about the deck. */
     static double rare(OptimizerStyles.Style s) {
-        return RARE.computeIfAbsent(s.id(), k -> {
+        return once(RARE, s.id(), k -> {
             int n = 0, hit = 0;
             for (Card c : cards()) if (c.rules.getType().isLegendary() && c.rules.getType().isCreature()) { n++; if (BuilderStyles.asks(s, own(c.rules))) hit++; }
             return Math.max(0, Math.min(1, Math.log((double) n / Math.max(1, hit)) / Math.log(2) / 7));

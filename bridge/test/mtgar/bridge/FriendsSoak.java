@@ -973,7 +973,7 @@ final class FriendsSoak {
                 for (Page p : friends) {
                     if (p.lobby.closeCode >= 0) lobbyBack(p);
                     JsonObject l;
-                    do { l = p.lobby.nextOfType("lobby", 10000); if (l == null) { fail("a friend doesn't read that the room is open again", p.name); throw new Over("no lobby"); } } while (l.get("started").getAsBoolean());
+                    do { l = p.lobby.nextOfType("lobby", 10000); if (l == null && p.lobby.closeCode >= 0) { lobbyBack(p); l = p.lobby.nextOfType("lobby", 10000); } if (l == null) { fail("a friend doesn't read that the room is open again", p.name); throw new Over("no lobby"); } } while (l.get("started").getAsBoolean());
                     ready(p);
                 }
                 start(false);

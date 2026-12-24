@@ -195,6 +195,7 @@ public class LiveTests {
         run("pasteListUpdate", only, PasteListTests::update);
         run("pasteListRefused", only, PasteListTests::refused);
         run("pasteListLink", only, PasteListTests::link);
+        run("pasteHugeLine", only, PasteListTests::hugeLine);
         run("importLeftOut", only, PasteListTests::leftOut);
         run("importSideboardBlock", only, PasteListTests::sideboardBlock);
         for (var t : CollectionTests.ALL.entrySet()) run(t.getKey(), only, t.getValue()::run);   // My Collection (CollectionTests: needs no Forge; CollectionForgeTests)
@@ -346,6 +347,7 @@ public class LiveTests {
         run("gameUnreachableKeepsTicket", only, FriendSeatTests::gameUnreachableKeepsTicket);
         run("effectNamesPlain", only, FriendSeatTests::effectNamesPlain);
         run("onlineHostAndGuests", only, OnlineTests::hostAndGuests);
+        run("onlineJunk", only, OnlineJunkTests::junk);
         run("onlineRelayLimits", only, OnlineTests::relayLimits);   // R15 live-friends: relay traffic budget, addresses
         run("lanDiscovery", only, DiscoveryTests::lanDiscovery);    // R22 p2p: "Games on your Wi-Fi" answers only while hosting (DiscoveryTests.java)
         run("upnpRouter", only, UpnpTests::router);                   // R16 upnp: router client against a mock router (UpnpTests.java)

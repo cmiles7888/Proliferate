@@ -2097,6 +2097,7 @@ final class OnlineHost {
         /** R15 live-friends: the relay refused this room for good (traffic limit, too many rooms): no more retries. */
         private volatile boolean refused;
         private int backoff = 1;
+        private volatile long openedAt;
         private volatile long heardAt;
         private volatile boolean answersPings;   // (an older relay says nothing to "P")
         private volatile boolean binary;   // 0.3.6: this relay passes packed messages on (it says so when it opens the room)
@@ -2177,6 +2178,7 @@ final class OnlineHost {
 
         @Override
         public void onOpen(Net.WebSocket w) {
+            openedAt = System.currentTimeMillis();
             ws = w;
             synchronized (this) { chain = CompletableFuture.completedFuture(null); }   // (what the last link never got out must not hold this one up)
             heardAt = System.currentTimeMillis();
@@ -2283,7 +2285,7 @@ final class OnlineHost {
 
         @Override
         public void onClose(Net.WebSocket w, int code, String reason) {
-            lost(w, "the relay closed the link" + (reason == null || reason.isEmpty() ? "" : ": " + reason));
+            lost(w, "the relay closed the link, " + code + (reason == null || reason.isEmpty() ? "" : ": " + reason));
         }
 
         @Override
@@ -2296,6 +2298,8 @@ final class OnlineHost {
                 if (ws != w) return;   // (said twice)
                 ws = null;
             }
+            // (into the log: a line that drops now and then can only be explained with this)
+            if (!closed) System.err.println("Online: room " + code + " lost its link to the relay (" + why + "), last heard " + (System.currentTimeMillis() - heardAt) + " ms ago, open " + (System.currentTimeMillis() - openedAt) / 1000 + " s");
             if (!closed && !refused) linkDown(true);
             for (Session s : sessions.values()) s.onClose();
             sessions.clear();
