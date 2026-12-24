@@ -1939,7 +1939,7 @@ final class OnlineHost {
         private void retry() {
             if (closed || refused || room != r) return;
             int wait = backoff;
-            backoff = Math.min(15, backoff * 2);
+            backoff = Math.min(5, backoff * 2);   // (friends wait for the host: it was 15 s)
             Thread t = new Thread(() -> {
                 try { Thread.sleep(wait * 1000L + rnd.nextInt(500)); } catch (InterruptedException ie) { return; }   // (not all rooms at once after a restart)
                 connect();

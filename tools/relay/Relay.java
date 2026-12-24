@@ -64,7 +64,10 @@ public class Relay {
     // 0.3.6: a friend holds two connections (room and table), a reload two more for a moment: a host and five friends in one house fit
     static final int MAX_CONNS_PER_IP = 32, MAX_NEW_PER_MIN = 120, MAX_UNKNOWN_CODES = 20, MAX_CONNS = 2000;
     static final long ROOM_LIFE_MS = 12 * 3600_000L, IDLE_MS = 30 * 60_000L, HOST_GONE_MS = 2 * 60_000L, PING_MS = 30_000L;
-    static final long QUEUE_BYTES = 8L * 1024 * 1024;   // a connection that falls this far behind is closed
+    // a connection that has this much not yet taken is closed; so is the one that is furthest behind when all together have too much
+    // (40 friends who stopped reading filled the memory at 8 MB each, and every room was lost)
+    static final long QUEUE_BYTES = 1024 * 1024, QUEUE_BYTES_ALL = 32L * 1024 * 1024;
+    static final AtomicLong queuedAll = new AtomicLong();
     static final String GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     // R15 live-friends: traffic budgets (see the header)
     static final long DAY_MS = 24 * 3600_000L, SPENT_CODE_MS = ROOM_LIFE_MS;
@@ -579,7 +582,7 @@ public class Relay {
         final LinkedBlockingQueue<byte[]> queue = new LinkedBlockingQueue<>();
         final AtomicLong queued = new AtomicLong();
         final Thread writer;
-        volatile boolean closed;
+        volatile boolean closed, over;
 
         Conn(Socket socket, InputStream in, OutputStream out, int maxFrame) {
             this.socket = socket;
@@ -599,24 +602,49 @@ public class Relay {
                     if (f.length == 0) break;   // poison: closed
                     out.write(f);
                     out.flush();
-                    queued.addAndGet(-f.length);
+                    taken(f.length);
                 }
             } catch (IOException | InterruptedException e) {
                 // broken: the reader notices
             } finally {
+                over = true;
+                drain();
                 try { socket.close(); } catch (IOException e) { /* closed */ }
             }
         }
 
+        private void taken(int n) { queued.addAndGet(-n); queuedAll.addAndGet(-n); }
+
+        /** Nobody writes these any more. */
+        private void drain() { for (byte[] f; (f = queue.poll()) != null; ) taken(f.length); }
+
         void enqueue(byte[] frame) {
             if (closed) return;
-            if (queued.addAndGet(frame.length) > QUEUE_BYTES) {   // this side can't keep up: drop it
-                closed = true;
-                queue.clear();
-                queue.add(new byte[0]);
-                return;
-            }
+            if (queued.get() > QUEUE_BYTES) { cut(); return; }   // this side can't keep up (one big message to somebody quick is no reason)
+            queued.addAndGet(frame.length);
             queue.add(frame);
+            if (over) drain();
+            if (queuedAll.addAndGet(frame.length) > QUEUE_BYTES_ALL) cutWorst();
+        }
+
+        /** Out at once: the writer hangs in a socket nobody reads, and the reader would wait two minutes. A friend cut like this comes back by itself. */
+        void cut() {
+            closed = true;
+            drain();
+            queue.add(new byte[0]);
+            Thread t = new Thread(() -> { try { socket.close(); } catch (IOException e) { /* closed */ } }, "cut");   // (TLS may wait here)
+            t.setDaemon(true);
+            t.start();
+        }
+
+        static void cutWorst() {
+            Conn worst = null;
+            for (Room r : rooms.values()) {
+                Conn h = r.host;
+                if (h != null && !h.closed && (worst == null || h.queued.get() > worst.queued.get())) worst = h;
+                for (Conn g : r.guests.values()) if (!g.closed && (worst == null || g.queued.get() > worst.queued.get())) worst = g;
+            }
+            if (worst != null) worst.cut();
         }
 
         void sendText(String text) { enqueue(frame(1, text.getBytes(StandardCharsets.UTF_8))); }

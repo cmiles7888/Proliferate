@@ -22,7 +22,7 @@ Where things are:
 | The screen: Host a game / Join a game / Online rooms | `bridge/web/app/views/online.js`, `online.css`, nav entry in `shell.js` and `index.html` |
 | Lobby protocol for the guest (also used by the plain-browser page) | `bridge/web/app/common/lobby.js` |
 | A friend without Proliferate, on the home network | `bridge/web/app/join.html` (served by the host at `http://<host>:7780/r/<CODE>`) |
-| The relay | `tools/relay/Relay.java` |
+| The relay | `tools/relay/Relay.java`; the same for Cloudflare Workers: `tools/relay-cloudflare/` (its README), which also serves the join page at `https://<relay>/<CODE>` |
 | Internet play without a relay: the router forwards the friends' port (UPnP / NAT-PMP) | `bridge/src/mtgar/bridge/Upnp.java` (R16 upnp, see "Internet play without a relay (UPnP)") |
 | Relay address | `release.properties` `relay=`, or Play with friends > Online rooms |
 | Tests | `bridge/test/mtgar/bridge/OnlineTests.java` (`onlineHiddenInfo`, `onlineRelay`, `onlineHostAndGuests`); `DiscoveryTests.java` (`lanDiscovery`, R22 p2p) |
@@ -65,8 +65,8 @@ Where things are:
   in "Waiting for Gus to reconnect" at the table, and reads out the 6-letter **return code**. The friend joins the room
   there and types it. It works once, for 10 minutes; ten wrong ones make every return code of the room void. The old
   device is out from then on: key and ticket are new.
-- **The relay restarts, or the host's internet is gone for a moment:** the host's link comes back by itself (after 1, 2, 4, 8,
-  then every 15 seconds; a link that died without a word is noticed within 30 seconds), the room keeps its code, and the
+- **The relay restarts, or the host's internet is gone for a moment:** the host's link comes back by itself (after 1, 2, 4,
+  then every 5 seconds; a link that died without a word is noticed within 30 seconds), the room keeps its code, and the
   friends' pages follow. Meanwhile nobody's 3 minutes run, for 15 minutes at most; once the link is back they start anew.
 - **The host closes the window:** the browser asks first while friends are in the room or at the table
   (`/api/game/status` `friends`, `common/leaveguard.js`). Every way the app ends closes the room first, so the friends read
@@ -335,6 +335,8 @@ closes the friends' connections with code 1012, so their tables and lobby pages 
 
 ## Running the relay
 
+(On Cloudflare instead of a server: `tools/relay-cloudflare/README.md`.)
+
 The relay is one file with no dependencies. **It needs a JDK (Java 17+), not just a runtime**: `java Relay.java` runs
 the file in "source-file mode", which compiles it in memory with the `jdk.compiler` module, and runtime-only images
 (`...-jre`, `openjdk-17-jre-headless`) leave that module out ("Module jdk.compiler not in boot Layer"). With only a
@@ -359,7 +361,7 @@ RELAY_TLS_PASS` to serve `wss://` directly.
 Limits built in: rooms close after 12 hours, after 30 minutes without traffic, or 2 minutes after the host's link
 dropped; guest messages 64 KB, host messages 2 MB; 24 guest connections per room; 500 rooms; 32 connections and
 120 new connections a minute per address; 20 unknown codes per address per 10 minutes, then that address waits 10
-minutes (not counted: codes whose room was open in the last 30 minutes, and any code in the first 5 minutes after a start); a connection that falls 8 MB behind is closed. It stores nothing.
+minutes (not counted: codes whose room was open in the last 30 minutes, and any code in the first 5 minutes after a start); a connection that falls 1 MB behind is closed, and the one furthest behind when all together have more than 32 MB waiting. It stores nothing.
 
 Traffic budget (R15), so nobody who finds the relay's address can use it as a free pipe on your hosting bill: at most
 3 rooms per host address; a room that passes 3 GB is closed with `Elimit` and its code is refused for 12 hours (the
