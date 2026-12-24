@@ -36,6 +36,7 @@ import forge.game.zone.ZoneType;
  * compared with the true game, at the moment it is sent. Names:
  *   leakNumbersMixed   a deck's card numbers follow neither its list nor the library; the same seed deals the same ones
  *   leakWholeGames     whole games of four people, full of morphs, manifests, foretold cards, tutors, hand reveals and undo
+ *   leakSeatAi         the same games while the AI takes two of the seats and gives them back, over and over (SeatAi)
  *   leakFollow         a creature everybody knows goes back to the hand and is cast face down: no message ties the two together
  *   leakPile           a creature is exiled face down in a pile, mixed and manifested: nobody can tell which one it is
  *   leakAnswers        numbers a page sends back ("keep mana open") reach the right card; old and made-up ones are ignored
@@ -46,14 +47,15 @@ final class LeakTests {
     private LeakTests() {}
 
     static final String[][] TESTS = {
-        { "leakNumbersMixed", "always" }, { "leakWholeGames", "always" }, { "leakFollow", "always" }, { "leakPile", "always" },
+        { "leakNumbersMixed", "always" }, { "leakWholeGames", "always" }, { "leakSeatAi", "always" }, { "leakFollow", "always" }, { "leakPile", "always" },
         { "leakAnswers", "always" }, { "leakSolo", "always" }, { "leakSpeed", "named" },
     };
 
     static void run(String name) throws Exception {
         switch (name) {
             case "leakNumbersMixed" -> numbersMixed();
-            case "leakWholeGames" -> wholeGames();
+            case "leakWholeGames" -> wholeGames(false);
+            case "leakSeatAi" -> wholeGames(true);
             case "leakFollow" -> follow();
             case "leakPile" -> pile();
             case "leakAnswers" -> answers();
@@ -182,6 +184,7 @@ final class LeakTests {
             if (m.has("state")) truth.begin(ViewJson.lastViewedGame());
             String text = m.toString();
             messages++;
+            if (ai) aiMessages++;
             bytes += text.length();
             if (keep) texts.add(text);
             if (truth.game != null && !truth.game.isGameOver() && !"gameOver".equals(str(m, "type"))) {   // at the end everything is turned up
@@ -192,7 +195,16 @@ final class LeakTests {
             look.accept(m);
             inner.send(m);
         }
-        @Override public JsonObject receive() { return inner.receive(); }
+        @Override public JsonObject receive() {
+            JsonObject r = inner.receive();
+            if (swaps < 0 || r == null || !ai && ++asked % 9 != 0) return r;
+            if (!ai) { ai = true; since = messages; swaps++; }   // in the middle of a question: it gets the stand-in answer
+            return Channel.standIn(r.has("seq") ? r.get("seq").getAsInt() : -1);
+        }
+        /** The AI takes this seat at every ninth question and gives it back 25 messages later (swaps -1 = never). */
+        int swaps = -1, asked = 0, since = 0, aiMessages = 0;
+        boolean ai = false;
+        @Override public boolean aiPlays() { if (ai && messages > since + 25) ai = false; return ai; }
         @Override public void onSettings(java.util.function.Consumer<JsonObject> sink) { inner.onSettings(sink); }
 
         private void leak(String kind, String what) {
@@ -360,22 +372,26 @@ final class LeakTests {
 
     private static final String[] WHO = { "Ann", "Ben", "Cora", "Dan" };
 
-    static Truth play(long seed, int turns, int seconds) throws Exception {
+    static Truth play(long seed, int turns, int seconds) throws Exception { return play(seed, turns, seconds, false); }
+
+    static Truth play(long seed, int turns, int seconds, boolean ai) throws Exception {
         Truth t = new Truth();
         List<LiveGame.Seat> seats = new ArrayList<>();
         for (int i = 0; i < 4; i++) seats.add(new LiveGame.Seat(WHO[i], "leak" + i, new Wire(WHO[i], t, new Wild(seed * 10 + i)), deck(i, t.names)));
+        if (ai) t.seats.get(1).swaps = t.seats.get(2).swaps = 0;
         LiveGame.play(LiveTests.decksDir(), seats, seed, null, GameType.Constructed, turns, seconds);
         return t;
     }
 
-    private static void wholeGames() throws Exception {
+    private static void wholeGames(boolean ai) throws Exception {
         StringBuilder bad = new StringBuilder();
-        int messages = 0, hidden = 0, lists = 0, ordered = 0, turns = 0;
+        int swaps = 0, aiMessages = 0, messages = 0, hidden = 0, lists = 0, ordered = 0, turns = 0;
         List<Long> seeds = new ArrayList<>();
         // -DleakSeeds=100,101,...: other games than the usual four (the stand-ins are random, so no two runs are quite the same)
         for (String s : System.getProperty("leakSeeds", "11,22,33,44").split(",")) seeds.add(Long.parseLong(s.trim()));
         for (long seed : seeds) {
-            Truth t = play(seed, 28, 150);
+            Truth t = play(seed, 28, 150, ai);
+            for (Wire w : t.seats) if (w.swaps > 0) { swaps += w.swaps; aiMessages += w.aiMessages; }
             turns += t.game.getPhaseHandler().getTurn();
             for (Wire w : t.seats) {
                 messages += w.messages; hidden += w.hiddenCards; lists += w.handLists; ordered += w.handInOrder;
@@ -383,6 +399,8 @@ final class LeakTests {
             }
         }
         System.out.println("  " + seeds.size() + " games, " + turns + " turns, " + messages + " messages, " + hidden + " hidden cards in them, somebody else's hand listed " + lists + " times (" + ordered + " in its order)");
+        if (ai) System.out.println("  the AI took a seat " + swaps + " times, " + aiMessages + " messages went to those seats meanwhile");
+        if (ai) check(swaps > 20 && aiMessages > 300, "BOARD NOT REACHED: the AI played the seats");
         check(hidden > 500 && turns > 60, "BOARD NOT REACHED: the games had hidden cards to give away (" + hidden + " in " + turns + " turns)");
         check(bad.isEmpty(), "nothing a player may not know was sent to them:" + bad);
         check(lists < 20 || ordered < lists / 2, "a revealed hand is not listed in the order it was drawn (" + ordered + " of " + lists + ")");

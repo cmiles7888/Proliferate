@@ -1,7 +1,7 @@
 // Proliferate: Deck Lab for one deck. Editable list with live check on the left; Overview, Sample hand and
 // Test vs AI tabs on the right. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import { loadDraft, saveDraft, saveLobby, loadLobby, pushRecent, recentEditSaved, recentCopySaved, goOn, newLine, keepList, sameList, startsOver } from '../common/store.js';
-import { h, esc, icon, glyph, debounce, throttle, pips, deckTitle, cardName, timeAgo, toast } from '../common/ui.js';
+import { h, esc, icon, glyph, debounce, throttle, pips, deckTitle, cardName, manaText, timeAgo, toast } from '../common/ui.js';
 import { makeDeckEditor, deckCards, deckCount, markCommanders, textWithCommanders, pickLost } from '../common/deckeditor.js';
 import { lookupMany, primaryType, isLand, typeLine, peekCard } from '../common/cards.js';
 import { cardImage } from '../common/images.js';
@@ -41,6 +41,34 @@ const LAB_CSS = `
 @container labpanel (max-width: 1000px) { .lab .ov-extra { grid-template-columns: minmax(0, 1fr); } }
 @container labpanel (max-width: 520px) { .lab .stat-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .lab .bk-notes li, .lab .bk-list { overflow-wrap: anywhere; }
+/* 0.3.6 (owner): a wide window shows the whole overview at once: the deck on the left, its bracket on the right */
+@container labpanel (min-width: 1001px) {
+  .lab .ov-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.9fr); grid-template-rows: auto 1fr; grid-template-areas: "curve types bk" "rg rg bk"; gap: 20px 24px; align-items: start; }
+  .lab .ov-main:has(.ov-cmd) { grid-template-areas: "cmd types bk" "curve rg bk"; }
+  .lab .ov-main:has(.bk-card[hidden]) { grid-template-areas: "curve types rg"; }
+  .lab .ov-main:has(.ov-cmd):has(.bk-card[hidden]) { grid-template-areas: "cmd types rg" "curve curve rg"; }
+  .lab .ov-main > .ov-extra, .lab .ov-main > .ov-row, .lab .ov-main > .ov-row > .grid { display: contents; }
+  .lab .ov-main .ov-cmd { grid-area: cmd; padding: 0; border: 0; }
+  .lab .ov-main > .ov-row > .grid > :first-child { grid-area: curve; }
+  .lab .ov-main > .ov-row > .grid > :last-child { grid-area: types; }
+  .lab .ov-main .bk-card { grid-area: bk; }
+  .lab .ov-main .rg-card { grid-area: rg; }
+}
+@container labpanel (min-width: 1001px) and (max-width: 1239px) {
+  .lab .ov-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2.1fr); grid-template-areas: "curve types bk" "rg rg bk"; gap: 18px 20px; }
+  .lab .ov-main:has(.ov-cmd) { grid-template-rows: auto auto 1fr; grid-template-areas: "cmd cmd bk" "curve types bk" "rg rg bk"; }
+  .lab .ov-main:has(.bk-card[hidden]) { grid-template-areas: "curve types rg"; }
+  .lab .ov-main:has(.ov-cmd):has(.bk-card[hidden]) { grid-template-rows: auto auto; grid-template-areas: "cmd cmd rg" "curve types rg"; }
+}
+/* 0.3.6 (owner): the list ends where the window ends, whatever notes stand above it */
+@container labview (min-width: 901px) {
+  .lab .left { display: flex; flex-direction: column; height: calc(100vh - 150px); min-height: max-content; }
+  .lab .left > :not(#editor) { flex: none; }
+  .lab .left #editor { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+  .lab .left #editor > * { flex: none; }
+  .lab .left #editor > textarea { flex: 1 1 0; min-height: 200px; height: auto; margin: 6px 0 0; padding: 12px 14px; max-height: none; resize: none; }
+  .lab .left .cmd-pick select { max-width: none; }
+}
 /* R17 lab (owner: "clean and symmetrical"): a narrow analysis panel keeps the five tabs on one row */
 @container labpanel (max-width: 720px) { .lab .tabs button { padding: 10px 9px; gap: 6px; } }
 /* R17 lab: Overview's bracket and recent-games boxes are the same height */
@@ -533,6 +561,8 @@ export async function render(view, params) {
       ${ready && list.length > known.length ? `<p class="small dim" style="margin:-6px 0 14px">${icon('info', 'sm')} ${list.length - known.length} card name${list.length - known.length > 1 ? 's' : ''} had no details from the server, so the numbers below leave ${list.length - known.length > 1 ? 'them' : 'it'} out.</p>` : ''}
       ${(r.commanders || []).length ? '' :
         hasCommander(state.format) ? `<div class="notice warn" style="margin-bottom:16px">${icon('crown')}<div><b>No ${state.format === 'oathbreaker' ? 'Oathbreaker and Signature Spell' : 'commander'} chosen.</b> Mark ${state.format === 'oathbreaker' ? 'them' : 'one'} in the list (a "Commander" section or *CMDR*), or pick under the list.</div></div>` : ''}
+      ${!r.ok && (unknownLines || !noCmdNotice) ? `<div class="notice bad" style="margin-bottom:16px">${icon('warn')}<div>The list has problems (see ${document.documentElement.classList.contains('phone') ? 'the deck list above: Edit list' : 'the left side'}).${unknownLines ? " Unrecognized names aren't counted here." : ''}</div></div>` : ''}
+      <div class="ov-main">
       <div class="ov-row${(r.commanders || []).length ? ' has-cmd' : ''}">
         ${(r.commanders || []).length ? `<div class="ov-cmd"><h3 style="margin-bottom:12px">Commander${r.commanders.length > 1 ? 's' : ''}</h3><div class="commanders" id="cmds"></div></div>` : ''}
         <div class="grid c2">
@@ -540,10 +570,10 @@ export async function render(view, params) {
           <div><h3 style="margin-bottom:2px">Card types</h3><p class="tiny dim" style="margin:0 0 12px">All ${inDeck} cards</p><div id="types"></div></div>
         </div>
       </div>
-      ${!r.ok && (unknownLines || !noCmdNotice) ? `<div class="notice bad" style="margin-top:18px">${icon('warn')}<div>The list has problems (see ${document.documentElement.classList.contains('phone') ? 'the deck list above: Edit list' : 'the left side'}).${unknownLines ? " Unrecognized names aren't counted here." : ''}</div></div>` : ''}
       <div class="ov-extra">
         <section class="bk-card" id="bracketBox" aria-label="Commander bracket"></section>
         <section class="rg-card" id="recentGames" aria-label="Recent games"></section>
+      </div>
       </div>`;
     drawBracket();
     drawRecent();
@@ -561,7 +591,7 @@ export async function render(view, params) {
       const c = overview.cards.get(n) || peekCard(n) || { name: n };
       const box = h(`<div class="commander"></div>`);
       box.appendChild(cardImage({ name: n, set: c.set, art: c.art, typeLine: c.found ? typeLine(c) : '' }, { width: 170 }));
-      box.insertAdjacentHTML('beforeend', `<div class="meta"><b>${esc(n)}</b>${c.found ? `${pips(c.identity || c.colors)} <span class="dim small">${esc(typeLine(c))}</span><p>${esc(c.oracleText)}</p>` : ''}</div>`);
+      box.insertAdjacentHTML('beforeend', `<div class="meta"><b>${esc(n)}</b>${c.found ? `${pips(c.identity || c.colors)} <span class="dim small">${esc(typeLine(c))}</span><p>${manaText(c.oracleText)}</p>` : ''}</div>`);
       cmds.appendChild(box);
     }
   }

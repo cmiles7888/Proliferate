@@ -37,6 +37,9 @@ export default async ({ eq, root }) => {
   eq('new defenders without a {T} ability: one pile', same(squirrel({ keywords: ['Defender'] }), squirrel({ keywords: ['Defender'], ...sick }), true), true);
   eq('counters: their order doesn\'t matter, their number does', [same(squirrel({ counters: { a: 1, b: 2 } }), squirrel({ counters: { b: 2, a: 1 } })), same(squirrel({ counters: { a: 1 } }), squirrel({ counters: { a: 2 } }))], [true, false]);
   eq('one Aura each, but not the same one: apart', same(squirrel({ attachments: [{ id: 5, name: 'Pacifism' }] }), squirrel({ attachments: [{ id: 6, name: 'Rancor' }] })), false);
+  // fb-0260: seven Zombies in one pile, four of them with decayed: "All 3 are blocking"
+  const zombie = x => token('Zombie Token', ['Creature'], { power: 2, toughness: 2, text: 'Flying', keywords: ['Flying'], ...x });
+  eq('a Zombie with decayed never hides under one without', [same(zombie(), zombie({ keywords: ['Flying', 'Decayed'], text: "Flying\nDecayed (This creature can't block.)" }), false), same(zombie({ keywords: ['Flying', 'Menace'] }), zombie({ keywords: ['Menace', 'Flying'] }), false)], [false, true]);
   // the row itself: placeBattlefield, with stand-ins for the page's elements
   const cut = (a, b) => { const i = src.indexOf(a); return src.slice(i, src.indexOf(b, i) + b.length); };
   const board = (bf, { open = [], phone = false, row = 'oth', turn = 'You' } = {}) => {

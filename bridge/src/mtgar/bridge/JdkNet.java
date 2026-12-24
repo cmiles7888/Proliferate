@@ -128,6 +128,7 @@ final class JdkNet extends Net.Client {
             if (wrapped == null) {
                 wrapped = new Net.WebSocket() {
                     @Override public CompletableFuture<?> sendText(String text) { return w.sendText(text, true); }
+                    @Override public CompletableFuture<?> sendBinary(byte[] data) { return w.sendBinary(ByteBuffer.wrap(data), true); }   // 0.3.6
                     @Override public CompletableFuture<?> sendClose(int code, String reason) { return w.sendClose(code, reason); }
                     @Override public void abort() { w.abort(); }
                 };
