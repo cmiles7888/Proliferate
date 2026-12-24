@@ -83,6 +83,9 @@ cases.choose = async (b, eq) => {
   eq('the window is gone', await p.locator(DLG).count(), 0);
   await p.locator('.toast button', { hasText: 'Undo' }).click(); await sleep(400);
   eq('Undo', await text(p), TEXT);
+  await openLine(p, 4); await p.keyboard.type('cmr'); await p.keyboard.press('Enter'); await p.keyboard.press('Enter'); await sleep(500);
+  eq('Enter twice: chosen once, no second window', [await p.locator(DLG).count(), (await text(p)).split('\n')[3]], [0, '1 Sol Ring (CMR) 472 *F* [Ramp]']);
+  await p.locator('.toast button', { hasText: 'Undo' }).last().click(); await sleep(400);
   await openLine(p, 4); await p.keyboard.press('Escape'); await sleep(200);
   eq('Escape closes it, nothing changed', [await p.locator(DLG).count(), await text(p)], [0, TEXT]);
   await openLine(p, 4); await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowRight');

@@ -206,7 +206,13 @@ export function openPrintings(card, copies = 1) {
  * "Change printing" for a card of the list in a deck editor (common/deckeditor.js). card = {name, set, number}.
  * saved = the deck file this list belongs to: {file(), base(), rebase(text)}, so a change to all decks does not look like someone else's.
  */
+let busy = false;   // one at a time: a second Enter opened the window again before the first choice was in the list
 export async function changePrinting(ed, card, saved = null) {
+  if (busy) return;
+  busy = true;
+  try { await change(ed, card, saved); } finally { busy = false; }
+}
+async function change(ed, card, saved) {
   if (!ed.fresh()) await ed.check();
   const lines = ((ed.result && ed.result.lines) || []).filter(l => l.ok && l.name === card.name && (card.set == null || l.set === card.set && l.number === card.number));
   if (!lines.length) return;

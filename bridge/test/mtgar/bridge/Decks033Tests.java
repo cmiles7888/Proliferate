@@ -162,7 +162,10 @@ final class Decks033Tests {
                 check(again.getEdition().equals("MH2") && again.getCollectorNumber().equals(num), "through the plan's text: " + text.lines().filter(x -> x.contains("Counterspell")).toList());
             }
         PaperCard bySet = DeckImport.find("Counterspell", "MH2", false);
-        for (String odd : List.of("9999", "*", "267x")) check(DeckImport.find("Counterspell", "MH2", odd, false).equals(bySet), "a number the set doesn't have: what the set gives (" + odd + ")");
+        check(DeckImport.find("Counterspell", "MH2", "*", false).equals(bySet), "not a number: what the set gives");
+        // 0.3.6: a number this version doesn't list is kept (a printing newer than it); the rules are the card's own
+        PaperCard newer = DeckImport.find("Counterspell", "MH2", "9999", false);
+        check(newer.getEdition().equals("MH2") && newer.getCollectorNumber().equals("9999") && newer.getRules() == bySet.getRules(), "a number the set doesn't list: kept (" + newer.getCollectorNumber() + ")");
         PaperCard noSet = DeckImport.find("Counterspell", null, false);
         check(DeckImport.find("Counterspell", "ZZZ", "308", false).equals(noSet), "an unknown set: the usual printing");
         // every precon through the plan's text: the same cards and the same printings, wherever a set code can say it
