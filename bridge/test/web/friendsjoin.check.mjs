@@ -21,6 +21,13 @@ export default async function ({ eq, page }) {
     const later = hello(); eq('with the key it is no longer sent', [later.key, 'ask' in later], ['KEY', false]);
     l.connectLobby(url, o); eq('the next join has another one', hello().ask === first.ask, false);
 
+    // 0.3.6: a deck picked before the line is there, or while it is broken, is not lost
+    const room = () => sockets.at(-1).onmessage({ data: JSON.stringify({ type: 'lobby', key: 'KEY', protocol: 1, seats: [] }) }), decks = () => sockets.at(-1).sent.filter(m => m.type === 'deck');
+    const c3 = l.connectLobby(url, o); c3.deck({ random: true }); hello(); eq('a deck picked at once waits', decks().length, 0);
+    room(); room(); eq('and goes when the room answers, once', decks(), [{ type: 'deck', random: true }]);
+    sockets.at(-1).readyState = 3; c3.deck({ precon: 'A' }); c3.deck({ precon: 'B' }); again(); hello(); room(); eq('picked while the line was broken: the last one', decks(), [{ type: 'deck', precon: 'B' }]);
+    c3.close();
+
     // 0.3.6: the host's line broke for a moment
     const said = [], real = Date.now; let clock = real(); Date.now = () => clock;
     try {

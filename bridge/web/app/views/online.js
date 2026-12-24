@@ -255,13 +255,15 @@ export async function render(view, params = {}) {
       </div>`;
     // R29 screens (M11): on a phone Start / Close sit in a bar pinned to the bottom of the screen (mobile.css .ol-startrow)
     if (onPhone()) { body.append(body.querySelector('.ol-startrow'), body.querySelector('#olStartErr')); const m = document.getElementById('main'); if (m) m.scrollTop = 0; }   // the room code first
+    /** 0.3.6: the page at the relay where a friend plays in a web browser. */
+    const webLink = v => `${String(v.online.relay).replace(/^ws/, 'http').replace(/\/+$/, '')}/${v.code}`;
     let shareWhat = null;   // R29 screens: what "Share invite" sends (phone)
     body.querySelector('#olShare').onclick = async () => {
       if (!shareWhat) return;
       const lines = [`Join my Proliferate game: room ${shareWhat.code}`];
-      if (shareWhat.online) lines.push(`Online: type the code ${shareWhat.code} in Play with friends › Join.`);
+      if (shareWhat.web) lines.push(`Open this in a web browser, nothing to install: ${shareWhat.web}`, `Or in the app: Play with friends › Join, code ${shareWhat.code}`);
       if (shareWhat.invite) lines.push(`Same Wi-Fi: ${shareWhat.invite}`);
-      if (shareWhat.link) lines.push(`Without the app: ${shareWhat.link}`);
+      if (shareWhat.link) lines.push(`Same Wi-Fi, without the app: ${shareWhat.link}`);
       const text = lines.join('\n');
       const host = window.ProliferateHost;
       try {
@@ -329,9 +331,9 @@ export async function render(view, params = {}) {
       }
       if (v.online && v.online.enabled) {
         const st = v.online.status;
-        w.push(`<div class="ol-where"><div class="ol-where-h">${icon('external', 'sm')} Online</div>
-          ${st === 'ready' ? `<div class="ol-copy"><code>${esc(v.code)}</code><button type="button" class="btn sm" data-copy="${esc(v.code)}">Copy</button></div>
-              <p class="small dim">Friends anywhere type this code in <b>Play with friends › Join</b>.</p>`
+        w.unshift(`<div class="ol-where"><div class="ol-where-h">${icon('external', 'sm')} Online</div>
+          ${st === 'ready' ? `<div class="ol-copy"><code>${esc(webLink(v))}</code><button type="button" class="btn sm primary" data-copy="${esc(webLink(v))}">Copy the link</button></div>
+              <p class="small dim">Send this link to friends anywhere. They open it in a web browser and play: nothing to install. In the app they can also type <b>${esc(v.code)}</b> in <b>Play with friends › Join</b>.</p>`
             : `<p class="small ${st === 'error' ? 'ol-bad' : 'dim'}">${st === 'connecting' ? '<span class="spinner"></span> ' : ''}${esc(v.online.error || (st === 'connecting' ? 'Connecting to the relay…' : 'Online is off.'))}</p>`}</div>`);
       }
       if (v.internet) w.push(internetBlock(v));   // R16 upnp
@@ -375,7 +377,7 @@ export async function render(view, params = {}) {
       const notReady = friends.filter(s => !s.ready).length;
       body.querySelector('#olReadyNote').textContent = `${friends.length} joined${open ? ` · ${open} open (AI if nobody comes)` : ''}${notReady ? ` · ${notReady} not ready` : ''}`;
       body.querySelector('#olStart').hidden = body.querySelector('#olMyDeckF').hidden = !!v.started;
-      shareWhat = { code: v.code, invite: (v.lan && v.lan.invite) || (v.internet && v.internet.invite) || '', link: (v.lan && v.lan.link) || '', online: !!(v.online && v.online.enabled && v.online.status === 'ready') };
+      shareWhat = { code: v.code, invite: (v.lan && v.lan.invite) || (v.internet && v.internet.invite) || '', link: (v.lan && v.lan.link) || '', web: v.online && v.online.enabled && v.online.status === 'ready' ? webLink(v) : '' };
       body.querySelector('#olBack').hidden = !v.started;
       chat.set(v.chat || []);
     }

@@ -70,6 +70,7 @@ export function cleanRelay(url) {
 export function connectLobby(url, { room, name, key = '', app = '', back = '', ...on }) {
   const began = Date.now(), ask = joinNumber(url);
   let left = false;   // the person went away meanwhile
+  let deckWish = null;   // 0.3.6: a deck picked while the line wasn't there: sent as soon as the room answers (it was lost, and the page said "Picking a deck for you…" for ever)
   let ws = null, closed = false, retry = 0, timer = 0, lobbyKey = key, backCode = back, opened = false, lastOk = 0, warned = false;
   const call = (f, ...a) => { try { if (typeof on[f] === 'function') on[f](...a); } catch (e) { console.warn(e); } };
   const packs = canUnpack();
@@ -92,7 +93,7 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
           const problem = versionProblem(m.protocol, m.app);
           if (problem) { closed = true; clearTimeout(timer); try { my.close(); } catch { /* gone */ } call('onGone', problem, 'version'); break; }
           if (app && m.app && m.app !== app && !warned) { warned = true; call('onNotice', `Your host has Proliferate ${m.app}, you have ${app}. You can play together; if anything looks odd, both update.`); }
-          opened = true; lastOk = Date.now(); okAt ||= lastOk; retry = 0; if (m.key) { lobbyKey = m.key; joined(url); } talk.link = m.talk; call('onStatus', 'open'); call('onLobby', m); break;
+          opened = true; lastOk = Date.now(); okAt ||= lastOk; retry = 0; if (m.key) { lobbyKey = m.key; joined(url); } talk.link = m.talk; call('onStatus', 'open'); call('onLobby', m); if (deckWish && send({ type: 'deck', ...deckWish })) deckWish = null; break;
         }
         case 'start': call('onStart', m); break;
         case 'deckOk': call('onDeckOk', m); break;
@@ -133,7 +134,7 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
   open();
   return {
     send,
-    deck: obj => send({ type: 'deck', ...obj }),
+    deck: obj => { const ok = opened && send({ type: 'deck', ...obj }); deckWish = ok ? null : obj; return ok; },
     ready: on2 => send({ type: 'ready', ready: !!on2 }),
     chat: text => send({ type: 'chat', text: String(text || '').slice(0, 200) }),
     leave() { send({ type: 'leave' }); closed = left = true; clearTimeout(timer); setTimeout(() => { try { ws && ws.close(); } catch { /* gone */ } }, 150); },
