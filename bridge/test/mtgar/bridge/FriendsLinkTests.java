@@ -83,7 +83,7 @@ public class FriendsLinkTests {
         /** The game starts: the host's table and every friend's, all answering by themselves. */
         void start() throws Exception {
             OnlineTests.waitFor(() -> { int n = 0; for (var s : on.hostView().getAsJsonArray("seats")) if (s.getAsJsonObject().has("id") && s.getAsJsonObject().get("ready").getAsBoolean()) n++; return n == friends.size(); },
-                    15000, "all friends are ready");
+                    15000, () -> "all friends are ready: " + on.hostView().getAsJsonArray("seats"));
             JsonObject st = on.start(new JsonObject());
             check(st.has("ws"), "the game started: " + st);
             WebSocketClientChannel ht = table = new WebSocketClientChannel(st.get("ws").getAsString(), 1);
