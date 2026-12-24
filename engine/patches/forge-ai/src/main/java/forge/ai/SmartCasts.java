@@ -1,5 +1,6 @@
 package forge.ai;
 
+import java.util.Set;
 import java.util.function.BiPredicate;
 
 import forge.game.card.Card;
@@ -15,6 +16,9 @@ public final class SmartCasts {
     /** (seat, card name) -> may the mark be ignored? Only for the tool that tries the cards out (bridge/test AiCastScreen). */
     public static volatile BiPredicate<Player, String> test;
 
+    /** The cards the AI plays in spite of the mark. Each was tried on boards of its own (AiCastScreen, AiCastTests). */
+    static final Set<String> PLAYS = Set.of("Goblin Bombardment", "Goblin Welder");
+
     private SmartCasts() { }
 
     static boolean ignoresMark(final Player ai, final SpellAbility sa) {
@@ -23,6 +27,7 @@ public final class SmartCasts {
             return false;
         }
         final BiPredicate<Player, String> t = test;
-        return t != null && t.test(ai, host.getRules().getName());
+        final String name = host.getRules().getName();
+        return t != null && t.test(ai, name) || PLAYS.contains(name) && SmartAi.on(ai, SmartAi.CASTS);
     }
 }

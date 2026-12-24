@@ -455,7 +455,7 @@ final class AiChoiceTests {
     }
 
     /** Casts the card once, at the creature of that name. */
-    private static Function<JsonObject, JsonObject> castAt(String card, String at) {
+    static Function<JsonObject, JsonObject> castAt(String card, String at) {
         Function<JsonObject, JsonObject> once = castOnce(card);
         return d -> is(d, "target") && opt(d, at) >= 0 ? pick(d, opt(d, at)) : once.apply(d);
     }
