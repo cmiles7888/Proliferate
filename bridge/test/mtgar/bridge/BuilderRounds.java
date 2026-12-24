@@ -453,7 +453,7 @@ public final class BuilderRounds {
         for (JsonElement e : o.getAsJsonArray("cards")) if (!e.getAsJsonObject().get("pile").getAsString().equals("lands")) keep.add(e.getAsJsonObject().get("name").getAsString());
         for (int i = 0; i < 6; i++) gone.add(keep.remove(r.nextInt(keep.size())));
         List<String> add = pets(x.mask(), 9, r);
-        add.removeIf(s -> keep.contains(s) || gone.contains(s) || OptimizerPrices.quote(s) == null || OptimizerPrices.quote(s).usd() == null || OptimizerPrices.quote(s).usd() > 2);
+        add.removeIf(s -> x.c.stream().anyMatch(c -> c.name.equals(s)) || keep.contains(s) || gone.contains(s) || OptimizerPrices.quote(s) == null || OptimizerPrices.quote(s).usd() == null || OptimizerPrices.quote(s).usd() > 2);
         while (add.size() > 3) add.remove(3);
         keep.addAll(add);
         JsonObject t = q.deepCopy();
@@ -463,7 +463,7 @@ public final class BuilderRounds {
         if (a == null) return;
         if (!a.get("ok").getAsBoolean()) { fault("no deck after a change of mind", x.name() + ": " + a.get("error")); return; }
         List<String> now = names(a);
-        if (a.get("total").getAsInt() != 100 || keep.stream().anyMatch(k -> !now.contains(k) && !a.get("changed").toString().contains(k)) || now.stream().anyMatch(gone::contains)) fault("a change of mind was not respected", x.name());
+        if (a.get("total").getAsInt() != 100 || keep.stream().anyMatch(k -> !now.contains(k) && !a.get("changed").toString().contains(k)) || now.stream().anyMatch(gone::contains)) fault("a change of mind was not respected", x.name() + ": " + a.get("total") + " cards, not in: " + keep.stream().filter(k -> !now.contains(k)).toList() + ", back: " + now.stream().filter(gone::contains).toList() + " " + a.get("changed"));
         JsonObject deck = new JsonObject();
         for (JsonElement e : a.getAsJsonArray("cards")) deck.add(e.getAsJsonObject().get("name").getAsString(), e.getAsJsonObject().get("count"));
         t.add("deck", deck);
