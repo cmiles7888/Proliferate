@@ -132,6 +132,14 @@ cases.all = async (b, eq) => {
   eq('Undo takes both back', [s.decks['Krenko.txt'], s.decks['Other.txt'].includes('CMR'), await text(p)], [TEXT, false, TEXT]);
   await close();
 };
+cases.usual = async (b, eq) => {
+  const s = server(), { page: p, close } = await lab(b, s);
+  await openLine(p, 2); await p.locator('.pr-c[aria-selected="true"]').click(); await sleep(400);
+  eq('the one it had by itself, chosen: written down', (await text(p)).split('\n')[1], '1 Krenko, Mob Boss (FDN) 204');
+  await openLine(p, 2); await p.locator('.pr-c[aria-selected="true"]').click(); await sleep(400);
+  eq('chosen again: nothing to say', await p.locator('.toast').count(), 1);
+  await close();
+};
 cases.offline = async (b, eq) => {
   const s = server({ offline: true }), { page: p, close } = await lab(b, s);
   await openLine(p, 4); await sleep(1500);

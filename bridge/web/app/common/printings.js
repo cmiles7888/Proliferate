@@ -222,13 +222,12 @@ async function change(ed, card, saved) {
   const p = r.print, what = `${p.setName} (${p.code}) ${p.number}`;
   if (p.lang) rememberForeign(p.scry, p.number);
   try {
-    let text = was;
-    if (!samePrint(p, now)) {
-      const a = await post('/api/deck/printings/set', { text: was, lines: lines.map(l => l.line), code: p.code, number: p.number, copies: r.copies });
-      if (!a || a.ok === false) throw new Error((a && a.error) || 'That did not work. Try again.');
-      if (ed.text() !== was) { toast('The list changed meanwhile. Choose the printing again.', 'bad'); return; }
-      text = a.text;
-    } else if (!r.all) return;
+    // also the one it has by itself: written down, a later version can't show another one
+    const a0 = await post('/api/deck/printings/set', { text: was, lines: lines.map(l => l.line), code: p.code, number: p.number, copies: r.copies });
+    if (!a0 || a0.ok === false) throw new Error((a0 && a0.error) || 'That did not work. Try again.');
+    if (ed.text() !== was) { toast('The list changed meanwhile. Choose the printing again.', 'bad'); return; }
+    const text = a0.text;
+    if (text === was && !r.all) return;
     const put = t => { if (ed.text() !== t) ed.replaceText(t); };
     if (!r.all) {
       put(text);
