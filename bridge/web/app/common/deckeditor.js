@@ -1,5 +1,6 @@
 // Proliferate: a deck list editor with live checking through /api/check (did-you-mean fixes, commander choice).
 // Used by Play setup (pasted decks) and the Deck Lab. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
+import { foilName } from './printfacts.js';
 import { api, get } from './api.js';
 import { esc, icon, glyph, debounce, capFirst, toast } from './ui.js';
 import { legalInFor, legalInBody } from './legalin.js';   // fb-0024
@@ -135,13 +136,13 @@ export function makeDeckEditor(root, opts = {}) {
     statusEl.innerHTML = s;
   }
 
-  const change = l => import('./printings.js').then(m => m.changePrinting(ed, { name: l.name, set: l.set, number: l.number }, opts.saved)).catch(e => toast(e.message, 'bad'));
+  const change = l => import('./printings.js').then(m => m.changePrinting(ed, { name: l.name, set: l.set, number: l.number, finish: l.finish }, opts.saved)).catch(e => toast(e.message, 'bad'));
   ed.changePrinting = change;
   function drawLine() {
     if (view) return;
     const n = ta.value.slice(0, ta.selectionStart).split('\n').length;
     atLine = ed.fresh() ? ed.result.lines.find(l => l.line === n && l.ok && l.set) || null : null;
-    const html = atLine ? `<button type="button" class="btn sm">${glyph('cards', 'sm')} Change printing</button><span class="small"><b>${esc(atLine.name)}</b> <span class="dim">${esc(`${atLine.set} ${atLine.number}`)}</span></span>`
+    const html = atLine ? `<button type="button" class="btn sm">${glyph('cards', 'sm')} Change printing</button><span class="small"><b>${esc(atLine.name)}</b> <span class="dim">${esc(`${atLine.set} ${atLine.number}${foilName(atLine) ? ' · ' + foilName(atLine) : ''}`)}</span></span>`
       : opts.saved && ed.fresh() && ed.result.lines.some(l => l.set) ? '<span class="small dim">Click a card in the list to change its printing.</span>' : '';
     if (line.innerHTML !== html) line.innerHTML = html;
   }

@@ -4,6 +4,7 @@
 import { h, esc, icon, glyph } from '../common/ui.js';
 import { typeLine } from '../common/cards.js';
 import { groupCards } from '../common/cardgroups.js';
+import { foilName } from '../common/printfacts.js';
 import { cardImage } from '../common/images.js';
 
 const KEY = 'stackwise.labCards';
@@ -41,7 +42,7 @@ export function renderCards(body, { editor, find, loading, change }) {
   for (const g of groups) {
     const sec = h(`<section class="lc-group"><h4>${esc(g.title)} <span class="dim">${g.count}</span></h4><div class="lc-cards"></div></section>`);
     for (const c of g.cards) {
-      const cell = h(`<div class="lc-card">${c.count > 1 ? `<b class="lc-n" aria-label="${c.count} copies">×${c.count}</b>` : ''}<button type="button" class="lc-pr" aria-label="Change printing of ${esc(c.name)}" title="Change printing">${glyph('cards', 'sm')}<span>Change printing</span></button></div>`);
+      const cell = h(`<div class="lc-card">${c.count > 1 ? `<b class="lc-n" aria-label="${c.count} copies">×${c.count}</b>` : ''}${foilName(c) ? `<b class="lc-n lc-foil">${esc(foilName(c))}</b>` : ''}<button type="button" class="lc-pr" aria-label="Change printing of ${esc(c.name)}" title="Change printing">${glyph('cards', 'sm')}<span>Change printing</span></button></div>`);
       cell.lastElementChild.onclick = () => change(c);
       cell.cardShown = c;
       sec.lastElementChild.append(cell);

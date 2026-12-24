@@ -185,11 +185,12 @@ final class Printings {
 
     /**
      * The line with this printing instead of the one it names, everything else as it was (count, *F*, *CMDR*, [categories], comments).
-     * typed = the name as DeckImport read it ("typed" of its lines). null = a line this can't be written into (an MTGO .dek file's).
+     * typed = the name as DeckImport read it ("typed" of its lines). finish: "foil", "etched" or "" marks it so, null leaves it as it is.
+     * null = a line this can't be written into (an MTGO .dek file's).
      */
-    static String lineWith(String line, String typed, String code, String number) {
+    static String lineWith(String line, String typed, String code, String number, String finish) {
         Matcher p = PIPE.matcher(line);
-        if (p.matches()) return p.group(1) + "|" + code + "|[" + number + "]";   // a .dck file's line, as Forge writes it
+        if (p.matches()) return plus(p.group(1), finish) + "|" + code + "|[" + number + "]";   // a .dck file's line, as Forge writes it
         if (line.trim().startsWith("<")) return null;
         String l = line.replaceAll("[\\u00A0\\u2000-\\u200A\\u202F\\u205F\\u3000]", " ").replaceAll("[\\uFEFF\\u200B-\\u200D\\u2060]", "");
         int at = l.indexOf(typed);
@@ -197,8 +198,23 @@ final class Printings {
         String head = LEAD.matcher(l.substring(0, at)).replaceFirst(""), tail = l.substring(at + typed.length());
         if (tail.startsWith("\t")) tail = "";   // spreadsheet columns: the set is one of them
         tail = OLD.matcher(tail).replaceFirst("");
+        if (finish != null && !finish.equals(finishOf(tail))) {
+            tail = FOIL.matcher(tail).replaceAll("");
+            if (!finish.isEmpty()) tail = (finish.equals("etched") ? " *E*" : " *F*") + (tail.isEmpty() || tail.startsWith(" ") ? "" : " ") + tail;
+        }
         return head.replace('\t', ' ') + typed + " (" + code + ") " + number + (tail.isEmpty() || tail.startsWith(" ") ? "" : " ") + tail;
     }
+
+    /** How a list says foil: Moxfield's *F* (and *E*, *F-Etch* for etched). */
+    static final Pattern FOIL = Pattern.compile("\\s*\\*(?:F|FOIL|F-ETCH|E|ETCHED)\\*", Pattern.CASE_INSENSITIVE);
+
+    static String finishOf(String line) {
+        Matcher m = FOIL.matcher(line);
+        return !m.find() ? "" : m.group().toUpperCase(Locale.ROOT).contains("E") ? "etched" : "foil";
+    }
+
+    /** The same in a .dck file: a + behind the name. */
+    private static String plus(String name, String finish) { return finish == null ? name : name.replaceFirst("\\+$", "") + (finish.isEmpty() ? "" : "+"); }
 
     static String withCount(String line, int n) {
         Matcher h = HEAD_COUNT.matcher(line);
@@ -211,14 +227,14 @@ final class Printings {
     record Row(int at, String typed, int count) {}
 
     /** The list with up to this many copies of the rows as another printing (0 = all of them). A line is split when only some of its copies change. */
-    static String change(String text, List<Row> rows, String code, String number, int copies) {
+    static String change(String text, List<Row> rows, String code, String number, int copies, String finish) {
         List<String> lines = new ArrayList<>(Arrays.asList(text.split("\n", -1)));
         int left = copies <= 0 ? Integer.MAX_VALUE : copies;
         Map<Integer, List<String>> now = new HashMap<>();
         for (Row r : rows) {
             if (left <= 0 || r.at() < 0 || r.at() >= lines.size()) continue;
             String raw = lines.get(r.at()), end = raw.endsWith("\r") ? "\r" : "", line = raw.substring(0, raw.length() - end.length());
-            String changed = lineWith(line, r.typed(), code, number);
+            String changed = lineWith(line, r.typed(), code, number, finish);
             if (changed == null) return null;
             int n = Math.min(left, Math.max(1, r.count()));
             left -= n;
@@ -244,6 +260,8 @@ final class Printings {
         return CODE_OK.matcher(code).matches() && NUMBER.matcher(number).matches() ? null : "that printing can't be written into a list";
     }
 
+    private static String finish(JsonObject req) { return req.has("finish") ? str(req, "finish") : null; }
+
     static JsonObject set(JsonObject req) {
         String text = str(req, "text"), code = str(req, "code"), number = str(req, "number");
         String no = bad(code, number);
@@ -252,7 +270,7 @@ final class Printings {
         for (JsonElement e : req.getAsJsonArray("lines")) want.add(e.getAsInt() - 1);
         DeckImport.Result r = DeckImport.parse("list", text, true);
         List<Row> rows = rows(r).stream().filter(x -> want.contains(x.at())).toList();
-        String now = rows.isEmpty() ? null : change(text, rows, code, number, req.has("copies") ? req.get("copies").getAsInt() : 0);
+        String now = rows.isEmpty() ? null : change(text, rows, code, number, req.has("copies") ? req.get("copies").getAsInt() : 0, finish(req));
         if (now == null) return AppServer.error("this line has no room for a printing. Write the card as: 1 Sol Ring");
         JsonObject out = new JsonObject();
         out.addProperty("ok", true);
@@ -285,7 +303,7 @@ final class Printings {
                 if (Notices.notADeck(f) != null) continue;
                 String text = DeckImport.readText(f.toPath());
                 boolean dck = f.getName().toLowerCase(Locale.ROOT).endsWith(".dck");
-                String now = dck ? inDck(text, card.getName(), want == null ? code : want.getEdition(), number) : inText(text, card.getName(), code, number);
+                String now = dck ? inDck(text, card.getName(), want == null ? code : want.getEdition(), number, finish(req)) : inText(text, card.getName(), code, number, finish(req));
                 if (now == null || now.equals(text)) continue;
                 byte[] old = Files.readAllBytes(f.toPath());
                 AppServer.writeAtomic(f.toPath(), now);
@@ -307,23 +325,23 @@ final class Printings {
         return out;
     }
 
-    static String inText(String text, String name, String code, String number) {
+    static String inText(String text, String name, String code, String number, String finish) {
         List<Row> rows = new ArrayList<>();
         DeckImport.Result r = DeckImport.parse("list", text, true);
         List<Row> all = rows(r);
         int i = 0;
         for (JsonElement e : r.lines()) if (e.getAsJsonObject().get("ok").getAsBoolean()) { Row row = all.get(i++); if (name.equals(e.getAsJsonObject().get("name").getAsString())) rows.add(row); }
-        return rows.isEmpty() ? null : change(text, rows, code, number, 0);
+        return rows.isEmpty() ? null : change(text, rows, code, number, 0, finish);
     }
 
-    /** A Forge .dck file: "1 Sol Ring|C21" (a foil, "Sol Ring+", stays one). */
-    static String inDck(String text, String name, String edition, String number) {
+    /** A Forge .dck file: "1 Sol Ring|C21" (a foil is "Sol Ring+"). */
+    static String inDck(String text, String name, String edition, String number, String finish) {
         String[] lines = text.split("\n", -1);
         boolean any = false;
         for (int i = 0; i < lines.length; i++) {
             Matcher m = Pattern.compile("^(\\s*\\d+\\s+)([^|]+?)(\\+?)\\s*(\\|.*)?(\\r?)$").matcher(lines[i]);
             if (!m.matches() || !m.group(2).equalsIgnoreCase(name) && !m.group(2).equalsIgnoreCase(name.split(" // ")[0])) continue;
-            lines[i] = m.group(1) + m.group(2) + m.group(3) + "|" + edition + "|[" + number + "]" + m.group(5);
+            lines[i] = m.group(1) + plus(m.group(2) + m.group(3), finish) + "|" + edition + "|[" + number + "]" + m.group(5);
             any = true;
         }
         return any ? String.join("\n", lines) : null;

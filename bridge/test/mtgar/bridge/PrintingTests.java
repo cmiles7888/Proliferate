@@ -81,7 +81,16 @@ final class PrintingTests {
             {"1 Sol Ring # mine", "Sol Ring", "1 Sol Ring (CMR) 472 # mine"},
             {"1 Sol Ring|C21|1", "Sol Ring", "1 Sol Ring|CMR|[472]"},
         };
-        for (String[] x : t) eq(x[0], Printings.lineWith(x[0], x[1], "CMR", "472"), x[2]);
+        for (String[] x : t) eq(x[0], Printings.lineWith(x[0], x[1], "CMR", "472", null), x[2]);
+        String[][] f = {{"1 Sol Ring", "1 Sol Ring (CMR) 472 *F*", "1 Sol Ring (CMR) 472"}, {"1 Sol Ring (C21) 263 *F* *CMDR*", "1 Sol Ring (CMR) 472 *F* *CMDR*", "1 Sol Ring (CMR) 472 *CMDR*"},
+                {"1 Sol Ring (C21) 263 [Ramp]", "1 Sol Ring (CMR) 472 *F* [Ramp]", "1 Sol Ring (CMR) 472 [Ramp]"}, {"1 Sol Ring|C21|[263]", "1 Sol Ring+|CMR|[472]", "1 Sol Ring|CMR|[472]"}};
+        eq("etched", Printings.lineWith("1 Sol Ring (C21) 263 *F*", "Sol Ring", "CMR", "472", "etched"), "1 Sol Ring (CMR) 472 *E*");
+        for (String[] x : f) {
+            eq(x[0] + ", foil", Printings.lineWith(x[0], "Sol Ring", "CMR", "472", "foil"), x[1]);
+            eq(x[0] + ", foil twice", Printings.lineWith(x[1], "Sol Ring", "CMR", "472", "foil"), x[1]);
+            eq(x[0] + ", not foil", Printings.lineWith(x[1], "Sol Ring", "CMR", "472", ""), x[2]);
+            check(DeckImport.parse("list", x[1], true).lines().get(0).getAsJsonObject().has("finish") && !DeckImport.parse("list", x[2], true).lines().get(0).getAsJsonObject().has("finish"), "read back: " + x[1]);
+        }
         JsonObject q = new JsonObject();
         q.addProperty("text", "Deck\r\n10 Forest\r\n1 Sol Ring\r\n");
         JsonArray l = new JsonArray(); l.add(2);

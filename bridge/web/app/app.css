@@ -602,6 +602,7 @@ html:not(.touch) .lc-pr svg { display: none; }
 .lc-card .card-img .frame .t { font-size: 11px; }
 .lc-card .card-img .frame .ty { font-size: 10px; }
 .lc-n { position: absolute; right: 5px; top: 14%; z-index: 1; padding: 1px 7px; border-radius: 9px; font-size: 13px; background: rgba(8, 12, 18, .9); color: var(--ink); box-shadow: 0 0 0 1px var(--line); pointer-events: none; }
+.lc-n.lc-foil { right: auto; left: 5px; font-size: 12px; }
 .lc.stacks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; align-items: start; }
 .lc.stacks .lc-group { margin: 0; }
 .lc.stacks .lc-cards { display: block; }

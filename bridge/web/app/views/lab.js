@@ -591,7 +591,7 @@ export async function render(view, params) {
     if (cmds) for (const n of r.commanders) {
       const c = overview.cards.get(n) || peekCard(n) || { name: n };
       const box = h(`<div class="commander"></div>`);
-      box.appendChild(cardImage({ name: n, set: c.set, art: c.art, typeLine: c.found ? typeLine(c) : '' }, { width: 170 }));
+      box.appendChild(cardImage({ name: n, set: c.set, art: c.art, ...picsOf(r, [n])[n], typeLine: c.found ? typeLine(c) : '' }, { width: 170 }));   // fb-0271: the printing written in the list
       box.insertAdjacentHTML('beforeend', `<div class="meta"><b>${esc(n)}</b>${c.found ? `${pips(c.identity || c.colors)} <span class="dim small">${esc(typeLine(c))}</span><p>${manaText(c.oracleText)}</p>` : ''}</div>`);
       cmds.appendChild(box);
     }
@@ -852,7 +852,7 @@ export async function render(view, params) {
     if (hand.fresh) { hb.classList.add('deal'); hand.fresh = false; }
     hand.hand.forEach((n, i) => {
       const c = peekCard(n) || {};
-      const el = cardImage({ name: n, set: c.set, art: c.art, typeLine: c.found ? typeLine(c) : '' });
+      const el = cardImage({ name: n, set: c.set, art: c.art, ...picsOf(ed.result, [n])[n], typeLine: c.found ? typeLine(c) : '' });
       el.style.animationDelay = (i * 45) + 'ms';
       el.tabIndex = 0;
       el.setAttribute('role', 'button');
