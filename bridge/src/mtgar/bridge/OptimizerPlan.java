@@ -1476,7 +1476,8 @@ final class OptimizerPlan {
         String name = e.getKey().getName(), set = e.getKey().getEdition(), number = e.getKey().getCollectorNumber();
         PaperCard usual = FModel.getMagicDb().getCommonCards().getCard(name);
         String plain = e.getValue() + " " + name;
-        if (usual == null || set == null || !set.matches("[A-Za-z0-9]{2,6}") || samePrinting(usual, set, number)) return plain;
+        if (usual == null || set == null || samePrinting(usual, set, number)) return plain;
+        if (!set.matches("[A-Za-z0-9]{2,6}")) return plain + Printings.suffix(e.getKey());   // Forge's own codes ("MPS_KLD"): as other sites write it
         // 0.3.3 (checklist B-180): the number only where it is needed, and only when the importer finds that printing by it
         if (number != null && number.matches("\\S+") && !samePrinting(DeckImport.find(name, set, false), set, number)
                 && samePrinting(DeckImport.find(name, set, number, false), set, number)) return plain + " (" + set + ") " + number;

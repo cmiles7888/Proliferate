@@ -122,6 +122,24 @@ POST /api/deck/update  {"file":"Elves.txt","text":"...","format":"commander"}
 ```
 A card of a 60-card deck's sideboard has `"side":true` in `added` / `removed`.
 
+### GET /api/deck/printings?name=Sol Ring  ·  POST /api/deck/printings/set | all | undo
+
+Which printing of a card a deck uses (Printings.java; the window is common/printings.js). The list comes from the engine's own
+edition files, so it needs no internet. The choice is kept in the deck's text: `1 Sol Ring (C21) 263`.
+
+```
+GET  /api/deck/printings?name=Sol Ring  -> {"ok":true,"name":"Sol Ring","usual":"TRC|499","sets":["10e",...],
+      "prints":[{"set":"C21","code":"C21","scry":"c21","number":"263","art":1,"setName":"Commander 2021","date":"2021-04-23","year":"2021","artist":"...","kind":"Borderless"}, ...]}   newest first
+POST /api/deck/printings/set   {"text":"...","lines":[5],"code":"C21","number":"263","copies":3}  -> {"ok":true,"text":"..."}
+POST /api/deck/printings/all   {"name":"Sol Ring","code":"C21","number":"263"}  -> {"ok":true,"changed":["Elves.txt"],"failed":["x.txt"],"undo":"1"}
+POST /api/deck/printings/undo  {"undo":"1"}  -> {"ok":true,"restored":["Elves.txt"],"kept":["changed since.txt"]}
+```
+
+- `set` = the engine's set code, `code` = the one to write into a list, `scry` = Scryfall's. `sets` = Scryfall's codes of all sets this version knows.
+- `lines` count from 1. `copies` 0 or missing = all; fewer splits the line. Nothing is saved: the page has the text.
+- A number this version doesn't list, in a set it knows, is kept (`art` 99): the rules are the card's own, the picture is Scryfall's.
+- Every readable line of `/api/check` says the printing it gets: `set`, `number`, `art`.
+
 ### POST /api/deck/rename · /api/deck/delete · /api/deck/restore   (Round 8)
 Deck files are **never deleted for good**. "Delete" moves the file into the `.trash` subfolder of the decks folder
 (`my-decks/.trash/` in development, `Documents\Proliferate\decks\.trash\` when packaged) under
