@@ -9,7 +9,7 @@
 // While an image loads (or if none exists) a styled text frame shows the card name.
 import { url as apiUrl } from './api.js';
 import { peekCard } from './cards.js';
-import { scrySet, foreignPicked } from './printfacts.js';
+import { scrySet, foreignPicked, tokenNames } from './printfacts.js';
 
 const SS_KEY = 'stackwise.img.v2';
 const cache = new Map();          // key -> url | 'none'
@@ -54,7 +54,7 @@ function imageOf(j, name, version) {
   if (!j) return null;
   if (j.image_uris && j.image_uris[version]) return j.image_uris[version];
   const faces = j.card_faces || [];
-  const f = faces.find(x => x.name === name && x.image_uris) || faces.find(x => x.image_uris);
+  const f = faces.find(x => tokenNames(String(name)).includes(x.name) && x.image_uris) || faces.find(x => x.image_uris);
   return (f && f.image_uris && f.image_uris[version]) || null;
 }
 
@@ -93,11 +93,11 @@ function tokenPT(c) {
 }
 function tokenMatches(j, c) {
   if (!j || (j.lang || 'en') !== 'en') return false;
-  const want = tokenName(c.name);
-  const face = (j.card_faces || []).find(f => f.name === want) || j;
+  const want = tokenNames(tokenName(c.name));
+  const face = (j.card_faces || []).find(f => want.includes(f.name)) || j;
   const type = face.type_line || j.type_line || '';
   if (!/\bToken\b/.test(type) && !/token/.test(j.layout || '')) return false;
-  if ((face.name || '') !== want) return false;
+  if (!want.includes(face.name || '')) return false;
   const cols = x => (x || []).slice().sort().join('');
   if (cols(face.colors || j.colors) !== cols(c.colors)) return false;
   const [pw, th] = tokenPT(c);
@@ -117,7 +117,8 @@ async function resolveToken(c, version, t) {
     if (tokenMatches(j, c)) { const u = imageOf(j, name, version); if (u) return u; }
   }
   const [pw, th] = tokenPT(c);
-  let q = `t:token !"${name.replace(/"/g, '')}" c=${(c.colors && c.colors.length ? c.colors.join('') : 'c').toLowerCase()}`;
+  const names = tokenNames(name).map(n => `!"${n.replace(/"/g, '')}"`);
+  let q = `t:token ${names.length > 1 ? `(${names.join(' or ')})` : names[0]} c=${(c.colors && c.colors.length ? c.colors.join('') : 'c').toLowerCase()}`;
   if (pw != null && /^\d+$/.test(String(pw))) q += ` pow=${pw}`;
   if (th != null && /^\d+$/.test(String(th))) q += ` tou=${th}`;
   const res = await scryJson(`/cards/search?include_extras=true&q=${encodeURIComponent(q)}`, t);

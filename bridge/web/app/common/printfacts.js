@@ -118,3 +118,10 @@ export function foilOf(p, cur, q = '') {
 export const inDeck = (p, cur) => samePrint(p, cur) || p.foils.some(f => samePrint(f.print, cur));
 /** The same printing? cur = {set, number} as the deck check says it. */
 export const samePrint = (p, cur) => !!cur && String(p.number) === String(cur.number) && [p.set, p.code, p.scry].some(s => String(s).toLowerCase() === String(cur.set).toLowerCase());
+
+/**
+ * The names a token goes by on its own prints, its rules name first. Tokens printed before "Phyrexian" became a creature type are
+ * filed without it (Wurmcoil Engine's two are plain "Wurm"), and one Faerie is filed as "Faerie Spy". The callers still compare
+ * colours, power / toughness and rules text, so another Wurm never slips in.
+ */
+export const tokenNames = name => [name, ...(/^Phyrexian \S/.test(name) ? [name.slice(10)] : name === 'Faerie' ? ['Faerie Spy'] : [])];
