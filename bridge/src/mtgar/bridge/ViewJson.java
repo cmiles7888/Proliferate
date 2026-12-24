@@ -317,10 +317,10 @@ public final class ViewJson {
         return a;
     }
 
-    private static final java.util.regex.Pattern EFFECT_ID = java.util.regex.Pattern.compile(" \\(\\d+\\)(?='s (?:Effect|Emblem|Boon)$)");
+    private static final java.util.regex.Pattern EFFECT_ID = java.util.regex.Pattern.compile(" \\(\\d+\\)(?='s (?:Effect|Emblem|Boon)\\b)");
 
     /** 0.3.6: Forge names a card's lasting effect with its own number ("Opal Palace (277)'s Effect"): nobody's to read, and friends may not know it. */
-    static String plain(String name) { return name == null ? null : EFFECT_ID.matcher(name).replaceFirst(""); }
+    static String plain(String name) { return name == null ? null : EFFECT_ID.matcher(name).replaceAll(""); }
     private static String named(Card c) { return plain(c.getName()); }
 
     /** One card as the viewer sees it. */

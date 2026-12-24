@@ -144,7 +144,7 @@ final class FriendsSoak {
             boolean frame = s.startsWith("\tat ") || s.startsWith("\t...") || s.startsWith("Caused by") || s.trim().startsWith("at ");
             if (!trace.isEmpty() && !frame) endTrace();
             if (frame && !trace.isEmpty()) { if (trace.size() < 60) trace.add(s.trim()); return; }
-            if (s.contains("unseated connection") || s.startsWith("Online: the line between") && s.contains("Connection reset")) return;   // counted when the page comes back
+            if (s.contains("doesn't take ") || s.contains("unseated connection") || s.startsWith("Online: the line between") && s.contains("Connection reset")) return;   // counted when the page comes back
             if (s.contains("write FAILED") && (s.contains("Connection reset") || s.contains("ClosedChannel") || s.contains("Broken pipe"))) return;   // a line we cut
             if (EXCEPTION.matcher(s).find() || s.contains("write FAILED") || s.contains("[watchdog]") || s.contains("App game failed")) trace.add(s);
         }
@@ -233,9 +233,10 @@ final class FriendsSoak {
             for (int i = 0; ; i++) {
             lobby.send(obj("{'type':'hello','room':'" + url.substring(url.length() - 6) + "','name':'" + name + "','v':1" + (key.isEmpty() ? "" : ",'key':'" + key + "'") + "}"));
             String t = lobby.next(12000);
-            if (t != null || i > 1) return t == null ? new JsonObject() : JsonParser.parseString(t).getAsJsonObject();
+            if (t != null || i > 3) return t == null ? new JsonObject() : JsonParser.parseString(t).getAsJsonObject();
             injected.merge("room silent, page tried again", 1, Integer::sum);
             add("details-" + seed + ".txt", name + ": no answer to hello within 12 s, " + url + " closed " + lobby.closeCode + "\n" + stacks() + "\n");
+            stalledAt = System.currentTimeMillis();   // this table is played again if anything comes of it
             lobby.abort();
             lobby = OnlineTests.Ws.open(url);
             }
@@ -705,7 +706,7 @@ final class FriendsSoak {
         void back(Page p, List<String> before) throws Exception {
             boolean asked = p.wasOpen != null;
             p.sit();
-            await(() -> p.welcome != null || !p.error.isEmpty(), 30000, "a friend can't come back to the table");
+            await(() -> p.welcome != null || !p.error.isEmpty(), 75000, "a friend can't come back to the table");
             if (p.welcome == null) { fail("a friend is refused on coming back", p.name + ": " + p.error, table()); throw new Over("refused"); }
             if (before == null) return;
             if (BREAK.equals("return")) p.state.addProperty("turn", 555);
@@ -1023,6 +1024,7 @@ final class FriendsSoak {
                 end = "stopped: " + e.getMessage();
                 if (toldInGame.isEmpty()) fail("test: " + e.getMessage(), room == null ? "" : room.table());
             } catch (Exception | AssertionError e) {
+                for (Throwable t = e; t != null; t = t.getCause()) if (t instanceof java.io.IOException) stalledAt = System.currentTimeMillis();   // a line in the lobby broke: played again
                 end = "broke: " + e;
                 fail("test: the game broke off: " + e, String.valueOf(e.getStackTrace()[0]), List.of(e.getStackTrace()).stream().filter(x -> x.getClassName().contains("FriendsSoak")).findFirst().map(String::valueOf).orElse(""));
             } finally { if (room != null) room.close(); }

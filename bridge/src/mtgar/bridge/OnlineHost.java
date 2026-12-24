@@ -1615,7 +1615,8 @@ final class OnlineHost {
                             return;
                         }
                         if (e != null) {
-                            s.sendJson(simple("error", "The host's game is not reachable right now."));
+                            // 0.3.6: no "error" before it: a page that was just reloaded throws its ticket away at one. The close makes it try again.
+                            System.err.println("Online: the game doesn't take " + (s.guest == null ? "a friend" : s.guest.name) + "'s line: " + e);
                             s.conn.close(1011, "game unreachable");
                             return;
                         }

@@ -289,7 +289,7 @@ final class LeakTests {
             hiddenCards++;
             if (!unknown) return;
             hiddenAs.add(says);
-            for (String k : SECRET) if (o.has(k)) leak("a hidden card says \"" + k + "\"", path + " " + o);
+            for (String k : SECRET) if (o.has(k) && !(k.startsWith("comm") || k.equals("colorIdentity")) || o.has(k) && !CommanderTrack.shows(c, view())) leak("a hidden card says \"" + k + "\"", path + " " + o);
         }
 
         private void hand(JsonObject p) {

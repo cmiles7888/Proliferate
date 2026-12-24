@@ -330,6 +330,7 @@ public class LiveTests {
         run("aiAnyMoment", only, FriendSeatTests::aiAnyMoment);
         run("roomAgain", only, FriendSeatTests::roomAgain);
         run("othersSeeTheStack", only, FriendSeatTests::othersSeeTheStack);
+        run("gameUnreachableKeepsTicket", only, FriendSeatTests::gameUnreachableKeepsTicket);
         run("effectNamesPlain", only, FriendSeatTests::effectNamesPlain);
         run("onlineHostAndGuests", only, OnlineTests::hostAndGuests);
         run("onlineRelayLimits", only, OnlineTests::relayLimits);   // R15 live-friends: relay traffic budget, addresses

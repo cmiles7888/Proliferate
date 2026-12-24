@@ -162,9 +162,32 @@ public class FriendSeatTests {
         });
     }
 
+    /** 0.3.6 (FriendsSoak): the host's PC doesn't get the friend's line to the game: the line closes, no "error" (a reloaded page would drop its ticket). */
+    static void gameUnreachableKeepsTicket() throws Exception {
+        try (var p = new FriendsLinkTests.Party(1, 0, false)) {
+            var gus = p.join("Gus", false);
+            p.start();
+            OnlineTests.waitFor(() -> gus.asked.get() >= 1, 60000, "Gus plays");
+            var port = AppServer.class.getDeclaredField("wsPort");
+            port.setAccessible(true);
+            int real = port.getInt(p.app);
+            gus.ws.abort();
+            port.setInt(p.app, OnlineTests.freePort());
+            gus.error = null;
+            gus.sit();
+            check(gus.ws.waitClosed(30000) && gus.ws.closeCode == 1011, "the line is closed: " + gus.ws.closeCode);
+            check(gus.error == null, "and no error comes first: " + gus.error);
+            port.setInt(p.app, real);
+            gus.rejoined = false;
+            gus.sit();
+            OnlineTests.waitFor(() -> gus.rejoined, 20000, () -> "the same ticket is still good: " + gus.error);
+        }
+    }
+
     /** 0.3.6 (FriendsSoak): "Opal Palace (277)'s Effect" had the engine's own number of the card in its name. */
     static void effectNamesPlain() {
         check("Opal Palace's Effect".equals(ViewJson.plain("Opal Palace (277)'s Effect")), "no number: " + ViewJson.plain("Opal Palace (277)'s Effect"));
+        check("Ride the Avalanche's Effect (Ann's) targets your Insect Token".equals(ViewJson.plain("Ride the Avalanche (144)'s Effect (Ann's) targets your Insect Token")), "nor in a line of text");
         for (String n : List.of("Opal Palace", "B.F.M. (Big Furry Monster)", "Erase (Not the Urza's Legacy One)")) check(n.equals(ViewJson.plain(n)), n + " stays");
     }
 

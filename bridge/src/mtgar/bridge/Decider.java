@@ -1248,7 +1248,7 @@ public class Decider {
     private void say(String type, String text) {
         JsonObject msg = new JsonObject();
         msg.addProperty("type", type);
-        text = SmartStops.cap(text);  // Round 6: everything the player reads starts with a capital
+        text = SmartStops.cap(ViewJson.plain(text));  // Round 6: everything the player reads starts with a capital
         msg.addProperty("text", text);
         if (type.equals("error")) msg.addProperty("error", text);  // errors always carry "error" (see PROTOCOL.md)
         send(msg);

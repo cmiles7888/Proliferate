@@ -865,15 +865,16 @@ public final class HeadlessGui implements InvocationHandler {
 
         List<CardView> targets = new ArrayList<>(blockers);   // null = the defending player/planeswalker
         if (defenderGetsDamage) targets.add(null);
+        String attacked = defender instanceof CardView pw ? pw.getName() : String.valueOf(defender);   // 0.3.6: a planeswalker without the engine's number
         int[] lethal = new int[targets.size()];
         Decider.Options o = new Decider.Options();
         for (int i = 0; i < targets.size(); i++) {
             CardView t = targets.get(i);
             lethal[i] = damageToKill(t, defender, deathtouch, infect);
             JsonObject extra = t == null ? new JsonObject() : extraOf(t);
-            if (t == null) extra.addProperty("defender", String.valueOf(defender));
+            if (t == null) extra.addProperty("defender", attacked);
             extra.addProperty("lethal", lethal[i]);
-            o.add((t == null ? defender + " (defending)" : labelOf(t, null)) + ", lethal " + lethal[i], extra);
+            o.add((t == null ? attacked + " (defending)" : labelOf(t, null)) + ", lethal " + lethal[i], extra);
         }
         int auto = o.add("Auto", button("ok"));
         int skip = maySkip ? o.add("Assign another attacker's damage first", button("cancel")) : -1;
