@@ -404,7 +404,9 @@ final class CollectionReader {
         String t = s.toLowerCase(Locale.ROOT).trim();
         if (t.contains("etch")) return "etched";
         if (no(t)) return cond.toLowerCase(Locale.ROOT).matches(".*\\b(foil|holofoil)$") ? "foil" : "";
-        return t.matches("(non[- _]?foil|normal|regular|standard)") ? "" : "foil";
+        // own words count too ("Borderless nonfoil", "Finish not stated", "Showcase; foil unspecified"): foil only when the list says so
+        t = t.replaceAll("\\b(non|not|no|without)[- _]*(a[- _]+)?(holo)?foil", " ").replaceAll("(holo)?foil\\s*(status\\s*)?(is\\s*)?(\\?|:?\\s*(unspecified|unknown|unclear|unconfirmed|not (stated|sure|known|given)))", " ");
+        return t.matches("(?s).*(foil|foli|holo|premium|brillant|surge|rainbow|galaxy|textured).*") || t.matches("(yes|y|true|t|x|f|ja|j|oui|si|s\u00ED|sim|\\*f\\*|[1-9]\\d*)") ? "foil" : "";
     }
 
     /** One word for each condition, all of them kept apart (a round trip must not lose "excellent"). */
