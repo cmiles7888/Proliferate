@@ -2,6 +2,8 @@
 // network (ws://<host>:7780/r/<CODE>) or the relay (wss://<relay>/g/<CODE>). Used by views/online.js and join.html
 // (a plain browser on the home network). No app server calls here, so a plain browser can use it too. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 
+import { createPulse } from './pulse.js';
+
 export const QUICK_CHAT = ['Good game', 'One sec', 'Your turn', 'Good luck, have fun', 'Nice play!', 'Be right back'];
 export const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
 export const DEFAULT_PORT = 7780;
@@ -68,14 +70,17 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
   const began = Date.now();
   let ws = null, closed = false, retry = 0, timer = 0, lobbyKey = key, backCode = back, opened = false, lastOk = 0, warned = false;
   const call = (f, ...a) => { try { if (typeof on[f] === 'function') on[f](...a); } catch (e) { console.warn(e); } };
+  const pulse = createPulse({ answer: text => { if (ws && ws.readyState === 1) ws.send(text); }, limit: 90000 });   // (the host asks here every 20 s)
+  const watch = setInterval(() => { if (closed) clearInterval(watch); else pulse.check(); }, 2000);
   function open() {
     if (closed) return;
     call('onStatus', opened ? 'reconnecting' : 'connecting');
     try { ws = new WebSocket(url); } catch (e) { schedule(); return; }
     const my = ws;
-    my.onopen = () => { send({ type: 'hello', room, name, key: lobbyKey, v: PROTOCOL, app: app || '', ...(backCode && !lobbyKey ? { back: backCode } : {}) }); };
+    pulse.start(() => { my.close(); my.onclose?.({ code: 1006 }); my.onclose = null; });
+    my.onopen = () => { send({ type: 'hello', room, name, key: lobbyKey, v: PROTOCOL, hb: 1, app: app || '', ...(backCode && !lobbyKey ? { back: backCode } : {}) }); };
     my.onmessage = e => {
-      if (my !== ws) return;
+      if (my !== ws || pulse.heard(e.data)) return;
       let m; try { m = JSON.parse(e.data); } catch { return; }
       switch (m.type) {
         case 'lobby': {

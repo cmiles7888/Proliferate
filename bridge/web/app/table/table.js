@@ -9,6 +9,7 @@ import { setGameServer } from './images.js';
 import { createAnimator } from './anim.js';
 import { createArrows } from './arrows.js';
 import { questionKey } from './util.js';   // 0.3.3 (J-32)
+import { createPulse } from '../common/pulse.js';   // 0.3.6
 import { createOpenWatch, createJoinKey, longWait } from './openwatch.js';   // 0.3.3 (J-38)
 import { createRowGuide } from './rowguide.js';   // 0.3.3 (J-36)
 import { reducedMotion } from './commander-fx.js';
@@ -573,9 +574,14 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   let reconnectTimer = 0, replaced = false, outage = false, welcomedAt = 0, ended = false;
   const lookups = new Map(); let lookupRef = 1;
 
+  // 0.3.6: a friend's table: the host asks every few seconds whether we are here, and its silence tells us that the line is dead
+  const pulse = createPulse({ answer: text => { if (sock?.readyState === 1) sock.send(text); } });
+  const pulseTimer = isRemote ? setInterval(() => pulse.check(), 2000) : 0;
+  signal.addEventListener('abort', () => clearInterval(pulseTimer));
+
   // 0.3.3 (J-38): the first connection, and every one after it
   // (a friend's page never tries again by key: the host may still have a version that doesn't know it)
-  const joinKey = createJoinKey('play.joinKey.' + wsUrl), joinMsg = token => token ? { type: 'join', token } : { type: 'join', key: joinKey.get() };
+  const joinKey = createJoinKey('play.joinKey.' + wsUrl), joinMsg = token => token ? { type: 'join', token, ...(isRemote ? { hb: 1 } : {}) } : { type: 'join', key: joinKey.get() };
   const mayRejoin = () => joinedWithToken ? !!myToken() : !isRemote;
   let pageAt = Date.now(), openAt = 0, ghosts = [];
   // a friend's host opens the inner connection only when the join arrives, so the late join of a try we gave up counts as newer
@@ -594,12 +600,13 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     // it never opened, or nobody answers: as if it had closed, and nothing more is heard from it
     const drop = () => { const closed = my.onclose; my.onopen = my.onmessage = my.onclose = my.onerror = null; if (my.readyState === 1) ghosts.push(Date.now()); try { my.close(); } catch { /* gone */ } closed?.({ code: 0 }); checkStopped(); };
     if (typeof ws === 'string') opening.started(my, drop);
+    pulse.start(drop);
     const token = myToken();
     const first = joinMsg(token);   // (its key is made and kept before anything is sent: a reload from here on finds it)
     const join = () => { openAt = Date.now(); if (typeof ws === 'string') opening.opened(my, drop); joinedWithToken = !!token; send(first); };
     my.onopen = join;
     if (my.readyState === 1) join();
-    my.onmessage = e => { if (sock !== my) return; opening.heard(); let m; try { m = JSON.parse(e.data); } catch { return; } if (!/"name":\s*""/.test(e.data)) m._named = true; onMessage(m); };
+    my.onmessage = e => { if (sock !== my) return; opening.heard(); if (isRemote && pulse.heard(e.data)) return; let m; try { m = JSON.parse(e.data); } catch { return; } if (!/"name":\s*""/.test(e.data)) m._named = true; onMessage(m); };
     my.onclose = ev => {
       if (signal.aborted || sock !== my) return;
       opening.stop();

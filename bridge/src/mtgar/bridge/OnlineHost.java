@@ -232,6 +232,9 @@ final class OnlineHost {
         String app = "";
         /** R15 live-friends (M4): since when the game waits for this friend's answer (0 = it doesn't). */
         volatile long decisionSince;
+        /** 0.3.6: cut for being silent (FriendPulse) and back at once: a slow line, not a dead one. It gets this many times the time. */
+        volatile int patience = 1;
+        volatile long cutAt;
     }
 
     final class Room {
@@ -440,6 +443,10 @@ final class OnlineHost {
         String relayUrl = cleanRelay(req.has("relay") && !str(req, "relay").isBlank() ? str(req, "relay") : defaultRelay());
         boolean wantOnline = bool(req, "online", relayUrl != null) && relayUrl != null;
         room = r;
+        if (fresh) {
+            Room mine = r;
+            FriendPulse.watch(mine, () -> room == mine);
+        }
         // home-network listener (R16 upnp: also for internet friends: the router forwards them to it)
         if ((wantLan || wantNet) && r.listener == null) {
             try {
@@ -1035,6 +1042,8 @@ final class OnlineHost {
         void close(int code, String reason);
         String via();      // "home" or "online"
         String address();  // for per-address limits (the relay hides it: "relay")
+        /** 0.3.6: nobody is there any more: don't wait for a goodbye to get through. */
+        default void cut() { close(1001, "no answer"); }
     }
 
     /** Token bucket: rate per second, burst. */
@@ -1057,8 +1066,9 @@ final class OnlineHost {
     final class Session {
         final Conn conn;
         final Room r;
+        final FriendPulse pulse = new FriendPulse();   // 0.3.6
         volatile String kind;
-        Guest guest;
+        volatile Guest guest;
         Upstream up;
         final Bucket messages = new Bucket(20, 60), lookups = new Bucket(3, 10), chats = new Bucket(1, 8), decks = new Bucket(0.2, 3);
         /**
@@ -1099,8 +1109,23 @@ final class OnlineHost {
             conn.close(1008, "refused");
         }
 
+        /** 0.3.6: this page has been silent for too long: as if its connection had dropped. The seat is kept. */
+        void gone() {
+            Guest g = guest;
+            System.err.println("Online: " + (g == null ? "a friend" : g.name) + " (" + kind + ") doesn't answer any more; the connection is cut, the seat is kept");
+            if (g != null) g.cutAt = System.currentTimeMillis();
+            conn.cut();
+        }
+
+        /** Back at once after being cut: that was a slow line. */
+        private void backAlready(Guest g) {
+            if (g.cutAt != 0 && System.currentTimeMillis() - g.cutAt < 6_000) g.patience = Math.min(4, g.patience * 2);
+            g.cutAt = 0;
+        }
+
         void onText(String text) {
             if (text.length() > MAX_FRAME) { conn.close(1009, "too big"); return; }
+            if (pulse.heard(text)) return;
             if (!("game".equals(kind) ? gameMessages : messages).take()) {
                 if (answerOverLimit(text)) return;
                 if (++strikes == 1) System.err.println("Online: a friend's messages are over the limit; those are dropped");
@@ -1176,6 +1201,8 @@ final class OnlineHost {
                 }
                 guest = g;
                 kind = "game";
+                backAlready(g);
+                if (msg.has("hb")) pulse.on();
                 up = new Upstream(this);
                 up.open(g.token);
             } else {
@@ -1219,6 +1246,7 @@ final class OnlineHost {
                 g.app = cleanVersion(str(msg, "app"));
                 guest = g;
                 kind = "lobby";
+                if (msg.has("hb")) pulse.on();
                 sendJson(lobbyFor(r, g));
                 if (g.inGame && app.gameHasToken(g.token)) sendStart(g);   // a reloaded page goes back to its table
                 broadcastLobby();
@@ -1854,6 +1882,7 @@ final class OnlineHost {
                         int c = code == 1005 || code == 1006 || code < 1000 ? 1000 : code;
                         ch.writeAndFlush(new CloseWebSocketFrame(c, reason == null ? "" : reason)).addListener(ChannelFutureListener.CLOSE);
                     }
+                    @Override public void cut() { ch.close(); }   // (a close frame would wait for a dead line)
                     @Override public String via() { return viaFor(ip); }   // R16 upnp: "internet" for a friend through the router
                     @Override public String address() { return ip; }
                 }, r);
@@ -1900,7 +1929,7 @@ final class OnlineHost {
      * The relay only forwards; it stores nothing. A dropped link is retried with growing pauses while hosting; the room keeps its code,
      * and no friend's time to come back runs out meanwhile.
      */
-    static long PING_MS = 10_000;
+    static long PING_MS = 5_000;
 
     final class RelayLink implements Net.WsListener {
         final Room r;
@@ -1916,6 +1945,9 @@ final class OnlineHost {
         private volatile boolean answersPings;   // (an older relay says nothing to "P")
 
         RelayLink(Room r, String base) { this.r = r; this.base = base; }
+
+        /** 0.3.6: heard of lately? (Else the friends' silence is the link's.) */
+        boolean alive(long now) { return ws != null && (!answersPings || now - heardAt < PING_MS + 3_000); }
 
         void connect() {
             if (closed) return;
@@ -1980,7 +2012,7 @@ final class OnlineHost {
                 while (ws == w && !closed) {
                     try { Thread.sleep(PING_MS); } catch (InterruptedException e) { return; }
                     if (ws != w || closed) return;
-                    if ((answersPings || !"ready".equals(r.relayStatus)) && System.currentTimeMillis() - heardAt > 3 * PING_MS) {
+                    if ((answersPings || !"ready".equals(r.relayStatus)) && System.currentTimeMillis() - heardAt > 4 * PING_MS) {
                         try { w.abort(); } catch (RuntimeException e) { /* gone */ }
                         lost(w, "no answer");
                         return;
