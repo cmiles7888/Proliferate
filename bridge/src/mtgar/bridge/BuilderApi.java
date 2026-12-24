@@ -106,6 +106,7 @@ final class BuilderApi {
         r.name = str(q, "name");
         if (has(q, "bracket")) r.bracket = whole(q.get("bracket"), "bracket");
         if (r.bracket < 1 || r.bracket > 5) throw new DeckBuilder.Cant("The bracket is a number from 1 to 5.");
+        r.asked = r.bracket;
         if (r.bracket == 1) r.bracket = 2;   // the same limits; the rest of Bracket 1 is the player's own idea of the deck
         if (has(q, "version")) r.version = Math.max(0, whole(q.get("version"), "version"));
         if (has(q, "budget")) {

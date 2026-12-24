@@ -111,12 +111,19 @@ final class BuilderPool {
         boolean tapped() { Boolean b = tapped; if (b == null) tapped = b = LandBuilder.tapped(hay); return b; }
         boolean extraTurn() { Boolean b = turns; if (b == null) turns = b = BracketAnalyzer.isExtraTurn(Optimizer.oracle(rules)); return b; }
         int makes(int of) { int[] m = makes; if (m[0] != of) makes = m = new int[] { of, OptimizerPlan.makes(rules, of) }; return m[1]; }
+        private static final Pattern GIFT = Pattern.compile("(?i)enchanted creature (?:can't be blocked|gets \\+|has|gains)"),
+                HARMS = Pattern.compile("(?i)enchanted (?:creature|permanent)[^.\\n]* (?:can't (?:attack|block(?!ed))|loses|doesn't|gets -|is a)|\\b(?:destroy|gain control|return|counter|tap) (?:up to \\w+ )?(?:target|enchanted)|exile (?:target|enchanted)|damage to|you control enchanted|fights?\\b");
+        /** Its own text gives no reason to play it: a body, or nothing the app has words for. */
+        boolean vague() { Boolean b = vague; if (b == null) { String d = BuilderWords.does(this); vague = b = d.equals(BuilderWords.PLAIN) || d.startsWith("A solid"); } return b; }
+        private Boolean vague;
         private String sort() {
             if (land()) return "lands";
             String r = OptimizerPlan.ringOf(info);
             // a wipe clears permanents: damage to the players alone ("4 damage to each player") is no wipe; and to shield one land is no protection
             if ("wipes".equals(r) && !CLEARS.matcher(hay).find()) return "plan";
             if ("protection".equals(r) && !SHIELDS.matcher(LAND_ONLY.matcher(hay).replaceAll(" ")).find()) return "plan";
+            // an Aura that only helps the creature it is on ("can't be blocked") answers nothing
+            if ("interaction".equals(r) && GIFT.matcher(hay).find() && !HARMS.matcher(hay).find()) return "plan";
             if (r != null) return r.equals("interaction") ? "removal" : r;
             return info.role().equals(RealCurve.WINCON) ? "win" : "plan";
         }

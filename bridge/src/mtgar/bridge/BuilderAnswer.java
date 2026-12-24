@@ -34,7 +34,7 @@ final class BuilderAnswer {
         o.add("style", st);
         JsonObject b = DeckBuilder.bracket(s), bb = new JsonObject();
         for (String k : List.of("bracket", "name", "label", "reasons", "gameChangers", "combos", "extraTurns")) if (b.has(k)) bb.add(k, b.get(k));
-        bb.addProperty("asked", s.req.bracket);
+        bb.addProperty("asked", s.req.asked == 0 ? s.req.bracket : s.req.asked);
         o.add("bracket", bb);
 
         // the cards, pile by pile
@@ -102,10 +102,13 @@ final class BuilderAnswer {
         s.notes.stream().distinct().forEach(notes::add);
         int weak = 0;
         for (BuilderPool.Card c : s.picks) if (!c.land() && !s.pinned.contains(c.id) && s.score[c.id] < 0.13) weak++;
-        if (weak >= 5) notes.add(weak + " of these cards are only fillers" + (s.req.budget != null && s.req.budget <= 0 ? ": your collection has little more for this plan. A few cards to buy would help a lot." : "."));
+        if (weak >= 5 && !s.req.open) notes.add(weak + " of these cards are only fillers" + (s.req.budget != null && s.req.budget <= 0 ? ": your collection has little more for this plan. A few cards to buy would help a lot." : "."));
         int is = b.get("bracket").getAsInt();
-        if (is < s.req.bracket) notes.add("You asked for Bracket " + s.req.bracket + "; by its cards this deck comes out as Bracket " + is + ", so it is a little milder than you wanted.");
+        if (is < s.req.bracket) s.changed.add("You asked for Bracket " + s.req.bracket + "; by its cards this deck comes out as Bracket " + is + ", so it is a little milder than you wanted.");
         o.add("notes", notes);
+        JsonArray changed = new JsonArray();
+        s.changed.stream().distinct().forEach(changed::add);
+        o.add("changed", changed);
         JsonArray like = new JsonArray();
         s.like.like.forEach(like::add);
         o.add("like", like);

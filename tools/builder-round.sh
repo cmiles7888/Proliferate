@@ -6,7 +6,7 @@ OUT=${OUT:-E:/Proliferate-qa-out/builder/rounds}/${1:?name}; DO=${2:-all}
 B=${B:-E:/Proliferate-builder/bridge}; CLS=${CLS:-E:/Proliferate-qa-out/builder/cls}; DATA=${DATA:-E:/Proliferate-qa-out/collection/bench/data}
 RUN=${RUN:-/e/Proliferate-qa-out/builder/run}; LOCKS=/e/Proliferate-qa-out
 JAVA="/c/Program Files/Eclipse Adoptium/jdk-17.0.21.10002-hotspot/bin/java.exe"
-CP="$CLS;E:/Proliferate-qa-out/036/eng10;E:/Proliferate-forge-out/build5/new-forge.jar;E:/Proliferate-engine-out/libs.jar"
+CP="$CLS;E:/Proliferate-qa-out/036/eng11;E:/Proliferate-forge-out/build5/new-forge.jar;E:/Proliferate-engine-out/libs.jar"
 mkdir -p "$OUT"; cd "$RUN" || exit 1
 j() { timeout "$1" "$JAVA" -Xmx1400m -Daside=${ASIDE:-false} -Djava.awt.headless=true -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp "$CP" mtgar.bridge.BuilderRounds "$2" "$B" "$DATA" "$OUT" $3 >"$OUT/$2.log" 2>"$OUT/$2.err" </dev/null; }
 free() { awk '/MemFree/{print int($2/1024)}' /proc/meminfo; }

@@ -63,7 +63,7 @@ final class LandBuilder {
             for (int i = s.pool.nextSetBit(0); i >= 0; i = s.pool.nextSetBit(i + 1)) {
                 BuilderPool.Card c = s.all.get(i);
                 if (c == out || !c.land() || lands.contains(c) || !allowed(s, this, c)) continue;
-                if (s.req.budget != null && s.req.budget > 0 && s.spent - s.price(out) + s.price(c) > s.req.budget) continue;
+                if (s.req.budget != null && s.req.budget > 0 && !s.noBudget && s.price(c) > 0 && s.spent - s.price(out) + s.price(c) > Math.max(s.req.budget, s.spent)) continue;
                 if (Integer.bitCount(makes(s, c) & makes) < Integer.bitCount(makes)) continue;
                 l.add(c);
             }
@@ -157,7 +157,7 @@ final class LandBuilder {
             java.util.BitSet with = s.pairs.get(c.id);
             if (with != null && (with.intersects(s.in) || s.commanders.stream().anyMatch(x -> with.get(x.id)))) return false;
         }
-        return s.req.budget == null || !Double.isNaN(s.price(c));
+        return s.req.budget == null || s.req.open || s.noBudget || !Double.isNaN(s.price(c));
     }
 
     /** How short a colour is: 1 = nothing yet, 0 = enough. */
@@ -172,9 +172,10 @@ final class LandBuilder {
         if (m == 0 && s.colours > 0) v -= 0.06;
         double p = s.price(c);
         if (p != 0) {
-            if (s.req.owned != null && !s.req.owned.isEmpty()) v -= 0.12;
+            if (s.req.owned != null && !s.req.owned.isEmpty()) v -= s.req.open ? 0.5 : 0.12;
+            if (s.req.open && !Double.isNaN(p)) v -= Math.min(1.5, 0.08 * p);
             if (Double.isNaN(p)) v -= 0.05;
-            else if (s.req.budget != null) v -= s.lambda * p;
+            else if (s.req.budget != null && !s.noBudget) v -= s.lambda * p;
             else if (s.req.bracket < 5 && p > 10) v -= Math.min(0.5, 0.0035 * (p - 10));
         }
         return v;

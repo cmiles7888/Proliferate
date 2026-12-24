@@ -70,6 +70,8 @@ final class BuilderWords {
         a(PROTECT, "(?:hexproof|indestructible|shroud|protection from)", "Saves your best creature");
         a(PROTECT, "change the target|new targets", "Turns a spell aimed at you against somebody else");
         a(PROTECT, ".", "Protects what you have");
+        a(ANY, "\\bexalted\\b|whenever [^.]*attacks alone", "Makes a creature that attacks alone stronger");
+        a(ANY, "play an additional land|play (?:one|two) additional lands?", "Lets you play an extra land each turn");
         a(ANY, "you win the game", "Can win the game by itself");
         a(ANY, "takes? an extra turn", "Gives you an extra turn");
         a(ANY, "additional combat phase", "Lets you attack twice");
@@ -122,7 +124,7 @@ final class BuilderWords {
         a(ANY, "(?:player|opponent)s?[^.]*discards?", "Makes opponents discard");
         a(ANY, "copy of", "Becomes a copy of the best thing around");
         a(ANY, "double strike|gets? \\+", "Makes one attacker hit much harder");
-        a(ANY, "enters? (?:the battlefield )?tapped", "Slows opponents down");
+        a(ANY, "(?:creatures|artifacts|lands|permanents)[^.]* enters? (?:the battlefield )?tapped", "Slows opponents down");
         a(ANY, "deals? [^.]*damage", "Deals damage");
         a(ANY, "destroy (?:target|all)|sacrifices?", "Clears something out of the way");
         a(ANY, "without paying", "Casts something for free");
@@ -139,8 +141,10 @@ final class BuilderWords {
 
     /** "Draws you cards again and again" (no full stop). */
     static final String PLAIN = "Supports the plan";
+    /** "Lupine Prototype can't attack or block unless ...": a limit of the card itself, nothing it does to others. */
+    static final Pattern OWN_LIMIT = Pattern.compile("(?im)^(?!(?:other |non\\w+ )?(?:creatures?|each|all|enchanted|equipped|players?|your|opponents?|no|target)\\b)[^.\\n]{2,45} can't (?:attack|block)\\b(?!ed)[^.\\n]*\\.?");
     static String does(BuilderPool.Card c) {
-        String hay = c.hay.replaceAll("\\([^)]*\\)", "");
+        String hay = OWN_LIMIT.matcher(c.hay.replaceAll("\\([^)]*\\)", "")).replaceAll("");
         List<Say> l = switch (c.pile()) { case "ramp" -> RAMP; case "draw" -> DRAW; case "removal" -> REMOVAL; case "wipes" -> WIPES; case "protection" -> PROTECT; default -> ANY; };
         String s = first(l, hay);
         if (s == null && l != ANY) s = first(ANY, hay);
@@ -158,6 +162,18 @@ final class BuilderWords {
         String[] n = { "white", "blue", "black", "red", "green" };
         for (int i = 0; i < 5; i++) if ((mask & 1 << i) != 0) l.add(n[i]);
         return l.isEmpty() ? "colourless" : BuilderPool.words(l);
+    }
+
+    /** What lifts a list over this bracket, in a few words ("" = nothing does). b = BracketAnalyzer.analyze(). */
+    static String reason(com.google.gson.JsonObject b, int over) {
+        java.util.function.Function<String, List<String>> names = k -> { List<String> l = new ArrayList<>(); for (com.google.gson.JsonElement e : b.getAsJsonArray(k)) l.add(e.getAsString()); return l; };
+        List<String> mld = names.apply("massLandDenial"), gc = names.apply("gameChangers"), fast = names.apply("fastMana"), extra = names.apply("extraTurns");
+        if (mld.size() > BracketAnalyzer.mldLimit(over)) return BuilderPool.words(mld) + (mld.size() == 1 ? " takes" : " take") + " everybody's lands away";
+        if (b.getAsJsonArray("combos").size() > BracketAnalyzer.comboLimit(over)) { List<String> l = new ArrayList<>(); for (com.google.gson.JsonElement e : b.getAsJsonArray("combos").get(0).getAsJsonObject().getAsJsonArray("cards")) l.add(e.getAsString()); return BuilderPool.words(l) + " are a two-card combo"; }
+        if (fast.size() > BracketAnalyzer.fastLimit(over)) return BuilderPool.words(fast) + (fast.size() == 1 ? " is" : " are") + " very fast mana on the Game Changer list";
+        if (gc.size() > BracketAnalyzer.gcLimit(over)) return gc.size() == 1 ? gc.get(0) + " is a Game Changer" : gc.size() + " Game Changers";
+        if (extra.size() > BracketAnalyzer.extraLimit(over)) return BuilderPool.words(extra) + " give extra turns";
+        return "";
     }
 
     static String money(double d) { return d >= 100 ? "$" + Math.round(d) : String.format(java.util.Locale.ROOT, "$%.2f", d); }
