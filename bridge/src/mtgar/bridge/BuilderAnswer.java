@@ -81,9 +81,14 @@ final class BuilderAnswer {
         long at = 0;
         for (BuilderPool.Card c : all) { OptimizerPrices.Quote q = OptimizerPrices.quote(c.name); if (q != null && q.usd() != null) at = at == 0 ? q.at() : Math.min(at, q.at()); }
         if (at > 0) m.addProperty("pricesFrom", at);
-        m.addProperty("text", s.req.owned == null ? (unknown == all.size() || cost == 0 ? "" : "All cards together cost about " + BuilderWords.money(cost) + ".")
-                : own + " of 100 from your cards" + (buy == 0 ? "." : ", " + buy + " to get" + (cost > 0 ? " (about " + BuilderWords.money(cost) + ")" : "") + "."));
+        m.addProperty("text", (s.req.owned == null ? (unknown == all.size() || cost == 0 ? "" : "All cards together cost about " + BuilderWords.money(cost) + ".")
+                : own + " of 100 from your cards" + (buy == 0 ? "." : ", " + buy + " to get" + (cost > 0 ? " (about " + BuilderWords.money(cost) + ")" : "") + "."))
+                + (unknown > 0 && cost > 0 ? " I have no price for " + unknown + " of them." : ""));
+        StringBuilder list = new StringBuilder();   // the shopping list, as every shop's "paste your list" box reads it
+        for (BuilderPool.Card c : all) if (!s.owns(c)) list.append("1 ").append(c.name).append('\n');
+        m.addProperty("list", list.toString());
         o.add("money", m);
+        if (s.req.mine != null) o.add("takes", s.req.mine.takes(s, all));
 
         o.add("plan", plan(s));
         JsonObject mana = new JsonObject();
@@ -143,6 +148,7 @@ final class BuilderAnswer {
             double p = s.price(c);
             o.add("price", Double.isNaN(p) ? JsonNull.INSTANCE : new com.google.gson.JsonPrimitive(p));
         }
+        if (s.req.mine != null) s.req.mine.tell(o, c, n, s.price(c));
         if (s.gameChanger(c)) o.addProperty("gameChanger", true);
         if (s.pinned.contains(c.id)) o.addProperty("kept", true);
         if (c.noAi) o.addProperty("aiSkips", true);

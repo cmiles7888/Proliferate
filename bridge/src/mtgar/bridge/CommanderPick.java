@@ -25,17 +25,38 @@ final class CommanderPick {
 
     /** req: colours ("WU" or "" = any, "C" = colourless), style, tribe, bracket, budget, owned, never; beginner = simple ones first. */
     static JsonObject suggest(DeckBuilder.Req q, String colours, boolean beginner, int n) {
+        String changed = null;
+        JsonObject o = suggest(q, colours, beginner, n, false);
+        boolean only = q.budget != null && q.budget <= 0, asks = q.style != null || q.tribe != null;
+        if (!has(o) && (only || q.budget != null)) {   // nothing of the player's own (or no price) fits: then commanders to get
+            JsonObject x = suggest(q, colours, beginner, n, true);
+            if (has(x)) { o = x; changed = only ? "None of your own cards can lead such a deck, so these are commanders to get, picked to go with the cards you have." : "I found none that surely fits your budget, so look at the price of each."; }
+        }
+        if (!has(o) && asks && !o.has("typo")) {
+            String style = q.style, tribe = q.tribe;
+            q.style = null; q.tribe = null;
+            JsonObject x = suggest(q, colours, beginner, n, true);
+            q.style = style; q.tribe = tribe;
+            if (has(x)) { changed = o.get("error").getAsString().replaceFirst("\\. Try .*", "") + ", so these are the best ones in " + (mask(colours) < 0 ? "any colours." : "these colours."); o = x; }
+        }
+        if (changed != null) { JsonArray a = new JsonArray(); a.add(changed); o.add("changed", a); }
+        return o;
+    }
+
+    private static boolean has(JsonObject o) { return o.has("commanders"); }
+
+    private static JsonObject suggest(DeckBuilder.Req q, String colours, boolean beginner, int n, boolean loosely) {
         List<BuilderPool.Card> all = BuilderPool.cards();
         OptimizerStyles.Style style = BuilderStyles.byId(q.style);
         String tribe = q.tribe == null || q.tribe.isBlank() ? null : Character.toUpperCase(q.tribe.trim().charAt(0)) + q.tribe.trim().substring(1);
         if (tribe != null && !BuilderPool.isType(tribe)) {
             String one = tribe.endsWith("ves") ? tribe.substring(0, tribe.length() - 3) + "f" : tribe.replaceFirst("s$", "");
-            if (!BuilderPool.isType(one)) return cant("I don't know the creature type \"" + q.tribe + "\".");
+            if (!BuilderPool.isType(one)) { JsonObject o = cant("I don't know the creature type \"" + q.tribe + "\"."); o.addProperty("typo", true); return o; }
             tribe = one;
         }
         if (tribe != null && style == null) style = OptimizerStyles.byId(OptimizerStyles.TRIBAL);
         int want = mask(colours);
-        boolean only = q.budget != null && q.budget <= 0;
+        boolean only = !loosely && q.budget != null && q.budget <= 0;
         boolean mine = q.owned != null && !q.owned.isEmpty();
         if (only && !mine) return cant("You chose \"only my cards\", but your collection is empty. Add your cards first, or allow cards to buy.");
         BitSet owned = new BitSet();
@@ -51,7 +72,7 @@ final class CommanderPick {
             if (want >= 0 && (want == 0 ? c.mask != 0 : c.mask != want)) continue;
             boolean has = mine && q.owned.getOrDefault(BuilderPool.key(c.name), 0) > 0;
             if (only && !has) continue;
-            if (q.budget != null && q.budget > 0 && !has) { OptimizerPrices.Quote p = OptimizerPrices.quote(c.name); if (p == null || p.usd() == null || p.usd() > 0.35 * q.budget) continue; }
+            if (!loosely && q.budget != null && q.budget > 0 && !has) { OptimizerPrices.Quote p = OptimizerPrices.quote(c.name); if (p == null || p.usd() == null || p.usd() > 0.35 * q.budget) continue; }
             if (over(c, q)) continue;
             BuilderPool.Wants w = BuilderPool.wants(List.of(c.rules));
             if (w.features.isEmpty() && w.tribes.isEmpty()) continue;          // nothing to build around

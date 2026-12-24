@@ -23,6 +23,53 @@ public final class BuilderTests {
         check(what, yes, o.has("error") ? o.get("error") : "a deck");
         if (yes) System.out.println("  " + what + " -> " + o.get("error").getAsString());
     }
+    /** A deck all the same, and one sentence that says what is different. */
+    private static JsonObject changed(String what, String json, String word) {
+        JsonObject o = call("build", json);
+        String said = o.has("changed") ? o.get("changed").toString() : "" + o.get("error");
+        check(what, total(o) == 100 && said.toLowerCase().contains(word.toLowerCase()), total(o) + " cards: " + said);
+        System.out.println("  " + what + " -> " + said);
+        return o;
+    }
+    // ------------------------------------------------------------------ My Collection
+
+    private static CollectionState.Card paper(String name, String set) { return new CollectionState.Card(name, set, "1", "", "", "", "", true, ""); }
+
+    /** Free cards, a binder, a locked deck and an open one. Every card must say where it is, and no copy may be used twice. */
+    private static void owned() throws Exception {
+        CollectionState s = new CollectionState();
+        CollectionState.Deck locked = s.newDeck("Safe deck", List.of()), open = s.newDeck("Old Goblins", List.of());
+        open.locked = false;
+        s.add(new CollectionState.Pile(paper("Krenko, Mob Boss", "M13"), "", 0, 0), 1);
+        s.add(new CollectionState.Pile(paper("Goblin Chieftain", "M10"), "Trades", 0, 0), 2);
+        s.add(new CollectionState.Pile(paper("Goblin Warchief", "SCG"), "", open.id, 0), 1);
+        s.add(new CollectionState.Pile(paper("Skirk Prospector", "ONS"), "", open.id, 0), 1);
+        s.add(new CollectionState.Pile(paper("Goblin Matron", "USG"), "", locked.id, 0), 1);
+        s.add(new CollectionState.Pile(paper("Sol Ring", "CMR"), "", locked.id, 0), 1);
+        s.add(new CollectionState.Pile(paper("Mountain", "LEA"), "", 0, 0), 7);
+        s.add(new CollectionState.Pile(paper("Mountain", "LEB"), "", locked.id, 0), 20);
+        String before = s.json().toString();
+        JsonObject o = mine("{'commander':'Krenko, Mob Boss','budget':0,'collection':true,'decks':[" + open.id + "," + locked.id + ",99],'keep':['Goblin Chieftain','Goblin Warchief','Skirk Prospector','Goblin Matron','Sol Ring']}", s);
+        java.util.Map<String, JsonObject> c = new java.util.HashMap<>();
+        for (JsonElement e : o.getAsJsonArray("cards")) c.put(e.getAsJsonObject().get("name").getAsString(), e.getAsJsonObject());
+        check("deck from the collection", total(o) == 100, o.get("error"));
+        check("bulk", o.getAsJsonArray("commanders").get(0).getAsJsonObject().get("where").getAsString().equals("In your bulk."), o.get("commanders"));
+        check("binder", c.get("Goblin Chieftain").get("where").getAsString().equals("In your binder \"Trades\"."), c.get("Goblin Chieftain"));
+        check("open deck", c.get("Goblin Warchief").get("where").getAsString().equals("In your deck \"Old Goblins\"."), c.get("Goblin Warchief"));
+        check("a locked deck's cards count as cards to get", c.get("Goblin Matron").get("where").getAsString().startsWith("To get") && !c.get("Sol Ring").get("owned").getAsBoolean(), c.get("Goblin Matron"));
+        check("own basics first, never those of a deck", c.get("Mountain").getAsJsonArray("from").get(0).getAsJsonObject().get("count").getAsInt() == 7 && c.get("Mountain").get("where").getAsString().contains("more: any you have"), c.get("Mountain"));
+        check("what it takes out of a deck", o.getAsJsonArray("takes").size() == 1 && o.getAsJsonArray("takes").get(0).getAsJsonObject().get("count").getAsInt() == 2 && o.getAsJsonArray("takes").get(0).getAsJsonObject().get("left").getAsInt() == 0, o.get("takes"));
+        check("a locked deck that was ticked is said, a gone one too", o.get("changed").toString().contains("is locked") && o.get("changed").toString().contains("any more"), o.get("changed"));
+        check("the shopping list has what is missing, and only that", o.getAsJsonObject("money").get("list").getAsString().split("\n").length == o.getAsJsonObject("money").get("missing").getAsInt() && !o.getAsJsonObject("money").get("list").getAsString().contains("Chieftain"), o.get("money"));
+        check("building changes nothing in the collection", before.equals(s.json().toString()), "");
+        o = mine("{'commander':'Krenko, Mob Boss','collection':true}", s);
+        check("no deck ticked: only free cards", o.getAsJsonArray("takes").isEmpty() && !o.toString().contains("Old Goblins"), o.get("takes"));
+        o = mine("{'commander':'Krenko, Mob Boss','collection':true,'decks':'open'}", s);
+        check("every open deck", o.getAsJsonArray("takes").size() == 1 && !o.toString().contains("Safe deck"), o.get("takes"));
+        System.out.println("  " + o.getAsJsonArray("takes").get(0).getAsJsonObject().get("text").getAsString());
+    }
+    private static JsonObject mine(String json, CollectionState s) { return BuilderApi.call("build", JsonParser.parseString(json.replace('\'', '"')).getAsJsonObject(), data, () -> s); }
+
     private static List<String> names(JsonObject o) { List<String> l = new ArrayList<>(); for (JsonElement e : o.getAsJsonArray("cards")) l.add(e.getAsJsonObject().get("name").getAsString()); return l; }
     private static int total(JsonObject o) { return o.has("total") ? o.get("total").getAsInt() : -1; }
 
@@ -36,16 +83,25 @@ public final class BuilderTests {
         cant("unknown commander", "{'commander':'Krenkoo Mob Bosss'}", "Krenkoo");
         cant("not a commander", "{'commander':'Llanowar Elves'}", "Llanowar Elves");
         cant("two that can't lead together", "{'commanders':['Krenko, Mob Boss','Talrand, Sky Summoner']}", "together");
-        cant("banned card kept", "{'commander':'Krenko, Mob Boss','keep':['Black Lotus']}", "Black Lotus");
-        cant("kept card in another colour", "{'commander':'Krenko, Mob Boss','keep':['Counterspell']}", "Counterspell");
-        cant("too many slots", "{'commander':'Krenko, Mob Boss','slots':{'lands':40,'ramp':30,'draw':30,'removal':30}}", "");
-        cant("only my cards, none there", "{'commander':'Krenko, Mob Boss','budget':0,'owned':{}}", "");
-        cant("only my cards, ten there", "{'commander':'Krenko, Mob Boss','budget':0,'owned':{'Krenko, Mob Boss':1,'Sol Ring':1,'Shock':1,'Goblin King':1}}", "");
+        changed("banned card kept", "{'commander':'Krenko, Mob Boss','keep':['Black Lotus']}", "Black Lotus");
+        changed("kept card in another colour", "{'commander':'Krenko, Mob Boss','keep':['Counterspell']}", "Counterspell");
+        changed("too many slots", "{'commander':'Krenko, Mob Boss','slots':{'lands':40,'ramp':30,'draw':30,'removal':30}}", "lowered");
+        changed("only my cards, none there", "{'commander':'Krenko, Mob Boss','budget':0,'owned':{}}", "still empty");
+        changed("only my cards, a few there", "{'commander':'Krenko, Mob Boss','budget':0,'owned':{'Krenko, Mob Boss':1,'Sol Ring':1,'Shock':1,'Goblin King':1}}", "ones to get");
         cant("bracket 9", "{'commander':'Krenko, Mob Boss','bracket':9}", "bracket");
         cant("words for a number", "{'commander':'Krenko, Mob Boss','slots':{'ramp':'many'}}", "ramp");
         cant("unknown slot", "{'commander':'Krenko, Mob Boss','slots':{'tutors':4}}", "tutors");
         cant("unknown type", "{'commander':'Krenko, Mob Boss','style':'tribal','tribe':'Blorbs'}", "Blorb");
-        cant("game changers over the bracket", "{'commander':'Krenko, Mob Boss','bracket':2,'keep':['The One Ring']}", "The One Ring");
+        JsonObject ring = changed("game changers over the bracket", "{'commander':'Krenko, Mob Boss','bracket':2,'keep':['The One Ring']}", "The One Ring");
+        check("the card that breaks the bracket stays out", !names(ring).contains("The One Ring"), "");
+        JsonObject ga = changed("the commander is a Game Changer", "{'commander':'Grand Arbiter Augustin IV','bracket':2}", "Bracket 3 deck, not 2");
+        check("its bracket", ga.getAsJsonObject("bracket").get("bracket").getAsInt() == 3 && ga.getAsJsonObject("bracket").get("asked").getAsInt() == 2, ga.get("bracket"));
+        ga = call("build", "{'commander':'Grand Arbiter Augustin IV','bracket':3}");
+        check("and a Bracket 3 deck needs no excuse", total(ga) == 100 && ga.getAsJsonArray("changed").isEmpty() && ga.getAsJsonObject("bracket").get("bracket").getAsInt() == 3, ga.get("changed"));
+        changed("more wipes than removal", "{'commander':'Krenko, Mob Boss','slots':{'removal':2,'wipes':5}}", "wipes");
+        changed("four lands", "{'commander':'Krenko, Mob Boss','slots':{'lands':4}}", "20 lands");
+        changed("a type nobody supports", "{'commander':'Teferi, Temporal Archmage','style':'tribal'}", "Tribal");
+        changed("more ramp than exists among own cards", "{'commander':'Krenko, Mob Boss','budget':0,'slots':{'ramp':9},'owned':{'Sol Ring':1}}", "");
         // the player's own choices
         JsonObject o = call("build", "{'commander':'krenko, mob boss','keep':['Shivan Dragon','Lava Spike'],'never':['Sol Ring','Goblin King'],'slots':{'lands':34,'ramp':8}}");
         check("kept cards are in, refused ones aren't", total(o) == 100 && names(o).contains("Shivan Dragon") && names(o).contains("Lava Spike") && !names(o).contains("Sol Ring") && !names(o).contains("Goblin King"), o.has("error") ? o : names(o));
@@ -80,6 +136,9 @@ public final class BuilderTests {
             if (p.has("commanders")) for (JsonElement e : p.getAsJsonArray("commanders")) b.append("\n     ").append(e.getAsJsonObject().get("name").getAsString()).append(" - ").append(e.getAsJsonObject().get("why").getAsString());
             System.out.println(b);
         }
+        JsonObject none = call("suggest", "{'budget':0,'owned':{'Shock':4}}");
+        check("no legend of one's own: commanders to get", none.has("commanders") && none.get("changed").toString().contains("to get"), none);
+        owned();
         System.out.println(bad == 0 ? "ALL " + ok + " DECK BUILDER CHECKS PASSED" : bad + " FAILED, " + ok + " passed");
         System.exit(bad == 0 ? 0 : 1);
     }

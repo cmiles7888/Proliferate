@@ -43,6 +43,9 @@ final class CollectionApi {
     /** dir = the app's data folder (records.json lies there); null = keep nothing. */
     void setDir(Path dir) { store = new CollectionStore(dir == null ? null : dir.resolve("collection")); }
 
+    /** The collection as it is, only to be read (Deck Builder). */
+    CollectionState now() throws IOException { return store.state(); }
+
     JsonObject api(HttpCall ex, String path, String method) throws IOException {
         if (!LiveGame.forgeReady()) return AppServer.error("the card database is still loading; try again in a few seconds");
         String route = path.length() <= 16 ? "" : path.substring(16);   // after "/api/collection/"

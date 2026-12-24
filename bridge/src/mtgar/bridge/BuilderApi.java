@@ -22,7 +22,7 @@ final class BuilderApi {
     private static final AtomicBoolean WARMING = new AtomicBoolean();
     private static volatile boolean warm;
 
-    static JsonObject api(HttpCall ex, String path, String method, BracketAnalyzer.Data data, Path dataDir) throws Exception {
+    static JsonObject api(HttpCall ex, String path, String method, BracketAnalyzer.Data data, Path dataDir, Mine mine) throws Exception {
         OptimizerPrices.setDir(dataDir);
         ScryfallBulk.setDir(dataDir);
         if (!LiveGame.forgeReady()) {
@@ -34,26 +34,76 @@ final class BuilderApi {
         if (method.equals("POST")) {
             String body = new String(IoCompat.readAll(ex.getRequestBody()), StandardCharsets.UTF_8);
             try { if (!body.isBlank()) q = JsonParser.parseString(body).getAsJsonObject(); }
-            catch (RuntimeException e) { return AppServer.error("the body is not valid JSON"); }
+            catch (RuntimeException e) { return AppServer.error("I couldn't read that request. Please try again."); }
         } else if (!path.equals("/api/builder/options")) return AppServer.error("this call needs POST");
-        return call(path.substring("/api/builder/".length()), q, data);
+        return call(path.substring("/api/builder/".length()), q, data, mine);
+    }
+
+    /** My Collection as it is now (ValuePack hands it in). */
+    interface Mine { CollectionState now() throws java.io.IOException; }
+
+    static JsonObject call(String route, JsonObject q, BracketAnalyzer.Data data) { return call(route, q, data, null); }
+
+    // a page that changes its wishes quickly: "job" is any name it gives; a newer build with the same name stops the older one
+    private static final java.util.concurrent.ConcurrentHashMap<String, Object> JOBS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.Semaphore AT_ONCE = new java.util.concurrent.Semaphore(2, true);
+
+    private static JsonObject build(JsonObject q, BracketAnalyzer.Data data, Mine mine) {
+        String job = str(q, "job");
+        Object me = new Object();
+        if (job != null) JOBS.put(job, me);
+        try {
+            while (!AT_ONCE.tryAcquire(50, java.util.concurrent.TimeUnit.MILLISECONDS)) if (job != null && JOBS.get(job) != me) return stopped();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return stopped();
+        }
+        try {
+            DeckBuilder.Req r = req(q, data, mine);
+            if (job != null) r.stop = () -> JOBS.get(job) != me;
+            return DeckBuilder.build(r);
+        } catch (DeckBuilder.Stopped s) {
+            return stopped();
+        } finally {
+            AT_ONCE.release();
+            if (job != null) JOBS.remove(job, me);
+        }
+    }
+
+    private static JsonObject stopped() {
+        JsonObject o = AppServer.error("Stopped.");
+        o.addProperty("stopped", true);
+        return o;
+    }
+
+    private static JsonObject cancel(JsonObject q) {
+        String job = str(q, "job");
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", true);
+        o.addProperty("stopped", job != null && JOBS.remove(job) != null);
+        return o;
     }
 
     /** null = no such call. */
-    static JsonObject call(String route, JsonObject q, BracketAnalyzer.Data data) {
+    static JsonObject call(String route, JsonObject q, BracketAnalyzer.Data data, Mine mine) {
         try {
             return switch (route) {
                 case "options" -> options();
-                case "suggest" -> CommanderPick.suggest(req(q, data), str(q, "colours"), yes(q, "beginner"), 5);
-                case "build" -> DeckBuilder.build(req(q, data));
-                case "swap" -> swap(q, data);
-                case "trim" -> DeckBuilder.trim(req(q, data), deck(q));
+                case "suggest" -> CommanderPick.suggest(req(q, data, mine), str(q, "colours"), yes(q, "beginner"), 5);
+                case "build" -> build(q, data, mine);
+                case "cancel" -> cancel(q);
+                case "swap" -> swap(q, data, mine);
+                case "trim" -> DeckBuilder.trim(req(q, data, mine), deck(q));
                 default -> null;
             };
         } catch (DeckBuilder.Cant c) {
             JsonObject o = AppServer.error(c.getMessage());
             o.addProperty("cant", true);
             return o;
+        } catch (RuntimeException e) {   // our mistake, not the player's: the details go to the log, never to the page
+            System.err.println("Deck Builder: " + route + " " + str(q, "commander") + " " + q.get("commanders") + " " + str(q, "style") + ":");
+            e.printStackTrace();
+            return AppServer.error("Something went wrong there, sorry. Nothing of yours was changed. Try it again, or with another choice.");
         }
     }
 
@@ -73,11 +123,11 @@ final class BuilderApi {
         return o;
     }
 
-    private static JsonObject swap(JsonObject q, BracketAnalyzer.Data data) {
+    private static JsonObject swap(JsonObject q, BracketAnalyzer.Data data, Mine mine) {
         Map<String, Integer> cards = deck(q);
         BuilderPool.Card out = BuilderPool.find(str(q, "out") == null ? "" : str(q, "out"));
         if (out == null || cards.isEmpty()) throw new DeckBuilder.Cant("Say which card should go (\"out\") and send the deck as it is now (\"deck\").");
-        DeckBuilder.Req r = req(q, data);
+        DeckBuilder.Req r = req(q, data, mine);
         r.keep = new ArrayList<>();
         DeckBuilder.State s = DeckBuilder.resume(r, cards);
         JsonArray a = new JsonArray();
@@ -95,7 +145,7 @@ final class BuilderApi {
         return cards;
     }
 
-    static DeckBuilder.Req req(JsonObject q, BracketAnalyzer.Data data) {
+    static DeckBuilder.Req req(JsonObject q, BracketAnalyzer.Data data, Mine mine) {
         DeckBuilder.Req r = new DeckBuilder.Req();
         r.data = data;
         r.commanders = names(q, "commanders");
@@ -123,6 +173,15 @@ final class BuilderApi {
         if (has(q, "owned") && q.get("owned").isJsonObject()) {
             r.owned = new HashMap<>();
             for (Map.Entry<String, JsonElement> e : q.getAsJsonObject("owned").entrySet()) own(r.owned, e.getKey(), whole(e.getValue(), e.getKey()));
+        }
+        if (yes(q, "collection")) {
+            List<Integer> ticked = new ArrayList<>();
+            if (has(q, "decks") && q.get("decks").isJsonArray()) for (JsonElement e : q.getAsJsonArray("decks")) ticked.add(whole(e, "decks"));
+            CollectionState now;
+            try { now = mine == null ? new CollectionState() : mine.now(); }
+            catch (java.io.IOException e) { System.err.println("Deck Builder: collection: " + e); throw new DeckBuilder.Cant("I couldn't read your collection just now. Open My Collection once, then try again."); }
+            r.mine = BuilderOwned.of(now, ticked, "open".equals(str(q, "decks")));
+            r.owned = r.mine.counts;
         }
         r.keep = names(q, "keep");
         r.never = names(q, "never");

@@ -98,7 +98,7 @@ final class ValuePack {
         if (path.startsWith("/api/collection")) return collection.api(ex, path, method);
         if (path.equals("/api/bracket") && method.equals("POST")) return analyzeRequest(body(ex));
         if (path.equals("/api/bracket/refresh") && method.equals("POST")) { IoCompat.readAll(ex.getRequestBody()); return refreshList(); }   // R21 android: IoCompat (Android 8-12)
-        if (path.startsWith("/api/builder/")) return BuilderApi.api(ex, path, method, data(), dataDir);   // Deck Builder: a deck from zero
+        if (path.startsWith("/api/builder/")) return BuilderApi.api(ex, path, method, data(), dataDir, collection::now);   // Deck Builder: a deck from zero
         if (path.startsWith("/api/curve/optimize/")) return OptimizerApi.api(ex, path, method, myDecks, data(), dataDir);   // R12 optimizer: plan, prices, styles
         if (path.equals("/api/curve/optimize")) return Optimizer.api(ex, method, myDecks, data());   // R11 optimizer
         if (path.startsWith("/api/curve")) return CurveStats.api(ex, path, method, myDecks);   // R10 real curve

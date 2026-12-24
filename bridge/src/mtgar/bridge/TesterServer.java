@@ -198,7 +198,8 @@ public final class TesterServer {
     static boolean slow(String path) {
         return path.equals("/api/check") || path.equals("/api/card") || path.equals("/api/deckfile")
                 || path.equals("/api/bracket") || path.startsWith("/api/bracket/")
-                || path.equals("/api/curve") || path.startsWith("/api/curve/") || path.startsWith("/api/collection");
+                || path.equals("/api/curve") || path.startsWith("/api/curve/") || path.startsWith("/api/collection")
+                || path.startsWith("/api/builder/") && !path.equals("/api/builder/cancel");   // a cancel never waits behind what it stops
     }
 
     private static final java.util.concurrent.ThreadPoolExecutor SLOW = slowPool();

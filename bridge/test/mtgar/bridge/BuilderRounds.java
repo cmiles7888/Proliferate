@@ -463,7 +463,7 @@ public final class BuilderRounds {
         if (a == null) return;
         if (!a.get("ok").getAsBoolean()) { fault("no deck after a change of mind", x.name() + ": " + a.get("error")); return; }
         List<String> now = names(a);
-        if (a.get("total").getAsInt() != 100 || !now.containsAll(keep) || now.stream().anyMatch(gone::contains)) fault("a change of mind was not respected", x.name());
+        if (a.get("total").getAsInt() != 100 || keep.stream().anyMatch(k -> !now.contains(k) && !a.get("changed").toString().contains(k)) || now.stream().anyMatch(gone::contains)) fault("a change of mind was not respected", x.name());
         JsonObject deck = new JsonObject();
         for (JsonElement e : a.getAsJsonArray("cards")) deck.add(e.getAsJsonObject().get("name").getAsString(), e.getAsJsonObject().get("count"));
         t.add("deck", deck);

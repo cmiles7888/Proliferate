@@ -56,6 +56,8 @@ final class DeckBuilder {
         String style, style2, tribe, name;
         int bracket = 2, version;               // bracket: raised when the commander alone needs more (asked = what the player said)
         int asked;                              // 0 = the same as bracket
+        BuilderOwned mine;                      // My Collection: where every copy lies (owned holds its counts); null = not asked for
+        java.util.function.BooleanSupplier stop;   // true = nobody waits for this deck any more
         boolean open;                           // "only my cards" didn't make 100: the rest may be cards to buy
         Double budget;                          // null = no limit, 0 = only my cards
         Map<String, Integer> slots = new HashMap<>();   // "lands", "ramp", "draw", "removal" (wipes are part of it), "wipes", "protection"
@@ -207,6 +209,13 @@ final class DeckBuilder {
         return s;
     }
 
+    /** The page asked for something else meanwhile. */
+    static final class Stopped extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        Stopped() { super("stopped", null, false, false); }
+    }
+    private static void waiting(State s) { if (s.req.stop != null && s.req.stop.getAsBoolean()) throw new Stopped(); }
+
     /** Not enough cards for 100. */
     private static final class TooFew extends RuntimeException {
         private static final long serialVersionUID = 1L;
@@ -288,6 +297,7 @@ final class DeckBuilder {
     private static State setup(Req req, OptimizerStyles.Style found) {
         State s = new State();
         s.req = req;
+        if (req.mine != null) s.changed.addAll(req.mine.changed);
         s.all = BuilderPool.cards();
         s.prices = new double[s.all.size()];
         for (BuilderPool.Card c : s.all) if (named(req.data.gameChangers, c.name)) { s.gcs.set(c.id); if (req.data.isFastMana(c.name)) s.fasts.set(c.id); }
@@ -341,7 +351,7 @@ final class DeckBuilder {
         JsonObject b = BracketAnalyzer.analyze(bracketCards(s, List.of()), s.req.data);
         int now = b.get("bracket").getAsInt();
         s.req.bracket = Math.max(now, s.req.bracket);
-        if (now > s.req.asked && s.req.asked > 0) s.changed.add("This is a Bracket " + now + " deck, not " + s.req.asked + ": " + names(s.commanders) + " alone puts a deck there (" + BuilderWords.reason(b, s.req.asked) + ").");
+        if (now > s.req.asked && s.req.asked > 0) s.changed.add("This is a Bracket " + now + " deck, not " + s.req.asked + ", because " + BuilderWords.reason(b, Math.max(2, s.req.asked)) + ", and it leads the deck.");
         for (BuilderPool.Card c : s.commanders) { if (s.gameChanger(c)) s.gc++; if (s.fasts.get(c.id)) s.fast++; }
     }
 
@@ -571,8 +581,8 @@ final class DeckBuilder {
         if (set > s.size) {   // more than fits: every number a little lower, by the same share
             int sum = set - (s.landsLocked ? s.lands : 30);
             List<String> now = new ArrayList<>();
-            for (String p : PILES) if (s.locked.contains(p)) { int n = s.target.get(p) * free / sum; s.target.put(p, n); s.low.put(p, n); s.high.put(p, n); now.add(n + " " + PILE_LABEL.get(p).toLowerCase(Locale.ROOT)); }
-            s.changed.add("Your numbers add up to " + set + " cards" + (s.landsLocked ? "" : " (with at least 30 lands)") + ", but there are only " + s.size + " places besides the commander, so I lowered them all a little: " + BuilderPool.words(now) + ".");
+            for (String p : PILES) if (s.locked.contains(p)) { int n = s.target.get(p) * free / sum; s.target.put(p, n); s.low.put(p, n); s.high.put(p, n); if (n > 0) now.add(n + " " + PILE_LABEL.get(p).toLowerCase(Locale.ROOT)); }
+            s.changed.add("Your numbers add up to " + set + " cards" + (s.landsLocked ? "" : " (with at least 30 lands)") + ", but there are only " + s.size + " places besides the commander, so I lowered them all: " + BuilderPool.words(now) + ".");
         }
     }
 
@@ -978,6 +988,7 @@ final class DeckBuilder {
         if (br >= 3 && s.gameChanger(c) && s.gc < (br == 3 ? 2 : 6)) v += br == 3 ? 0.16 : 0.20;
         // money
         double pr = s.price(c);
+        if (s.req.mine != null && pr == 0 && s.req.mine.onlyInDecks(c)) v -= 0.03;   // free cards before cards out of another deck
         if (pr != 0) {
             if (s.req.owned != null && !s.req.owned.isEmpty()) v -= s.req.open ? 0.5 : 0.12;      // own cards first
             if (s.req.open && !Double.isNaN(pr)) v -= Math.min(1.5, 0.08 * pr);
@@ -1040,6 +1051,7 @@ final class DeckBuilder {
     private static void fill(State s, List<BuilderPool.Card> from) {
         int room = s.size - s.lands;
         while (spells(s) < room) {
+            waiting(s);
             BuilderPool.Card c = best(s, from, room - spells(s));
             if (c == null) { if (s.relaxed) return; s.relaxed = true; continue; }
             add(s, c);
@@ -1062,6 +1074,7 @@ final class DeckBuilder {
     private static void improve(State s, List<BuilderPool.Card> from, int rounds) {
         for (int r = 0; r < rounds; r++) {
             boolean any = false;
+            waiting(s);
             for (BuilderPool.Card c : new ArrayList<>(s.picks)) {
                 if (s.pinned.contains(c.id) || c.land()) continue;
                 remove(s, c);
