@@ -370,7 +370,20 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // reached. Now a pile stays a pile while you aim (its cards are the same: a click picks one of them); only cards that
   // differ in what you can do with them (not a legal target, already chosen) stand in a pile of their own.
   let aimSplit = null;   // {sig, legal: Set, picked: Set}
-  const splitKey = id => !aimSplit ? '' : aimSplit.picked.has(id) ? '|picked' : aimSplit.legal.has(id) ? '|legal' : '';
+  const splitKey = id => (!aimSplit ? '' : aimSplit.picked.has(id) ? '|picked' : aimSplit.legal.has(id) ? '|legal' : '') + combatSplit(id);
+  // fb-0260 (seven Zombies in one pile, four of them couldn't block, and "All 3 are blocking"): while you declare attackers or
+  // blockers only creatures that may do the same stand in one pile: who may attack whom, who may block or be blocked by whom
+  let canDo = { d: null, m: null };
+  function combatSplit(id) {
+    const d = incoming?.options ? incoming : ctx.decision;
+    if (d?.kind !== 'attack' && d?.kind !== 'block') return '';
+    if (canDo.d !== d) {
+      const lists = new Map(), add = (c, x) => { if (c) { if (!lists.has(c.id)) lists.set(c.id, []); lists.get(c.id).push(x); } };
+      for (const o of d.options || []) { add(o.card, d.kind === 'block' ? o.attacker?.id + (o.mustBlock ? '!' : '') : o.defender); if (d.kind === 'block') add(o.attacker, o.card?.id); }
+      canDo = { d, m: new Map([...lists].map(([c, l]) => [c, '|' + l.join(',')])) };
+    }
+    return canDo.m.get(id) || '|no';
+  }
   ctx.splitPiles = (legal, picked = []) => {
     const sig = [...legal].join(',') + '/' + [...picked].join(',');
     if (aimSplit?.sig === sig) return;
@@ -2395,12 +2408,14 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // fb-0190: a token new this turn stands apart only while that makes a difference: it has a {T} ability, or it is its player's turn
   // and it could attack. The Squirrels made last turn and those made this turn are one pile on everybody else's turn
   const sickSig = (c, turn) => !!c.summoningSick && isCreature(c) && (/\{[TQ]\}/.test(c.text || '') || turn && !(c.keywords || []).some(k => /^defender$/i.test(k)));
+  // fb-0260: what a token can do (a Zombie with decayed never hides under one without); the order of the lines says nothing
+  const abilitySig = c => [...(c.keywords || []), ...(c.text || '').split('\n')].sort().join('/');
   /** turn: it is this card's player's turn (their creatures may attack). */
   function pileKey(c, paying, mine, turn = true) {
     if (mine && ctx.settings.landsApart && isLand(c) && !isCreature(c)) return null;   // fb-0121: every land of mine on its own
     if (isLand(c) && !isCreature(c)) return `L|${c.name}|${paying ? '' : !!c.tapped}|${countersSig(c)}|${attSig(c)}|${markSig(c)}`;   // 0.3.3: two Caverns of Souls with different types chosen
     // R18 attack: goaded tokens and tokens in combat (attacking whom / blocking which attacker) stack apart from the others
-    if (c.token) return `T|${c.name}|${!!c.tapped}|${c.power}/${c.toughness}|${countersSig(c)}|${attSig(c)}|${sickSig(c, turn)}|${c.damage || 0}|${(c.goadedBy || []).join(',')}|${combatRole(c.id)}|${markSig(c)}`;
+    if (c.token) return `T|${c.name}|${!!c.tapped}|${c.power}/${c.toughness}|${countersSig(c)}|${attSig(c)}|${sickSig(c, turn)}|${c.damage || 0}|${(c.goadedBy || []).join(',')}|${combatRole(c.id)}|${markSig(c)}|${abilitySig(c)}`;
     // Round 6: identical plain artifacts / enchantments (mana rocks too) pile up like lands
     if (!isCreature(c) && !isWalker(c) && !c.commander && c.attachedTo == null && !(c.attachments || []).length && !Object.values(c.counters || {}).some(v => v)) {
       return `P|${c.name}|${paying && isManaSource(c) ? '' : !!c.tapped}|${markSig(c)}`;
