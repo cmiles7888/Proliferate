@@ -97,16 +97,26 @@ final class BuilderPool {
         private static int num(String s) { try { return s == null ? 0 : Integer.parseInt(s); } catch (NumberFormatException e) { return 0; } }
 
         boolean land() { return info.land(); }
-        private static final Pattern CLEARS = Pattern.compile("(?i)(?:destroy|exile|return|sacrifices?|tap|remove)s? (?:all|each|every|any number|half|\\w+ target)|damage[^.]*(?:each|all|every)[^.]*(?:creature|permanent|planeswalker)|all[^.]*(?:creatures?|permanents?)[^.]*(?:gets? -|are destroyed|become)|creatures?[^.]* get -|-x/-x|\\boverload\\b|for each (?:creature|permanent|nonland)|each (?:player|opponent)[^.]*(?:sacrifices?|chooses?|destroys?|exiles?)|(?:destroy|exile)[^.]*(?:the rest|others?)|each [^.]*(?:creature|permanent)|-1/-1 counter"),
-                SHIELDS = Pattern.compile("(?i)(?:creatures?|permanents?|you|it|they|commander|planeswalkers?|artifacts?|enchantments?|this|those|them)\\b(?<!enchanted land)[^.]*(?:hexproof|shroud|indestructible|protection from|phases? out|can't be (?:the target|countered|destroyed|sacrificed)|\\bward\\b|regenerate)|phase[sd]? out|regenerate|prevent (?:all|the next|that)|counter target|change the target|new targets?|exile [^.]*you control[^.]*(?:\\.|then|,)[^.]*return|would (?:die|be destroyed)[^.]*(?:creature|instead)|umbra armor|totem armor|can't lose|life total can't|gains? (?:hexproof|indestructible)|can't cast spells|\\bward\\b|silence");
+        private static final Pattern CLEARS = Pattern.compile("(?i)(?:destroy|exile|return|put|sacrifices?|tap|remove)s? (?:all|each|every|any number|half|\\w+ target)|damage[^.]*(?:each|all|every)[^.]*(?:creature|permanent|planeswalker)|all[^.]*(?:creatures?|permanents?)[^.]*(?:gets? -|are destroyed|become)|creatures?[^.]* get -|-x/-x|all creatures[^.]*/-|hands? all |\\boverload\\b|for each (?:creature|permanent|nonland)|each (?:player|opponent)[^.]*(?:sacrifices?|chooses?|destroys?|exiles?)|(?:destroy|exile)[^.]*(?:the rest|others?)|each [^.]*(?:creature|permanent)|-1/-1 counter"),
+                SHIELDS = Pattern.compile("(?i)(?:creatures?|permanents?|you|it|they|commander|planeswalkers?|artifacts?|enchantments?|this|those|them)\\b(?<!enchanted land)[^.]*(?:hexproof|shroud|indestructible|protection from|phases? out|can't be (?:the target|countered|destroyed|sacrificed)|\\bward\\b|regenerate)|phase[sd]? out|regenerate|prevent (?:all|the next|that)|counter target|change (?:the|a) target|new targets?|exile [^.]*you control[^.]*(?:\\.|then|,)[^.]*return|would (?:die|be destroyed)[^.]*(?:creature|instead)|umbra armor|totem armor|can't lose|life total can't|gains? (?:hexproof|indestructible)|can't cast spells|\\bward\\b|silence");
+        /** Sentences about what happens to one land ("that land gains indestructible"). */
+        private static final Pattern LAND_ONLY = Pattern.compile("(?i)[^.\\n]*\\b(?:enchanted|that|target|this) land\\b[^.\\n]*");
         int cost() { return info.effective(); }
         /** The pile it lies in: "lands", "ramp", "draw", "removal", "wipes", "protection", "win" or "plan" (exactly one). */
-        String pile() {
+        String pile() { String p = pile; if (p == null) pile = p = sort(); return p; }
+        // asked for every card at every place of a deck: worked out once per card
+        private String pile;
+        private Boolean tapped, turns;
+        private volatile int[] makes = { -1, 0 };
+        boolean tapped() { Boolean b = tapped; if (b == null) tapped = b = LandBuilder.tapped(hay); return b; }
+        boolean extraTurn() { Boolean b = turns; if (b == null) turns = b = BracketAnalyzer.isExtraTurn(Optimizer.oracle(rules)); return b; }
+        int makes(int of) { int[] m = makes; if (m[0] != of) makes = m = new int[] { of, OptimizerPlan.makes(rules, of) }; return m[1]; }
+        private String sort() {
             if (land()) return "lands";
             String r = OptimizerPlan.ringOf(info);
             // a wipe clears permanents: damage to the players alone ("4 damage to each player") is no wipe; and to shield one land is no protection
             if ("wipes".equals(r) && !CLEARS.matcher(hay).find()) return "plan";
-            if ("protection".equals(r) && !SHIELDS.matcher(hay).find()) return "plan";
+            if ("protection".equals(r) && !SHIELDS.matcher(LAND_ONLY.matcher(hay).replaceAll(" ")).find()) return "plan";
             if (r != null) return r.equals("interaction") ? "removal" : r;
             return info.role().equals(RealCurve.WINCON) ? "win" : "plan";
         }

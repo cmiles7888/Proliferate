@@ -412,7 +412,7 @@ final class DeckBuilder {
             boolean gc = s.gameChanger(c);
             if (gc && BracketAnalyzer.gcLimit(q.bracket) == 0) continue;
             if (s.fasts.get(c.id) && BracketAnalyzer.fastLimit(q.bracket) == 0) continue;
-            if (q.bracket < 4 && BracketAnalyzer.isExtraTurn(Optimizer.oracle(c.rules))) continue;
+            if (q.bracket < 4 && c.extraTurn()) continue;
             if (onlyMine && !s.owns(c)) continue;
             if (q.budget != null && q.budget > 0) { double p = s.price(c); if (Double.isNaN(p) || p > Math.max(0.35 * q.budget, 1)) continue; }
             s.pool.set(c.id);

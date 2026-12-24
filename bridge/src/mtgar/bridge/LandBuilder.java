@@ -73,7 +73,7 @@ final class LandBuilder {
         }
     }
 
-    static int makes(DeckBuilder.State s, BuilderPool.Card c) { return OptimizerPlan.makes(c.rules, s.mask); }
+    static int makes(DeckBuilder.State s, BuilderPool.Card c) { return c.makes(s.mask); }
 
     static Result build(DeckBuilder.State s) {
         Result r = new Result();
@@ -215,7 +215,8 @@ final class LandBuilder {
 
     private static final Pattern FINDS_TAPPED = Pattern.compile("(?i)search your library for a basic land card, put (?:it|that card) onto the battlefield tapped");
 
-    static boolean tapped(BuilderPool.Card c) { return TAPPED.matcher(c.hay).find() && !MAY_PAY.matcher(c.hay).find() || FINDS_TAPPED.matcher(c.hay).find(); }
+    static boolean tapped(BuilderPool.Card c) { return c.tapped(); }
+    static boolean tapped(String hay) { return TAPPED.matcher(hay).find() && !MAY_PAY.matcher(hay).find() || FINDS_TAPPED.matcher(hay).find(); }
 
     static String why(DeckBuilder.State s, BuilderPool.Card c) {
         int m = makes(s, c);
