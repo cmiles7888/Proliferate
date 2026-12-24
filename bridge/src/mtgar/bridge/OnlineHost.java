@@ -1673,7 +1673,9 @@ final class OnlineHost {
 
         @Override
         public void onError(Net.WebSocket w, Throwable error) {
-            if (!closed) s.conn.close(1011, "game connection lost");
+            if (closed) return;
+            System.err.println("Online: the line between " + (s.guest == null ? "a friend" : s.guest.name) + " and the game broke: " + error);
+            s.conn.close(1011, "game connection lost");
         }
     }
 
