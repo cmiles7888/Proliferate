@@ -156,6 +156,7 @@ public final class AppServer {
             out.addProperty("ok", true);
             out.addProperty("restarting", true);
             json(ex, out);
+            ending = true;
             Thread q = new Thread(() -> {
                 try {
                     closeRoom("The host restarted Proliferate.");
@@ -172,6 +173,7 @@ public final class AppServer {
             out.addProperty("ok", true);
             out.addProperty("quitting", true);
             json(ex, out);
+            ending = !Platform.ANDROID;
             Thread q = new Thread(() -> {
                 try {
                     // R22 p2p: close an open room first (friends are told, the friends' port, Wi-Fi discovery and a router
@@ -286,6 +288,14 @@ public final class AppServer {
         return TYPES.getOrDefault(ext, "application/octet-stream");
     }
 
+    /**
+     * fb-0246: this server is on its way out (Quit, restart, no window left). It answers for some seconds more, and a click on the icon
+     * in that time opened a window on it that then showed the browser's own error page: TesterServer.handle turns the launcher away.
+     */
+    static volatile boolean ending;
+    /** How often a window has loaded the app (the launcher waits for its own: ProliferateMain.showRunning). */
+    static final java.util.concurrent.atomic.AtomicInteger pageLoads = new java.util.concurrent.atomic.AtomicInteger();
+
     /** bridge/web/app/<rel> (index.html for a folder); nothing outside that folder. */
     private void serveApp(HttpCall ex, String rel) throws IOException {
         if (rel.contains("..") || rel.contains("\\") || rel.contains(":") || rel.contains("\0")) {
@@ -303,6 +313,7 @@ public final class AppServer {
             send(ex, 404, "text/plain", "not found".getBytes(), null);
             return;
         }
+        if (rel.equals("shell.js")) pageLoads.incrementAndGet();
         // R6 audio: the app's own sounds and music (assets/sfx, assets/music; made by tools/audio) may be cached
         String t = type(f.getFileName().toString());
         boolean audio = t.startsWith("audio/") && (rel.startsWith("assets/sfx/") || rel.startsWith("assets/music/"));
@@ -1682,6 +1693,7 @@ public final class AppServer {
                 else ws.awaitSeats(1, OnlineHost.JOIN_WAIT_MS);
                 for (int n = 1; !stopped; n++) {
                     status = "playing";
+                    if (!practice && !watch) Notices.gameRuns(true);
                     lastResult = null;   // 0.3.3: the last game's result is not this one's (a rematch that is stopped or fails); after the status, so "over" always has one
                     gameStartedAt = System.currentTimeMillis();
                     List<LiveGame.Seat> seats = new ArrayList<>();
@@ -1690,6 +1702,7 @@ public final class AppServer {
                     JsonObject result = LiveGame.play(myDecks.getPath(), seats, seed + n - 1, null, format, 0, 0,
                             new Shortcuts.Options(false, false, aiThink, strongAi), setup, fspec);   // R10 formats: fspec
                     gamesPlayed = n;
+                    if (!stopped) Notices.gameRuns(false);
                     JsonObject shown = result.deepCopy();
                     shown.remove("stats");
                     lastResult = shown;
@@ -1713,6 +1726,7 @@ public final class AppServer {
                     System.err.println("App game failed: " + error);
                 }
             } finally {
+                if (!stopped) Notices.gameRuns(false);
                 if (!"failed".equals(status)) status = stopped ? "stopped" : "over";
                 if (!stopped) {   // the game thread ended by itself (failure): release the port
                     stopped = true;
@@ -1864,6 +1878,7 @@ public final class AppServer {
                 try { runner.join(3000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
                 if (runner.isAlive()) System.err.println("App game: the old game is still ending after 3 s; it finishes in the background");
             }
+            Notices.gameRuns(false);   // you left it, or the app was quit: nothing to tell at the next start
             ws.stop(reason);   // QA R2-12: connected clients get {"type":"ended","reason":...} before the socket closes
             status = "stopped";
             if (runner != null && runner.isAlive()) {   // still ending (see above): make sure Forge ends it soon

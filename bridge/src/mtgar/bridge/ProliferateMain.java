@@ -129,8 +129,7 @@ public final class ProliferateMain {
             releaseStartLock();
             Launcherless.useProfileInUse(root);
             if (waited) Thread.sleep(WAITED_LINGER_MS);
-            else if (!noWindow()) watchWindow(Launcherless.openAppWindow("http://127.0.0.1:" + remembered + "/app/" + placeToOpen(remembered), prefs),
-                    "http://127.0.0.1:" + remembered, true);
+            else if (!showRunning(remembered, prefs)) launch();
             return;
         }
         if (answers(url)) {
@@ -139,7 +138,7 @@ public final class ProliferateMain {
                 releaseStartLock();
                 // waited = the icon was clicked twice while the app started: the first click opens the window
                 if (waited) Thread.sleep(WAITED_LINGER_MS);
-                else if (!noWindow()) watchWindow(Launcherless.openAppWindow(url + placeToOpen(port), prefs), "http://127.0.0.1:" + port, true);
+                else if (!showRunning(port, prefs)) launch();
                 return;
             }
             // Something else holds the port: an older copy of Proliferate (another folder, an older version, a dev
@@ -619,6 +618,42 @@ public final class ProliferateMain {
         return "";
     }
 
+    /**
+     * fb-0246 (closed after a freeze and opened again: the window showed the browser's "can't reach this page", and that was all): one
+     * more window of the running app, and a look whether the app gets into it. When the server ends or stops answering before that
+     * (out of memory after a huge combo), the empty window is closed.
+     *
+     * @return false: that server is gone, start again
+     */
+    static boolean showRunning(int port, Path prefs) throws InterruptedException {
+        boolean pretend = "page".equals(env("NO_WINDOW"));   // tests: as if a window was opened
+        if (noWindow() && !pretend) return true;
+        int before = pageLoads(port);
+        Process window = pretend ? null : Launcherless.openAppWindow("http://127.0.0.1:" + port + "/app/" + placeToOpen(port), prefs);
+        long start = System.currentTimeMillis(), answered = start;
+        while (System.currentTimeMillis() - start < PAGE_WAIT_MS) {
+            int now = pageLoads(port);
+            if (now >= 0) answered = System.currentTimeMillis();
+            if (now > before && now > 0) break;
+            if (portFree(port) || System.currentTimeMillis() - answered > PAGE_WAIT_MS / 2) {
+                System.out.println("Proliferate ended while its window was opening; starting it again.");
+                if (window != null) window.destroy();
+                return false;
+            }
+            Thread.sleep(500);
+        }
+        if (!pretend) watchWindow(window, "http://127.0.0.1:" + port, true);
+        return true;
+    }
+
+    private static final long PAGE_WAIT_MS = 60_000;
+
+    /** How often the server on this port has given a window the app, or -1 (no answer). */
+    private static int pageLoads(int port) {
+        String n = number(port, "/api/status", "pageLoads");
+        return n == null ? -1 : Integer.parseInt(n);
+    }
+
     /** The first window was started but its browser has not taken its profile yet: a second one would only fight it for that. */
     static boolean stillOpening(Process window, boolean profileInUse, boolean ownProfile, boolean fellBack) {
         return ownProfile && !profileInUse && !fellBack && window != null && window.isAlive();
@@ -992,12 +1027,19 @@ public final class ProliferateMain {
 
     /** One text field of a JSON answer, or null (plain text match: the launcher does not use a JSON library). */
     static String field(int port, String path, String name) {
+        String s = value(port, path, "\"" + name + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+        return s == null ? null : unescape(s);
+    }
+
+    private static String number(int port, String path, String name) { return value(port, path, "\"" + name + "\"\\s*:\\s*(\\d{1,9})"); }
+
+    private static String value(int port, String path, String regex) {
         try {
             HttpClient http = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(1)).build();
             String body = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                     .timeout(java.time.Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString()).body();
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"" + name + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(body);
-            return m.find() ? unescape(m.group(1)) : null;
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(regex).matcher(body);
+            return m.find() ? m.group(1) : null;
         } catch (Exception e) {
             return null;
         }

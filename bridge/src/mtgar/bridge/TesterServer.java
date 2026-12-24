@@ -84,6 +84,7 @@ public final class TesterServer {
         AppServer.restartable = Boolean.parseBoolean(opt.getOrDefault("restartable", "false"));   // 2026-12-18: "Restart now"
         t.startIdleExit(Integer.parseInt(opt.getOrDefault("idle-exit-seconds", "0")));
         t.quiet = Boolean.parseBoolean(opt.getOrDefault("quiet", "false"));   // --quiet true: automated tests, no sound in the page
+        if (appMode) Notices.checkLastGame();
         if (appMode) FilesReplaced.watch(AppUpdate.packagedRoot() == null ? null : AppUpdate.packagedRoot().toFile());
         if (appMode) AppUpdate.startBackground(port);   // automatic card + app update checks (background, after a pause)
         if (appMode && t.app.prefs != null) {   // 0.3.3: can we still write there? (Notices)
@@ -257,6 +258,12 @@ public final class TesterServer {
     /** How long after that the server ends: 10 s (2026-12-17 evening: also after the launcher's signal, which was 2 s; a
      *  window Edge reopens after relaunching itself calls /api/status within that and cancels it). */
     private volatile long closeGraceMs = 10_000;
+    /** fb-0246: a game of yours waits this long for its window to be opened again (it was 10 s too, and the game was gone). */
+    private static final long GAME_GRACE_MS = 60_000;
+    private final Object exitLock = new Object();
+
+    private boolean watched() { return app != null && app.status().has("watch"); }
+
     /** The app window profile's lockfile (--window-lock), or null. While a browser holds it the window is not closed. */
     volatile java.nio.file.Path windowLock;
     /** --quiet true: the page plays no sound (automated test games; the owner hears test audio otherwise). */
@@ -297,7 +304,7 @@ public final class TesterServer {
                 // has let go of the app profile for 3 s), a game left open or not: the old 15 minute
                 // wait kept the files locked, so unzipping an update over the folder failed ("being used by another process")
                 if (pageClosed) {
-                    if (System.currentTimeMillis() - pageClosedAt < closeGraceMs) continue;
+                    if (System.currentTimeMillis() - pageClosedAt < (playing && !watched() ? GAME_GRACE_MS : closeGraceMs)) continue;
                     // 2026-12-17 evening (owner: Watch AI stuck on "Connecting...", the server had exited 13 s after the
                     // game started): Edge can restart itself mid-session; the old page says goodbye, the reopened
                     // window can take longer than the grace. While its browser still holds the app profile, stay.
@@ -317,6 +324,10 @@ public final class TesterServer {
                     // for longer than any limit. While the window's browser still holds the app profile, the window is
                     // open: keep the server.
                     if (windowLock != null && ProliferateMain.profileInUse(windowLock)) continue;
+                }
+                synchronized (exitLock) {
+                    if (lastPageCall != seen) continue;   // fb-0246: opened again at this moment
+                    AppServer.ending = true;
                 }
                 System.out.println("No app window for " + idle + " s" + (playing ? " (a game was left waiting)" : "")
                         + ": the server is exiting.");
@@ -444,7 +455,13 @@ public final class TesterServer {
             send(ex, 204, "text/plain", new byte[0]);
             return;
         }
-        if (path.startsWith("/api/")) { lastPageCall = System.currentTimeMillis(); pageClosed = false; }
+        synchronized (exitLock) {
+            if (!AppServer.ending && path.startsWith("/api/")) { lastPageCall = System.currentTimeMillis(); pageClosed = false; }
+        }
+        if (AppServer.ending && (path.equals("/api/status") || path.equals("/app/"))) {   // fb-0246
+            send(ex, 503, "text/plain", "closing".getBytes());
+            return;
+        }
         if (path.equals("/api/app/open-url") && ex.getRequestMethod().equals("POST")) {   // 2026-12-18 QA m4
             json(ex, openOutside(body(ex)));
             return;
@@ -461,6 +478,7 @@ public final class TesterServer {
             st.addProperty("os", Platform.os());   // 2026-12-20 Mac app: a few hints are worded for Windows or the Mac
             st.addProperty("online", Release.onlineEnabled());   // 2026-12-17: false = public build, Play with friends says "Coming soon"
             st.addProperty("flavour", Release.flavour());        // "public" | "friends" (release.properties online=)
+            st.addProperty("pageLoads", AppServer.pageLoads.get());
             st.addProperty("restartable", AppServer.restartable);   // 2026-12-18: the launcher can restart the server
             if (Platform.ANDROID) {   // R21 android: what a phone allows (docs/ANDROID-PLAN.md 3.9)
                 JsonObject lim = new JsonObject();

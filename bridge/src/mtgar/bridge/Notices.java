@@ -95,6 +95,39 @@ final class Notices {
         if (records != null) records.check();
     }
 
+    // ------------------------------------------------------------------ fb-0246: a game that ended with the app
+
+    /** There while a game of yours runs in the installed app (null: a dev or test server). Found at the start = that game is gone. */
+    private static Path gameFile() {
+        String root = System.getProperty("proliferate.root");
+        return root == null || Platform.ANDROID ? null : Release.dataDir().resolve("game-" + ProliferateMain.installId(Path.of(root)) + ".open");
+    }
+
+    static void gameRuns(boolean yes) {
+        Path f = gameFile();
+        try {
+            if (f == null) return;
+            if (!yes) Files.deleteIfExists(f);
+            else {
+                Files.createDirectories(f.getParent());
+                Files.writeString(f, "a game is running\n");
+            }
+        } catch (IOException | RuntimeException e) {
+            // only a notice less
+        }
+    }
+
+    /** At the start of the server: a crash, a freeze or a closed window took a running game with it, and nobody said so. */
+    static void checkLastGame() {
+        Path f = gameFile();
+        try {
+            if (f == null || !Files.deleteIfExists(f)) return;
+        } catch (IOException | RuntimeException e) {
+            return;
+        }
+        put("game-gone", "warn", "Your last game is gone", "It was still running when Proliferate stopped. Games can't be saved yet, so it can't be continued. Sorry about that.");
+    }
+
     // ------------------------------------------------------------------ deck files
 
     /** True for the text of a file that is no text at all (a picture or a program renamed to .txt). */
