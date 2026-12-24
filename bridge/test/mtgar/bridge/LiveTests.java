@@ -148,6 +148,11 @@ public class LiveTests {
         run("decksImportNotes", only, Decks033Tests::importNotes);
         run("decksImportLines", only, Decks033Tests::importLines);
         run("decksPrintings", only, Decks033Tests::printings);
+        run("printingLists", only, PrintingTests::lists);
+        run("printingLines", only, PrintingTests::lines);
+        run("printingFiles", only, PrintingTests::files);
+        run("printingAll", only, PrintingTests::all);
+        run("printingGame", only, PrintingTests::game);
         run("decksDrawMoment", only, Decks033Tests::drawMoment);
         run("decksReplay", only, Decks033Tests::replay);
         run("decksSaveSoFar", only, Decks033Tests::saveSoFar);

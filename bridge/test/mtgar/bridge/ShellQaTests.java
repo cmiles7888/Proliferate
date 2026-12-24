@@ -91,11 +91,11 @@ final class ShellQaTests {
         check(dek.ok() && dek.deck().getCommanders().size() == 1 && dek.deck().getMain().countAll() == 99, "MTGO .dek XML: " + dek.problems());
         // each known line says its section (the Deck Lab leaves sideboard / companion cards out of counts and hands)
         DeckImport.Result sec = DeckImport.parse("r9", CMDR + "1 Sol Ring\n98 Forest\n\nSideboard\n1 Naturalize\n", true);
-        String secs = sec.lines().toString();
+        String secs = sec.lines().toString().replaceAll("\"set\":\"[^\"]*\",\"number\":\"[^\"]*\",\"art\":\\d+,", "");   // (without the printing: PrintingTests)
         check(secs.contains("\"name\":\"Naturalize\",\"section\":\"sideboard\"") && secs.contains("\"name\":\"The Wise Mothman\",\"section\":\"commander\"")
                 && secs.contains("\"name\":\"Sol Ring\",\"section\":\"main\""), "line sections: " + secs);
-        String dekSecs = dek.lines().toString();
-        check(dekSecs.contains("\"name\":\"The Wise Mothman\",\"section\":\"commander\"") && top.lines().toString().contains("\"name\":\"The Wise Mothman\",\"section\":\"commander\""),
+        String dekSecs = dek.lines().toString().replaceAll("\"set\":\"[^\"]*\",\"number\":\"[^\"]*\",\"art\":\\d+,", "");
+        check(dekSecs.contains("\"name\":\"The Wise Mothman\",\"section\":\"commander\"") && top.lines().toString().replaceAll("\"set\":\"[^\"]*\",\"number\":\"[^\"]*\",\"art\":\\d+,", "").contains("\"name\":\"The Wise Mothman\",\"section\":\"commander\""),
                 "sections follow the commander found at the end: " + dekSecs);
     }
 

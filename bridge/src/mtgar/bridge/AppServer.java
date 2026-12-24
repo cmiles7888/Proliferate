@@ -31,6 +31,7 @@ import forge.game.GameType;
  *   POST /api/deck/save      {"name","text","overwrite"} -> my-decks/<name>.txt
  *   POST /api/deck/rename    {"from","to"} (never overwrites)   POST /api/deck/delete {"file"} (moves it to my-decks/.trash)
  *   POST /api/deck/restore   {"trashed"} (back from .trash)
+ *   GET  /api/deck/printings?name=   POST /api/deck/printings/set | all | undo   a card's printings (Printings)
  *   GET  /api/card?name=     CardLookup's answer (Oracle text, types, cost, did-you-mean)
  *   POST /api/game/start     one live game: you (WebSocket seat 1, ws://127.0.0.1:7779/) against Forge's AI
  *   GET  /api/game/status    {running, status, players, startedAt, ...}
@@ -252,6 +253,14 @@ public final class AppServer {
             return DeckUpdate.compare(myDecks, body(ex));
         } else if (path.equals("/api/deck/update") && method.equals("POST")) {
             return updateDeck(body(ex));
+        } else if (path.equals("/api/deck/printings")) {   // which printing of a card a deck uses: Printings
+            return Printings.list(query(ex, "name"));
+        } else if (path.equals("/api/deck/printings/set") && method.equals("POST")) {
+            return Printings.set(body(ex));
+        } else if (path.equals("/api/deck/printings/all") && method.equals("POST")) {
+            return Printings.all(myDecks, body(ex));
+        } else if (path.equals("/api/deck/printings/undo") && method.equals("POST")) {
+            return Printings.undo(body(ex));
         } else if (path.equals("/api/deck/delete") && method.equals("POST")) {
             return deleteDeck(body(ex));
         } else if (path.equals("/api/deck/restore") && method.equals("POST")) {
@@ -355,7 +364,8 @@ public final class AppServer {
         }
         Path file = null;
         if (!name.isEmpty()) {
-            List<String> names = List.of(name + art, name, name + "1");
+            // the second, third ... picture of a set is only that file: it used to be shown as the first one
+            List<String> names = art.isEmpty() || Integer.parseInt("0" + art.substring(0, Math.min(6, art.length()))) < 2 ? List.of(name + art, name, name + "1") : List.of(name + art);
             List<Path> dirs = new ArrayList<>(picDirs);
             dirs.addAll(tokenDirs);
             outer:

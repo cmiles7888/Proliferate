@@ -491,6 +491,8 @@ img.rv-pic { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
    fixes sit above the list, where they are seen */
 .lab { display: grid; grid-template-columns: clamp(360px, 29vw, 440px) minmax(0, 1fr); gap: 20px; align-items: start; }
 .lab .left { position: sticky; top: 0; min-width: 0; }
+.ed-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 36px; margin-bottom: 8px; }
+.ed-line:empty { display: none; }
 .lab .editor { display: flex; flex-direction: column; }
 .lab .editor .status { order: -3; margin: 0 0 8px; }
 .lab .editor .problems { order: -2; margin: 0 0 10px; max-height: max(240px, 46vh); }   /* 2026-12-18 final QA (minor 4): 4+ issues fit at 768 px */
@@ -590,6 +592,13 @@ img.rv-pic { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .lc-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
 .lc-card { position: relative; aspect-ratio: 63 / 88; border-radius: 4.75% / 3.4%; background: rgba(255, 255, 255, .04); }
 .lc-card .card-img { --w: 100%; width: 100%; height: 100%; border-radius: inherit; }
+.lc-pr { position: absolute; left: 6px; right: 6px; bottom: 6px; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: 9px; background: rgba(8, 12, 18, .9); color: var(--ink); font: 600 12px/1.15 var(--font); cursor: pointer; opacity: 0; transition: opacity var(--fast, .12s); }
+.lc-card:hover .lc-pr, .lc-pr:focus-visible, .lc-card:focus-within .lc-pr { opacity: 1; }
+.lc-pr:hover { border-color: var(--accent); color: var(--accent); }
+html:not(.touch) .lc-card .card-img { cursor: pointer; }
+html.touch .lc-pr { opacity: 1; left: auto; width: 40px; height: 40px; padding: 0; border-radius: 50%; }
+html.touch .lc-pr span { display: none; }
+html:not(.touch) .lc-pr svg { display: none; }
 .lc-card .card-img .frame .t { font-size: 11px; }
 .lc-card .card-img .frame .ty { font-size: 10px; }
 .lc-n { position: absolute; right: 5px; top: 14%; z-index: 1; padding: 1px 7px; border-radius: 9px; font-size: 13px; background: rgba(8, 12, 18, .9); color: var(--ink); box-shadow: 0 0 0 1px var(--line); pointer-events: none; }
