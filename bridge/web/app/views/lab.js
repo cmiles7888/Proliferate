@@ -6,7 +6,7 @@ import { makeDeckEditor, deckCards, deckCount, markCommanders, textWithCommander
 import { lookupMany, primaryType, isLand, typeLine, peekCard } from '../common/cards.js';
 import { cardImage } from '../common/images.js';
 import { barChart, hBars } from '../common/charts.js';
-import { saveDeckFlow, setDeckMeta, picsOf, fileHolds, keepPlayBox } from '../common/decksave.js';
+import { saveDeckFlow, constructed, setDeckMeta, picsOf, fileHolds, keepPlayBox } from '../common/decksave.js';
 import { renderTest, renderTestChooser, unseenResults } from './labtest.js';   // R14 final: + the deck choice for Test vs AI; R18 lab: + unseenResults
 import { renderCards } from './labcards.js';   // fb-0136: the "Cards" tab
 import { renderCurve } from './labcurve.js';   // R10 real curve: the "Real curve" tab
@@ -439,6 +439,7 @@ export async function render(view, params) {
    * the Atraxa deck as having no commander. Other formats leave the known commander as it is.
    */
   function cmdMeta(meta, r) {
+    meta = { ...meta, sixty: !((r && r.commanders) || []).length && constructed(r) };
     if (!hasCommander(state.format)) return meta;
     const c = (r && r.commanders) || [];
     return { ...meta, commander: c[0] || null, commanders: c, pics: picsOf(r, c) };

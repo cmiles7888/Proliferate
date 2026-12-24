@@ -2,7 +2,7 @@
 import { api, decks, decksSnapshot } from '../common/api.js';
 import { loadAppSettings, sessionCount, bannerDismissed, dismissBanner, recentDecks, pushRecent, pruneRecent, linkIsSet, KOFI_PLACEHOLDER, saveDraft, loadDraft, loadLobby, saveLobby, recentEditSaved, looseName, WALKTHROUGH_URL, YOUTUBE_CHANNEL_URL, rivalNames } from '../common/store.js';
 import { h, esc, icon, toast, timeAgo, deckTitle, isDeckFile, dialog } from '../common/ui.js';   // 2026-12-18 QA F19: + dialog
-import { fillDeckMeta, deckMeta, saveDeckFlow, fileHolds, belongsTo, sameList, keepPlayBox } from '../common/decksave.js';   // 2026-12-18 QA F19: + saveDeckFlow
+import { constructed, fillDeckMeta, deckMeta, saveDeckFlow, fileHolds, belongsTo, sameList, keepPlayBox } from '../common/decksave.js';   // 2026-12-18 QA F19: + saveDeckFlow
 import { textWithCommanders, pickLost } from '../common/deckeditor.js';   // 2026-12-18 QA F19
 import { deckTile, newDeckTile, keepTiles } from '../common/decktile.js';
 import { likelyFormat } from './formats.js';   // 2026-12-18 final QA (P-1)
@@ -346,17 +346,28 @@ export async function mayReplaceDraft(next = null) {
   }
 }
 
+/**
+ * 0.3.6 (fb-0299: "everything works properly, and then shows as error in the library"): a saved Pauper deck opened from the Library was
+ * checked as a Commander deck ("Not legal: 3 issues"). A 60-card list with no commander opens in Constructed; any other as always.
+ */
+async function sixtyCards(text, commanders) {
+  if (!text || commanders.length) return false;
+  try { const r = await api.check(text, 'commander', []); return !(r.commanders || []).length && constructed(r); } catch { return false; }
+}
+
 /** tab (fb-0136): the Lab tab to open, 'cards' for the deck's pictures. */
 export async function openInLab(d, tab = '') {
   // 0.3.3 (lost data): everything the server has to answer comes before the question, and the deck is opened right after it.
   // A late answer replaced what was typed in the Deck Lab meanwhile. On another screen by then: the deck is not opened.
   const at = location.hash, here = () => location.hash === at;
+  let format = 'commander';
   try {
     if (d.file) {
       const r = await api.deckFile(d.file);
       if (r.error) throw new Error(r.error);
+      if (await sixtyCards(r.text, [])) format = 'constructed';
       if (!here() || !await mayReplaceDraft()) return;   // 2026-12-18 QA F19
-      saveDraft({ name: r.name || deckTitle(d.file), file: d.file, base: r.text, text: r.text, format: 'commander', commanders: [] });   // 2026-12-18: the Lab opens on Commander anyway
+      saveDraft({ name: r.name || deckTitle(d.file), file: d.file, base: r.text, text: r.text, format, commanders: [] });   // 2026-12-18: the Lab opens on Commander anyway
     } else {
       // 0.3.3 (hunt): a recent list kept its picked commander only in the Recent entry, so the Lab opened without one; a
       // recent precon opened as an empty list
@@ -365,12 +376,14 @@ export async function openInLab(d, tab = '') {
       // 0.3.3: a saved deck's list with unsaved changes opens as that deck, so Save puts the changes into it. Only while the
       // file is what the changes started from: later it would put an old list over a newer deck, so it opens on its own
       const own = d.from ? await belongsTo(d.from, d.base, d.text, d.commanders) : null;
+      if (await sixtyCards(r ? r.text : d.text, (d.commanders || []).filter(Boolean))) format = 'constructed';
       const name = own ? deckTitle(d.from) : d.from ? looseName(deckTitle(d.from)) : d.name;
       if (!here() || !await mayReplaceDraft(d)) return;   // 2026-12-18 QA F19
       if (d.from && !own) toast(`The saved deck “${deckTitle(d.from)}” has changed since, and stays as it is. This list opens as “${name}”.`, '', 8000);
-      saveDraft({ ...(own ? { file: d.from, base: own.base } : {}), line: d.line, name, text: r ? r.text : d.text || '', format: 'commander', commanders: (d.commanders || []).filter(Boolean) });
+      saveDraft({ ...(own ? { file: d.from, base: own.base } : {}), line: d.line, name, text: r ? r.text : d.text || '', format, commanders: (d.commanders || []).filter(Boolean) });
     }
-    location.hash = '#/lab' + (tab ? '?tab=' + tab : '');
+    const q = [format !== 'commander' && 'format=' + format, tab && 'tab=' + tab].filter(Boolean).join('&');
+    location.hash = '#/lab' + (q ? '?' + q : '');
   } catch (e) {
     toast(e.message, 'bad', 10000);
   }
