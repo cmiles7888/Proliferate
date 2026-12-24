@@ -2,7 +2,7 @@
 // Everything else goes to dialogs.js. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 
 import { damageToYou, mateMayBlock, bandsOf } from './combatmath.js';
-import { splitOf, sendTo, attackRules, tooMany, trimAttack, limitSaid, setSplit, splitEven, canAttack, aimLabel } from './split.js';
+import { splitOf, sendTo, attackRules, tooMany, trimAttack, goadRoom, sendRest, limitSaid, setSplit, splitEven, canAttack, aimLabel } from './split.js';
 import { el, esc, icon, manaPips, shortLabel, priceHtml, isCreature, isLand, isType, promptKey, taxWords, extraWords, cleanForge, readableTypes, joinGeneric, applySavedOrder, aboutCards, movesCard, gainLifeFirst, orderSaid, offerVerb, commanderHomeText, PHASES } from './util.js';
 import { grantWords, cancelWords, whyCant, cardWhy, targetText, askSingle, keepButton, stepTargets, someTargeted, autoLimit, cantPay, autoCosts, handPay } from './casting.js';
 
@@ -1932,6 +1932,7 @@ export function createDecider(ctx) {
       trimAttack(atk, d.options, rules);
       filled = new Set(atk.keys());
     }
+    goadRoom(atk, d.options, rules);
     for (const id of ids) { const e = cardEl(id); if (e && !atk.has(id)) mark(e, 'tw-choosable'); }
     // R19 combat (owner #7): the sword stands alone (no defender's letter); its tooltip names the defender ("Attacking
     // Ashling"; a stack: "Attacking Ashling (3)")
@@ -1976,6 +1977,8 @@ export function createDecider(ctx) {
         }
         const power = id => Number(d.options.find(o => o.card.id === id).card.power) || 0;
         trimAttack(atk, d.options, rules, [...atk.keys()].sort((a, b) => (rules.legal?.has(b) || false) - (rules.legal?.has(a) || false) || mustSet.has(b) - mustSet.has(a) || power(b) - power(a)));   // no. 46
+        // goaded, and no room left where they must go first (Crawlspace): the others go to x, or to somebody else they can attack
+        sendRest(atk, mustSet, d.options, x, rules);
         settled(); defender = x; render();
       }, 'tw-btn-atk').title = `Attack ${x} with every creature that can (${n})` + (ids.size > n && [...mustSet].some(id => !d.options.some(o => o.card.id === id && o.defender === x && o.mustBest !== false)) ? '; creatures that must attack someone else go there' : '');
     }
@@ -2146,6 +2149,7 @@ export function createDecider(ctx) {
         ctx.anim.shake(cardEl(cardId), 0.4);
         return render();
       }
+      sendRest(atk, [back], d.options, defender, rulesNow(d));   // a goaded one still attacks somebody else if it may
     }
     for (const id of added) { filled.delete(id); if (!aimFirst) loose.add(id); }
     render();

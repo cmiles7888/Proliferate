@@ -480,6 +480,7 @@ public class LiveTests {
         for (String[] t : EndgameTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> EndgameTests.run(t[0]));
         for (String[] t : Reports3Tests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> Reports3Tests.run(t[0]));   // 0.3.3: player reports fb-0066 to fb-0068
         for (String[] t : ManaReportsTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> ManaReportsTests.run(t[0]));   // 0.3.4: player reports fb-0176, fb-0178
+        for (String[] t : Reports5Tests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> Reports5Tests.run(t[0]));   // 0.3.6: player reports fb-0256, fb-0248, fb-0221
         for (String[] t : TokenBatchTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> TokenBatchTests.run(t[0]));   // 0.3.3: many tokens at once (GitHub issue 6)
         for (String[] t : Reports4Tests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> Reports4Tests.run(t[0]));   // 0.3.3: player reports fb-0078, fb-0079
         for (String[] t : LabPicksTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> LabPicksTests.run(t[0]));   // 0.3.4: player reports fb-0182, fb-0124, fb-0106
@@ -493,6 +494,9 @@ public class LiveTests {
         for (String[] t : HuntCombatTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntCombatTests.run(t[0]));
         for (String[] t : AiStyleTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiStyleTests.run(t[0]));
         run("aiCommanderHome", only, AiCommanderHomeTests::aiCommanderHome);
+        run("aiShowdownWaits", only, AiReports036Tests::showdownWaits);   // fb-0254
+        run("aiCantLoseFirst", only, AiReports036Tests::cantLoseFirst);   // fb-0258
+        run("mulliganFreeFirst", only, FreeMulliganTests::freeFirst);   // fb-0242
         for (String[] t : AiChoiceTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiChoiceTests.run(t[0]));
         for (String[] t : AiPlanTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiPlanTests.run(t[0]));
         for (String[] t : AiTimingTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiTimingTests.run(t[0]));

@@ -1064,6 +1064,11 @@ public class MagicStack /* extends MyObservable */ implements Iterable<SpellAbil
         return !simultaneousStackEntryList.isEmpty();
     }
 
+    /** Proliferate: what has triggered and is put on the stack next */
+    public final List<SpellAbility> getSimultaneousStackEntries() {
+        return Lists.newArrayList(simultaneousStackEntryList);
+    }
+
     public final void clearSimultaneousStack() {
         simultaneousStackEntryList.clear();
     }

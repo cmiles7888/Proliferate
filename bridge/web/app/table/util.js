@@ -13,6 +13,12 @@ export function questionKey(d) {
 }
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+/** fb-0247, fb-0257: floating mana, one symbol for each colour with its count (\u00d718); '' when there is none. */
+export function poolHtml(pool) {
+  const has = Object.entries(pool || {}).filter(([, v]) => v > 0);
+  return has.map(([k, v]) => `<span class="tw-poolx" title="${v.toLocaleString('en-US')} floating"><i class="tw-pip tw-pip-${/^[WUBRGC]$/.test(k) ? k : 'N'} tw-pip-pop">${esc(k)}</i>${v > 1 ? `<b>\u00d7${v >= 1e4 && v < 1e6 ? Math.floor(v / 1e3) + 'K' : fmtNum(v)}</b>` : ''}</span>`).join('');
+}
+
 /** R14 table (extreme boards): 12,345 up to a million, then 1.2M / 3.4B; anything not a number is shown as it is. */
 export function fmtNum(n) {
   if (typeof n !== 'number' || !Number.isFinite(n)) return String(n ?? '');

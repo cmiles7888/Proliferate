@@ -589,7 +589,8 @@ export function createDialogs(ctx) {
     else f.body.append(el('div', 'tw-dim tw-center tw-mull-wait', 'Dealing your hand…'));
     const n = ctx.mulligans || 0;
     // QA #6c / QA3 N16: say exactly what the next mulligan costs. Multiplayer (3+ players): the first one is free.
-    const multi = (ctx.state?.players || []).length > 2 || !!ctx.freeMull;
+    // 0.3.6: the server says it (d.freeFirst): two-player Brawl, and Play setup's "Free first mulligan"
+    const multi = !!d.freeFirst || (ctx.state?.players || []).length > 2 || !!ctx.freeMull;
     const cost = Math.max(0, n + 1 - (multi ? 1 : 0));
     f.body.append(el('div', 'tw-dim tw-center', (n ? `You have taken ${n} mulligan${n > 1 ? 's' : ''}. ` : '')
       + (cost === 0 ? '<b>Free mulligan:</b> shuffle this hand away and draw a new 7; you keep all 7.'

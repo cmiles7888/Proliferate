@@ -112,7 +112,7 @@ final class MustAttackTests {
             check(rules[0] != null, c + ": the rules are sent");
             boolean arbiter = c.equals("Silent Arbiter");
             check(arbiter ? rules[0].get("max").getAsInt() == 1 : rules[0].getAsJsonArray("each").toString().contains("\"defender\":\"Cara\",\"max\":2"), c + ": the limit is named: " + rules[0]);
-            check(sent[0] == (arbiter ? 1 : 2), c + ": the attack named has " + sent[0] + " creatures");
+            check(sent[0] == (arbiter ? 1 : 3), c + ": the attack named has " + sent[0] + " creatures (Crawlspace: the third attacks Bob, who goaded it)");
             check(prompts.size() == 1, c + ": and it is accepted at the first try: " + prompts);
         }
     }

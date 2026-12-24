@@ -4,7 +4,7 @@
 // table shows the game and picks among the options Forge offers. Messages apply instantly; animations
 // catch up on their own queue and never hold a reply back.
 
-import { el, esc, icon, extraTurnWords, sameCard, seenHidden, veil, nameOrBack, clamp, isLand, isCreature, isType, initials, loadSettings, saveSettings, PHASES, phaseIndex, reasonText, outHow, wonLine, drawText, cleanStackText, cleanForge, tidyDecision, fmtNum, appDialogOpen, windowKey, topWindow as findTop, taxTag, taxNext, unpackStack, sameGame } from './util.js';   // R14 table: fmtNum
+import { el, esc, icon, extraTurnWords, sameCard, seenHidden, veil, nameOrBack, clamp, isLand, isCreature, isType, initials, loadSettings, saveSettings, PHASES, phaseIndex, reasonText, outHow, wonLine, drawText, cleanStackText, cleanForge, tidyDecision, fmtNum, poolHtml, appDialogOpen, windowKey, topWindow as findTop, taxTag, taxNext, unpackStack, sameGame } from './util.js';   // R14 table: fmtNum
 import { setGameServer } from './images.js';
 import { createAnimator } from './anim.js';
 import { createArrows } from './arrows.js';
@@ -3288,14 +3288,10 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (nd) { nd._card = seenCards.get(p.nextDraw.name) || { name: p.nextDraw.name, id: p.nextDraw.id }; ctx.bindInspect(nd); }
     }
     { const mid = $('.tw-mid'), zc = zoomChip(mid, ctx.me); if (!zc.parentNode) { zc.classList.add('tw-bzoom-me'); mid.append(zc); } }   // R23 table2: board overview (phones, crowded boards): in your battlefield's corner (your life row is full)
-    const pool = { length: Object.values(p.manaPool || {}).reduce((n, v) => n + v, 0) };   // fb-0245: counted, not one entry per mana (531,441 of them)
-    const poolEl = box.querySelector('.tw-pool');
-    const psig = JSON.stringify(p.manaPool || {});
+    const poolEl = box.querySelector('.tw-pool'), psig = JSON.stringify(p.manaPool || {});
     if (poolEl._sig !== psig) {
       poolEl._sig = psig;
-      const pip = k => `<i class="tw-pip tw-pip-${/^[WUBRGC]$/.test(k) ? k : 'N'} tw-pip-pop">${esc(k)}</i>`;
-      // 0.3.3 (hunt): fourteen red ran out of the panel: from five of a colour (or a dozen in all) one symbol and its count
-      poolEl.innerHTML = pool.length ? Object.entries(p.manaPool).filter(([, v]) => v > 0).map(([k, v]) => v >= 5 || (v > 1 && pool.length > 12) ? `<span class="tw-poolx" title="${v} floating">${pip(k)}<b>\u00d7${v}</b></span>` : pip(k).repeat(v)).join('') : '<span class="tw-dim">No floating mana</span>';
+      poolEl.innerHTML = poolHtml(p.manaPool) || '<span class="tw-dim">No floating mana</span>';
     }
     renderCommandZone(box.querySelector('.tw-me-cmd'), p);
   }

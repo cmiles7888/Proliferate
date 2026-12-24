@@ -87,6 +87,7 @@ export async function render(view, params = {}) {
     matchBracket: !!saved.matchBracket,
     tableBracket: [2, 3].includes(saved.tableBracket) ? saved.tableBracket : 0,   // 0.3.4 (fb-0124): the bracket picked for the table (0 = none)
     spreadAttacks: saved.spreadAttacks === true,   // 0.3.4 (fb-0119, fb-0186): "AI attacks: Spread around"
+    freeMulligan: saved.freeMulligan === true,   // 0.3.6 (fb-0242): two players, the first mulligan costs no card
     // R10 formats: variant (planechase / archenemy / team), the Archenemy's seat, planar and scheme decks
     variant: typeof saved.variant === 'string' ? saved.variant : '',
     archenemySeat: Number(saved.archenemySeat) || 0,
@@ -151,6 +152,10 @@ export async function render(view, params = {}) {
                 <label class="opt-seedf" title="The same seed and decks give the same shuffles, so a game can be replayed."><span class="opt-label">Seed</span><input type="number" id="seed" placeholder="Random" value="${esc(st.seed)}" style="width:96px"></label><span class="small" id="seedNote" hidden>Same shuffles each time you use this number: empty the box for a random hand</span>
                 <label class="switch small" title="Off: the AI always keeps its opening hand (an easier game)."><input type="checkbox" id="aiMull"><span class="track"></span><span>AI mulligans</span></label>
               </div></details>
+            <div class="opt-house" id="mullBox" hidden><!-- 0.3.6 (fb-0242): two players only; remembered -->
+              <div class="opt-line opt-sw"><label class="switch small"><input type="checkbox" id="freeMull" aria-describedby="mullNote"><span class="track"></span><span>Free first mulligan</span></label></div>
+              <p class="small dim opt-help" id="mullNote">Your first new hand costs no card, for both players. By the rules it costs one in a two-player game.</p>
+            </div>
             <div class="opt-house" id="houseBox" role="group" aria-labelledby="hrLbl"><!-- 2026-12-17: house rules, per game, never remembered -->
               <div class="opt-line opt-sw"><span class="opt-label" id="hrLbl">House rules</span>
                 <label class="switch small" title="Rule 0: play cards from the format's banned list in YOUR deck, by agreement. AI rivals keep legal decks. Off again for every new setup."><input type="checkbox" id="houseRules"><span class="track"></span><span>Allow banned cards</span></label></div>
@@ -557,6 +562,10 @@ export async function render(view, params = {}) {
   $('#aiMull').checked = st.aiMulligans;
   if (!st.aiMulligans || st.seed !== '') $('#optMore').open = true;   // R14 final: a changed hidden option stays in view
   $('#aiMull').onchange = e => { st.aiMulligans = e.target.checked; persist(); summary(); };
+  // 0.3.6 (fb-0242): only where the rules make it cost a card: two players, not Brawl
+  const canFreeMull = () => st.oppCount === 1 && !(practice && practice.on()) && !/^brawl/.test(st.format);
+  function drawFreeMull() { $('#mullBox').hidden = !canFreeMull(); $('#freeMull').checked = st.freeMulligan; }
+  $('#freeMull').onchange = e => { st.freeMulligan = e.target.checked; persist(); };
   // 0.3.4 (fb-0119, fb-0186): whom the AIs attack. Only where an AI rival has two players or more to choose from (not with you as the Archenemy)
   const canSpread = () => st.oppCount > 1 && !(practice && practice.on()) && !(st.variant === 'archenemy' && !st.archenemySeat);
   function drawSpread() {
@@ -680,6 +689,7 @@ export async function render(view, params = {}) {
     if (note) note.textContent = `${st.oppCount + 1} players`;   // R14 final: the count sits right here (it was "change the number below")
     drawMatchNote();
     drawSpread();
+    drawFreeMull();
     $('#start').disabled = !y;
     { const wb = $('#watchAi'); if (wb) { const pr = !!(practice && practice.on && practice.on()); wb.disabled = !y || pr; wb.title = pr ? 'A Practice game cannot be watched: switch Practice off' : wb.title.replace(/^A Practice.*$/, "Forge's AI plays this deck while you watch from behind its seat (its hand face up), against the same opponents."); } }   // R18 watch
     if (practice) practice.summary($('#summary'));   // R10 goldfish
@@ -1006,6 +1016,7 @@ export async function render(view, params = {}) {
       const body = { format: st.format, ...variantBody(st), you: { name: watchRun ? 'Your AI' : 'You', deck: you.deck }, opponents, seed, strongAi: st.strongAi, aiMulligans: st.aiMulligans };   // R10 formats: variant fields
       if (houseRules && st.format !== 'constructed') body.houseRules = true;   // 2026-12-17: banned cards allowed in your deck, this game only
       if (st.spreadAttacks && canSpread()) body.spreadAttacks = true;   // 0.3.4 (fb-0119, fb-0186)
+      if (st.freeMulligan && canFreeMull()) body.freeMulligan = true;   // 0.3.6 (fb-0242)
       if (startingLife()) body.startingLife = startingLife();
       if (watchRun) body.watch = true;   // R18 watch: Forge's AI plays your deck; you watch
       else practice.apply(body);   // R10 goldfish: practice = one dummy seat, never recorded

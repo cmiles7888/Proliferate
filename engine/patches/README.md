@@ -539,3 +539,17 @@ run don't have the script patches, so those tests put the patched script in plac
 - `forge-game/.../Match.java` (`preparePlayerZone`, `setCardNumbers`; 0.3.6): the card numbers of a deck are dealt in random order. They
   followed the deck list, so in a game with friends a number alone said which card it was. The order comes from its own generator, never
   from `MyRandom`: draws and dice of a seeded game are what they were. Test: `leakNumbersMixed`.
+- `forge-game/.../combat/AttackRequirement.java` (0.3.6, new copy), `CombatUtil.java`: goad with an attack limit (CR 701.15b, 701.15c,
+  508.1d). Forge bans attacks on the player who goaded while another player can be attacked; with Crawlspace at that other player the
+  third goaded creature could attack nobody. Now such a player doesn't count for the ban, and who attacks whom is counted: one
+  requirement per goading player. Without a limit the ban stays as it was. Goaded by every opponent: a player, not a planeswalker of
+  theirs. Tests: `friendsFaultGoadLimit friendsGoad friendsGoadRefused friendsGoadFree friendsGoadersOnly friendsGoadAi`.
+- `forge-ai/.../PlayerControllerAi.java`, `forge-game/.../trigger/TriggerHandler.java` (`triggeredByGraveyard`), `zone/MagicStack.java`
+  (`getSimultaneousStackEntries`) (0.3.6, fb-0253): the AI's commander stays in the graveyard when an ability of the AI's that has just
+  triggered surely returns it to the battlefield (Marchesa, the Black Rose with a +1/+1 counter). Test: `aiCommanderHome`.
+- `forge-ai/.../ability/ChooseCardAi.java` (0.3.6, fb-0254): no "choose a creature" when there is none and all that follows is about the
+  chosen one, and indestructible alone only for a creature about to be destroyed (Final Showdown). Test: `aiShowdownWaits`.
+- `forge-ai/.../ComputerUtilCard.java` (`cantLoseBonus`; 0.3.6, fb-0258): removal takes what keeps its controller from losing (Platinum
+  Angel) before creatures with better numbers, and before all else when that player is at 0 life or less. Test: `aiCantLoseFirst`.
+- `forge-game/.../GameRules.java` (0.3.6, new copy; `isFirstMulliganFree`), `mulligan/MulliganService.java` (`isFirstMulliganFree`; fb-0242):
+  a two-player game can be played with a free first mulligan (Play setup). Off by default. Test: `mulliganFreeFirst`.

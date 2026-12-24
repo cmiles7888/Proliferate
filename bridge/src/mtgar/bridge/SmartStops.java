@@ -418,11 +418,13 @@ public final class SmartStops {
     }
 
     private static boolean diesTrigger(Card on, Card dies) {
-        for (forge.game.trigger.Trigger t : on.getTriggers()) {
-            boolean death = t.getMode() == forge.game.trigger.TriggerType.ChangesZone && "Battlefield".equals(t.getParam("Origin")) && "Graveyard".equals(t.getParam("Destination"));
-            if ((death || t.getMode() == forge.game.trigger.TriggerType.Sacrificed) && t.matchesValidParam("ValidCard", dies)) return true;
-        }
+        for (forge.game.trigger.Trigger t : on.getTriggers()) if (diesTrigger(t, dies)) return true;
         return false;
+    }
+
+    static boolean diesTrigger(forge.game.trigger.Trigger t, Card dies) {
+        boolean death = t.getMode() == forge.game.trigger.TriggerType.ChangesZone && "Battlefield".equals(t.getParam("Origin")) && "Graveyard".equals(t.getParam("Destination"));
+        return (death || t.getMode() == forge.game.trigger.TriggerType.Sacrificed) && t.matchesValidParam("ValidCard", dies);
     }
 
     // 0.3.3 (hunt batch 2 #22): the stack items (ids) Resolve all was pressed for, with the triggers and copies that came from them;

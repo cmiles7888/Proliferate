@@ -235,6 +235,7 @@ public class LiveGame {
         for (Decider d : deciders.values()) d.people = deciders.size();   // 0.3.6
         GameRules rules = new GameRules(format);
         rules.setAppliedVariants(spec != null ? spec.variants() : EnumSet.of(format));   // R10 formats: + Planechase/Archenemy/2HG
+        if (setup.freeMulligan() && seats.size() == 2) rules.setFirstMulliganFree(true);   // 0.3.6 (fb-0242): Play setup's "Free first mulligan"
         Match match = new Match(rules, players, "mtg-ar live game");
         if (!friends) match.setCardNumbers(cardNumbers(seed));   // 0.3.6: card numbers in random order, the same for the same seed
         Game game = match.createGame();

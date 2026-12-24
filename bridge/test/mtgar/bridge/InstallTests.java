@@ -60,6 +60,8 @@ final class InstallTests {
         m.put("replacedWhileRunning", InstallTests::replacedWhileRunning);
         m.put("startWhileBusy", InstallTests::startWhileBusy);
         m.put("startEndedEarly", InstallTests::startEndedEarly);
+        m.put("startWindowOnDyingServer", InstallTests::startWindowOnDyingServer);
+        m.put("lastGameGone", InstallTests::lastGameGone);
         m.put("startClickDuringUpdate", InstallTests::startClickDuringUpdate);
         m.put("startForeignWebServer", InstallTests::startForeignWebServer);
         m.put("starterDeckAfterCutStart", InstallTests::starterDeckAfterCutStart);
@@ -126,7 +128,7 @@ final class InstallTests {
                     var s = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress("127.0.0.1", Integer.parseInt(o.get("--port"))), 50);
                     Map<String, String> say = new HashMap<>();
                     say.put("/app/", "<title>Proliferate</title>");
-                    say.put("/api/status", "{\\"appRoot\\":\\"" + esc(System.getProperty("proliferate.root")) + "\\",\\"status\\":\\"idle\\",\\"sock\\":\\"" + esc(sock) + "\\",\\"pid\\":" + ProcessHandle.current().pid() + "}");
+                    say.put("/api/status", "{\\"appRoot\\":\\"" + esc(System.getProperty("proliferate.root")) + "\\",\\"status\\":\\"idle\\",\\"pageLoads\\":0,\\"sock\\":\\"" + esc(sock) + "\\",\\"pid\\":" + ProcessHandle.current().pid() + "}");
                     say.put("/api/decks", "{\\"folder\\":\\"" + esc(o.get("--my-decks")) + "\\"}");
                     say.put("/api/game/status", "{\\"running\\":" + (System.getenv("FAKE_GAME") != null) + "}");
                     for (var e : say.entrySet()) s.createContext(e.getKey(), x -> { while (new java.io.File(System.getProperty("proliferate.root"), "busy").exists()) { try { Thread.sleep(50); } catch (InterruptedException i) { } } byte[] b = e.getValue().getBytes("UTF-8"); x.sendResponseHeaders(200, b.length); x.getResponseBody().write(b); x.close(); });
@@ -513,6 +515,50 @@ final class InstallTests {
             for (int i = 0; i < 100 && !(Files.exists(two) && Files.readString(two).contains("SERVER UP")); i++) Thread.sleep(100);
             check(Files.readString(f.log("anna")).contains("SERVER UP") && Files.readString(two).contains("SERVER UP"), "each one has its own log");
             Files.delete(busy);
+        }
+    }
+
+    /** fb-0246: a click finds the app, opens a window, and the server ends before the page is in it (it was the browser's error page): it is started again. */
+    static void startWindowOnDyingServer() throws Exception {
+        try (Fake f = new Fake("Proliferate")) {
+            Click a = f.click("anna");
+            String before = f.waitFor(f.port);
+            check(!before.isEmpty(), "the app runs: " + a.text());
+            Thread.sleep(1500);
+            Click b = f.click("anna", "PROLIFERATE_NO_WINDOW", "page");
+            Thread.sleep(3000);
+            f.get(f.port, "/api/app/quit");
+            check(a.ends(20) == 0, "the first server and its launcher end: " + a.text());
+            String after = f.waitFor(f.port);
+            check(!after.isEmpty() && !after.equals(before) && b.p().isAlive(), "the click started it again, on the same port: " + after + " | " + b.text());
+            check(b.text().contains("starting it again") && !b.text().contains("using ports"), b.text());
+        }
+    }
+
+    /** fb-0246: a game that was running when the app stopped: said once at the next start. A game that ended, or that you left, is not. */
+    static void lastGameGone() throws Exception {
+        Path dir = Files.createTempDirectory("prolif-last");
+        String root = System.getProperty("proliferate.root"), data = System.getProperty("proliferate.data");
+        System.setProperty("proliferate.root", dir.resolve("app").toString());
+        System.setProperty("proliferate.data", dir.resolve("data").toString());
+        try {
+            Notices.checkLastGame();
+            check(!Notices.json().toString().contains("game-gone"), "no game before: nothing to say");
+            Notices.gameRuns(true);
+            Notices.gameRuns(false);
+            Notices.checkLastGame();
+            check(!Notices.json().toString().contains("game-gone"), "a game that ended: nothing to say");
+            Notices.gameRuns(true);
+            Notices.checkLastGame();
+            check(Notices.json().toString().contains("Your last game is gone"), "a game that was cut off is told: " + Notices.json());
+            Notices.clear("game-gone");
+            Notices.checkLastGame();
+            check(!Notices.json().toString().contains("game-gone"), "once");
+        } finally {
+            Notices.clear("game-gone");
+            if (root == null) System.clearProperty("proliferate.root"); else System.setProperty("proliferate.root", root);
+            if (data == null) System.clearProperty("proliferate.data"); else System.setProperty("proliferate.data", data);
+            Updater.deleteTree(dir);
         }
     }
 

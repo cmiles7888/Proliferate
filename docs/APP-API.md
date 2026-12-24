@@ -188,6 +188,7 @@ One game at a time. The human is always seat 1 on the game WebSocket; the other 
 - `seed`: number or null (random). Game n of a rematch uses seed + n - 1.
 - `strongAi`: Forge's lookahead AI, the same switch as the deck tester's `--strong-ai`.
 - `spreadAttacks` (0.3.4): `true` = Play setup's "AI attacks: Spread around", see PROTOCOL.md "Whom the AIs attack". Missing = off.
+- `freeMulligan` (0.3.6): `true` = no card for the first mulligan in a two-player game, see PROTOCOL.md "Free first mulligan". Missing = off.
 - R10 formats (bridge `Formats.java`): `format` may also be `"brawl"` (Standard Brawl: 60 cards with the commander,
   Standard-legal; Forge's GameType.Brawl: 25 life 1v1, 30 multiplayer), `"brawl100"` (Brawl, formerly Historic Brawl:
   100 cards, Forge's Brawl pool) or `"oathbreaker"` (Oathbreaker + Signature Spell, 20 life). In these three formats a
@@ -686,9 +687,10 @@ cost,unknown,note}], prices{loaded,known,oldest,deckTotal}}`; `card = {name, act
 effective, ring?, ringLabel?, gain? (ring points), price? (USD, absent = unknown), why, gameChanger, onPlan,
 synergy?{with,lift,label,onPlan} (adds)}`.
 - Candidates (OptimizerPool): Commander-legal (Forge's Commander format), inside the colour identity, not in the deck,
-  seen in Forge's bundled deck data `res/deckgendecks/Commander.dat`. `with` = share of Forge's sample decks with this
-  commander that run the card; `lift` = with minus the card's usual share across commanders that could run it.
-  Labelled "Forge deck data", never EDHREC (EDHREC's Terms forbid automated queries: docs/NEXT-UP section 0.1).
+  seen in Forge's bundled deck data `res/deckgendecks/Commander.dat`. `with` = the card's weight with this
+  commander against its most-played card (0-1, not a share of decks; the page says it in words since 0.3.6); `lift` = with minus the card's usual share across commanders that could run it.
+  Labelled "Forge deck data". Forge made that file from EDHREC pages (forge-gui/tools/README-edhrec_to_forge.md); the app
+  itself never queries EDHREC (its Terms forbid automated queries: docs/NEXT-UP section 0.1).
 - Picks (OptimizerPlan): bracket cuts (Dec 2026 rules: MLD below 5, Permanent Fast Mana Game Changers past the target's
   allowance, a piece of each two-card combo below 4, Game Changers past the allowance, a second extra-turn card below 4;
   a Game Changer land goes out for a basic land), the style cuts, then one add per missing point of each ring
