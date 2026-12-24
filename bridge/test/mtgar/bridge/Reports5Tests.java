@@ -10,14 +10,14 @@ import com.google.gson.JsonObject;
 import mtgar.bridge.HuntStopsTests.Seat;
 
 /**
- * 0.3.6, player reports of Dec 23, 2026: fb-0256 (Treasures and Mayhem Devil), fb-0248 (Isochron Scepter's loop and floating mana)
- * Each entry of TESTS: name, "always" or "named" (runs only when named).
+ * 0.3.6, player reports of Dec 23, 2026: fb-0256 (Treasures and Mayhem Devil), fb-0248 (Isochron Scepter's loop and floating mana), fb-0221
+ * (Yuriko's ninjutsu). Each entry of TESTS: name, "always" or "named" (runs only when named).
  */
 final class Reports5Tests {
     private Reports5Tests() {}
 
     static final String[][] TESTS = {
-        {"treasureStops", "always"}, {"treasureQuiet", "always"}, {"scepterLoop", "always"}, {"floatingFirst", "always"},
+        {"treasureStops", "always"}, {"treasureQuiet", "always"}, {"scepterLoop", "always"}, {"floatingFirst", "always"}, {"ninjutsuPod", "always"},
     };
 
     static void run(String name) throws Exception {
@@ -26,6 +26,7 @@ final class Reports5Tests {
             case "treasureQuiet" -> treasureQuiet();
             case "scepterLoop" -> scepterLoop();
             case "floatingFirst" -> floatingFirst();
+            case "ninjutsuPod" -> ninjutsuPod();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
     }
@@ -147,5 +148,54 @@ final class Reports5Tests {
         });
         HuntStopsTests.go(HuntStopsTests.board(2, "p0hand=Mind Stone", "p0battlefield=Basalt Monolith;Island;Island"), null, forge.game.GameType.Constructed, 1, you, HuntStopsTests.bot());
         LiveTests.check(after.size() == 2 && after.get(0) == 1 && after.get(1) == 1, "Mind Stone from the floating mana, the Islands stay untapped: " + after);
+    }
+
+    // ------------------------------------------------------------------ fb-0221
+
+    /** Four players, three attackers at three opponents (one is blocked), default stops: ninjutsu from your hand and from the command zone. */
+    static void ninjutsuPod() throws Exception {
+        List<String> bad = new ArrayList<>();
+        for (boolean both : new boolean[] { false, true }) for (String extra : new String[] { "{'autoEndTurn':true}", "{'autoEndTurn':false}" }) {
+            List<String> seen = new ArrayList<>();
+            boolean[] attacked = { false };
+            Seat you = new Seat(extra, d -> {
+                if (BoardsQaTests.turn(d) > 1) return BoardsQaTests.concede();
+                if (BoardsQaTests.is(d, "attack") && !attacked[0]) {
+                    attacked[0] = true;
+                    List<Integer> ids = new ArrayList<>();
+                    String[] who = { "Ornithopter", "Memnite", "Phyrexian Walker" };   // each at another opponent
+                    for (int k = 0; k < 3; k++) {
+                        int nth = 0;
+                        for (JsonElement e : d.getAsJsonArray("options"))
+                            if (ScriptPolicy.str(e.getAsJsonObject(), "label").contains(who[k]) && nth++ == k) ids.add(e.getAsJsonObject().get("id").getAsInt());
+                    }
+                    return BoardsQaTests.pick(d, ids.stream().mapToInt(Integer::intValue).toArray());
+                }
+                if (BoardsQaTests.is(d, "priority") && BoardsQaTests.phase(d).equals("COMBAT_DECLARE_BLOCKERS")) {
+                    seen.add(ScriptPolicy.str(d, "stop"));
+                    for (String n : both ? new String[] { "Yuriko, the Tiger", "Ninja of the Deep Hours" } : new String[] { "Yuriko, the Tiger" })
+                        for (JsonElement e : d.getAsJsonArray("options")) {
+                            JsonObject o = e.getAsJsonObject();
+                            if (ScriptPolicy.str(o, "label").contains("Activate " + n) && !(o.has("affordable") && !o.get("affordable").getAsBoolean())) { seen.add("use " + n); return BoardsQaTests.pick(d, o.get("id").getAsInt()); }
+                        }
+                    return null;
+                }
+                if (!BoardsQaTests.is(d, "priority")) {
+                    seen.add(ScriptPolicy.str(d, "kind") + " " + ScriptPolicy.str(d, "prompt"));
+                    for (String n : new String[] { "Ornithopter", "Memnite" }) if ((BoardsQaTests.is(d, "select") || BoardsQaTests.is(d, "choose")) && BoardsQaTests.opt(d, n) >= 0) return BoardsQaTests.pick(d, BoardsQaTests.opt(d, n));
+                }
+                return null;
+            });
+            BoardsQaTests.Bot block = new BoardsQaTests.Bot(d -> null);
+            HuntStopsTests.go(HuntStopsTests.board(4, "p0battlefield=Ornithopter;Memnite;Phyrexian Walker;Island;Island;Island;Swamp;Swamp", "p0command=Yuriko, the Tiger's Shadow|IsCommander",
+                    "p1command=Mister Fantastic|IsCommander", "p2command=Mister Fantastic|IsCommander", "p3command=Mister Fantastic|IsCommander", "p0hand=Ninja of the Deep Hours;Craw Wurm"),
+                    null, forge.game.GameType.Commander, 2, you, block, HuntStopsTests.bot(), HuntStopsTests.bot());
+            you.show("both " + both + " " + extra);
+            System.out.println("  " + seen);
+            JsonObject end = you.gameOver == null ? you.lastState : you.gameOver.getAsJsonObject("state");
+            int y = BoardsQaTests.count(end, "You", "battlefield", "Yuriko, the Tiger's Shadow"), n = BoardsQaTests.count(end, "You", "battlefield", "Ninja of the Deep Hours");
+            if (y != 1 || both && n != 1) bad.add("both " + both + " " + extra + ": Yuriko " + y + ", Ninja " + n + ": " + seen);
+        }
+        LiveTests.check(bad.isEmpty(), String.join(" || ", bad));
     }
 }
