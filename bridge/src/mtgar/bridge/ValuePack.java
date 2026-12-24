@@ -51,9 +51,11 @@ final class ValuePack {
     private volatile Path dataDir;   // where game-changers.json / precon-brackets.json go (null = memory only)
     private volatile BracketAnalyzer.Data data;
     private volatile long dataStamp = -1;
+    final CollectionApi collection;   // My Collection: the folder "collection" beside records.json
 
     ValuePack(File myDecks, Path appDir) {
         this.myDecks = myDecks;
+        this.collection = new CollectionApi(myDecks, null, CollectionCards::forge);
         this.bundledData = appDir.resolve("data").resolve("commander-brackets.json");
         CurveStats.appDir = appDir;   // R10 real curve: data/real-curve-baseline.json
         File parent = myDecks.getAbsoluteFile().getParentFile();
@@ -65,6 +67,7 @@ final class ValuePack {
         records = file == null ? null : new RecordsStore(file);
         dataDir = file == null ? null : file.toAbsolutePath().getParent();
         dataStamp = -1;
+        collection.setDir(dataDir);
         CurveStats.setDir(dataDir);   // R10 real curve: real-curve.json next to records.json (null = memory only)
     }
 
@@ -92,6 +95,7 @@ final class ValuePack {
             }
             default: break;
         }
+        if (path.startsWith("/api/collection")) return collection.api(ex, path, method);
         if (path.equals("/api/bracket") && method.equals("POST")) return analyzeRequest(body(ex));
         if (path.equals("/api/bracket/refresh") && method.equals("POST")) { IoCompat.readAll(ex.getRequestBody()); return refreshList(); }   // R21 android: IoCompat (Android 8-12)
         if (path.startsWith("/api/curve/optimize/")) return OptimizerApi.api(ex, path, method, myDecks, data(), dataDir);   // R12 optimizer: plan, prices, styles
@@ -586,6 +590,7 @@ final class ValuePack {
 
     /** A deck file was renamed: its history follows. */
     void renamed(String from, String to) {
+        collection.renamed(from, to);
         RecordsStore r = records;
         if (r == null) return;
         try { r.renameDeck(from, to); } catch (IOException e) { System.err.println("Records: rename " + from + " -> " + to + ": " + e); }
