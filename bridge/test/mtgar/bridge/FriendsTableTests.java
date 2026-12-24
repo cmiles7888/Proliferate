@@ -55,8 +55,11 @@ final class FriendsTableTests {
         {"friendsDonated", "always"},
         {"friendsSleeperAgent", "always"},
         {"friendsHiveMind", "always"},
-        // known faults (each says what is wrong and which rule): run only when named, until they are fixed
-        {"friendsFaultGoadLimit", "named"},
+        {"friendsFaultGoadLimit", "always"},
+        {"friendsGoadRefused", "always"},
+        {"friendsGoadFree", "always"},
+        {"friendsGoadersOnly", "always"},
+        {"friendsGoadAi", "always"},
     };
 
     static void run(String name) throws Exception {
@@ -89,6 +92,10 @@ final class FriendsTableTests {
             case "friendsSleeperAgent" -> sleeperAgent();
             case "friendsHiveMind" -> hiveMind();
             case "friendsFaultGoadLimit" -> faultGoadLimit();
+            case "friendsGoadRefused" -> goadRefused();
+            case "friendsGoadFree" -> goadFree();
+            case "friendsGoadersOnly" -> goadersOnly();
+            case "friendsGoadAi" -> goadAi();
             case "friendsSacrificeTogether" -> sacrificeTogether();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
@@ -671,38 +678,118 @@ final class FriendsTableTests {
 
     // ------------------------------------------------------------------ 7: goaded by two people, with an attack limit
 
-    /** Goaded by two people, and the only player he may attack can be attacked by two creatures at most (no. 46 at a table of people). */
+    /**
+     * Goaded by two people, and the only player who didn't goad can be attacked by two creatures at most (no. 46 at a table of
+     * people): the attack his table fills in is accepted as it is, with all four creatures in it (rules 508.1d, 701.15b, 701.15c).
+     */
     private static void goad() throws Exception {
-        Table t = goaded("Hill Giant -> Anna", "Runeclaw Bear -> Anna");
-        JsonObject rules = t.about("attack", "Declare").stream().filter(a -> a.who().equals("Dave")).findFirst().get().d.getAsJsonObject("state").getAsJsonObject("attackRules");
-        check(rules != null && rules.has("each") && !rules.getAsJsonArray("legal").isEmpty(), "Dave's table is told the limit and a legal attack: " + rules);
-        lives(t.turn(4), 40 - 3 - 2, 40, 40, 40);
-    }
-
-    private static Table goaded(String... attack) throws Exception {
-        Table t = new Table(4, "Ben", "Ben.hand=Disrupt Decorum", "Ben.battlefield=Mountain;Mountain;Mountain;Mountain",
-                "Cora.hand=Disrupt Decorum", "Cora.battlefield=Mountain;Mountain;Mountain;Mountain",
-                "Dave.battlefield=Hill Giant;Runeclaw Bear;Silvercoat Lion;Coral Merfolk", "Anna.battlefield=Crawlspace");
-        t.cast("Ben", "t1 MAIN1 empty", "Disrupt Decorum").cast("Cora", "t2 MAIN1 empty", "Disrupt Decorum");
-        if (attack.length > 0) t.on("Dave", "attack", "t3", "", attack);
-        else t.then("Dave", "attack", "t3", "", d -> {   // all four, or what Forge lets him
-            JsonObject four = Person.picked(d, "Hill Giant -> Anna", "Runeclaw Bear -> Anna", "Silvercoat Lion -> Ben", "Coral Merfolk -> Cora");
-            return four != null ? four : Person.picked(d, "Hill Giant -> Anna", "Runeclaw Bear -> Anna");
-        });
+        Table t = goadTable(true, "Ben", "Cora").then("Dave", "attack", "t3", "", FriendsTableTests::legalAttack);
         t.play();
         t.healthy();
-        return t;
+        JsonObject rules = attackOf(t, "Dave").d.getAsJsonObject("state").getAsJsonObject("attackRules");
+        same(rules.getAsJsonArray("each").toString(), "[{\"defender\":\"Anna\",\"max\":2}]", "Dave's table is told the limit");
+        List<String> sent = attackOf(t, "Dave").chosen();
+        same(sent.size(), 4, "creatures in the attack that is filled in " + sent);
+        same(sent.stream().filter(l -> l.endsWith("attacks Anna")).count(), 2L, "creatures at Anna " + sent);
     }
 
-    /**
-     * FAULT (rules 508.1d, 701.15b): with two at Anna (Crawlspace) the other two goaded creatures still attack if able, so they
-     * must attack Ben or Cora. Forge never offers those attacks, as Anna alone "can be attacked" (CombatUtil.canAttack, "Goad logic").
-     */
+    /** With two at Anna the other two creatures still attack if able: Ben or Cora, though both goaded them (rules 508.1d, 701.15b). */
     private static void faultGoadLimit() throws Exception {
-        Table t = goaded();
-        Asked asked = t.of(a -> a.kind().equals("attack") && a.who().equals("Dave")).get(0);
-        check(QaCmdTests.opt(asked.d, "Silvercoat Lion", "attacks Ben") >= 0, "Dave's third and fourth creature must attack Ben or Cora, and can't: " + QaCmdTests.labels(asked.d));
+        Table t = goadTable(true, "Ben", "Cora").on("Dave", "attack", "t3", "", "Hill Giant -> Anna", "Runeclaw Bear -> Anna", "Silvercoat Lion -> Ben", "Coral Merfolk -> Cora");
+        t.play();
+        t.healthy();
+        JsonObject d = attackOf(t, "Dave").d;
+        for (String who : new String[] { "Anna", "Ben", "Cora" }) {
+            JsonObject o = d.getAsJsonArray("options").get(QaCmdTests.opt(d, "Silvercoat Lion", "attacks " + who)).getAsJsonObject();
+            check(who.equals("Anna") ? o.get("mustBest").getAsBoolean() : o.has("mustNext"), "Anna first, Ben or Cora when she has her two: " + o);
+        }
         lives(t.turn(4), 35, 38, 38, 40);
+    }
+
+    /** While there is room at Anna nobody attacks a player who goaded them, and nobody who can attack stays home; the refusal says which. */
+    private static void goadRefused() throws Exception {
+        String[] giantBear = { "Hill Giant -> Anna", "Runeclaw Bear -> Anna" };
+        Table t = goadTable(true, "Ben", "Cora").on("Dave", "attack", "t3", "", giantBear)
+                .on("Dave", "attack", "t3", "", "Hill Giant -> Anna", "Runeclaw Bear -> Ben", "Silvercoat Lion -> Ben", "Coral Merfolk -> Cora")
+                .on("Dave", "attack", "t3", "", "Hill Giant -> Anna", "Runeclaw Bear -> Anna", "Silvercoat Lion -> Anna", "Coral Merfolk -> Cora")
+                .on("Dave", "attack", "t3", "", "Hill Giant -> Cora", "Runeclaw Bear -> Anna", "Silvercoat Lion -> Anna", "Coral Merfolk -> Cora");
+        t.play();
+        List<String> said = new ArrayList<>();
+        for (Asked a : t.of(a -> a.kind().equals("attack") && a.who().equals("Dave"))) said.add(a.prompt().replaceFirst("(?s)^.*?Last try was invalid: ", ""));
+        same(said.size(), 4, "three attacks refused, the fourth accepted: " + said);
+        check(said.get(1).contains("Must attack if able") && said.get(1).contains("Silvercoat Lion"), "two stay home: " + said.get(1));
+        same(said.get(2), "Runeclaw Bear is goaded by Ben and Cora: 1 more creature must attack Anna first", "one at Ben, though Anna has room");
+        same(said.get(3), "At most 2 creatures can attack Anna each combat (you sent 3)", "three at Anna");
+        lives(t.turn(4), 36, 40, 35, 40);
+    }
+
+    /** No limit on the player who is left, or somebody else who can be attacked freely: as before, never a player who goaded them. */
+    private static void goadFree() throws Exception {
+        Table t = goadTable(false, "Ben", "Cora").then("Dave", "attack", "t3", "", FriendsTableTests::legalAttack);
+        t.play();
+        t.healthy();
+        same(attacked(attackOf(t, "Dave").d), Set.of("Anna"), "goaded by Ben and Cora, no limit: who can be attacked");
+        lives(t.turn(4), 40 - 9, 40, 40, 40);
+        t = goadTable(true, "Ben").on("Dave", "attack", "t3", "", "Hill Giant -> Anna", "Runeclaw Bear -> Cora", "Silvercoat Lion -> Cora", "Coral Merfolk -> Cora");
+        t.play();
+        t.healthy();
+        same(attacked(attackOf(t, "Dave").d), Set.of("Anna", "Cora"), "goaded by Ben, a limit at Anna, none at Cora: who can be attacked");
+        lives(t.turn(4), 40 - 3, 40, 40 - 6, 40);
+    }
+
+    /** Nobody is left but the ones who goaded: they are attacked (rule 701.15b, "if able"), one of them or both; not a planeswalker of theirs. */
+    private static void goadersOnly() throws Exception {
+        String mine = "Hill Giant;Runeclaw Bear", lands = "Mountain;Mountain;Mountain;Mountain";
+        Table t = new Table(2, "Anna", "Anna.hand=Disrupt Decorum", "Anna.battlefield=" + lands, "Ben.battlefield=" + mine);
+        t.cast("Anna", "t1 MAIN1 empty", "Disrupt Decorum").then("Ben", "attack", "t2", "", FriendsTableTests::legalAttack);
+        t.play();
+        t.healthy();
+        lives(t.turn(3), 40 - 5, 40);
+        t = new Table(3, "Anna", "Anna.hand=Disrupt Decorum", "Anna.battlefield=" + lands + ";Jace Beleren|Counters:LOYALTY=3", "Ben.hand=Disrupt Decorum", "Ben.battlefield=" + lands, "Cora.battlefield=" + mine);
+        t.cast("Anna", "t1 MAIN1 empty", "Disrupt Decorum").cast("Ben", "t2 MAIN1 empty", "Disrupt Decorum").on("Cora", "attack", "t3", "", "Hill Giant -> Anna", "Runeclaw Bear -> Ben");
+        t.play();
+        t.healthy();
+        same(attacked(attackOf(t, "Cora").d), Set.of("Anna", "Ben"), "goaded by both opponents: who can be attacked");
+        lives(t.turn(4), 40 - 3, 40 - 2, 40);
+    }
+
+    /** The same boards with Forge's AI as Dave. */
+    private static void goadAi() throws Exception {
+        for (boolean limit : new boolean[] { true, false }) {
+            Table t = goadTable(limit, "Ben", "Cora");
+            t.ai.add("Dave");
+            t.play();
+            t.healthy();
+            JsonObject s = t.turn(4);
+            int anna = 40 - life(s, "Anna"), others = 80 - life(s, "Ben") - life(s, "Cora");
+            System.out.println("  limit " + limit + ": Anna lost " + anna + ", Ben and Cora " + others);
+            same(anna + others, 9, "damage of the AI's four goaded creatures" + (limit ? ", two of them at Ben or Cora" : ""));
+            check(limit ? anna == 4 || anna == 5 : anna == 9, "at Anna: " + (limit ? "two" : "all four") + " creatures, not " + anna + " damage");
+        }
+    }
+
+    /** Dave has four creatures; these people goad them before his turn 3. limit: at most two creatures can attack Anna (Crawlspace). */
+    private static Table goadTable(boolean limit, String... goaders) {
+        Table t = new Table(4, "Ben", "Ben.hand=Disrupt Decorum", "Ben.battlefield=Mountain;Mountain;Mountain;Mountain",
+                "Cora.hand=Disrupt Decorum", "Cora.battlefield=Mountain;Mountain;Mountain;Mountain",
+                "Dave.battlefield=Hill Giant;Runeclaw Bear;Silvercoat Lion;Coral Merfolk", "Anna.battlefield=" + (limit ? "Crawlspace" : "Wastes"));
+        for (String g : goaders) t.cast(g, g.equals("Ben") ? "t1 MAIN1 empty" : "t2 MAIN1 empty", "Disrupt Decorum");
+        return t;
+    }
+    private static Asked attackOf(Table t, String who) { return t.of(a -> a.kind().equals("attack") && a.who().equals(who)).get(0); }
+    private static Set<String> attacked(JsonObject d) {
+        Set<String> s = new LinkedHashSet<>();
+        for (JsonElement e : d.getAsJsonArray("options")) s.add(e.getAsJsonObject().has("defenderId") ? "a planeswalker" : str(e.getAsJsonObject(), "defender"));
+        return s;
+    }
+    /** What the table fills in: "attackRules.legal". */
+    private static JsonObject legalAttack(JsonObject d) {
+        List<Integer> ids = new ArrayList<>();
+        for (JsonElement l : d.getAsJsonObject("state").getAsJsonObject("attackRules").getAsJsonArray("legal")) for (JsonElement e : d.getAsJsonArray("options")) {
+            JsonObject o = e.getAsJsonObject(), w = l.getAsJsonObject();
+            if (o.getAsJsonObject("card").get("id").equals(w.get("card")) && o.get("defender").equals(w.get("defender"))) ids.add(o.get("id").getAsInt());
+        }
+        return ScriptPolicy.choose(d, ids);
     }
 
     // ------------------------------------------------------------------ 8, 9: somebody leaves who still has something coming

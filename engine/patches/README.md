@@ -536,3 +536,8 @@ run don't have the script patches, so those tests put the patched script in plac
   to pay. Test: `cardsConvokeLife`.
 - `forge-game/.../spellability/SpellAbilityRestriction.java` (0.3.6, new copy): a creature chosen for Emerge or Offering can still be tapped
   for mana before it is sacrificed (CR 601.2g, 601.2h); not by an ability that moves the creature itself. Test: `cardsSacrificeMana`.
+- `forge-game/.../combat/AttackRequirement.java` (0.3.6, new copy), `CombatUtil.java`: goad with an attack limit (CR 701.15b, 701.15c,
+  508.1d). Forge bans attacks on the player who goaded while another player can be attacked; with Crawlspace at that other player the
+  third goaded creature could attack nobody. Now such a player doesn't count for the ban, and who attacks whom is counted: one
+  requirement per goading player. Without a limit the ban stays as it was. Goaded by every opponent: a player, not a planeswalker of
+  theirs. Tests: `friendsFaultGoadLimit friendsGoad friendsGoadRefused friendsGoadFree friendsGoadersOnly friendsGoadAi`.

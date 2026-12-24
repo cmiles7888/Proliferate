@@ -30,6 +30,7 @@ import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
 import forge.game.staticability.StaticAbility;
+import forge.game.staticability.StaticAbilityAttackRestrict;
 import forge.game.staticability.StaticAbilityBlockRestrict;
 import forge.game.staticability.StaticAbilityCantAttackBlock;
 import forge.game.staticability.StaticAbilityMustBlock;
@@ -267,17 +268,20 @@ public class CombatUtil {
      * Goad logic:
      * a goaded creature does need to attack a player which does not goaded her
      * or if not possible a planeswalker or a player which does goaded her
+     * Proliferate: a player only so many creatures can attack (Crawlspace) is no such player: there may be no room left. Who
+     * attacks whom is counted then (AttackRequirement).
      *
      * @return the players the goaded attacker has to attack rather than defender
      */
     public static List<Player> getGoadedAlternatives(final Card attacker, final GameEntity defender) {
         final List<Player> result = Lists.newArrayList();
-        final boolean goadedByDefender = defender instanceof Player && attacker.isGoadedBy((Player) defender);
+        final int obeyed = goadsObeyed(attacker, defender);
         // attacker got goaded by defender or defender is not player
-        if (goadedByDefender || !(defender instanceof Player)) {
+        if (obeyed < attacker.getGoaded().size()) {
             for (GameEntity ge : getAllPossibleDefenders(attacker.getController())) {
-                if (!ge.equals(defender) && ge instanceof Player && !attacker.isGoadedBy((Player) ge) && canAttack(attacker, ge)
-                        && getAttackCost(attacker.getGame(), attacker, ge) == null) {
+                if (goadsObeyed(attacker, ge) > obeyed && canAttack(attacker, ge)
+                        && getAttackCost(attacker.getGame(), attacker, ge) == null
+                        && StaticAbilityAttackRestrict.attackRestrictNum(ge) == null) {
                     // found a player which does not goad that creature
                     // without a cost, which nobody is required to pay (CR 508.1d)
                     result.add((Player) ge);
@@ -285,6 +289,17 @@ public class CombatUtil {
             }
         }
         return result;
+    }
+
+    /**
+     * Proliferate: how many players who goaded attacker have their "attacks a player other than that player" obeyed when it
+     * attacks defender (CR 701.15b, 701.15c)
+     */
+    static int goadsObeyed(final Card attacker, final GameEntity defender) {
+        if (!attacker.isGoaded() || !(defender instanceof Player)) {
+            return 0;
+        }
+        return attacker.getGoaded().size() - (attacker.isGoadedBy((Player) defender) ? 1 : 0);
     }
 
     public static boolean isAttackerSick(final Card attacker, final GameEntity defender) {
