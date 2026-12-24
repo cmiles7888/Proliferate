@@ -373,7 +373,7 @@ final class DeckBuilder {
         return out;
     }
 
-    static String many(String type) { return type.endsWith("f") ? type.substring(0, type.length() - 1) + "ves" : type.endsWith("man") ? type.substring(0, type.length() - 2) + "en" : type.matches(".*(?:s|x|ch|sh|Hero)") ? type + "es" : type.endsWith("y") && !type.matches(".*[aeiou]y") ? type.substring(0, type.length() - 1) + "ies" : type + "s"; }
+    static String many(String type) { return type.endsWith("f") ? type.substring(0, type.length() - 1) + "ves" : type.endsWith("man") && !type.equals("Human") ? type.substring(0, type.length() - 2) + "en" : type.matches(".*(?:s|x|ch|sh|Hero)") ? type + "es" : type.endsWith("y") && !type.matches(".*[aeiou]y") ? type.substring(0, type.length() - 1) + "ies" : type + "s"; }
 
     /** The creature type a tribal deck of this commander would play: one its text names, else its own with the most support. */
     static String tribeOf(List<BuilderPool.Card> commanders, BuilderPool.Wants w, int mask) {
