@@ -1858,9 +1858,15 @@ export function createDecider(ctx) {
         `<button class="tw-stackn-minus" type="button" aria-label="One less">−</button><b>×${n}</b>`);
       b.title = `${n} of ${all.length} ${kind === 'blk' ? 'blocking' : 'attacking'}. Click the card for one more; − takes one back.`;
       e.append(b);
-      const cb = e.querySelector(':scope > .tw-countb');   // sit right on top of the yellow ×N, whatever size it has
-      if (cb && cb.offsetHeight) b.style.bottom = `${e.clientHeight - cb.offsetTop}px`;
+      onCount(e, b);
     }
+  }
+  /** The badge sits right on top of the yellow ×N, whatever size it has; under it on a phone, where ×N is at the card's top (it hung above the card, on the row before). */
+  function onCount(e, b) {
+    const cb = e.querySelector(':scope > .tw-countb');
+    if (!cb || !cb.offsetHeight) return;
+    if (cb.offsetTop < e.clientHeight / 3) { b.style.bottom = 'auto'; b.style.top = `${Math.max(0, cb.offsetTop + cb.offsetHeight)}px`; }
+    else b.style.bottom = `${e.clientHeight - cb.offsetTop}px`;
   }
   /** fb-0152 / fb-0161: "43 of 80 attack", and a number to type for each player or planeswalker (split.js moves the creatures). */
   function renderSplit(d, ids, defs, defShort, must) {
@@ -2235,18 +2241,19 @@ export function createDecider(ctx) {
     const me = ctx.player(ctx.me);
     const blockersOf = new Map();
     for (const [bid, oid] of [...blocks, ...[...extraBlocks].flatMap(([b2, set]) => [...set].map(o2 => [b2, o2]))]) { const a = d.options.find(o => o.id === oid).attacker.id; if (!blockersOf.has(a)) blockersOf.set(a, []); blockersOf.get(a).push(bid); }
-    // 0.3.3 (hunt batch 1 #8): how many attackers of each pile are blocked, right above its ×N
+    // 0.3.3 (hunt batch 1 #8): how many attackers of each pile are blocked, right above its ×N. fb-0261: "1/4" didn't say that three
+    // still hit you: the badge counts the open ones
     const piles = new Map();
     for (const id of attackers) { const e = cardEl(id); if (e && !piles.has(e)) piles.set(e, attackPile(d, id)); }
     for (const [e, pile] of piles) {
       const n = pile.filter(a => blockersOf.has(a)).length;
       if (pile.length < 2 || !n) continue;
-      const b = el('span', `tw-stackn tw-stackn-blk${n >= pile.length ? ' tw-stackn-full' : ''}`, `<b>${n}/${pile.length}</b>`);
+      const left = pile.length - n;
+      const b = el('span', `tw-stackn ${left ? 'tw-stackn-open' : 'tw-stackn-blk tw-stackn-full'}`, `<b>${e.clientWidth < 90 ? `${left} open` : left ? `${left} unblocked` : 'all blocked'}</b>`);
       b.style.padding = '0 .5em';   // no − here: a blocker is taken back on the blocker
-      b.title = `${n} of these ${pile.length} attackers blocked`;
+      b.title = `${n} of these ${pile.length} attackers blocked${left ? `, ${left} not` : ''}`;
       e.append(b);
-      const cb = e.querySelector(':scope > .tw-countb');
-      if (cb && cb.offsetHeight) b.style.bottom = `${e.clientHeight - cb.offsetTop}px`;
+      onCount(e, b);
     }
     const blockOpt = (bid, aid) => d.options.find(o => o.card.id === bid && o.attacker.id === aid) || null;
     // 0.3.3: who dies and what comes through, all in one sum (combatmath.js damageToYou)
@@ -2268,6 +2275,12 @@ export function createDecider(ctx) {
       const b = chip(`${icon(lethal || maybeLethal ? 'warn' : 'heart')} ${parts.join(', ')}${lethal ? ' — LETHAL' : maybeLethal ? ' — may be lethal' : ''}`, (lethal ? 'tw-chip-bad tw-pulse' : 'tw-chip-warn') + (lethal || maybeLethal ? ' tw-chip-long' : ''))   /* its last word must not be cut */;
       if (maybeLethal) b.title = `Something may still save you: ${doubt ? 'a spell from earlier this turn, an attacker that goes back to its owner or leaves with them, ' : ''}a change after the first strike, life you gain, damage that is prevented, or what a card in play says${team || ctx.state?.variant?.sharedLife ? ', or your teammate\u2019s blocks' : ''}`;
     }
+    if (blocks.size && !d.blocksFor) {   // fb-0261: "everything is blocked, and still 4 damage": which attackers are still open
+      const names = new Map();
+      for (const c of ctx.state?.combat || []) if (!blockersOf.has(c.id) && !(c.blockedBy || []).length && !c.blocked && (c.attacking === ctx.me || attackers.includes(c.id))) names.set(c.name, (names.get(c.name) || 0) + 1);
+      const list = [...names].map(([x, n]) => n > 1 ? `${x} ×${n}` : x);
+      if (list.length) chip(`${icon('sword')} Not blocked: ${esc(list.slice(0, 4).join(', '))}${list.length > 4 ? ` and ${list.length - 4} more` : ''}`, 'tw-chip-warn tw-chip-long tw-unclamp');
+    }
     if (shaky) chip(`${icon('warn')} Damage may change after first strike`, 'tw-chip-warn tw-chip-long tw-unclamp').title = 'A creature that makes others bigger or smaller dies before the regular damage';
     for (const [pw, [n, sure]] of planeswalkers) {
       const dead = sure - (pw.preventNext > 0 ? pw.preventNext : 0) >= pw.loyalty;   // a shield on it takes its part first
@@ -2285,17 +2298,20 @@ export function createDecider(ctx) {
     // what the server says a doubler or prevention makes of the damage (hitBlocker / hitAttacker)
     for (const id of dies) { const e = cardEl(id); if (e) mark(e, 'tw-willdie'); }
     // R18 attack: blockers from one stack on the same attacker share a chip ("Slug Token ×3 → Craw Wurm ☠ all 3 die")
-    const shown = new Set();
+    // fb-0260: and so do the blocks of one stack against another ("Zombie Token ×7 → Tribble Token ×7"; seven lines covered a phone)
+    const shown = new Set(), byOpt = new Map(d.options.map(x => [x.id, x]));
     for (const [bid, oid] of blocks) {
-      const o = d.options.find(x => x.id === oid);
+      const o = byOpt.get(oid);
       const rep = cardEl(bid);
-      const same = [...blocks].filter(([b2, o2]) => cardEl(b2) === rep && rep && stackOf(Number(rep.dataset.cid)).length > 1 && d.options.find(x => x.id === o2).attacker.id === o.attacker.id).map(([b2]) => b2);
+      const foe = cardEl(o.attacker.id), hits = x => x.attacker.id === o.attacker.id || foe && cardEl(x.attacker.id) === foe;
+      const same = [...blocks].filter(([b2, o2]) => cardEl(b2) === rep && rep && stackOf(Number(rep.dataset.cid)).length > 1 && hits(byOpt.get(o2))).map(([b2]) => b2);
       if (same.length > 1) {
         if (shown.has(same[0])) continue;
         shown.add(same[0]);
-        const nDie = same.filter(b2 => dies.has(b2)).length;
-        const fate = [nDie ? (nDie === same.length ? (nDie > 2 ? `all ${nDie} die` : nDie === 2 ? 'both die' : 'it dies') : `${nDie} of them die${nDie > 1 ? '' : 's'}`) : '', dies.has(o.attacker.id) ? `${esc(label(o.attacker.id, o.attacker.name, attackerPool))} dies` : ''].filter(Boolean);
-        const c = chip(`${icon('shield')} ${esc(o.card.name)} ×${same.length} → ${esc(label(o.attacker.id, o.attacker.name, attackerPool))}${fate.length ? ` <span class="tw-chip-dies">☠ ${fate.join(', ')}</span>` : ''}`, 'tw-chip-blk tw-chip-hover');
+        const nDie = same.filter(b2 => dies.has(b2)).length, foes = [...new Set(same.map(b2 => byOpt.get(blocks.get(b2)).attacker.id))], fDie = foes.filter(a => dies.has(a)).length;
+        const lost = (n, name) => n ? `${n} ${esc(name)} die${n > 1 ? '' : 's'}` : '';
+        const fate = foes.length > 1 ? [lost(nDie, o.card.name), lost(fDie, o.attacker.name)].filter(Boolean) : [nDie ? (nDie === same.length ? (nDie > 2 ? `all ${nDie} die` : nDie === 2 ? 'both die' : 'it dies') : `${nDie} of them die${nDie > 1 ? '' : 's'}`) : '', dies.has(o.attacker.id) ? `${esc(label(o.attacker.id, o.attacker.name, attackerPool))} dies` : ''].filter(Boolean);
+        const c = chip(`${icon('shield')} ${esc(o.card.name)} ×${same.length} → ${foes.length > 1 ? `${esc(o.attacker.name)} ×${foes.length}` : esc(label(o.attacker.id, o.attacker.name, attackerPool))}${fate.length ? ` <span class="tw-chip-dies">☠ ${fate.join(', ')}</span>` : ''}`, 'tw-chip-blk tw-chip-hover');
         const pair = () => [rep, cardEl(o.attacker.id)].filter(Boolean);
         c.onmouseenter = () => pair().forEach(x => x.classList.add('tw-snap'));
         c.onmouseleave = () => pair().forEach(x => x.classList.remove('tw-snap'));
@@ -2377,7 +2393,7 @@ export function createDecider(ctx) {
       const c = ctx.findCard(cardId);
       const attacking = (ctx.state.combat || []).some(x => x.id === cardId);
       if (attacking) ctx.toast(`None of your creatures can block ${c?.name || 'that attacker'}.`);
-      else if (c && ctx.controllerOf?.(cardId) === ctx.me && (ctx.player(ctx.me)?.battlefield || []).some(x => x.id === cardId)) ctx.toast(`${c.name} can't block right now.`);
+      else if (c && ctx.controllerOf?.(cardId) === ctx.me && (ctx.player(ctx.me)?.battlefield || []).some(x => x.id === cardId)) ctx.toast((c.keywords || []).some(k => /^decayed/i.test(k)) ? `${c.name} has decayed: it can't block.` : `${c.name} can't block right now.`);
       else if (c) ctx.toast(`${c.name || 'It'} isn't attacking.`);   // 0.3.3
       return;
     }

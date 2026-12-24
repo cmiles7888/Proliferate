@@ -260,6 +260,7 @@
   line-height: 1; white-space: nowrap; box-shadow: 0 2px 6px rgba(0, 0, 0, .55); pointer-events: auto; cursor: pointer; }
 .tw-stackn b { font-weight: inherit; }
 .tw-stackn-blk { background: color-mix(in srgb, var(--t-block) 86%, #000); }
+.tw-stackn-open { background: color-mix(in srgb, var(--t-attack) 82%, #000); white-space: nowrap; }   /* fb-0261: "3 unblocked" on an attacking pile */
 .tw-stackn-minus { display: grid; place-items: center; width: 1.08em; height: 1.08em; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .38);
   color: #fff; font: inherit; font-size: .95em; line-height: 1; cursor: pointer; }
 .tw-stackn-minus:hover, .tw-stackn-minus:focus-visible { background: #fff; color: var(--t-bg0); }
