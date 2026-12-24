@@ -26,7 +26,7 @@ Where things are:
 | The relay | `tools/relay/Relay.java`; the same for Cloudflare Workers: `tools/relay-cloudflare/` (its README), which also serves the join page at `https://<relay>/<CODE>` |
 | Internet play without a relay: the router forwards the friends' port (UPnP / NAT-PMP) | `bridge/src/mtgar/bridge/Upnp.java` (R16 upnp, see "Internet play without a relay (UPnP)") |
 | Relay address | `release.properties` `relay=`, or Play with friends > Online rooms |
-| Tests | `bridge/test/mtgar/bridge/OnlineTests.java` (`onlineHiddenInfo`, `onlineRelay`, `onlineHostAndGuests`); `DiscoveryTests.java` (`lanDiscovery`, R22 p2p) |
+| Tests | `bridge/test/mtgar/bridge/OnlineTests.java` (`onlineHiddenInfo`, `onlineRelay`, `onlineHostAndGuests`); `DiscoveryTests.java` (`lanDiscovery`, R22 p2p); `FriendsSoak.java` (random tables and trouble for hours, one-page `SUMMARY.md`; how to run: its header) |
 | Games on your Wi-Fi (LAN discovery) | `bridge/src/mtgar/bridge/LanDiscovery.java` (R22 p2p, see "Phones and PCs together") |
 
 ## How a game goes

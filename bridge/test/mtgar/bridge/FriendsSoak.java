@@ -321,7 +321,8 @@ final class FriendsSoak {
             if (q == null || ws != w) return;
             open = null;
             lastOpen = q;
-            JsonObject a = mind.decide(q);
+            JsonObject a;
+            try { a = mind.decide(q); } catch (RuntimeException e) { a = ScriptPolicy.choose(q, List.of(0)); }   // (a question the scripted player has no answer for)
             if (a == null || a.has("concede")) a = ScriptPolicy.choose(q, List.of(0));
             if (errors > 0 && errors % 5 == 4) { a = new JsonObject(); a.add("seq", q.get("seq")); a.add("choose", new com.google.gson.Gson().toJsonTree(first(q))); }
             if (badNext) { badNext = false; a = obj("{'choose':[987654]}"); a.add("seq", q.get("seq")); }
@@ -637,6 +638,7 @@ final class FriendsSoak {
                 fail("test: reading along broke: " + e, String.valueOf(e.getStackTrace()[0]), String.valueOf(e.getStackTrace()[Math.min(2, e.getStackTrace().length - 1)]));
             }
         }
+        private int silences;
         private boolean broke, looked;
 
         private JsonObject incoming(Page p, JsonObject m, Channel inner) {
@@ -758,10 +760,10 @@ final class FriendsSoak {
                     count(what);
                     note(p.name + " goes silent (" + what + ")");
                     p.dead = true;
-                    long t = System.currentTimeMillis(), len = what.equals("silentShort") ? 3000 + r.nextInt(5000) : 26000;
+                    long t = System.currentTimeMillis(), len = what.equals("silentShort") ? 3000 + r.nextInt(5000) : silences++ == 0 ? 26000 : 60000;   // (back at once after a cut: the host waits longer the next time)
                     Page q = p;
                     while (System.currentTimeMillis() - t < len && q.ws.closeCode < 0) Thread.sleep(50);
-                    if (what.equals("silentLong") && q.ws.closeCode < 0) fail("a dead line isn't noticed within 26 s", table());
+                    if (what.equals("silentLong") && q.ws.closeCode < 0) fail("a dead line isn't noticed within " + len / 1000 + " s", table());
                     p.cutLine();
                     p.wasOpen = null;
                     back(p, null);   // the phone wakes up: the page connects anew
@@ -902,6 +904,22 @@ final class FriendsSoak {
                 for (Page p : all) if (!p.out && p.here()) in.add(p);
                 Collections.shuffle(in, r);
                 for (int i = 1; i < in.size() && !over(); i++) { concede(in.get(i)); Thread.sleep(r.nextInt(700)); }
+            }
+            long end = System.currentTimeMillis() + 45000;
+            int asked = answers();
+            while (!g.isGameOver() && System.currentTimeMillis() < end) {
+                for (Player q : g.getRegisteredPlayers()) if (!q.hasLost() && all.stream().noneMatch(p -> p.name.equals(q.getName())) && q.getLife() > 0) q.setLife(0, null);   // (an AI may gain life before it is out)
+                heal();
+                Thread.sleep(300);
+            }
+            if (!g.isGameOver()) {   // somebody can't be taken out (Platinum Angel)? Then that is no fault as long as the game goes on
+                StringBuilder b = new StringBuilder();
+                for (Player q : g.getRegisteredPlayers()) b.append(q.getName()).append(' ').append(q.getLife()).append(q.hasLost() ? " out" : q.cantLose() ? " can't lose" : " in").append(q.cantLoseForZeroOrLessLife() ? " (life doesn't matter)" : "").append(", ");
+                String who = b + "turn " + g.getPhaseHandler().getTurn() + ", " + (answers() - asked) + " answers in 45 s";
+                System.err.println("no end: " + who);
+                if (who.contains("can't lose") || who.contains("doesn't matter")) { count("nobody could lose"); on.stopHosting("test over"); return; }
+                fail("the game doesn't end", who, table(), thread());
+                throw new Over("no end");
             }
             await(() -> all.stream().allMatch(p -> p.over != null), 45000, "the end of the game doesn't reach everybody");
             Page a = host;
