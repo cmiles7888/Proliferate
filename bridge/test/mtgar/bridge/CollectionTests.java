@@ -50,6 +50,7 @@ public final class CollectionTests {
 
     public static void main(String[] a) {
         int bad = 0;
+        runs = 12;
         for (var t : ALL.entrySet()) {
             if (a.length > 0 && !List.of(a).contains(t.getKey())) continue;
             long t0 = System.currentTimeMillis();
@@ -278,6 +279,8 @@ public final class CollectionTests {
         same(all(s) + " " + free(s) + " " + deck(s, "Elves").how, "299 200 out", "binder + deck = what is owned");
         same(j.getAsJsonArray("lists"), "[{\"name\":\"Maybe later\",\"cards\":4}]", "a list: the player is asked");
         same(j.get("text").getAsString(), "303 cards in your file, 299 imported, 4 left out (list \"Maybe later\").", "the first line");
+        // a newer export of the same app with half as many cards again: added on top it would count the old ones twice
+        same(put(s, "ManaBox2.csv", HEAD + mb("Box", "binder", 1000, 1200) + mb("Box", "binder", 2000, 2080) + mb("Elves", "deck", 0, 99) + mb("Orcs", "deck", 200, 299), false).get("why").getAsString() + " " + all(s), "newer 299", "asked first");
         // the newer export: one deck changed, one is new, the old one renamed
         j = put(s, "ManaBox2.csv", HEAD + mb("Box", "binder", 1000, 1100) + mb("Elves 2", "deck", 0, 99) + mb("Orcs", "deck", 200, 299), true);
         same(all(s) + " " + s.decks.values().stream().map(d -> d.name).toList(), "298 [Elves 2, Orcs]", "replaced, nothing twice: " + j.get("notes"));
@@ -558,9 +561,12 @@ public final class CollectionTests {
         return n;
     }
 
+    /** Sequences of 400 steps: 4 among the other tests, 12 when this class runs alone. */
+    static int runs = 4;
+
     static void random() throws Exception {
         Map<String, Integer> done = new TreeMap<>();
-        for (int run = 0; run < 12; run++) {
+        for (int run = 0; run < runs; run++) {
             Random r = new Random(77 + run);
             Path dir = run < 2 ? tmp() : null;   // two runs on the disk, the others in memory (faster)
             Map<String, String> files = new HashMap<>();
@@ -619,7 +625,7 @@ public final class CollectionTests {
             }
         }
         System.out.println("  steps done: " + done);
-        check(done.values().stream().mapToInt(x -> x).sum() > 2500 && done.size() == 11, "every kind of change was tried: " + done);
+        check(done.values().stream().mapToInt(x -> x).sum() > runs * 200 && done.size() == 11, "every kind of change was tried: " + done);
     }
 
     private static CollectionStore store(CollectionApi a) {
