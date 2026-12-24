@@ -243,6 +243,34 @@ final class RepeatsTests {
         check("Graveyard".equals(end[0]), "an AI counters the spell cast in the middle of the pile: " + end[0]);
     }
 
+    /** fb-0263: what you could play on a board of 300 Scute Swarms is the same as Forge says, for a fraction of its work (it was asked at every trigger). */
+    static void plainBoard() throws Exception {
+        String[] wrong = { "never asked" };
+        long[] ms = { 0, 0 };
+        Bot[] me = { null };
+        me[0] = new Bot(d -> {
+            if (!is(d, "priority")) return null;
+            Game g = Decider.forChannel(me[0].server).game();   // (its thread waits for this answer)
+            forge.game.player.Player you = g.getPlayers().get(0);
+            wrong[0] = PlainBoard.is(g, you) ? "" : "not a plain board";
+            for (int round = 0; round < 4; round++) {
+                List<Object> ours = new ArrayList<>(), forges = new ArrayList<>();
+                long a = System.nanoTime();
+                for (Card c : g.getCardsInGame()) if (!c.isInZone(ZoneType.Library)) for (var sa : PlainBoard.possible(c, you, true)) { ours.add(sa.isSpell() ? c + "" + sa : sa); ours.add(PlainBoard.fullyTargetable(sa)); }
+                long b = System.nanoTime();
+                for (Card c : g.getCardsInGame()) if (!c.isInZone(ZoneType.Library)) for (var sa : c.getAllPossibleAbilities(you, true)) { forges.add(sa.isSpell() ? c + "" + sa : sa); forges.add(forge.ai.ComputerUtilAbility.isFullyTargetable(sa)); }
+                if (round > 0) { ms[0] += b - a; ms[1] += System.nanoTime() - b; }   // (the first round warms up)
+                if (!ours.equals(forges)) wrong[0] += "\n      ours   " + ours + "\n      Forge's " + forges;
+            }
+            return concede();
+        });
+        BoardsQaTests.play(BigNumberTests.board("p0life=40", "p1life=40", "p0hand=Giant Growth;Prey Upon;Forest;Naturalize", "p0battlefield=" + many("Forest", 40) + ";" + many("Scute Swarm", 300) + ";Llanowar Elves;Prodigal Sorcerer;Mind Stone",
+                "p1battlefield=Hill Giant;Slippery Bogle;Mind Stone;" + many("Island", 10)), 60, new BoardsQaTests.S("You", me[0]), new BoardsQaTests.S("Ann", null));
+        System.out.println("  three looks at the board: " + ms[0] / 1_000_000 + " ms, Forge's way " + ms[1] / 1_000_000 + " ms");
+        check(wrong[0].isEmpty(), "the same answers as Forge's: " + wrong[0]);
+        check(ms[0] * 4 < ms[1], "less than a quarter of the work: " + ms[0] / 1_000_000 + " ms against " + ms[1] / 1_000_000 + " ms");
+    }
+
     /** A measurement, only when named. SWARM_BOARDS=100,300,100+Soul Warden */
     static void swarmMeasure() throws Exception {
         String boards = System.getenv("SWARM_BOARDS");
