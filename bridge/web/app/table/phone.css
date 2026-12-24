@@ -366,7 +366,7 @@
 .tw-table.tw-p2.tw-m-port .tw-actions > .tw-btnrow { min-height: 44px; }
 .tw-table.tw-p2.tw-m-port .tw-btnrow > :is(.tw-primary-btn, .tw-p2-more) { height: 40px !important; }
 .tw-table.tw-p2.tw-m-port.tw-p2-dynmany .tw-actions > .tw-dyn { width: min(360px, calc(100vw - 8px)); }
-.tw-table.tw-p2.tw-m-port .tw-me:not(.tw-p2-sheeted) .tw-pool { left: auto; right: auto; bottom: auto; position: static; }
+.tw-table.tw-p2.tw-m-port .tw-me:not(.tw-p2-sheeted) .tw-pool { left: auto; right: auto; bottom: auto; position: static; flex-wrap: wrap; max-width: min(190px, calc(100vw - 205px)); }
 .tw-table.tw-p2.tw-m-port .tw-dlg-prompt .tw-src-tile { --cw: 36px; }
 .tw-table.tw-p2.tw-m-port .tw-stack:not(.tw-p2-sopen) { max-width: min(320px, 70vw); }
 .tw-table.tw-p2.tw-m-port .tw-stack:not(.tw-p2-sopen) h4::after { max-width: min(250px, calc(70vw - 60px)); }
