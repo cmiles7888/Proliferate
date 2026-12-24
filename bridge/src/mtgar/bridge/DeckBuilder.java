@@ -292,7 +292,7 @@ final class DeckBuilder {
             if (q.style == null) q.style = OptimizerStyles.TRIBAL;
         }
         if (q.style != null) {
-            s.style = OptimizerStyles.byId(q.style);
+            s.style = BuilderStyles.byId(q.style);
             if (s.style == null) throw new Cant("I don't know the style \"" + q.style + "\".");
         }
         List<Suits> suits = suits(s.commanders, s.wants);
@@ -318,8 +318,10 @@ final class DeckBuilder {
             Suits best = suits.get(0);
             s.style = best.style();
             s.styleWhy = best.why();
+            // a commander that asks for two things gets both: Warriors AND extra attacks
+            if (suits.get(1).fit() >= 0.8 && !suits.get(1).style().id().equals(OptimizerStyles.TRIBAL) && !s.style.id().equals(OptimizerStyles.GOOD)) s.style2 = suits.get(1).style();
         }
-        if (q.style2 != null) s.style2 = OptimizerStyles.byId(q.style2);
+        if (q.style2 != null) s.style2 = BuilderStyles.byId(q.style2);
         if (s.style2 == s.style) s.style2 = null;
         if (s.tribe == null && (is(s, OptimizerStyles.TRIBAL))) {
             s.tribe = tribeOf(s.commanders, s.wants, s.mask);
@@ -348,22 +350,23 @@ final class DeckBuilder {
         int mask = 0;
         for (BuilderPool.Card c : commanders) mask |= c.mask;
         String who = shortName(commanders.get(0).name);
-        for (OptimizerStyles.Style st : OptimizerStyles.STYLES) {
-            double plays = -1;
-            for (BuilderPool.Card c : commanders) plays = Math.max(plays, BuilderPool.plays(c.name, st.id()));
-            boolean says = st.cmd() != null && st.cmd().matcher(w.text).find();
+        for (OptimizerStyles.Style st : BuilderStyles.ALL) {
+            boolean says = BuilderStyles.asks(st, w.text);
             double fit;
             String why;
-            if (st.id().equals(OptimizerStyles.GOOD)) { fit = 0.62; why = "A balanced deck of strong cards fits " + who + " best."; }
+            if (st.id().equals(OptimizerStyles.GOOD)) { fit = 0.5; why = "A balanced deck of strong cards fits " + who + " best."; }
             else if (st.id().equals(OptimizerStyles.TRIBAL)) {
                 String t = tribeOf(commanders, w, mask);
                 boolean named = t != null && w.tribes.contains(t);
-                fit = named ? 1.25 : 0.1;
+                double stands = 0;
+                if (named) for (BuilderPool.Card c : commanders) { double x = BuilderPool.stands(c.name, st, t); stands = Math.max(stands, x < 0 ? 0.6 : x); }
+                fit = !named ? 0.1 : (w.tribes.size() >= 3 ? 0.35 : 0.65) + 0.6 * stands;
                 why = named ? who + "'s own text helps " + many(t) + "." : "";
             } else {
-                fit = (says ? 0.65 : 0) + (plays < 0 ? (says ? 0.35 : 0) : 0.6 * Math.min(1.3, plays));
-                if (st.id().equals("control") || st.id().equals("combo") || st.id().equals("stax") || st.id().equals("tempo") || st.id().equals("blink")) fit -= 0.2;   // their patterns fit nearly every deck a little
-                if (st.id().equals("grouphug") && !says) fit -= 0.3;
+                double stands = -1;
+                for (BuilderPool.Card c : commanders) stands = Math.max(stands, BuilderPool.stands(c.name, st, null));
+                fit = (says ? 0.35 + 0.35 * BuilderPool.rare(st) : 0) + (stands < 0 ? (says ? 0.35 : 0) : (says ? 0.65 : 0.5) * stands);
+                if (List.of("control", "combo", "stax", "tempo").contains(st.id())) fit -= 0.15;   // their cards are in nearly every deck
                 if (st.id().equals("artifacts") && mask == 0) fit += 0.55;   // colourless cards are mostly artifacts
                 why = says ? who + "'s own text supports it." : "Decks with " + who + " usually play this way.";
             }
@@ -629,9 +632,16 @@ final class DeckBuilder {
                 }
                 pack(s, "lords", "cards that help " + many(s.tribe), lords, n(12, k), w);
             }
-            default -> { }
+            default -> {
+                BuilderStyles.Extra x = BuilderStyles.extra(st.id());
+                if (x != null) for (int i = 0; i < x.halves().size(); i++) pack(s, st.id() + i, x.halves().get(i).label(), BuilderPool.hits(x.halves().get(i).cards()), n(x.halves().get(i).min(), k), w);
+            }
         }
+        // the commander's text pays for a CREATURE card it discards, brings back or puts in for free: then big ones with something to say
+        if (List.of("discard", "reanimator").contains(st.id()) && FAT.matcher(s.wants.text).find())
+            pack(s, "fat", "creatures worth getting for less", ids(c -> c.rules.getType().isCreature() && c.info.printed() >= 5 && (c.info.printed() >= 6 || c.power >= 4) && c.hay.matches("(?is).*\\b(?:when|whenever|at the beginning|creatures you control|each opponent)\\b.*")), n(15, k), 0.2);
     }
+    private static final Pattern FAT = p("(?:discard|graveyard|copy of|put)[^.]*creature cards?|creature cards?[^.]*(?:discard|graveyard)");
 
     private static int n(int full, double k) { return (int) Math.round(full * k); }
 
@@ -715,6 +725,9 @@ final class DeckBuilder {
             double v = wOwn * own + wLike * like + wStyle * sty + good * (wPlan * (on ? 1 : 0) + wText * t) + (s.style.id().equals(OptimizerStyles.GOOD) ? 0.30 * Math.min(1, staple) : 0)
                     + wPop * Math.min(1, on || t >= 0.3 ? 1.3 * c.pop : Math.min(1.3 * c.pop, staple));   // popular for ONE kind of deck is no reason in another
             v += MATE * mate;
+            // a card for the plan needs a reason in THIS deck: the style, the commander's text, decks of this commander, or the cards already there
+            boolean reason = on || t >= 0.25 || own >= 0.45 || mate >= 0.45 || s.style.id().equals(OptimizerStyles.GOOD);
+            if (!reason && (c.pile().equals("plan") || c.pile().equals("win"))) v -= 0.18;
             if (!c.land()) {
                 v -= 0.028 * Math.max(0, c.cost() - 3) + (c.cost() >= 7 ? 0.03 : 0);
                 v += quality(s, c);
@@ -809,7 +822,7 @@ final class DeckBuilder {
         if (s.nonland >= 15) for (int k : BuilderPool.asks().wants[c.id]) {
             int least = BuilderPool.asks().least.get(k);
             double there = s.around[k] * 62.0 / Math.max(s.nonland, 30);
-            if (there < least) v -= 0.22 * (1 - there / least);
+            if (there < least) v -= 0.40 * (1 - there / least);
         }
         // bracket
         int br = s.req.bracket;
@@ -941,6 +954,7 @@ final class DeckBuilder {
             if (missing > 0) few(s, missing);
             s.base = LandBuilder.build(s);
             List<BuilderPool.Card> cant = round < 5 ? s.base.cantPay(s) : List.of();
+            if (round < 5) { cant = new ArrayList<>(cant); for (BuilderPool.Card c : idle(s)) if (!cant.contains(c) && cant.size() < 10) cant.add(c); }
             if (cant.isEmpty() || from.size() < 150) break;
             for (BuilderPool.Card c : cant) { remove(s, c); s.banned.add(c.id); }
         }
@@ -948,6 +962,15 @@ final class DeckBuilder {
             double p = s.price(c);
             if (!Double.isNaN(p)) s.spent += p;
         }
+    }
+
+    /** Cards that wait for something this deck doesn't have (less than half of what they need): they go, and don't come back. */
+    private static List<BuilderPool.Card> idle(State s) {
+        List<BuilderPool.Card> l = new ArrayList<>();
+        BuilderPool.Asks a = BuilderPool.asks();
+        for (BuilderPool.Card c : s.picks) if (!c.land() && !s.pinned.contains(c.id) && (c.pile().equals("plan") || c.pile().equals("win")))
+            for (int k : a.wants[c.id]) if (s.around[k] < 0.55 * a.least.get(k)) { l.add(c); break; }
+        return l;
     }
 
     /** Fewer usable cards than places: up to four more basic lands, else say so. */

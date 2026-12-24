@@ -164,7 +164,7 @@ final class BuilderAnswer {
         if (tribe != null) link = "is one of your " + DeckBuilder.many(tribe);
         else if (f != null) link = who + " " + f.says();
         else {
-            for (DeckBuilder.Pack k : s.packs) if (link == null && PACKS.contains(k.id) && k.cards.get(c.id)) link = "one of " + k.have + " " + k.label;
+            for (DeckBuilder.Pack k : s.packs) if (link == null && (PACKS.contains(k.id) || BuilderStyles.extra(k.id.replaceAll("\\d$", "")) != null) && k.cards.get(c.id)) link = "one of " + k.have + " " + k.label;
             if (link == null && s.target.containsKey(c.pile())) link = "one of " + (s.count(c.pile()) + (s.in.get(c.id) ? 0 : 1)) + " " + switch (c.pile()) { case "ramp" -> "cards that give you mana"; case "draw" -> "cards that keep your hand full"; case "removal" -> "answers"; case "wipes" -> "board wipes"; default -> "cards that protect you"; };
         }
         if (link == null) return does + ".";
@@ -210,7 +210,7 @@ final class BuilderAnswer {
             case "stax" -> "Slow everybody down while your own cards keep working, and win while they can't move.";
             case "tempo" -> "Hit with creatures that are hard to block and keep the best blockers and threats out of the way.";
             case "tribal" -> "Play " + DeckBuilder.many(s.tribe) + " every turn; each one that helps the others makes the whole team hit harder.";
-            default -> "Play strong cards on every turn, trade evenly, and win with the bigger ones at the end.";
+            default -> BuilderStyles.extra(s.style.id()) != null ? BuilderStyles.extra(s.style.id()).how() : "Play strong cards on every turn, trade evenly, and win with the bigger ones at the end.";
         };
         JsonObject o = new JsonObject();
         o.addProperty("wins", how);

@@ -97,11 +97,16 @@ final class BuilderPool {
         private static int num(String s) { try { return s == null ? 0 : Integer.parseInt(s); } catch (NumberFormatException e) { return 0; } }
 
         boolean land() { return info.land(); }
+        private static final Pattern CLEARS = Pattern.compile("(?i)(?:destroy|exile|return|sacrifices?|tap|remove)s? (?:all|each|every|any number|half|\\w+ target)|damage[^.]*(?:each|all|every)[^.]*(?:creature|permanent|planeswalker)|all[^.]*(?:creatures?|permanents?)[^.]*(?:gets? -|are destroyed|become)|creatures?[^.]* get -|-x/-x|\\boverload\\b|for each (?:creature|permanent|nonland)|each (?:player|opponent)[^.]*(?:sacrifices?|chooses?|destroys?|exiles?)|(?:destroy|exile)[^.]*(?:the rest|others?)|each [^.]*(?:creature|permanent)|-1/-1 counter"),
+                SHIELDS = Pattern.compile("(?i)(?:creatures?|permanents?|you|it|they|commander|planeswalkers?|artifacts?|enchantments?|this|those|them)\\b(?<!enchanted land)[^.]*(?:hexproof|shroud|indestructible|protection from|phases? out|can't be (?:the target|countered|destroyed|sacrificed)|\\bward\\b|regenerate)|phase[sd]? out|regenerate|prevent (?:all|the next|that)|counter target|change the target|new targets?|exile [^.]*you control[^.]*(?:\\.|then|,)[^.]*return|would (?:die|be destroyed)[^.]*(?:creature|instead)|umbra armor|totem armor|can't lose|life total can't|gains? (?:hexproof|indestructible)|can't cast spells|\\bward\\b|silence");
         int cost() { return info.effective(); }
         /** The pile it lies in: "lands", "ramp", "draw", "removal", "wipes", "protection", "win" or "plan" (exactly one). */
         String pile() {
             if (land()) return "lands";
             String r = OptimizerPlan.ringOf(info);
+            // a wipe clears permanents: damage to the players alone ("4 damage to each player") is no wipe; and to shield one land is no protection
+            if ("wipes".equals(r) && !CLEARS.matcher(hay).find()) return "plan";
+            if ("protection".equals(r) && !SHIELDS.matcher(hay).find()) return "plan";
             if (r != null) return r.equals("interaction") ? "removal" : r;
             return info.role().equals(RealCurve.WINCON) ? "win" : "plan";
         }
@@ -265,7 +270,7 @@ final class BuilderPool {
                     "\\binstants? (?:and|or|and/or) sorcer|magecraft|noncreature spells?|prowess|\\binstant, sorcery", "^[^\\n]*\\b(?:instant|sorcery)\\b|magecraft|whenever you (?:cast|copy)[^.]*(?:instant|sorcery|noncreature)|instant and sorcery"),
             f("makestokens", "makes creature tokens", "makes the most of many creature tokens",
                     "create[^.]*creature tokens?|populate", "(?:creature )?tokens? you control|creatures you control (?:get \\+|have|gain)|populate|if [^.]*tokens? would be created|whenever (?:a|another|one or more) (?:nontoken )?creatures? (?:you control )?enters?|sacrifice (?:a|another) creature\\s*:|convoke|for each creature you control"),
-            f("tokens", "cares about tokens", "makes tokens", "tokens? you control|populate|whenever [^.]*\\btokens? |if [^.]*tokens? would be", "create[^.]*\\btokens?\\b|populate|tokens? would be created"),
+            f("tokens", "cares about tokens", "makes tokens", "tokens? you control|populate|whenever [^.]*\\btokens? |if [^.]*tokens? would be", "(?<!controller )(?<!opponent )(?<!player )create[^.]*\\btokens?\\b|populate|tokens? would be created"),
             f("plus", "grows creatures with +1/+1 counters", "adds or uses +1/+1 counters", "\\+1/\\+1 counters?", "\\+1/\\+1 counters?|proliferate|(?:twice|double)[^.\\n]*counters"),
             f("minus", "uses -1/-1 counters", "works with -1/-1 counters", "-1/-1 counter", "-1/-1 counters?|proliferate|\\bpersist\\b|\\bwither\\b"),
             f("counters", "cares about counters of every kind", "adds or multiplies counters", "proliferate|one or more counters|number of counters|kinds? of counters?|counters? (?:among|on (?:it|them|that|permanents|creatures))",
@@ -287,7 +292,7 @@ final class BuilderPool {
             f("enters", "rewards creatures that enter the battlefield", "does something when it enters, or makes creatures enter again",
                     "whenever (?:a|an|another|one or more|this creature or)[^.]*(?:creature|permanent|nontoken|human|elf|dragon|\\w+) (?:you control )?enters?|enters(?: the battlefield)? under your control|triggers? an additional time", "^[^\\n]*creature[\\s\\S]*\\bwhen [^.\\n]*\\benters\\b|exile [^.]*you control[^.]*return|create[^.]*creature tokens?|triggers an additional time"),
             f("blink", "exiles your creatures and brings them back", "has an effect when it enters that you can use again and again", "exile [^.]*(?:then|\\. )?return|return (?:it|that card|those cards|them) to the battlefield", "^[^\\n]*creature[\\s\\S]*\\bwhen [^.\\n]*\\benters\\b|exile [^.]*you control[^.]*return|triggers an additional time"),
-            f("lifegain", "rewards you for gaining life", "gains you life, or pays you for it", "you gain(?:ed)? [^.]*life|gained life|\\blifelink\\b|life you gained|life total is", "you gain [^.]*life|\\blifelink\\b|whenever you gain life|would gain life|gained life"),
+            f("lifegain", "rewards you for gaining life", "gains you life, or pays you for it", "you gain(?:ed)? [^.]*life|gained life|life you gained|life total is", "you gain [^.]*life|\\blifelink\\b|whenever you gain life|would gain life|gained life"),
             f("drain", "punishes opponents' life totals", "makes opponents lose life", "opponents? (?:loses?|lost) [^.]*life|loses? that much life|loses life", "(?:each|target|an) opponent (?:loses|lost)|player loses [^.]*life|damage to each opponent"),
             f("paylife", "pays its own life for power", "pays life for cards or power", "pay (?:\\d+|x) life|you (?:lose|lost) [^.]*life", "pay (?:\\d+|x) life|you lose [^.]*life|\\blifelink\\b"),
             f("burn", "deals damage without attacking", "deals damage, or makes damage bigger", "deals? [^.]*damage to (?:any target|each opponent|each player|target (?:player|opponent|creature or))|noncombat damage|(?:would deal|source you control deals) [^.]*damage", "deals? [^.]*damage to (?:any target|each opponent|each player|each other|target (?:player|opponent|creature or))|noncombat damage|(?:double|triple|plus \\d) [^.]*damage|damage plus"),
@@ -358,8 +363,10 @@ final class BuilderPool {
                 // a theme only few cards have says more about the deck than one that half of all cards fit
                 o.weights.add(Math.max(0.35, Math.min(1, 1 - 0.13 * (Math.log(Math.max(60, f.hits().cardinality())) / Math.log(2) - 9.5))));
             }
-            String noTokens = o.text.replaceAll("(?i)creates?[^.]*?tokens?\\b(?: that are [^.]*)?", "create");   // "create a Drake token" is no Drake deck
-            for (String type : types()) if (noTokens.contains(type) && names(type).matcher(noTokens).find()) o.tribes.add(type);
+            // the type of a token it makes or of a copy ("except it's a 4/4 black Zombie") is no theme; what it does for a type is
+            String cares = o.text.replaceAll("(?i)creates?[^.]*?tokens?\\b(?: that are [^.]*)?", "create").replaceAll("(?i),? except [^.]*", "")
+                    .replaceAll("(?i)\\b(?:it's|it is|that's|is|becomes?|are) an? [^.,]*", "is");
+            for (String type : types()) if (cares.contains(type.endsWith("f") || type.endsWith("man") ? type.substring(0, type.length() - (type.endsWith("f") ? 1 : 2)) : type) && names(type).matcher(cares).find()) o.tribes.add(type);
             return o;
         });
     }
@@ -409,7 +416,7 @@ final class BuilderPool {
             int top = 1;
             for (Map.Entry<PaperCard, Integer> x : e.getValue()) if (x.getKey() != null) { has.merge(x.getKey().getName(), x.getValue(), Integer::sum); top = Math.max(top, x.getValue()); }
             Map<String, Double> st = new HashMap<>();
-            for (OptimizerStyles.Style s : OptimizerStyles.STYLES) {
+            for (OptimizerStyles.Style s : BuilderStyles.ALL) {
                 if (s.id().equals(OptimizerStyles.GOOD) || s.id().equals(OptimizerStyles.TRIBAL)) continue;
                 BitSet plan = onPlan(s, null, Set.of());
                 double hit = 0, sum = 0;
@@ -432,7 +439,7 @@ final class BuilderPool {
     static void warm() {
         cards();
         asks();
-        for (OptimizerStyles.Style s : OptimizerStyles.STYLES) onPlan(s, null, Set.of());
+        for (OptimizerStyles.Style s : BuilderStyles.ALL) onPlan(s, null, Set.of());
         for (Feature f : FEATURES) f.hits();
         known();
     }
@@ -463,6 +470,19 @@ final class BuilderPool {
             { "tokens", 9, "tokens? would be created|(?<!non)tokens you control (?:get|have)|would create one or more|\\bpopulate\\b|whenever you create", "creates?[^.]*tokens?" },
             { "+1/+1 counters", 10, "if one or more \\+1/\\+1 counters would|creatures? you control with (?:a )?\\+1/\\+1 counters?|\\bproliferate\\b|whenever (?:one or more|a) \\+1/\\+1 counters?", "\\+1/\\+1 counter|\\bproliferate\\b|enters with[^.]*counters?|^[^\\n]*\\bplaneswalker\\b|infect|toxic" },
             { "creatures", 20, "whenever (?:a|another)(?: nontoken)? creature you control (?:enters|dies|deals|attacks)|whenever another creature (?:enters|dies)|(?<!other )creatures you control get \\+|for each creature you control", "^[^\\n]*\\bcreature\\b|creates?[^.]*creature tokens?" },
+            { "creatures in the graveyard", 9, "return target (?:creature|permanent) card from your graveyard to the battlefield|return target creature card from your graveyard to your hand|enchant creature card in a graveyard|put target creature card from (?:a|your) graveyard|creature cards? in your graveyard|return (?:a|up to \\w+ target) creature cards? [^.]*from your graveyard", "you mill|\\bmills? (?:a|two|three|four|five|six|x)|\\bsurveil|into your graveyard|then discard|discards? (?:a|two|your|their)|\\bdredge\\b|\\bconnives?\\b|sacrifice (?:a|another|this) creature|\\bcycling \\{|\\bevoke\\b" },
+            { "colourless cards", 12, "colorless (?:creature|spell|permanent|card)s?|\\beldrazi (?:spell|creature|card)s?|eldrazi you control|mana value 7 or greater", "#colorless|\\bdevoid\\b|\\beldrazi\\b" },
+            { "poison", 9, "\\bcorrupted\\b|(?:has|have) (?:three or more |\\w+ )?poison|for each poison|is poisoned", "\\binfect\\b|\\btoxic\\b|poison counters?" },
+            { "ways to discard", 8, "whenever you (?:cycle or )?discard|\\bmadness\\b|if you(?:'ve)? discarded", "(?:then|may|,|\\.|:|^|\\n)\\s*discards? (?:a|two|three|your|that|up to|x)\\b|draw [^.]*discard|\\bconnives?\\b|\\bcycling\\b|discards? (?:their|your) hand" },
+            { "life gain", 10, "whenever you gain life|if you(?:'ve)? gained life|would gain life", "you gain [^.]*life|\\blifelink\\b|gains? (?:that much|\\d+) life" },
+            { "legends", 14, "legendary (?:creatures?|permanents?|spells?) you|cast a legendary|(?:cast|whenever) [^.]*historic|for each legendary", "^[^\\n]*\\blegendary\\b" },
+            { "cards from exile", 8, "whenever you (?:play|cast)[^.]*from exile|spells? you cast from exile|from anywhere other than your hand", "exile the top[\\s\\S]{0,160}(?:play|cast)|\\bplot\\b|\\bforetell\\b|\\bcascade\\b|\\bdiscover\\b|\\bon an adventure|\\bsuspend\\b|\\brebound\\b" },
+            { "power 4 or more", 12, "(?:creatures?|permanent)[^.]*(?:you control )?with power (?:4|5|6) or greater (?:enters?|you control)|you control a creature with power (?:4|5) or greater|\\bferocious\\b|\\bformidable\\b", "#big" },
+            { "flyers", 10, "creatures? you control with flying|creatures with flying you control|other creatures with flying", "#flyer|creature tokens?[^.]*with flying" },
+            { "sacrifices", 7, "whenever you sacrifice", "sacrifice (?:a|an|another|one or more|this|two|x)\\b|treasure|\\bfood\\b|\\bclue|investigate" },
+            { "energy", 6, "pay[^.]*\\{E\\}", "gets? [^.]*\\{E\\}" },
+            { "walls", 8, "defenders? you control|creatures? (?:you control )?with defender|toughness rather than", "#wall|\\bdefender\\b" },
+            { "face-down creatures", 8, "face-down (?:creature|permanent)s? (?:you control|enters)|turned face up", "\\bmorph\\b|\\bmegamorph\\b|\\bmanifests?\\b|\\bdisguise\\b|\\bcloak\\b" },
             { "Shrines", 4, "shrines? you control", "^[^\\n]*\\bshrine\\b" } };
         for (Object[] k : kinds) { a.ids.add((String) k[0]); a.least.add((Integer) k[1]); wants.add(hits(Pattern.compile((String) k[2], Pattern.CASE_INSENSITIVE))); gives.add(hits(Pattern.compile((String) k[3], Pattern.CASE_INSENSITIVE))); }
         // "Aura or Equipment": either will do
@@ -498,6 +518,53 @@ final class BuilderPool {
         return out;
     }
     private static final int[] NONE = {};
+
+    private static Map<String, double[]> usual;     // style -> {average, spread} over all known decks
+
+    /**
+     * How much MORE than other commanders' decks the known decks of this commander play a style: 0 = no more than anybody's, about 0.3 a little,
+     * 1 = this is what they are; -1 = nobody knows. tribe = the creature type when the style is Tribal.
+     */
+    static double stands(String commander, OptimizerStyles.Style style, String tribe) {
+        Known me = null;
+        for (Known k : known()) if (k.name().equals(commander)) me = k;
+        if (me == null) return -1;
+        if (tribe != null) {
+            double hit = 0, sum = 0;
+            for (Map.Entry<String, Integer> x : me.cards().entrySet()) {
+                Card c = BY_NAME.get(key(x.getKey()));
+                if (c == null || c.land()) continue;
+                sum += x.getValue();
+                if (c.rules.getType().getCreatureTypes().contains(tribe)) hit += x.getValue();
+            }
+            return Math.min(1, 0.36 * Math.log(1 + 20 * (sum == 0 ? 0 : hit / sum)) / Math.log(2));
+        }
+        synchronized (BuilderPool.class) {
+            if (usual == null) {
+                Map<String, double[]> m = new HashMap<>();
+                for (OptimizerStyles.Style s : BuilderStyles.ALL) {
+                    double n = 0, a = 0, q = 0;
+                    for (Known k : known()) { double x = k.styles().getOrDefault(s.id(), 0.0); n++; a += x; q += x * x; }
+                    m.put(s.id(), new double[] { a / n, Math.sqrt(Math.max(1e-6, q / n - a / n * a / n)) });
+                }
+                usual = m;
+            }
+        }
+        double[] u = usual.get(style.id());
+        double z = (me.styles().getOrDefault(style.id(), 0.0) - u[0]) / u[1];
+        return Math.min(1, 0.33 * Math.log(1 + Math.max(0, z)) / Math.log(2));
+    }
+
+    private static final Map<String, Double> RARE = new ConcurrentHashMap<>();
+
+    /** 0 = every second commander's text asks for this style, 1 = hardly any does: the rarer, the more it says about the deck. */
+    static double rare(OptimizerStyles.Style s) {
+        return RARE.computeIfAbsent(s.id(), k -> {
+            int n = 0, hit = 0;
+            for (Card c : cards()) if (c.rules.getType().isLegendary() && c.rules.getType().isCreature()) { n++; if (BuilderStyles.asks(s, own(c.rules))) hit++; }
+            return Math.max(0, Math.min(1, Math.log((double) n / Math.max(1, hit)) / Math.log(2) / 7));
+        });
+    }
 
     /** How strongly the known decks of this commander play a style (1 = as much as such a deck should), or -1. */
     static double plays(String commander, String style) {

@@ -26,7 +26,7 @@ final class CommanderPick {
     /** req: colours ("WU" or "" = any, "C" = colourless), style, tribe, bracket, budget, owned, never; beginner = simple ones first. */
     static JsonObject suggest(DeckBuilder.Req q, String colours, boolean beginner, int n) {
         List<BuilderPool.Card> all = BuilderPool.cards();
-        OptimizerStyles.Style style = OptimizerStyles.byId(q.style);
+        OptimizerStyles.Style style = BuilderStyles.byId(q.style);
         String tribe = q.tribe == null || q.tribe.isBlank() ? null : Character.toUpperCase(q.tribe.trim().charAt(0)) + q.tribe.trim().substring(1);
         if (tribe != null && !BuilderPool.isType(tribe)) {
             String one = tribe.endsWith("ves") ? tribe.substring(0, tribe.length() - 3) + "f" : tribe.replaceFirst("s$", "");
@@ -66,7 +66,7 @@ final class CommanderPick {
             } else if (st.id().equals(OptimizerStyles.GOOD)) fit = 0.5;
             else {
                 double plays = BuilderPool.plays(c.name, st.id());
-                boolean says = st.cmd() != null && st.cmd().matcher(w.text).find();
+                boolean says = BuilderStyles.asks(st, w.text);
                 fit = plays < 0 ? (says ? 0.75 : 0) : (says ? 0.4 : 0) + 0.6 * Math.min(1, plays);
             }
             if (fit < 0.1) continue;

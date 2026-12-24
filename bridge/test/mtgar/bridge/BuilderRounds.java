@@ -100,10 +100,37 @@ public final class BuilderRounds {
             case "decks" -> decks();
             case "play" -> play(Integer.parseInt(a[4]));
             case "sum" -> sum();
+            case "list" -> list(a[4], a.length > 5 ? Integer.parseInt(a[5]) : 3);
             case "hold" -> { File[] pre = new File(LiveGame.PRECONS).listFiles((d, f) -> f.endsWith(".dck")); Arrays.sort(pre); holdout(pre); for (String k : M.keySet()) System.out.println(k + " " + pct(M.get(k)[0][0], M.get(k)[0][1])); }
             default -> throw new IllegalArgumentException(a[0]);
         }
         System.exit(0);
+    }
+
+    /** A text file with a commander on each line ("#" = skip, anything after " | " is ignored): its style, the runners-up, the deck with reasons. */
+    private static void list(String file, int bracket) throws Exception {
+        for (String l : Files.readAllLines(Path.of(file))) {
+            String n = l.replaceFirst(" \\|.*", "").replaceFirst("^[-*\\d. ]+", "").trim();
+            if (n.isEmpty() || l.startsWith("#") || n.equalsIgnoreCase("Commander")) continue;
+            JsonObject q = new JsonObject();
+            q.add("commanders", arr(List.of(n.split(" \\+ "))));
+            q.addProperty("bracket", bracket);
+            JsonObject o = BuilderApi.call("build", q, data);
+            if (!o.get("ok").getAsBoolean()) { System.out.println("=== " + n + "\n  " + o.get("error").getAsString() + "\n"); continue; }
+            List<BuilderPool.Card> c = new ArrayList<>();
+            for (JsonElement e : o.getAsJsonArray("commanders")) c.add(BuilderPool.find(e.getAsJsonObject().get("name").getAsString()));
+            StringBuilder next = new StringBuilder();
+            for (DeckBuilder.Suits s : DeckBuilder.suits(c, BuilderPool.wants(DeckBuilder.rules(c)))) if (next.length() < 60) next.append(s.style().label()).append(String.format(" %.2f, ", s.fit()));
+            JsonObject st = o.getAsJsonObject("style");
+            System.out.println("=== " + n + "\nSTYLE: " + st.get("label").getAsString() + (st.has("why") ? " (" + st.get("why").getAsString() + ")" : "") + "\nALSO CONSIDERED: " + next + "\nHOW IT WINS: " + o.getAsJsonObject("plan").get("wins").getAsString());
+            String pile = "";
+            for (JsonElement e : o.getAsJsonArray("cards")) {
+                JsonObject x = e.getAsJsonObject();
+                if (!x.get("pile").getAsString().equals(pile)) System.out.println(" " + (pile = x.get("pile").getAsString()).toUpperCase());
+                System.out.println("   " + (x.get("count").getAsInt() > 1 ? x.get("count") + " " : "") + x.get("name").getAsString() + (pile.equals("lands") ? "" : " - " + x.get("why").getAsString()));
+            }
+            System.out.println();
+        }
     }
 
     // ------------------------------------------------------------------ building
@@ -295,7 +322,7 @@ public final class BuilderRounds {
         List<String> cmd = new ArrayList<>();
         for (BuilderPool.Card c : x.c) cmd.add(c.name);
         BuilderPool.Wants wants = BuilderPool.wants(DeckBuilder.rules(x.c));
-        OptimizerStyles.Style st = OptimizerStyles.byId(o.getAsJsonObject("style").get("id").getAsString());
+        OptimizerStyles.Style st = BuilderStyles.byId(o.getAsJsonObject("style").get("id").getAsString());
         String tribe = o.getAsJsonObject("style").has("tribe") ? o.getAsJsonObject("style").get("tribe").getAsString() : null;
         java.util.BitSet on = BuilderPool.onPlan(st, tribe, OptimizerStyles.comboPieces(data));
         int works = 0, rest = 0;

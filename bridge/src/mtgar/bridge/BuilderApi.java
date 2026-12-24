@@ -68,7 +68,7 @@ final class BuilderApi {
         JsonObject o = new JsonObject();
         o.addProperty("ok", true);
         o.addProperty("ready", warm);
-        o.add("styles", OptimizerStyles.catalog());
+        o.add("styles", BuilderStyles.catalog());
         o.addProperty("prices", ScryfallBulk.hasCards());
         return o;
     }
