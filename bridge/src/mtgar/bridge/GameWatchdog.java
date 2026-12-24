@@ -261,7 +261,7 @@ final class GameWatchdog {
     }
 
     private boolean someoneLeft() {
-        for (Decider d : deciders) if (d.hasConceded()) return true;
+        for (Decider d : deciders) if (d.isOut()) return true;
         return false;
     }
 

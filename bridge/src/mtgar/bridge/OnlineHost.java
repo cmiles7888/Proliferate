@@ -322,6 +322,7 @@ final class OnlineHost {
             case "/api/online/stop": return post ? stopHosting("The host closed the room.") : null;
             case "/api/online/kick": return post ? kick(str(body(ex), "id")) : null;
             case "/api/online/back": return post ? backCode(str(body(ex), "id")) : null;
+            case "/api/online/pass": case "/api/online/ai": return post ? friendSeat(path.substring(12), body(ex)) : null;   // 0.3.6
             case "/api/online/chat": return post ? hostChat(str(body(ex), "text")) : null;
             case "/api/online/internet": return post ? internet(bool(body(ex), "on", false)) : null;   // R16 upnp
             case "/api/online/discover": return discover();   // R22 p2p: games on this Wi-Fi (LanDiscovery)
@@ -551,6 +552,22 @@ final class OnlineHost {
             System.err.println("Online: the host removed " + g.name + " from the game in room " + r.code + " (the seat concedes)");
         }
         broadcastLobby();
+        return hostView();
+    }
+
+    /**
+     * 0.3.6: POST /api/online/pass {"id" or "seat"}: the host passes for this friend, this once. POST /api/online/ai {"id" or "seat","on":true}:
+     * the AI plays for them, or (false) they play themselves again. Nothing of this ever happens by itself, except the AI after GRACE_SECONDS away.
+     */
+    synchronized JsonObject friendSeat(String what, JsonObject req) {
+        Room r = room;
+        if (r == null) return error("You are not hosting a room.");
+        Guest g = r.guests.get(str(req, "id"));
+        if (g == null && !str(req, "seat").isEmpty()) for (Guest x : r.guests.values()) if (x.inGame && String.valueOf(x.seat).equals(str(req, "seat"))) g = x;
+        if (g == null) return error("No such player in the room.");
+        String no = app.friendSeat(g.token, what.equals("ai") && !bool(req, "on", true) ? "back" : what);
+        if (no != null) return error(no);
+        g.decisionSince = 0;
         return hostView();
     }
 
@@ -957,9 +974,10 @@ final class OnlineHost {
                     if (viewer == g) s.addProperty("you", true);
                     if (forHost) s.addProperty("id", g.id);
                     if (g.inGame) s.addProperty("inGame", true);
+                    if (g.inGame && app.aiPlays(g.token)) s.addProperty("ai", true);   // 0.3.6
                     // R15 live-friends: how long the game has waited for this friend (M4), and their app version (M3)
                     long since = g.decisionSince;
-                    if (forHost && g.inGame && since > 0) s.addProperty("deciding", Math.max(0, (System.currentTimeMillis() - since) / 1000));
+                    if (forHost && g.inGame && since > 0 && !s.has("ai")) s.addProperty("deciding", Math.max(0, (System.currentTimeMillis() - since) / 1000));
                     if (forHost && !g.app.isEmpty()) s.addProperty("app", g.app);
                     if (forHost && g.backCode != null && g.backUntil > System.currentTimeMillis()) s.addProperty("back", g.backCode);
                 } else {
@@ -1204,7 +1222,7 @@ final class OnlineHost {
                 backAlready(g);
                 if (msg.has("hb")) pulse.on();
                 up = new Upstream(this);
-                up.open(g.token);
+                up.open(g.token, msg.has("hb"));
             } else {
                 sendJson(simple("error", "Say hello first (Play with friends)."));
             }
@@ -1292,10 +1310,12 @@ final class OnlineHost {
                 }
                 case "settings" -> settings(msg);
                 case "resend" -> up.send("{\"type\":\"resend\"}");
+                case "nudge", "takeBack" -> { if (chats.take()) up.send("{\"type\":\"" + type + "\"}"); }   // 0.3.6
                 case "join" -> {   // the table joins again on the same connection: only ever with its own seat token
                     JsonObject j = new JsonObject();
                     j.addProperty("type", "join");
                     j.addProperty("token", guest.token);
+                    if (up.pageAsks) j.addProperty("asks", true);
                     up.send(j.toString());
                 }
                 case "lookup" -> { if (lookups.take()) lookup(msg); }
@@ -1403,7 +1423,7 @@ final class OnlineHost {
     /** A friend's answer as the game may read it: the answer itself unchanged (the game checks it), the settings in it as above. */
     static JsonObject friendAnswer(JsonObject msg) {
         JsonObject a = msg.deepCopy();
-        for (String k : List.of("type", "gone", "pause", "watch")) a.remove(k);
+        for (String k : List.of("type", "gone", "pause", "watch", "standIn")) a.remove(k);
         if (a.has("concede") && !(a.get("concede").isJsonPrimitive() && a.getAsJsonPrimitive("concede").isBoolean())) a.remove("concede");
         if (a.has("packStack") && !(a.get("packStack").isJsonPrimitive() && a.getAsJsonPrimitive("packStack").isBoolean())) a.remove("packStack");
         if (a.has("autoPass") && !plainList(a.get("autoPass"))) a.remove("autoPass");
@@ -1544,12 +1564,15 @@ final class OnlineHost {
         private Net.WebSocket ws;
         private final List<String> early = new ArrayList<>();
         private CompletableFuture<?> chain = CompletableFuture.completedFuture(null);
-        private volatile boolean closed;
+        private volatile boolean closed, pageAsks;
 
         Upstream(Session s) { this.s = s; }
 
-        void open(String token) {
+        /** asks = this page knows the AI at its seat and asks for the seat itself. */
+        void open(String token, boolean asks) {
+            pageAsks = asks;
             JsonObject j = new JsonObject();
+            if (asks) j.addProperty("asks", true);
             j.addProperty("type", "join");
             j.addProperty("token", token);
             synchronized (this) { early.add(0, j.toString()); }

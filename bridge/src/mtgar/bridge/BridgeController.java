@@ -183,8 +183,10 @@ public class BridgeController extends PlayerControllerHuman {
      */
     @Override
     public boolean mulliganKeepHand(Player mulliganingPlayer, int cardsToReturn) {
+        if (SeatAi.instead(this, decider)) return player.getController().mulliganKeepHand(mulliganingPlayer, cardsToReturn);   // 0.3.6
         if (decider.hasConceded()) return true;
         boolean keep = super.mulliganKeepHand(mulliganingPlayer, cardsToReturn);
+        if (decider.standsIn() && decider.aiWanted() && SeatAi.instead(this, decider)) return player.getController().mulliganKeepHand(mulliganingPlayer, cardsToReturn);   // 0.3.6
         return keep || decider.hasConceded();
     }
 
@@ -1306,6 +1308,13 @@ public class BridgeController extends PlayerControllerHuman {
     /** Forge asks: "you have priority, what do you play?" Returning null = pass priority. */
     @Override
     public List<SpellAbility> chooseSpellAbilityToPlay() {
+        if (SeatAi.instead(this, decider)) return player.getController().chooseSpellAbilityToPlay();   // 0.3.6: the AI has this seat now
+        List<SpellAbility> chosen = ownPriority();
+        // 0.3.6: ... or took it while this question was open
+        return decider.standsIn() && decider.aiWanted() && SeatAi.instead(this, decider) ? player.getController().chooseSpellAbilityToPlay() : chosen;
+    }
+
+    private List<SpellAbility> ownPriority() {
         Game game = getGame();
         if (decider.hasConceded()) return null;   // out of the game (QA #7): never ask, just pass
         if (decider.stops.enabled()) return smartPriority(game);
@@ -3071,6 +3080,15 @@ public class BridgeController extends PlayerControllerHuman {
     /** Forge asks: "which creatures attack, and whom?" */
     @Override
     public void declareAttackers(Player attacker, Combat combat) {
+        if (SeatAi.instead(this, decider)) { player.getController().declareAttackers(attacker, combat); return; }   // 0.3.6
+        ownAttack(attacker, combat);
+        if (!decider.aiWanted() || !decider.standsIn() || !SeatAi.instead(this, decider)) return;
+        for (Card c : new ArrayList<>(combat.getAttackers())) if (c.getController() == attacker) combat.removeFromCombat(c);
+        combat.initConstraints();
+        player.getController().declareAttackers(attacker, combat);
+    }
+
+    private void ownAttack(Player attacker, Combat combat) {
         // 0.3.3 (hunt variants B: in Team battle Mogg Flunkies attacking alone was accepted, Forge refused the team's attack
         // and asked again, but the first try's attackers were still in combat, so every answer, "no attacks" too, was
         // refused for good): this player's attackers from an earlier try are taken out first, and the reason is shown
@@ -3411,6 +3429,14 @@ public class BridgeController extends PlayerControllerHuman {
     /** Forge asks: "which of your creatures block which attackers?" */
     @Override
     public void declareBlockers(Player defender, Combat combat) {
+        if (SeatAi.instead(this, decider)) { player.getController().declareBlockers(defender, combat); return; }   // 0.3.6
+        ownBlock(defender, combat);
+        if (!decider.aiWanted() || !decider.standsIn() || !SeatAi.instead(this, decider)) return;
+        for (Card b : defender.getCreaturesInPlay()) for (Card a : new ArrayList<>(combat.getAttackersBlockedBy(b))) combat.removeBlockAssignment(a, b);
+        player.getController().declareBlockers(defender, combat);
+    }
+
+    private void ownBlock(Player defender, Combat combat) {
         // 0.3.3 (hunt variants #1: in Team battle one Grizzly Bears blocking a menace attacker froze the game): Forge asks the
         // team again when the team's block is illegal. This player's earlier blocks are taken back first (the creature that
         // already blocked was offered nothing, so the same illegal block came back for ever), and the reason is shown.

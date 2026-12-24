@@ -286,6 +286,8 @@ export function createSfx(ctx, signal) {
     if (capped()) return;
     play('priority');
   }
+  /** 0.3.6: the others wait for you: heard even if you were just clicking around. */
+  function nudge() { play('priority'); setTimeout(() => play('priority', { pitch: 3 }), 350); }
   function notice() { if (!capped()) play('warn', { duck: 2 }); }
   function gameOver(m) {
     setTension(false);
@@ -306,5 +308,5 @@ export function createSfx(ctx, signal) {
     settingsCleanup = mountAudioControls(host, { btnClass: 'tw-btn', selectClass: '' });
   }
 
-  return { state, decision, notice, gameOver, settings };
+  return { state, decision, nudge, notice, gameOver, settings };
 }

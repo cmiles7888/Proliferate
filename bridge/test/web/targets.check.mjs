@@ -152,7 +152,7 @@ export default async ({ eq, page, root }) => {
     {
       const src = fs.readFileSync(path.join(root, 'bridge/web/app/table/table.js'), 'utf8').replace(/\r/g, ''), cut = (a, b) => { const i = src.indexOf(a); return i < 0 ? '' : src.slice(i, src.indexOf(b, i)); };
       const t = table(), me = t.ctx.state.players[0]; t.ctx.outText = () => 'You were eliminated (conceded, turn 3).';
-      const el = () => new Node_(), w = new Function('ctx', 'decide', 'root', 'el', 'setInterval', 'clearInterval', `let gameOver = false, ended = false, isRemote = false, waitTimer = 0, conceded = false;
+      const el = () => new Node_(), w = new Function('ctx', 'decide', 'root', 'el', 'setInterval', 'clearInterval', `let gameOver = false, ended = false, isRemote = false, waitTimer = 0, conceded = false; const friends = { waiting() {} };
         ${cut('  function showWaiting(m) {', '\n  const againBtn')}
         ${cut('  ctx.outWaits =', '\n  ctx.gameKey') || cut('  ctx.isOut =', '\n  ctx.gameKey')}
         return { showWaiting, set(v, over = false) { conceded = v; gameOver = over; decide.render(); } };`)(t.ctx, t.decide, { querySelector: () => null, appendChild() {} }, el, () => 0, () => {});

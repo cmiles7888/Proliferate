@@ -96,7 +96,7 @@ public class Decider {
         synchronized (BY_CHANNEL) {
             for (java.lang.ref.WeakReference<Decider> r : BY_CHANNEL.values()) {
                 Decider d = r.get();
-                if (d != null && d.game == game && d.player != null && d.player.getId() != p.getId() && !(d.disconnected && d.hasConceded())) return true;
+                if (d != null && d.game == game && d.player != null && d.player.getId() != p.getId() && !(d.disconnected && d.isOut())) return true;
             }
         }
         return false;
@@ -240,7 +240,15 @@ public class Decider {
      * ask a player who lost, e.g. for a trigger of a card that was theirs). No decision is ever sent to them
      * after that; every question gets its default answer at once, while updates keep flowing so they can watch.
      */
-    public boolean hasConceded() { return conceded || (player != null && player.hasLost()); }
+    public boolean hasConceded() { return isOut() || standing; }
+    /** 0.3.6: out of the game. (hasConceded: or nobody is there to answer for now.) */
+    boolean isOut() { return conceded || (player != null && player.hasLost()); }
+    /** 0.3.6 play with friends: the host passed for this player, or the AI takes over: every question gets its default answer until this player's next own decision (SeatAi.instead). */
+    private volatile boolean standing = false;
+    private int passedTurn = -1;   // ... or, passed on their own turn, until it is over
+    boolean standsIn() { return standing; }
+    void standDown() { standing = passedTurn >= 0 && game != null && game.getPhaseHandler().getTurn() == passedTurn && !aiWanted(); if (!standing) passedTurn = -1; }
+    boolean aiWanted() { return watch == null && !isOut() && channel.aiPlays(); }
     private final GoneSeat goneSeat = new GoneSeat();
     /** 0.3.3 (E-1): before every question on the game's thread: stops an effect that asks for ever with nobody there (GoneSeat). */
     void checkGone() { goneSeat.check(game, hasConceded()); }
@@ -355,6 +363,7 @@ public class Decider {
     public synchronized JsonObject askRaw(JsonObject question, java.util.function.Function<JsonObject, String> check) {
         checkGone();   // 0.3.3 (E-1)
         if (!callingFlip) tellFlips();   // 0.3.3 (D44)
+        if (aiWanted()) standing = true;   // 0.3.6: the AI has this seat from its next own decision on
         if (hasConceded()) return null;  // out of the game (conceded or lost): never ask, the caller uses its default
         // 0.3.3 (E-1): nor anybody once it is over: Fact or Fiction, the opponent leaves over the piles, and you were asked for one
         // before the end screen came (getAge(): isGameOver() waits for the game's lock)
@@ -481,6 +490,12 @@ public class Decider {
                     continue;
                 }
                 break;
+            }
+            if (reply != null && reply.has("standIn")) {   // 0.3.6: nobody answers this one
+                standing = true;
+                var ph = game == null ? null : game.getPhaseHandler();
+                if (!aiWanted() && ph != null && player != null && ph.isPlayerTurn(player) && ("attack".equals(kind) || "priority".equals(kind) && game.getStack().isEmpty())) passedTurn = ph.getTurn();
+                return null;
             }
             if (reply == null || (reply.has("concede") && reply.get("concede").getAsBoolean())) {
                 if (reply == null) disconnected = true;   // Round 8: nobody to pace for
@@ -1041,7 +1056,7 @@ public class Decider {
      */
     static void takeOut(List<Decider> seats) {
         for (Decider d : seats) d.takeOut(false);
-        for (Decider d : seats) if (!d.hasConceded()) d.takeOut(true);
+        for (Decider d : seats) if (!d.isOut()) d.takeOut(true);
     }
 
     static final java.util.Comparator<Decider> BY_SEAT = java.util.Comparator.comparingInt(d -> d.player == null ? Integer.MAX_VALUE : d.player.getId());
@@ -1050,7 +1065,7 @@ public class Decider {
     private void takeOut(boolean goneToo) {
         if (game == null || player == null || watch != null || game.getAge() == forge.game.GameStage.GameOver) return;
         JsonObject m = goneToo ? disconnected ? Channel.gone() : channel.takeConcede() : channel.takeSaid();
-        if (m == null || hasConceded() || game.getAge() == forge.game.GameStage.GameOver) return;
+        if (m == null || isOut() || game.getAge() == forge.game.GameStage.GameOver) return;
         if (m.has("gone")) disconnected = true;
         concede(m.has("gone") ? "Client disconnected" : "Client conceded", shownTurn(m));
     }
@@ -1061,7 +1076,7 @@ public class Decider {
      * left to takeOut(seats), at a safe moment. Calls no other seat's othersFirst(), so two seats can't call each other for ever.
      */
     private void othersFirst() {
-        if (game == null || player == null || hasConceded() || game.getAge() == forge.game.GameStage.GameOver) return;
+        if (game == null || player == null || isOut() || game.getAge() == forge.game.GameStage.GameOver) return;
         Set<Integer> teams = new HashSet<>();
         for (Player p : game.getPlayers()) if (!p.hasLost() && !player.getSharedTeam().contains(p)) teams.add(p.getTeam());
         if (teams.size() > 1) return;   // others play on
@@ -1660,6 +1675,7 @@ public class Decider {
         if (watch != null) return watch.factor();   // R18 watch: the viewer's speed (Slow / Normal / Fast), every player paced
         double f = stops.paceFactor();
         if (f <= 0) return 0;
+        if (standing || channel.aiPlays()) return 0;   // 0.3.6: nobody looks on from here (the others' own pauses hold)
         if (hasConceded()) return SPECTATOR_FACTOR;              // watching the AIs finish: brisk
         if (stops.passingEverything(game)) return 0;   // Resolve all, or End turn pressed this turn
         return f;

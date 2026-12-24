@@ -1,0 +1,208 @@
+// Copyright (C) 2026 Smiles. GPL-3.0-or-later (see bridge/LICENSE).
+package mtgar.bridge;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.Predicate;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import forge.game.player.Player;
+
+/**
+ * 0.3.6 play with friends: a friend is slow, or gone.
+ *   slowFriend     one reminder by itself, more from the others, the host's offer; nothing happens by itself, however long it takes
+ *   hostPassesFor  the host passes at 40 questions of every kind: the friend stays in the game, the game moves on, the friend plays on
+ *   aiTakesSeat    away for too long: the AI plays that seat with everything it has, the friend comes back and plays on
+ *   aiAnyMoment    the host lets the AI play and gives the seat back, at 25 questions of every kind
+ */
+public class FriendSeatTests {
+    static void check(boolean ok, String what) { LiveTests.check(ok, what); }
+
+    static JsonObject host(FriendsLinkTests.Party p, String route, String body) throws Exception {
+        HttpCall c = (HttpCall) java.lang.reflect.Proxy.newProxyInstance(HttpCall.class.getClassLoader(), new Class<?>[] {HttpCall.class},
+                (x, m, a) -> m.getName().equals("getRequestBody") ? new java.io.ByteArrayInputStream(body.getBytes(java.nio.charset.StandardCharsets.UTF_8)) : null);
+        JsonObject o = p.on.api(c, "/api/online/" + route, "POST");
+        return o == null ? OnlineTests.obj("{'ok':false,'error':'no such route'}") : o;
+    }
+
+    static boolean ok(JsonObject o) { return o.has("ok") && o.get("ok").getAsBoolean(); }
+
+    static List<JsonObject> of(FriendsLinkTests.Friend f, String type) {
+        List<JsonObject> l = new ArrayList<>();
+        synchronized (f.got) { for (JsonObject m : f.got) if (type.equals(ScriptPolicy.str(m, "type"))) l.add(m); }
+        return l;
+    }
+
+    static JsonObject last(FriendsLinkTests.Friend f, String type, Predicate<JsonObject> which) {
+        List<JsonObject> l = of(f, type);
+        for (int i = l.size() - 1; i >= 0; i--) if (which.test(l.get(i))) return l.get(i);
+        return null;
+    }
+
+    static Player player(FriendsLinkTests.Party p, String name) {
+        try {
+            Object s = FriendsLinkTests.field(p.app, "game").get(p.app);
+            StringBuilder why = new StringBuilder();
+            for (Object r : (List<?>) FriendsLinkTests.field(s, "remotes").get(s)) {
+                Decider d = r == null ? null : Decider.forChannel((Channel) r);
+                if (d != null && d.player() != null && d.player().getName().equals(name)) return d.player();
+                why.append(d == null ? "-" : d.player()).append(' ');
+            }
+            throw new AssertionError("no seat of " + name + ": " + why);
+        } catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
+    }
+
+    static int turn(Player p) { return p.getGame().getPhaseHandler().getTurn(); }
+
+    /** Shorter times for the test: {after how long they read the name, between two reminders, the host's offer, the next one}. */
+    static void times(long name, long nudge, long offer, long again) throws Exception {
+        long[] v = {name, nudge, offer, again};
+        String[] f = {"NAME_AFTER_MS", "NUDGE_MS", "OFFER_MS", "OFFER_AGAIN_MS"};
+        for (int i = 0; i < v.length; i++) try {
+            var x = WebSocketServer.class.getDeclaredField(f[i]);
+            x.setAccessible(true);
+            x.setLong(null, v[i]);
+        } catch (NoSuchFieldException e) { /* an older build */ }
+    }
+
+    static void slowFriend() throws Exception {
+        times(5000, 3000, 9000, 4000);
+        try (var p = new FriendsLinkTests.Party(2, 0, false)) {
+            var gus = p.join("Gus", false);
+            var olga = p.join("Olga", false);
+            p.hostPasses = gus.passes = olga.passes = true;
+            p.start();
+            OnlineTests.waitFor(() -> gus.asked.get() >= 2 && olga.asked.get() >= 2 || gus.over, 120000, "everybody plays");
+            gus.quiet = true;
+            int n = gus.asked.get();
+            OnlineTests.waitFor(() -> gus.asked.get() > n || gus.over, 90000, "a question is open for Gus");
+            long t0 = System.currentTimeMillis();
+            JsonObject open = gus.open;
+            OnlineTests.waitFor(() -> !of(gus, "nudge").isEmpty(), 9000, "Gus is reminded by himself");
+            System.out.println("  reminded after " + (System.currentTimeMillis() - t0) + " ms: " + of(gus, "nudge").get(0));
+            check(of(gus, "nudge").get(0).has("auto") && of(gus, "nudge").get(0).size() == 2, "it says nothing but that: " + of(gus, "nudge").get(0));
+            check(olga.waiting != null && "Gus".equals(ScriptPolicy.str(olga.waiting, "name")) && olga.waiting.has("nudge"), "Olga may remind him: " + olga.waiting);
+            check(!olga.waiting.has("kind"), "but doesn't read what he is asked");
+            check(of(olga, "nudge").isEmpty(), "Olga isn't reminded of anything");
+            for (int i = 0; i < 4; i++) olga.ws.send("{\"type\":\"nudge\"}");
+            OnlineTests.waitFor(() -> last(gus, "nudge", m -> "Olga".equals(ScriptPolicy.str(m, "by"))) != null, 3000, "her reminder arrives");
+            Thread.sleep(500);
+            check(of(gus, "nudge").size() == 2, "four at once are one: " + of(gus, "nudge"));
+            Thread.sleep(3000);
+            olga.ws.send("{\"type\":\"nudge\"}");
+            OnlineTests.waitFor(() -> of(gus, "nudge").size() == 3, 3000, "and later another one");
+            Thread.sleep(12000);   // far over every time there is
+            check(gus.open == open && gus.ws.closeCode < 0 && !player(p, "Gus").hasLost() && of(gus, "seatAi").isEmpty(), "nothing happens by itself: same question, same seat");
+            check(p.hostSaw("\"offer\":9"), "the host's table knows from when on it may offer more");
+            // the host passes once
+            check(ok(host(p, "pass", "{\"seat\":2}")), "the host passes for him");
+            OnlineTests.waitFor(() -> !of(gus, "passedFor").isEmpty(), 5000, "Gus reads it");
+            gus.quiet = false;
+            int at = gus.asked.get();
+            OnlineTests.waitFor(() -> gus.asked.get() > at + 2 || gus.over, 90000, "Gus is asked again and plays on");
+            check(!player(p, "Gus").hasLost() || gus.over, "he is in the game");
+        } finally { times(30_000, 20_000, 120_000, 30_000); }
+    }
+
+    /** A game with Gus (who answers at random), one other friend; what: at each of n of his questions, after which he must be in the game and be asked again. */
+    private interface At { void question(FriendsLinkTests.Party p, FriendsLinkTests.Friend gus, int i) throws Exception; }
+
+    private static void everyKind(int n, String how, At what) throws Exception {
+        Map<String, Integer> kinds = new TreeMap<>();
+        int done = 0, turns = 0;
+        for (int games = 0; done < n && games < 6; games++) try (var p = new FriendsLinkTests.Party(1, 1, false)) {
+            var gus = p.join("Gus", false);
+            p.hostPasses = true;
+            java.util.Random rnd = new java.util.Random(games);
+            gus.stopAt = m -> { String k = ScriptPolicy.str(m, "kind"); return kinds.getOrDefault(k, 0) < 3 && rnd.nextInt(k.equals("priority") ? 6 : 2) == 0; };
+            p.start();
+            while (done < n) {
+                OnlineTests.waitFor(() -> gus.quiet || gus.over || player(p, "Gus").hasLost(), 240000, () -> how + ": Gus is asked something (turn " + turn(player(p, "Gus")) + ", kinds " + kinds + ")");
+                if (!gus.quiet) break;   // (he lost, or won)
+                kinds.merge(ScriptPolicy.str(gus.open, "kind"), 1, Integer::sum);
+                int before = gus.asked.get();
+                what.question(p, gus, done);
+                gus.quiet = false;
+                done++;
+                OnlineTests.waitFor(() -> gus.asked.get() > before || gus.over || player(p, "Gus").hasLost(), 240000, () -> how + ": the game goes on after " + gus.open);
+                Player g = player(p, "Gus");
+                check(!g.conceded(), "nobody conceded for him");
+                turns = Math.max(turns, turn(g));
+            }
+        }
+        System.out.println("  " + how + " at " + done + " questions: " + kinds + ", up to turn " + turns);
+        check(done >= n * 2 / 3, how + ": enough questions: " + done);
+    }
+
+    static void hostPassesFor() throws Exception {
+        everyKind(40, "passed for him", (p, gus, i) -> {
+            JsonObject r = host(p, "pass", "{\"seat\":2}");
+            check(ok(r), "the host passes: " + r);
+        });
+    }
+
+    static void aiAnyMoment() throws Exception {
+        everyKind(25, "the AI took over", (p, gus, i) -> {
+            JsonObject r = host(p, "ai", "{\"seat\":2,\"on\":true}");
+            check(ok(r), "the AI plays: " + r);
+            Player g = player(p, "Gus");
+            OnlineTests.waitFor(() -> g.getController().isAI() || g.hasLost() || gus.over, 120000, () -> "the AI has the seat (it was " + gus.open.get("kind") + ")");
+            int t = turn(g), asked = gus.asked.get();
+            OnlineTests.waitFor(() -> turn(g) >= t + i % 4 || g.hasLost() || gus.over, 180000, "the AI plays on");
+            check(gus.asked.get() == asked, "Gus isn't asked anything meanwhile");
+            check(last(gus, "seatAi", m -> m.get("ai").getAsBoolean()) != null, "his page knows it");
+            gus.ws.send("{\"type\":\"takeBack\"}");
+            Thread.sleep(1100);   // (one a second)
+        });
+    }
+
+    static void aiTakesSeat() throws Exception {
+        for (boolean online : new boolean[] {false, true}) try (var p = new FriendsLinkTests.Party(2, 0, online)) {
+            var gus = p.join("Gus", online);
+            var olga = p.join("Olga", online);
+            p.hostPasses = olga.passes = gus.passes = true;
+            p.start();
+            OnlineTests.waitFor(() -> gus.over || gus.asked.get() >= 2 && turn(player(p, "Gus")) >= 4, 180000, "a few turns are played");
+            Player g = player(p, "Gus");
+            FriendsLinkTests.grace(p, 5);
+            var mine = g.getController();
+            int life = g.getLife(), cards = g.getCardsIn(forge.game.zone.ZoneType.Battlefield).size(), t = turn(g);
+            gus.ws.abort();
+            long t0 = System.currentTimeMillis();
+            OnlineTests.waitFor(() -> last(olga, "seatAi", m -> m.get("ai").getAsBoolean()) != null, 15000, "Olga reads that the AI plays for Gus");
+            System.out.println("  " + (online ? "online" : "at home") + ": gone on turn " + t + ", the AI has the seat after " + (System.currentTimeMillis() - t0) + " ms (5 s to come back): " + last(olga, "seatAi", m -> true));
+            check(p.hostSaw("\"type\":\"seatAi\""), "so does the host");
+            OnlineTests.waitFor(() -> turn(g) >= t + 5 || g.hasLost() || olga.over, 240000, "the game goes on without him");
+            check(!g.conceded() && g.getController() != mine, "with his cards, played by the AI");
+            int now = g.getCardsIn(forge.game.zone.ZoneType.Battlefield).size();
+            System.out.println("  life " + life + " to " + g.getLife() + ", permanents " + cards + " to " + now + ", turn " + t + " to " + turn(g));
+            check(now > cards || g.hasLost(), "the AI put something on the table");
+            // back with his own ticket
+            gus.sit();
+            OnlineTests.waitFor(() -> gus.rejoined || gus.over, 20000, () -> "Gus is at the table again: " + gus.error);
+            check(gus.welcome.has("seatAi"), "his page reads that the AI plays: " + gus.welcome.keySet());
+            int asked = gus.asked.get();
+            Thread.sleep(3000);
+            check(gus.asked.get() == asked, "it isn't his turn to answer before he wants the seat");
+            gus.ws.send("{\"type\":\"takeBack\"}");
+            long t1 = System.currentTimeMillis();
+            OnlineTests.waitFor(() -> gus.asked.get() > asked || gus.over || g.hasLost(), 120000, "Gus is asked again");
+            System.out.println("  asked again " + (System.currentTimeMillis() - t1) + " ms after he took the seat back, on turn " + turn(g));
+            check(gus.over || g.hasLost() || g.getController() == mine, "his own controller has the seat");
+            OnlineTests.waitFor(() -> gus.asked.get() > asked + 3 || gus.over || g.hasLost(), 120000, "and plays on");
+            check(last(olga, "seatAi", m -> !m.get("ai").getAsBoolean()) != null || olga.over, "Olga reads that he is back");
+            // an older page doesn't know how to ask: it has the seat as soon as it is here
+            if (gus.over || g.hasLost()) continue;
+            gus.ws.abort();
+            OnlineTests.waitFor(() -> of(olga, "seatAi").size() >= 3 || olga.over, 15000, "gone again");
+            gus.oldPage = true;
+            int before = gus.asked.get();
+            gus.sit();
+            OnlineTests.waitFor(() -> gus.asked.get() > before || gus.over || g.hasLost(), 120000, "an older page plays on at once");
+        }
+    }
+}

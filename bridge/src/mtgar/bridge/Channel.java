@@ -33,6 +33,17 @@ public interface Channel {
      */
     default JsonObject takeSaid() { return null; }
 
+    /** 0.3.6: does the AI play this seat now (the friend is away, or the host wanted it; see SeatAi)? */
+    default boolean aiPlays() { return false; }
+
+    /** 0.3.6: "nobody answers this one": what a seat gets instead of the answer when the host passes for a friend, or the AI takes over. */
+    static JsonObject standIn(int seq) {
+        JsonObject m = new JsonObject();
+        m.addProperty("standIn", true);
+        if (seq >= 0) m.addProperty("seq", seq);
+        return m;
+    }
+
     static boolean concedes(JsonObject m) { return m.has("concede") && m.get("concede").isJsonPrimitive() && m.get("concede").getAsBoolean(); }
 
     static JsonObject gone() {

@@ -9,6 +9,7 @@ import { setGameServer } from './images.js';
 import { createAnimator } from './anim.js';
 import { createArrows } from './arrows.js';
 import { questionKey } from './util.js';   // 0.3.3 (J-32)
+import { createFriends } from './friends.js';   // 0.3.6
 import { createPulse } from '../common/pulse.js';   // 0.3.6
 import { createOpenWatch, createJoinKey, longWait } from './openwatch.js';   // 0.3.3 (J-38)
 import { createRowGuide } from './rowguide.js';   // 0.3.3 (J-36)
@@ -684,42 +685,11 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     } catch { /* the app server is down too: keep trying */ }
   }
   /** R10 online: "Waiting for Bob…" / "Waiting for Bob to reconnect (2:52)…" while another human decides. */
-  let waitTimer = 0;
   let withFriends = false;   // 0.3.3: another person plays at this table (only then does the server say who it waits for)
-  signal.addEventListener('abort', () => clearInterval(waitTimer));   // R15 live-friends: no timer after the table closes
-  function showWaiting(m) {
-    let w = root.querySelector('.tw-waiting');
-    clearInterval(waitTimer); waitTimer = 0;
-    if (!m || !m.name || gameOver) { if (w) w.hidden = true; return; }
-    if (!w) { w = el('div', 'tw-waiting'); w.setAttribute('role', 'status'); root.appendChild(w); }
-    w.hidden = false;
-    if (m.disconnected && typeof m.graceLeft === 'number') {
-      let left = m.graceLeft;
-      w.textContent = '';
-      const says = w.appendChild(el('span', ''));
-      if (!isRemote) {   // 0.3.6: the host's table: they changed to their phone, or another browser
-        const b = w.appendChild(el('button', 'tw-link', 'Other device?'));
-        b.type = 'button'; b.title = 'A code that gives them this seat on another device';
-        b.style.cssText = 'pointer-events:auto;margin-left:8px;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit';
-        b.onclick = async () => { b.disabled = true; try { ctx.tell(await (await import('../common/backcode.js')).returnCode({ name: m.name })); } catch (e) { toast(e.message, 'bad'); } b.disabled = false; };
-      }
-      if (m.link) { says.textContent = 'The online connection is down. It comes back by itself, and everybody keeps their seat.'; return; }   // 0.3.6
-      const paint = () => { says.textContent = `Waiting for ${m.name} to reconnect (${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})…`; };
-      paint();
-      waitTimer = setInterval(() => { left = Math.max(0, left - 1); paint(); if (!left) { clearInterval(waitTimer); waitTimer = 0; } }, 1000);
-    } else {
-      // R15 live-friends (M4): count up after 30 s, so a friend who stopped answering is visible; after 2 minutes the
-      // host's table says the host can remove them (Play with friends: their seat concedes)
-      const t0 = Date.now() - 1000 * (Number(m.for) || 0);   // (0.3.6: the server says it a few seconds late, on purpose)
-      const paint = () => {
-        const s = Math.floor((Date.now() - t0) / 1000);
-        w.textContent = s < 30 ? `Waiting for ${m.name}…` : `Waiting for ${m.name}… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-          + (s >= 120 && !isRemote ? ' · You can remove an idle player in Play with friends.' : '');
-      };
-      paint();
-      waitTimer = setInterval(paint, 1000);
-    }
-  }
+  // 0.3.6: who the game waits for, reminders, the AI on a friend's seat (friends.js)
+  const friends = createFriends({ root, ctx, el, toast, isRemote, send, signal, chime: () => sfx.nudge(), redraw: () => { if (ctx.state) renderOpponents(ctx.state); },
+    dropQuestion() { if (!ctx.decision) return; ctx.decision = null; decide.reset(); dialogs.close(); arrows.stopAim(); decide.render(); } });
+  function showWaiting(m) { friends.waiting(gameOver ? null : m); }
 
   const againBtn = () => $('.tw-over .tw-over-again') || $('.tw-over .tw-wagain');
   let lostAt = 0;
@@ -978,6 +948,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         send({ type: 'settings', smartStops: { packStack: true } });   // 0.3.3 (A-143): this page reads a short stack; asked again at every join (and with every answer, decide.js)
         if (!ctx.state) $('.tw-turn-who').textContent = 'Shuffling…';
         pace.onWelcome(m);   // R19 pause: paused right now? (before the state, which may be older)
+        friends.welcome(m);   // 0.3.6: the AI may play this seat
         seatToken = m.token;
         if (concedeLater && concedeLater.token !== m.token) dropConcede(true);
         else if (concedeLater) { concedeLater.ok = false; pace.release(); }   // (a held game never asks: the concession would wait for Play)
@@ -1053,6 +1024,9 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       case 'gameOver': if (resultAgain(m)) break; if (sandbox.gameOver(m, newGameReset)) break; showGameOver(m); watch.gameOver(m, $('.tw-over')); addWatchSaveLog(); break;   // R18 watch: its own results   // R10 goldfish: Reset = next game
       case 'sandbox': sandbox.onReply(m); break;         // R10 goldfish: a practice tool's answer
       case 'ended': showEnded(m); break;                 // R2-12: the server stopped the game
+      case 'nudge': friends.nudged(m); break;            // 0.3.6: the others wait for you
+      case 'seatAi': friends.seatAi(m); break;           // ... the AI plays a friend's seat, or not any more
+      case 'passedFor': friends.passed(m); break;        // ... the host passed for you, this once
       case 'waitingFor': withFriends = true; showWaiting(m); break;          // R10 online: another human is deciding (or reconnecting)
       case 'chat': if (m.text) { addLog([{ text: `${m.from || 'Friend'}: ${m.text}`, hidden: true }], ctx.state); toast(`${m.from || 'Friend'}: ${m.text}`); } break;
       case 'notice': showNotice(m); break;               // a targeted spell you could not answer (server, Dec 10)
@@ -2125,7 +2099,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       const cms = p.commanders || [];
       const th = threatOf(p);
       const reason = reasonText(p.lostBecause) || 'eliminated';
-      const sub = p.eliminated ? `Out: ${reason}` : cms.length ? cms.map(c => c.name).join(' & ') : (s.activePlayer === p.name ? 'Active turn' : '');
+      const sub = p.eliminated ? `Out: ${reason}` : friends.playedByAi(p.name) ? 'The AI plays for them' : cms.length ? cms.map(c => c.name).join(' & ') : (s.activePlayer === p.name ? 'Active turn' : '');
       const sig = [p.life, p.handSize, th.power, th.n, sub, p.eliminated, myLife].join('|');
       if (t._sig !== sig) {
         t._sig = sig;
@@ -2278,6 +2252,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       panel.classList.toggle('tw-out', !!p.eliminated);
       panel.classList.toggle('tw-pinned', pinned === p.name);
       panel.querySelector('.tw-opp-status').textContent = p.eliminated ? `Out: ${reasonText(p.lostBecause) || 'eliminated'}`
+        : friends.playedByAi(p.name) && !gameOver ? 'The AI plays for them'   // 0.3.6
         : gameOver ? '' : s.priorityPlayer === p.name ? 'Thinking…' : s.activePlayer === p.name ? 'Active turn' : '';   // R6 QA: nobody thinks after the end
       setLife(panel.querySelector('.tw-life-n'), p.life);
       setMarks(panel.querySelector('.tw-opp-marks'), p.eliminated ? '' : marksHtml(p));   // R10: status markers

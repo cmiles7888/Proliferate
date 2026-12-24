@@ -320,6 +320,10 @@ public class LiveTests {
         run("waitingHidesAnswers", only, FriendsLinkTests::waitingHidesAnswers);
         run("hostPcSlept", only, FriendsLinkTests::hostPcSlept);
         run("friendGoesSilent", only, FriendsLinkTests::friendGoesSilent);
+        run("slowFriend", only, FriendSeatTests::slowFriend);   // 0.3.6: a friend is slow or gone (FriendSeatTests.java)
+        run("hostPassesFor", only, FriendSeatTests::hostPassesFor);
+        run("aiTakesSeat", only, FriendSeatTests::aiTakesSeat);
+        run("aiAnyMoment", only, FriendSeatTests::aiAnyMoment);
         run("onlineHostAndGuests", only, OnlineTests::hostAndGuests);
         run("onlineRelayLimits", only, OnlineTests::relayLimits);   // R15 live-friends: relay traffic budget, addresses
         run("lanDiscovery", only, DiscoveryTests::lanDiscovery);    // R22 p2p: "Games on your Wi-Fi" answers only while hosting (DiscoveryTests.java)

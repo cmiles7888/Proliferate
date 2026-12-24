@@ -85,6 +85,94 @@ public class WebSocketServer {
             for (Seat s : seats.values()) if (s.connection == null && s.disconnectedAt > 0 && !s.timedOut) s.disconnectedAt = now;
         }
         aliveAt = now;
+        for (Seat s : seats.values()) if (aiTakes(s) && s.connection == null && s.disconnectedAt > 0 && !linkHolds() && now >= s.disconnectedAt + graceMillis) ai(s, true, "away");
+    }
+
+    /**
+     * 0.3.6: friends' seats: when somebody's time to come back is up the AI plays for them (before: they conceded). They take the seat back
+     * whenever they are here again. Off unless asked for: the plain server (stdin, tools, tests) has always let the seat concede.
+     */
+    private volatile boolean aiSteps;
+    public void setAiTakesOver(boolean on) { aiSteps = on; }
+    private boolean aiTakes(Seat s) { return aiSteps && s.presetToken && !s.ai && !s.timedOut && !s.forfeited && s.lastOver == null && !outIn(s.lastState); }
+
+    /**
+     * From now on the AI plays this seat, or its player does again. Everybody is told. An open question ends with a stand-in answer
+     * (Decider), and the controllers change places at the next safe moment (SeatAi). why: "away", "host" or "back".
+     */
+    private boolean ai(Seat s, boolean on, String why) {
+        synchronized (s) {
+            if (s.ai == on || s.forfeited || on && (outIn(s.lastState) || s.timedOut)) return false;
+            s.ai = on;
+            s.aiWhy = why;
+            if (on) standIn(s);
+            else if (s.connection == null) s.disconnectedAt = System.currentTimeMillis();   // (the host said so: their time starts anew)
+        }
+        System.err.println("Seat " + s.number + " (" + s.name + "): " + (on ? "the AI plays (" + why + ")" : "its own player plays again"));
+        JsonObject m = seatAi(s);
+        if (on) clearLine(s); else away(s);
+        for (Seat x : seats.values()) x.tell(m);
+        return true;
+    }
+
+    private static JsonObject seatAi(Seat s) {
+        JsonObject m = new JsonObject();
+        m.addProperty("type", "seatAi");
+        m.addProperty("seat", s.number);
+        m.addProperty("name", s.name);
+        m.addProperty("ai", s.ai);
+        if (s.aiWhy != null) m.addProperty("why", s.aiWhy);
+        return m;
+    }
+
+    /** The open question gets no answer from this player. False = none is open. Hold the seat's lock. */
+    private static boolean standIn(Seat s) {
+        JsonObject p = s.pendingDecision;
+        if (p == null) return false;
+        s.incoming.add(Channel.standIn(seqOf(p)));
+        return true;
+    }
+
+    private Seat friend(String token) {
+        for (Seat s : seats.values()) if (s.presetToken && token != null && java.security.MessageDigest.isEqual(s.token.getBytes(), token.getBytes())) return s;
+        return null;
+    }
+
+    public boolean aiPlays(String token) { Seat s = friend(token); return s != null && s.ai; }
+
+    /** 0.3.6: the host lets the AI play this friend's seat (or not any more). Null = done, else why not. */
+    public String aiSeat(String token, boolean on) {
+        Seat s = friend(token);
+        if (s == null) return "That seat is not in this game.";
+        if (s.ai == on) return null;
+        return ai(s, on, on ? "host" : "back") ? null : s.name + " is out of this game.";
+    }
+
+    /** 0.3.6: the host passes for a friend, this once: the open question gets no answer, and what hangs on it neither. On their own turn that ends the turn. */
+    public String passFor(String token) {
+        Seat s = friend(token);
+        if (s == null) return "That seat is not in this game.";
+        synchronized (s) {
+            if (s.ai || !standIn(s)) return "Nobody waits for " + s.name + " right now.";
+            s.offerAfter = OFFER_AGAIN_MS;
+        }
+        s.tell(OnlineHost.simple("passedFor", "Your host passed for you this once."));
+        return null;
+    }
+
+    /** 0.3.6: this seat waits for somebody and would like to remind them: whoever everybody already reads about by name, every NUDGE_MS at most. */
+    private void nudge(Seat from) {
+        for (Seat s : seats.values()) {
+            synchronized (lines) {
+                long now = System.currentTimeMillis();
+                if (s == from || !s.named || s.connection == null || now - s.nudgedAt < NUDGE_MS) continue;
+                s.nudgedAt = now;
+            }
+            JsonObject m = new JsonObject();
+            m.addProperty("type", "nudge");
+            m.addProperty("by", from.name);
+            s.tell(m);
+        }
     }
 
     private boolean linkHolds() {
@@ -323,6 +411,12 @@ public class WebSocketServer {
      * still says that somebody thinks; only pauses at every spell could hide that.
      */
     static long SHOW_AFTER_MS = 3000, NAME_AFTER_MS = 30_000;
+    /**
+     * 0.3.6: nobody loses by time. After NAME_AFTER_MS whoever is asked gets one quiet reminder and the others a button for another
+     * (NUDGE_MS apart); after OFFER_MS the host's table offers to pass for them or to let the AI play ("offer": seconds). After the host
+     * passed once the next offer comes sooner, until they answer something themselves.
+     */
+    static long NUDGE_MS = 20_000, OFFER_MS = 120_000, OFFER_AGAIN_MS = 30_000;
     /** A lost connection is told by itself, whether the game waits for that player or not (that would say that they hold an answer). */
     static long AWAY_AFTER_MS = 1500;
     private final Object lines = new Object();   // taken before a seat's lock, never inside one
@@ -338,7 +432,7 @@ public class WebSocketServer {
         if (seats.size() < 2 || question == null) return;
         boolean open = seats.size() == 2 || openMove(seat, question);
         later(SHOW_AFTER_MS, () -> stillAsked(seat, question, open, SHOW_AFTER_MS));
-        if (!open) later(NAME_AFTER_MS, () -> stillAsked(seat, question, true, NAME_AFTER_MS));
+        later(NAME_AFTER_MS, () -> stillAsked(seat, question, true, NAME_AFTER_MS));
     }
 
     private void stillAsked(Seat seat, JsonObject question, boolean named, long since) {
@@ -347,8 +441,20 @@ public class WebSocketServer {
             JsonObject w = line(named ? seat.name : "another player");
             if (named) w.addProperty("seat", seat.number);
             w.addProperty("for", since / 1000);
+            boolean known = since >= NAME_AFTER_MS, anybody = false;
+            if (known) {
+                w.addProperty("nudge", true);
+                if (seat.presetToken && aiSteps) w.addProperty("offer", seat.offerAfter / 1000);
+            }
             seat.line = "asked";
+            seat.named = known;
             tellOthers(seat, w);
+            for (Seat s : seats.values()) if (s != seat && s.connection != null) anybody = true;
+            if (!known || !anybody || seat.paused()) return;
+            JsonObject n = new JsonObject();
+            n.addProperty("type", "nudge");
+            n.addProperty("auto", true);
+            seat.tell(n);
         }
     }
 
@@ -366,7 +472,7 @@ public class WebSocketServer {
         if (seats.size() < 2) return;
         later(AWAY_AFTER_MS, () -> {
             synchronized (lines) {
-                if (stopping || seat.connection != null || seat.disconnectedAt <= 0 || seat.timedOut || seat.forfeited || seat.lastOver != null || outIn(seat.lastState)) return;
+                if (stopping || seat.connection != null || seat.disconnectedAt <= 0 || seat.ai || seat.timedOut || seat.forfeited || seat.lastOver != null || outIn(seat.lastState)) return;
                 seat.line = "away";
                 tellOthers(seat, awayLine(seat));
             }
@@ -377,6 +483,7 @@ public class WebSocketServer {
         JsonObject w = line(seat.name);
         w.addProperty("seat", seat.number);
         w.addProperty("disconnected", true);
+        if (seat.presetToken && aiSteps) w.addProperty("ai", true);   // the AI plays when the time is up, or as soon as the host says so
         if (linkHolds()) w.addProperty("link", true);   // not their fault: their time stands still
         w.addProperty("graceLeft", Math.max(0, (seat.disconnectedAt + graceMillis - System.currentTimeMillis()) / 1000));
         return w;
@@ -393,6 +500,7 @@ public class WebSocketServer {
     private void clearLine(Seat seat) {
         if (seats.size() < 2) return;
         synchronized (lines) {
+            seat.named = false;
             if (seat.line == null) return;
             seat.line = null;
             tellOthers(seat, line(null));
@@ -507,6 +615,11 @@ public class WebSocketServer {
         volatile boolean forfeited;   // R15 live-friends: the host removed this seat (see forfeit)
         final BlockingQueue<JsonObject> incoming = new LinkedBlockingQueue<>();
         final CountDownLatch joined = new CountDownLatch(1);
+        volatile boolean ai;          // 0.3.6: the AI plays this seat now (SeatAi) ...
+        volatile String aiWhy;        // ... because its player is "away", the "host" wanted it; "back" = not any more
+        volatile boolean asks;        // this page asks for the seat itself ("takeBack"); an older one gets it back as soon as it is here
+        volatile long offerAfter = OFFER_MS, nudgedAt;
+        volatile boolean named;       // the others read this player's name and how long they have been waiting (hold "lines")
         volatile String joinKey;      // 0.3.3 (J-38): the "key" of the first join, null = none. Never logged, never sent
         volatile io.netty.channel.Channel connection;
         volatile long connectionNumber;   // 0.3.3 (J-38): ... and its place in the order the connections came in
@@ -549,6 +662,14 @@ public class WebSocketServer {
             if (forfeited) incoming.add(FORFEIT);
             else if (connection == null) incoming.add(DISCONNECTED);
         }
+
+        /** A light message for whoever sits here now. */
+        synchronized void tell(JsonObject m) { if (connection != null) connection.writeAndFlush(new TextWebSocketFrame(m.toString())); }
+
+        boolean paused() { JsonObject p = lastPause; return p != null && p.has("paused") && p.get("paused").getAsBoolean(); }
+
+        @Override
+        public boolean aiPlays() { return ai; }
 
         Seat(int number, String name, String token) {
             this.number = number;
@@ -622,10 +743,16 @@ public class WebSocketServer {
         public JsonObject receive() {
             try {
                 while (true) {
+                    synchronized (this) {   // 0.3.6: the AI took the seat between the question and this
+                        if (ai && pendingDecision != null) { pendingDecision = null; return Channel.standIn(-1); }
+                    }
                     JsonObject m = incoming.take();
                     if (m == FORFEIT || forfeited) return concedeReply();   // R15 live-friends: removed by the host
                     if (m != DISCONNECTED) {
+                        boolean stand = m.has("standIn");   // 0.3.6
                         synchronized (this) {
+                            if (stand && connection == null && !ai) incoming.add(DISCONNECTED);   // (the next question waits for them again)
+                            if (!stand && !m.has("type")) offerAfter = OFFER_MS;
                             // answered (if it was wrong, the game asks again). A reply to an older decision (stale
                             // seq) does not close the open one: the Decider ignores it and keeps waiting.
                             JsonObject p = pendingDecision;
@@ -652,8 +779,10 @@ public class WebSocketServer {
                 afterSleep();
                 synchronized (this) {   // 0.3.3 (J-18): a rejoin takes this lock too: back in time with the question, or out without it
                     if (forfeited || timedOut) return false;
-                    if (connection != null) return true;
-                    if (System.currentTimeMillis() >= disconnectedAt + graceMillis && !linkHolds()) {   // (read here: lost twice in a row, the last time counts)
+                    if (connection != null || ai) return true;
+                    JsonObject next = incoming.peek();
+                    if (next != null && next.has("standIn")) return true;   // 0.3.6: the host passes for them
+                    if (System.currentTimeMillis() >= disconnectedAt + graceMillis && !linkHolds() && !aiTakes(this)) {   // (read here: lost twice in a row, the last time counts)
                         if (pendingDecision != null) timeIsUp();   // (null: the host's seat between two games, nobody is out)
                         return false;
                     }
@@ -690,7 +819,7 @@ public class WebSocketServer {
             for (JsonObject m : incoming) if (Channel.concedes(m) && incoming.remove(m)) return m;
             afterSleep();
             synchronized (this) {   // (a lost connection and its time are set together)
-                if (connection != null || disconnectedAt <= 0 || System.currentTimeMillis() < disconnectedAt + graceMillis || linkHolds()) return null;
+                if (ai || aiTakes(this) || connection != null || disconnectedAt <= 0 || System.currentTimeMillis() < disconnectedAt + graceMillis || linkHolds()) return null;
                 timeIsUp();   // 0.3.3 (J-18)
                 return Channel.gone();
             }
@@ -773,6 +902,8 @@ public class WebSocketServer {
                 }
                 return;
             }
+            if (mine != null && mine.connection == ctx.channel() && "nudge".equals(type(msg))) { nudge(mine); return; }   // 0.3.6
+            if (mine != null && mine.connection == ctx.channel() && "takeBack".equals(type(msg))) { if (mine.presetToken) ai(mine, false, "back"); return; }
             if (mine != null) {
                 if (mine.connection != ctx.channel()) {
                     // a replaced (or dropped) connection: its messages must not answer the seat's decisions any more
@@ -784,6 +915,7 @@ public class WebSocketServer {
                     mine.log("ignored, this player's time ran out: " + describeReply(msg));
                     return;
                 }
+                if (mine.ai && type(msg) == null && !Channel.concedes(msg)) return;   // 0.3.6: an answer that crossed "the AI plays for you"
                 synchronized (mine) {
                     if (!mine.betweenGames || type(msg) != null) { mine.incoming.add(msg); return; }
                 }
@@ -873,6 +1005,8 @@ public class WebSocketServer {
                 if (rejoin && seat.lastOver != null) ch.writeAndFlush(new TextWebSocketFrame(seat.lastOver.toString()));   // 0.3.3 (J-18): the result, last
             }
             seat.joined.countDown();
+            seat.asks = msg.has("asks");
+            if (seat.ai && !seat.asks) ai(seat, false, "back");   // 0.3.6: an older page can't ask for its seat
             // R15 live-friends: the others' "Waiting for Gus to reconnect (0:00)…" was never replaced after a rejoin (only an
             // answer cleared it): now they see "Waiting for Gus…" again if a decision is open for him, else nothing
             clearLine(seat);
@@ -931,6 +1065,9 @@ public class WebSocketServer {
             welcome.addProperty("seat", seat.number);
             welcome.addProperty("name", seat.name);
             welcome.addProperty("token", seat.token);
+            com.google.gson.JsonArray ais = new com.google.gson.JsonArray();   // 0.3.6: who the AI plays for now
+            for (Seat s : seats.values()) if (s.ai) ais.add(seatAi(s));
+            if (ais.size() > 0) welcome.add("seatAi", ais);
             if (rejoin) {
                 welcome.addProperty("rejoined", true);
                 JsonObject board = seat.boardForJoin();   // 0.3.3 (J-18)
