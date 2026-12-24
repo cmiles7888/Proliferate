@@ -3130,7 +3130,9 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       const shownOpp = $('.tw-opps > .tw-opp:not([hidden])')?.dataset.name;
       const busy = [ctx.me, shownOpp].reduce((k, nm) => k + (ctx.player(nm)?.battlefield || []).filter(c => !isLand(c)).length, 0);
       const maxRows = busy <= 2 ? 3 : busy <= 5 ? 2 : 1;
-      const rows = !port ? 1 : Math.min(maxRows, n <= 5 ? 1 : n <= 12 ? 2 : 3);
+      const want = !port ? 1 : Math.min(maxRows, n <= 5 ? 1 : n <= 12 ? 2 : 3), fits = Math.floor((W + 4) / 56);   // (52 px cards, 4 px apart)
+      // fb-0262: 20 cards in three rows need seven side by side; six fit, so a fourth row slid under the buttons: one row that scrolls then
+      const rows = n > want * fits ? 1 : want;
       hand.classList.toggle('tw-p2-hrows', port && rows > 1);
       if (port && rows === 1 && n > 5) root.style.removeProperty('--p2-hand-h');
       if (port && (rows > 1 || n <= 5)) {
@@ -3171,7 +3173,13 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         const vis1 = n > 1 ? Math.min(cw1, (W - cw1) / (n - 1)) : cw1;           // what of each card shows in one row
         const per = Math.ceil(n / 2);
         const cw2 = n >= 6 ? Math.max(52, Math.min(maxCw, (W - 4 * (per - 1)) / per, (free - padY - 6) / (2 * CH))) : 0;
-        const two = cw2 > 0 && (W - 4 * (per - 1)) / per >= cw2 && cw2 >= Math.min(cw1, vis1 * 1.6) * 0.95;   // (two rows, never three)
+        // fb-0262: two rows make "Playable now" beside them wider, then they no longer fit, then it is narrower again: the hand
+        // jumped between the two for ever and its last cards couldn't be tapped. Once two rows didn't fit it stays one row
+        const same = [n, innerWidth, innerHeight, $('.tw-pz-cards').children.length].join();
+        const fits2 = cw2 > 0 && (W - 4 * (per - 1)) / per >= cw2 && cw2 >= Math.min(cw1, vis1 * 1.6) * 0.95;   // (two rows, never three)
+        if (!fits2 && hand._two === same) hand._one = same;
+        const two = fits2 && hand._one !== same;
+        hand._two = two ? same : null;
         const useH = Math.ceil(Math.max(base, two ? 2 * cw2 * CH + 6 + padY + 2 : cw1 * CH + padY + 2));
         const hv = useH + 'px';
         hand.classList.toggle('tw-p2-hrows', two);
@@ -3260,7 +3268,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       const b = handBtns[i];
       b.hidden = !c;
       const t = i ? `${c} ›` : `‹ ${c}`;
-      if (b.textContent !== t) { b.textContent = t; b.title = `${c} more card${c > 1 ? 's' : ''} in your hand this way (the mouse wheel scrolls too)`; b.setAttribute('aria-label', `${c} more card${c > 1 ? 's' : ''} to the ${i ? 'right' : 'left'}`); }
+      if (b.textContent !== t) { b.textContent = t; b.title = `${c} more card${c > 1 ? 's' : ''} in your hand this way (the mouse wheel and the arrow keys scroll too)`; b.setAttribute('aria-label', `${c} more card${c > 1 ? 's' : ''} to the ${i ? 'right' : 'left'}`); }
     });
   }
 
@@ -4468,7 +4476,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       <label class="tw-field-l">Opponents view <select class="tw-oppview">${[['', 'Automatic (Focus for 3+, Split for 2)'], ['focus', 'Focus: one board large, tabs for the rest'], ['split', 'Split: two boards side by side'], ['all', 'All: every board at once']].map(([v, l]) => `<option value="${v}" ${(savedView() || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <p class="tw-dim">Focus follows the game: the active player on their turn, whoever attacks or targets you, whoever you attack. Click a tab to pin a board; click it again or Auto to follow the game.</p>
       <h4>Keys</h4>
-      <p class="tw-keys"><kbd>Space</kbd> pass / next · hold over a card to inspect<br><kbd>E</kbd> end turn · <kbd>H</kbd> hold · <kbd>R</kbd> resolve all · <kbd>Z</kbd> undo<br><kbd>Tab</kbd> next target · <kbd>Enter</kbd> confirm · <kbd>Esc</kbd> cancel / close<br><kbd>L</kbd> log (by turn) · <kbd>W</kbd> log (about you) · <kbd>S</kbd> settings · <kbd>M</kbd> click counter · <kbd>V</kbd> shrink a question<br><kbd>P</kbd> pause / play (top bar: Pause and Slow / Normal / Fast)<br><kbd>?</kbd> how to play: turn steps, buttons, every key<br>Drag a hand card onto the battlefield to play it · right-click a card for details</p>
+      <p class="tw-keys"><kbd>Space</kbd> pass / next · hold over a card to inspect<br><kbd>E</kbd> end turn · <kbd>H</kbd> hold · <kbd>R</kbd> resolve all · <kbd>Z</kbd> undo<br><kbd>←</kbd> <kbd>→</kbd> scroll a big hand · <kbd>Tab</kbd> next target · <kbd>Enter</kbd> confirm · <kbd>Esc</kbd> cancel / close<br><kbd>L</kbd> log (by turn) · <kbd>W</kbd> log (about you) · <kbd>S</kbd> settings · <kbd>M</kbd> click counter · <kbd>V</kbd> shrink a question<br><kbd>P</kbd> pause / play (top bar: Pause and Slow / Normal / Fast)<br><kbd>?</kbd> how to play: turn steps, buttons, every key<br>Drag a hand card onto the battlefield to play it · right-click a card for details</p>
       </div>`;
     // R29 (m4): on a touch screen the settings say "tap", without keys ("click sources... Space accepts"); the Keys part goes
     if (root.classList.contains('tw-touch')) {
@@ -4724,6 +4732,11 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {   // fb-0262: a hand too big for its place
+      const h = $('.tw-hand.tw-hand-scroll');
+      if (h && !dlgOpen) { e.preventDefault(); h.scrollBy({ left: (k === 'ArrowLeft' ? -2 : 2) * (h._row?.step || 46), behavior: 'auto' }); }
+      return;
+    }
     if (e.repeat) return;   // 0.3.3 (split B #45): holding H flipped Hold on and off, and E, R, L, S, V the same
     if (dialogs.current && !dialogs.minimized && dialogs.pressKey(k.toLowerCase())) { e.preventDefault(); return; }
     switch (k.toLowerCase()) {
