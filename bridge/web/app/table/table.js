@@ -581,6 +581,15 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   const packs = isRemote && canUnpack();   // ... and packs what it sends over the relay, if this browser can unpack it
   const pulseTimer = isRemote ? setInterval(() => pulse.check(), 2000) : 0;
   signal.addEventListener('abort', () => clearInterval(pulseTimer));
+  // 0.3.6: the network is back, or a friend looks at the table again: try now, not at the end of a wait that grew to 15 s
+  const tryNow = () => {
+    if (!isRemote || !outage || document.hidden || ended || replaced || gameOver && !reconnectTimer) return;
+    if (sock?.readyState === 1 || sock?.readyState === 0 && Date.now() - triedAt < 3000) return;
+    retry = 0; triedAt = Date.now(); connect();
+  };
+  let triedAt = 0;
+  window.addEventListener('online', tryNow, { signal });
+  document.addEventListener('visibilitychange', tryNow, { signal });
 
   // 0.3.3 (J-38): the first connection, and every one after it
   // (a friend's page never tries again by key: the host may still have a version that doesn't know it)
