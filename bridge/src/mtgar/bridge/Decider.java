@@ -446,6 +446,7 @@ public class Decider {
         seq++;
         decisionsAsked++;
         if (!"order".equals(kind)) choicesAsked++;
+        if ("mulligan".equals(kind) && game != null && forge.game.mulligan.MulliganService.isFirstMulliganFree(game)) question.addProperty("freeFirst", true);   // 0.3.6
         try {
             question = loop.decorate(kind, question, game);   // R26 loops: "loopOffer" from the 4th repeat, "chain" on targets
         } catch (RuntimeException e) {

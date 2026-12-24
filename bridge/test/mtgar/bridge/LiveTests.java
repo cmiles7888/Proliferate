@@ -488,6 +488,7 @@ public class LiveTests {
         run("aiCommanderHome", only, AiCommanderHomeTests::aiCommanderHome);
         run("aiShowdownWaits", only, AiReports036Tests::showdownWaits);   // fb-0254
         run("aiCantLoseFirst", only, AiReports036Tests::cantLoseFirst);   // fb-0258
+        run("mulliganFreeFirst", only, FreeMulliganTests::freeFirst);   // fb-0242
         for (String[] t : AiChoiceTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiChoiceTests.run(t[0]));
         for (String[] t : AiPlanTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiPlanTests.run(t[0]));
         for (String[] t : AiTimingTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiTimingTests.run(t[0]));

@@ -786,6 +786,13 @@ its attack does to each opponent (a kill first, then the damage likely to get th
 rematches, and only with three players or more. Nothing in the messages changes. Server: `AiStyles.Setup.spreadAttacks`,
 `SmartAi.turnOn` with `SmartAi.TARGET`.
 
+## Free first mulligan (0.3.6)
+
+`/api/game/start` takes an optional `"freeMulligan":true` (Play setup: "Free first mulligan"; missing or `false` = off): in a
+two-player game the first mulligan costs no card, for both players, in this game and its rematches. With three players or more and in
+Brawl it is free anyway (CR 103.5c). A `mulligan` decision has `"freeFirst":true` whenever the first one is free. The game counts in the
+win-loss record like any other. Server: `AiStyles.Setup.freeMulligan`, `MulliganService.isFirstMulliganFree`.
+
 ## Watch the AI (R18)
 
 A game started with `"watch":true` (APP-API.md `POST /api/game/start`; `WatchMode.java`) has Forge's AI in seat 1 as well.
