@@ -327,6 +327,7 @@ public class LiveTests {
         run("friendComesBack", only, FriendsLinkTests::friendComesBack);
         run("relayRestart", only, FriendsLinkTests::relayRestart);
         run("relayAfterRestart", only, FriendsLinkTests::relayAfterRestart);
+        run("hostBlip", only, FriendsLinkTests::hostBlip);   // 0.3.6: the relay keeps the friends while the host's line comes back
         run("hostCloses", only, FriendsLinkTests::hostCloses);
         run("waitingHidesAnswers", only, FriendsLinkTests::waitingHidesAnswers);
         run("hostPcSlept", only, FriendsLinkTests::hostPcSlept);

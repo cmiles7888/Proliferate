@@ -73,8 +73,8 @@ Where things are:
   message from the friend counts as an answer. The friend's page does the same the other way: nothing heard for 25
   seconds means connect again (`common/pulse.js`). Only pages that said `"hb":1` are measured. The seat is kept as with
   every other lost connection.
-- **The relay restarts, or the host's internet is gone for a moment:** the host's link comes back by itself (after 1, 2, 4,
-  then every 5 seconds; a link that died without a word is noticed within 20 seconds), the room keeps its code, and the
+- **The relay restarts, or the host's internet is gone for a moment:** the host's link comes back by itself (a link that was fine for 5 seconds
+  at once, then after 1, 2, 4, then every 5 seconds; a link that died without a word is noticed within 20 seconds), the room keeps its code, and the
   friends' pages follow. Meanwhile nobody's 3 minutes run, for 15 minutes at most; once the link is back they start anew.
 - **The host closes the window:** the browser asks first while friends are in the room or at the table
   (`/api/game/status` `friends`, `common/leaveguard.js`). Every way the app ends closes the room first, so the friends read
@@ -426,8 +426,10 @@ an older page, host or relay gets plain text as before. A new connection starts 
 message, and drops the line (and connects again) when more comes out than the message said. Friends send plain text, and the
 host never unpacks anything from outside. The home network has the normal WebSocket compression.
 
-The same host (same key) takes its room back after its link drops; meanwhile the room waits 2 minutes and the relay
-closes the friends' connections with code 1012, so their tables and lobby pages reconnect on their own.
+The same host (same key) takes its room back after its link drops; meanwhile the room waits 2 minutes. The friends'
+connections stay open for up to 6 seconds: as soon as the host is back the relay closes them with 1012 "host is back", and their tables and lobby
+pages connect again at once, without a word on the screen. A host that stays away longer: 1012 "host reconnecting", and they keep trying on their own.
+What a friend sends in between is lost; the host asks the open question again when they are back.
 
 ## Running the relay
 

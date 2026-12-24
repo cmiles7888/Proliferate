@@ -12,6 +12,7 @@ import { questionKey } from './util.js';   // 0.3.3 (J-32)
 import { createFriends } from './friends.js';   // 0.3.6
 import { canUnpack, readPacked } from '../common/packed.js';   // 0.3.6
 import { createPulse } from '../common/pulse.js';   // 0.3.6
+import { hostIsBack } from '../common/lobby.js';   // 0.3.6
 import { createOpenWatch, createJoinKey, longWait } from './openwatch.js';   // 0.3.3 (J-38)
 import { createRowGuide } from './rowguide.js';   // 0.3.3 (J-36)
 import { reducedMotion } from './commander-fx.js';
@@ -653,14 +654,17 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (ended) return;
       if (gameOver) { overLost(); return; }   // 0.3.3 (hunt): a short network drop on the result screen ended Rematch for good
       if (welcomedAt && Date.now() - welcomedAt > 20000) retry = 0;   // it was a healthy connection: start the backoff over
+      const fine = welcomedAt && Date.now() - welcomedAt > 5000;
       welcomedAt = 0;
+      // 0.3.6: the host's line broke for a moment and is back already: go on there at once, without a word (if that fails, the usual way)
+      if (fine && hostIsBack(ev)) { blip = true; reconnectTimer = setTimeout(() => { reconnectTimer = 0; connect(); }, 50 + Math.random() * 200); return; }
       if (ev?.code === 1012) hostGone = true;   // the relay is there, the host is not
       scheduleReconnect();
     };
     if (packs) readPacked(my, { onText: take, onClose: my.onclose, onBad: drop });
   }
   /** 0.3.6: a friend's table while the way to the host is down: what happened, as far as this page can know, and that nothing is lost. */
-  let hostGone = false, awayTimer = 0;
+  let hostGone = false, awayTimer = 0, blip = false;
   signal.addEventListener('abort', () => clearTimeout(awayTimer));
   function showAway(on) {
     clearTimeout(awayTimer);
@@ -689,6 +693,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     }
     const delay = Math.min(gameOver ? 4000 : 15000, 1000 * 2 ** retry);
     retry = Math.min(retry + 1, 6);
+    blip = false;
     if (!outage && !gameOver) toast('Connection lost, reconnecting…', 'bad');
     if (isRemote && !outage && !gameOver) showAway(true);
     outage = true;
@@ -989,7 +994,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         if (m.state) { restoreLog(m.state); applyState(m.state); if ((m.state.turn || 0) > 0) completeLog().then(overOnArrival); }
         // R2-25: plain start-of-game copy
         showAway(false);
-        toast(m.rejoined || outage ? 'Reconnected' : `Shuffling… you're seat ${m.seat || 1}`);
+        if (blip && !outage) blip = false; else toast(m.rejoined || outage ? 'Reconnected' : `Shuffling… you're seat ${m.seat || 1}`);
         if ((m.rejoined || outage) && !ctx.decision) setTimeout(quietResend, 1200);
         outage = false;
         if (ctx.state) renderTop(ctx.state);

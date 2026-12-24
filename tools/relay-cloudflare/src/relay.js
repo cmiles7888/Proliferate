@@ -21,6 +21,7 @@ const SLOWED_MAX = 900, WAITING_BYTES = MB;                // ... until this muc
 const HOST_WAITING_BYTES = 4 * MB;
 const BEHIND = MB, BEHIND_ALL = 40 * MB;                   // who has this much not yet taken is cut; so is the worst one when all together have too much (we have 128 MB)
 const SWEEP = 30_000, QUIET = 25_000;
+const HOLD = 6_000;                                        // a host whose link broke is mostly back within a second: so long its friends keep theirs
 const ALIVE = '{"type":"alive"}';                          // to a friend on a quiet link, so that nobody on the way closes it (pages ignore it)
 
 const bytes = new TextEncoder();
@@ -261,27 +262,27 @@ export class Relay extends DurableObject {
     const before = r.host;
     Object.assign(r, { host: c, hostIp: c.ip, gone: 0, seen: now });
     c.room = r;
-    if (before) {                                          // its friends were known to the old link only: they connect again, to this one
-      this.end(before, 4000, 'replaced');
-      this.sendAway(r);
-    }
+    if (before) this.end(before, 4000, 'replaced');
+    clearTimeout(r.hold);
     this.store(r);
     this.keep(c, now, true);
     this.send(c, 'K' + code + (packs ? ':b' : ''));
+    this.sendAway(r, 'host is back');                      // its friends were known to the old link only: they connect again, to this one, at once
   }
 
-  /** The host's link is gone: friends connect again by themselves, the room waits two minutes for its host. */
+  /** The host's link is gone: the room waits two minutes for it, its friends a few seconds; then they are told, and try again by themselves. */
   hostLeft(r) {
     r.host = null;
     r.gone = Date.now();
-    this.sendAway(r);
     this.store(r);
+    clearTimeout(r.hold);
+    if (r.guests.size) r.hold = setTimeout(() => { if (!r.host) this.sendAway(r, 'host reconnecting'); }, HOLD);
   }
 
-  sendAway(r) {
+  sendAway(r, why) {
     const all = [...r.guests.values()];
     r.guests.clear();
-    for (const g of all) this.end(g, 1012, 'host reconnecting');
+    for (const g of all) this.end(g, 1012, why);
   }
 
   closeRoom(r, why, spent) {
@@ -401,6 +402,7 @@ export class Relay extends DurableObject {
     for (const r of [...this.rooms.values()]) {
       const why = now - r.created > ROOM_LIFE ? 'expired' : now - r.seen > IDLE ? 'idle' : !r.host && now - r.gone > HOST_GONE ? 'host gone' : null;
       if (why) this.closeRoom(r, why);
+      else if (!r.host && r.guests.size && now - r.gone > HOLD) this.sendAway(r, 'host reconnecting');   // (we were moved meanwhile, and the timer with us)
       else if (r.bytes - r.stored > 64 * MB) this.store(r);   // (so a restart doesn't hand out a new budget)
     }
     if (this.conns.size || this.rooms.size) await this.ctx.storage.setAlarm(now + SWEEP);

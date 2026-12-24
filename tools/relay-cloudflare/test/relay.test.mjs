@@ -29,7 +29,22 @@ test('sleep: nobody loses the link, the numbers go on, both directions work, the
   g2.ws.close();                                           // a goodbye that wakes it
   assert.equal(await h.next(), 'C2');
   h.ws.terminate();
-  assert.equal(await g.closed(), 1012);
+  assert.equal(await g.closed(3000), 0, 'a few seconds long its friends keep their links');
+  assert.equal(await g.closed(8000), 1012); assert.equal(g.reason, 'host reconnecting');
+});
+
+test('the host\'s line breaks for a moment: its friends keep theirs, and are told as soon as it is back', async () => {
+  const h = await host(WS, 'BLP234', '10.0.9.1'), a = await open(WS, '/g/BLP234', '10.0.9.2'), b = await open(WS, '/g/BLP234', '10.0.9.3');
+  a.send('hello'); b.send('hello'); await sleep(200);        // (as every page does; one that never spoke hears of its end late)
+  h.ws.terminate(); await sleep(1500);
+  a.send('click'); assert.equal(await open(WS, '/g/BLP234', '10.0.9.4'), null, 'nobody new meanwhile');
+  assert.deepEqual([a.code, b.code], [0, 0]);
+  const h2 = await host(WS, 'BLP234', '10.0.9.1');
+  assert.deepEqual([await a.closed(1000), a.reason, await b.closed(1000), b.reason], [1012, 'host is back', 1012, 'host is back']);
+  const again = await open(WS, '/g/BLP234', '10.0.9.2');
+  assert.equal(await h2.next(), 'O3', 'a number nobody had'); again.send('x'); assert.equal(await h2.next(), 'M3:x');
+  await sleep(6500); assert.equal(again.code, 0, 'the old clock cuts nobody');
+  h2.ws.close(1000, 'closed'); assert.equal(await again.closed(1000), 1001, 'a room its host closes is no blip');
 });
 
 test('restart: all links drop; the room is kept for its host (with the key), friends are told to wait and are not blocked', async () => {

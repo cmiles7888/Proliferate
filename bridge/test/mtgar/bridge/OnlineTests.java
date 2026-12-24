@@ -272,11 +272,21 @@ final class OnlineTests {
             Ws guest3 = Ws.open(base + "/g/ABC234");
             check(host.next(5000).startsWith("O"), "a third guest connects");
             host.abort();
-            check(guest3.waitClosed(5000) && guest3.closeCode == 1012, "the host's link dropped: guests are told to reconnect (1012): " + guest3.closeCode);
+            check(!guest3.waitClosed(3000), "the host's link dropped: for a few seconds its guests keep theirs");
+            check(guest3.waitClosed(8000) && guest3.closeCode == 1012 && "host reconnecting".equals(guest3.closeReason), "then they are told to reconnect (1012): " + guest3.closeCode + " " + guest3.closeReason);
             Ws back = Ws.open(base + "/host");
             back.send("HABC234:" + "k".repeat(24));
             check("KABC234".equals(back.next(5000)), "the host takes its room back with its key");
-            check(Ws.tryOpen(base + "/g/ABC234") != null, "friends can connect again");
+            Ws guest4 = Ws.tryOpen(base + "/g/ABC234");
+            check(guest4 != null, "friends can connect again");
+            back.abort();   // 0.3.6: the host's line breaks for a moment
+            Thread.sleep(300);
+            guest4.send("click");   // (nobody there to hear it: no reason to lose the line)
+            Ws back2 = Ws.open(base + "/host");
+            back2.send("HABC234:" + "k".repeat(24));
+            check("KABC234".equals(back2.next(5000)), "the host is back at once");
+            check(guest4.waitClosed(2000) && guest4.closeCode == 1012 && "host is back".equals(guest4.closeReason), "and its guest hears just that: " + guest4.closeCode + " " + guest4.closeReason);
+            check(Ws.tryOpen(base + "/g/ABC234") != null && back2.next(5000).startsWith("O"), "he is through to the host again");
         } finally {
             p.destroy();
             p.waitFor(5, TimeUnit.SECONDS);

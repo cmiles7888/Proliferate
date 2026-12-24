@@ -75,9 +75,10 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
   const packs = canUnpack();
   const pulse = createPulse({ answer: text => { if (ws && ws.readyState === 1) ws.send(text); }, limit: 90000 });   // (the host asks here every 20 s)
   const watch = setInterval(() => { if (closed) clearInterval(watch); else pulse.check(); }, 2000);
-  function open() {
+  function open(quiet) {
     if (closed) return;
-    call('onStatus', opened ? 'reconnecting' : 'connecting');
+    if (quiet !== true) call('onStatus', opened ? 'reconnecting' : 'connecting');
+    let okAt = 0;
     try { ws = new WebSocket(url); } catch (e) { schedule(); return; }
     const my = ws;
     pulse.start(() => { my.close(); my.onclose?.({ code: 1006 }); my.onclose = null; });
@@ -91,7 +92,7 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
           const problem = versionProblem(m.protocol, m.app);
           if (problem) { closed = true; clearTimeout(timer); try { my.close(); } catch { /* gone */ } call('onGone', problem, 'version'); break; }
           if (app && m.app && m.app !== app && !warned) { warned = true; call('onNotice', `Your host has Proliferate ${m.app}, you have ${app}. You can play together; if anything looks odd, both update.`); }
-          opened = true; lastOk = Date.now(); retry = 0; if (m.key) { lobbyKey = m.key; joined(url); } talk.link = m.talk; call('onStatus', 'open'); call('onLobby', m); break;
+          opened = true; lastOk = Date.now(); okAt ||= lastOk; retry = 0; if (m.key) { lobbyKey = m.key; joined(url); } talk.link = m.talk; call('onStatus', 'open'); call('onLobby', m); break;
         }
         case 'start': call('onStart', m); break;
         case 'deckOk': call('onDeckOk', m); break;
@@ -108,6 +109,7 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
       if (ev && ev.code === 4000) { closed = true; call('onGone', 'You opened this room in another window. Go on there, or press Join to play here.', 'replaced'); return; }
       if (ev && ev.code === 4001) { closed = true; call('onGone', 'The host closed the room.' + NEXT.closed, 'closed'); return; }
       if (closed) { call('onStatus', 'closed'); return; }
+      if (okAt && Date.now() - okAt > 5000 && hostIsBack(ev)) { clearTimeout(timer); timer = setTimeout(open, 50 + Math.random() * 200, true); return; }
       // 0.3.6: with a key you have a seat there: the relay or the host's internet may be back in a minute (ten minutes at most)
       if (!opened && retry >= 2 && !(lobbyKey && Date.now() - began < 600000)) {
         closed = true;
@@ -140,6 +142,9 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
     get open() { return !!ws && ws.readyState === 1 && Date.now() - lastOk >= 0; },
   };
 }
+
+/** 0.3.6: the relay kept our line while the host's was broken, and says that the host is there again: connect at once. */
+export const hostIsBack = ev => ev?.code === 1012 && ev.reason === 'host is back';
 
 /** What to do next, after the host's own words. */
 const NEXT = { closed: ' If you want to play on, ask them to open a new room and send you its link.', kicked: ' If that was a mistake, ask them.' };

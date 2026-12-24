@@ -2097,6 +2097,7 @@ final class OnlineHost {
         /** R15 live-friends: the relay refused this room for good (traffic limit, too many rooms): no more retries. */
         private volatile boolean refused;
         private int backoff = 1;
+        private volatile boolean blip;   // 0.3.6: a link that was fine broke: the first try comes at once
         private volatile long openedAt;
         private volatile long heardAt;
         private volatile boolean answersPings;   // (an older relay says nothing to "P")
@@ -2141,8 +2142,10 @@ final class OnlineHost {
 
         private void retry() {
             if (closed || refused || room != r) return;
-            int wait = backoff;
-            backoff = Math.min(5, backoff * 2);   // (friends wait for the host: it was 15 s)
+            boolean quick = blip;   // (once: the relay keeps the friends' links for a few seconds, so they notice next to nothing)
+            blip = false;
+            int wait = quick ? 0 : backoff;
+            if (!quick) backoff = Math.min(5, backoff * 2);   // (friends wait for the host: it was 15 s)
             Thread t = new Thread(() -> {
                 try { Thread.sleep(wait * 1000L + rnd.nextInt(500)); } catch (InterruptedException ie) { return; }   // (not all rooms at once after a restart)
                 connect();
@@ -2304,6 +2307,7 @@ final class OnlineHost {
             for (Session s : sessions.values()) s.onClose();
             sessions.clear();
             if (closed || refused) return;   // R15 live-friends: a refusal keeps its message
+            blip = "ready".equals(status) && System.currentTimeMillis() - openedAt > 5_000;
             say("connecting", "Reconnecting to the relay (" + why + ")...");
             retry();
         }

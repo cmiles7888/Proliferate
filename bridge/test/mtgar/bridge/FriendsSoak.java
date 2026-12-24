@@ -538,10 +538,12 @@ final class FriendsSoak {
                 OnlineTests.Ws w = p.ws;
                 if (w == null || w.closeCode < 0 || p.away || p.dead || p.over != null || p.ended != null || p.stop) continue;
                 // a full PC now and then refuses a connection to itself ("game unreachable"): counted, no fault as long as the friend gets back
-                if (w.closeCode == 1011 && "game unreachable".equals(w.closeReason)) count("PC refused a line");
+                boolean blip = w.closeCode == 1012 && "host is back".equals(w.closeReason);   // (the host's line broke and is back: the page goes on at once)
+                if (blip) { count("host's line blipped"); add("details-" + seed + ".txt", p.says() + " host is back | " + String.join(" | ", lastLines.stream().filter(l -> l.contains("lost its link")).toList()) + "\n"); }
+                else if (w.closeCode == 1011 && "game unreachable".equals(w.closeReason)) count("PC refused a line");
                 else if (w.closeCode == 1011 || w.closeCode == 1001 || w.closeCode == 1000) { count("line died, page came back"); add("details-" + seed + ".txt", p.says() + " " + w.closeCode + " " + w.closeReason + "\n"); }
                 else fail("a player's line broke by itself (" + w.closeCode + ")", p.name + ": " + w.closeReason, table(), String.join(" | ", lastLines.stream().skip(Math.max(0, lastLines.size() - 5)).toList()));
-                Thread.sleep(1000);
+                Thread.sleep(blip ? 150 : 1000);
                 try { p.sit(); } catch (Over e) { throw e; } catch (Exception e) { throw new Over("test: " + e); }
             }
         }

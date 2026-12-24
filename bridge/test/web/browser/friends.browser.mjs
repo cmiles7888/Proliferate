@@ -117,6 +117,14 @@ cases['app: back to the room'] = async b => {
   const lobby = host.sockets.at(-1), tell = m => lobby.send(JSON.stringify(m)), play = async () => { host.sockets.push(lobby); host.started = true; host.lobby(); tell({ type: 'start', seat: 2, name: 'Gus', token: 'T1' }); await p.waitForSelector('.tw-table', { timeout: 10000 }); await sleep(400); };
   await play();
   eq('the table is up', await p.locator('#tableLayer').isVisible(), true);
+  // 0.3.6: the host's line broke for a moment and is back: the table goes on there at once, without a word
+  const seat = host.sockets.find(x => x !== lobby && host.sockets.indexOf(x) > 0), hi = { type: 'welcome', name: 'Gus', seat: 2, token: 'T1' }, words = () => p.evaluate(() => [document.querySelector('.tw-table').classList.contains('tw-offline'), /Connection lost|Reconnected/.test(document.body.innerText)]);
+  seat.send(JSON.stringify(hi)); await sleep(5600);
+  let n = host.sockets.length; const joins = () => host.got.filter(m => m.type === 'join').length, had = joins();
+  await seat.close({ code: 1012, reason: 'host is back' }); await sleep(100); const during = await words(); await sleep(700);
+  eq('the host is back: joined again at once, nothing said', [host.sockets.length - n, joins() - had, during, await words()], [1, 1, [false, false], [false, false]]);
+  host.sockets.at(-1).send(JSON.stringify({ ...hi, rejoined: true })); await sleep(300); eq('nor when it is through', await words(), [false, false]);
+  await host.sockets.at(-1).close({ code: 1012, reason: 'host reconnecting' }); await sleep(300); eq('a host that stays away: the table says so', await words(), [true, true]);
   host.sockets.push(lobby); host.started = false; host.lobby(); await sleep(500);
   eq('the host went back: so does this window, with the deck choice', [await p.locator('#tableLayer').isVisible(), await p.locator('#olGDeck').isVisible(), await p.evaluate(() => location.hash)], [false, true, '#/online']);
   await play(); eq('and the next game opens', await p.locator('#tableLayer').isVisible(), true);

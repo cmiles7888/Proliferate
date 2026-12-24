@@ -5,7 +5,7 @@ export default async function ({ eq, page }) {
   globalThis.sessionStorage = store();
   const sockets = [], waits = [];
   globalThis.WebSocket = class { constructor(u) { this.url = u; this.readyState = 1; this.sent = []; sockets.push(this); } send(t) { this.sent.push(JSON.parse(t)); } close() { this.readyState = 3; } };
-  globalThis.setTimeout = (f, ms) => { waits.push(f); return waits.length; };
+  globalThis.setTimeout = (f, ms, ...a) => { waits.push(() => f(...a)); return waits.length; };
   globalThis.setInterval = () => 0;
   try {
     const l = await page('common/lobby.js'), url = 'ws://x/r/K7QP4M', o = { room: 'K7QP4M', name: 'Ben' };
@@ -20,6 +20,16 @@ export default async function ({ eq, page }) {
     again();
     const later = hello(); eq('with the key it is no longer sent', [later.key, 'ask' in later], ['KEY', false]);
     l.connectLobby(url, o); eq('the next join has another one', hello().ask === first.ask, false);
+
+    // 0.3.6: the host's line broke for a moment
+    const said = [], real = Date.now; let clock = real(); Date.now = () => clock;
+    try {
+      const c2 = l.connectLobby(url, { ...o, onStatus: s => said.push(s) }); hello(); sockets.at(-1).onmessage({ data: JSON.stringify({ type: 'lobby', key: 'KEY', protocol: 1, seats: [] }) });
+      const back = () => { said.length = 0; const n = sockets.length; sockets.at(-1).onclose({ code: 1012, reason: 'host is back' }); waits.pop()(); return [sockets.length - n, ...said]; };
+      clock += 6000; eq('the host is back already: connected again without a word', back(), [1]);
+      eq('with the key', hello().key, 'KEY'); eq('a line that broke at once is no blip', back(), [1, 'reconnecting', 'reconnecting']);
+      c2.close();
+    } finally { Date.now = real; }
 
     const gone = (type, text) => { let t; l.connectLobby(url, { ...o, onGone: x => t = x }); hello(); sockets.at(-1).onmessage({ data: JSON.stringify({ type, text }) }); return t; };
     eq('the host closed it: why, and what now', gone('closed', 'The host closed Proliferate.'), 'The host closed Proliferate. If you want to play on, ask them to open a new room and send you its link.');
