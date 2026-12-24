@@ -427,7 +427,10 @@ final class FriendsSoak {
     private static int nextPort = 30000 + (int) (ProcessHandle.current().pid() % 1500) * 12;
     /** Not from the range Windows gives to outgoing connections: a line to a port nobody listens on yet could take that port. */
     static int port() { while (true) { nextPort = nextPort > 48900 ? 30000 : nextPort + 1; try (var x = new java.net.ServerSocket(nextPort)) { return nextPort; } catch (java.io.IOException e) { /* taken */ } } }
-    static void relayUp() throws Exception { if (relayPort == 0) relayPort = port(); if (relay == null || !relay.isAlive()) relay = OnlineTests.startRelay(relayPort, "--rooms-per-ip", "400"); }
+    /** -Dsoak.relay=wss://...: every friend comes through that relay (one that is really on the internet); it is never stopped. */
+    static final String LIVE = System.getProperty("soak.relay", "");
+    static String relayUrl() { return LIVE.isEmpty() ? "ws://127.0.0.1:" + relayPort : LIVE; }
+    static void relayUp() throws Exception { if (!LIVE.isEmpty()) return; if (relayPort == 0) relayPort = port(); if (relay == null || !relay.isAlive()) relay = OnlineTests.startRelay(relayPort, "--rooms-per-ip", "400"); }
 
     static final class Room {
         final Random r;
@@ -455,14 +458,14 @@ final class FriendsSoak {
             host = new Page("Hana", false, true, seed * 100);
             all.add(host);
             boolean any = false;
-            for (int i = 0; i < f; i++) { boolean viaRelay = r.nextInt(2) == 0; any |= viaRelay; Page p = new Page(FRIENDS[i], viaRelay, false, seed * 100 + i + 1); friends.add(p); all.add(p); }
+            for (int i = 0; i < f; i++) { boolean viaRelay = r.nextInt(2) == 0 || !LIVE.isEmpty(); any |= viaRelay; Page p = new Page(FRIENDS[i], viaRelay, false, seed * 100 + i + 1); friends.add(p); all.add(p); }
             online = any;
             if (online) relayUp();
             Files.createDirectories(tmp.resolve("my-decks"));
             app = new AppServer(tmp.resolve("my-decks").toFile(), LiveTests.bridge.resolve("web"), wsPort);
             app.prefs = null;
             app.value.setRecords(tmp.resolve("rec.json"));
-            app.configureOnline(lan, "127.0.0.1", online ? "ws://127.0.0.1:" + relayPort : "");
+            app.configureOnline(lan, "127.0.0.1", online ? relayUrl() : "");
             on = app.online();
             JsonObject h = obj("{'name':'Hana','format':'" + (r.nextInt(8) == 0 ? "constructed" : "commander") + "','lan':true,'online':" + online + "}");
             h.add("deck", deck());
@@ -481,7 +484,7 @@ final class FriendsSoak {
             code = str(o, "code");
             if (online) relayReady();
             for (Page p : friends) {
-                p.url = p.relay ? "ws://127.0.0.1:" + relayPort + "/g/" + code : "ws://127.0.0.1:" + lan + "/r/" + code;
+                p.url = p.relay ? relayUrl() + "/g/" + code : "ws://127.0.0.1:" + lan + "/r/" + code;
                 JsonObject l = p.hello();
                 if ("lobby".equals(str(l, "type")) && r.nextInt(4) == 0) {   // the answer gets lost: the page never read it, and asks again
                     injected.merge("lost answer to a join", 1, Integer::sum);
@@ -780,7 +783,7 @@ final class FriendsSoak {
                     back(p, null);   // the phone wakes up: the page connects anew
                 }
                 case "relayRestart" -> {
-                    if (!online) { trouble("drop"); return; }
+                    if (!online || !LIVE.isEmpty()) { trouble("drop"); return; }
                     if (!freeze(12000)) { go(); return; }
                     count(what);
                     note("the relay restarts");
