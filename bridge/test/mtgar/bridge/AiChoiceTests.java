@@ -364,7 +364,7 @@ final class AiChoiceTests {
     }
 
     private static Seat fourth(boolean spread, String others, String... fourth) throws Exception {
-        style = new AiStyles.Setup(java.util.Map.of(), 0, true, false, spread);
+        style = new AiStyles.Setup(java.util.Map.of(), 0, true, false, spread, false);
         boolean[] on = new boolean[2];
         ask = g -> {   // the game's thread waits for You: the board can be copied, as the AI's look-ahead does
             on[0] = forge.ai.SmartAi.on(g.getPlayers().get(1), forge.ai.SmartAi.TARGET);
@@ -385,7 +385,7 @@ final class AiChoiceTests {
     }
 
     /** One app with one game from the real start message, joined by You. */
-    private static final class Table implements AutoCloseable {
+    static final class Table implements AutoCloseable {
         final AppServer app;
         final WebSocketClientChannel you;
         JsonObject open;   // the question that waits

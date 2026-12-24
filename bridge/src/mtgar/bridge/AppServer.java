@@ -430,7 +430,8 @@ public final class AppServer {
                 .append(java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", java.util.Locale.ENGLISH))).append(nl);
         b.append("Format: ").append(s.format == null ? "?" : s.format.name()).append(" - ").append(s.names.size()).append(" players")
                 .append(s.watch ? " - watched: Forge's AI played seat 1" : "").append(s.practice ? " - practice" : "")
-                .append(s.houseRules ? " - house rules: banned cards allowed" : "").append(nl);
+                .append(s.houseRules ? " - house rules: banned cards allowed" : "")
+                .append(s.setup.freeMulligan() && s.names.size() == 2 ? " - first mulligan free" : "").append(nl);
         if (r != null) {
             int turns = r.has("turns") ? r.get("turns").getAsInt() : turn;
             List<String> won = winners(r);   // 0.3.3 (D219: a team win was "Ally won")
@@ -1243,7 +1244,8 @@ public final class AppServer {
             if (startingLife < 0 || startingLife > 999) return error("starting life must be between 1 and 999");
             boolean aiMulligans = !req.has("aiMulligans") || req.get("aiMulligans").isJsonNull() || req.get("aiMulligans").getAsBoolean();
             boolean spreadAttacks = req.has("spreadAttacks") && req.get("spreadAttacks").isJsonPrimitive() && req.get("spreadAttacks").getAsBoolean();   // 0.3.4 (fb-0119, fb-0186)
-            AiStyles.Setup setup = new AiStyles.Setup(styles, startingLife, aiMulligans, houseRules, spreadAttacks);
+            boolean freeMulligan = req.has("freeMulligan") && req.get("freeMulligan").isJsonPrimitive() && req.get("freeMulligan").getAsBoolean();   // 0.3.6 (fb-0242)
+            AiStyles.Setup setup = new AiStyles.Setup(styles, startingLife, aiMulligans, houseRules, spreadAttacks, freeMulligan);
             long t0 = System.currentTimeMillis();
             java.util.Set<String> taken = new java.util.HashSet<>();   // 2026-12-18 QA M2: no precon twice at one table
             if (!practice) for (int i = 1; i < specs.size(); i++) {   // 0.3.3: P-6 for a rival's saved copy of a precon too

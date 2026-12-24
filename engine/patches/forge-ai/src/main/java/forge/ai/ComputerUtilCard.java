@@ -659,7 +659,7 @@ public class ComputerUtilCard {
      * ability on creatures of every player, one on the controller's creatures, a trigger on other creatures dying (#4129, #4171).
      */
     public static int removalEffectBonus(final Card c) {
-        int bonus = 0;
+        int bonus = cantLoseBonus(c);
         for (final StaticAbility st : c.getStaticAbilities()) {
             final String valid = st.getParamOrDefault("ValidCard", st.getParamOrDefault("Affected", ""));
             if (!valid.startsWith("Creature") || valid.contains("Self")) {
@@ -678,6 +678,22 @@ public class ComputerUtilCard {
             }
         }
         return bonus;
+    }
+
+    /** "You can't lose the game" (Platinum Angel): more than most creatures; when its controller would have lost already, before all else. */
+    private static final int CANT_LOSE_BONUS = 250;
+    private static final int KEEPS_ALIVE_BONUS = 1000;
+
+    /** 0.3.6 (fb-0258): what a permanent is worth to remove because its controller can't lose the game while it is there. */
+    private static int cantLoseBonus(final Card c) {
+        for (final ReplacementEffect re : c.getReplacementEffects()) {
+            if (re.getMode() == ReplacementType.GameLoss && re.getLayer() == ReplacementLayer.CantHappen && "You".equals(re.getParam("ValidPlayer"))
+                    && "LifeReachedZero".equals(re.getParamOrDefault("ValidLoseReason", "LifeReachedZero"))) {
+                final Player p = c.getController();
+                return p.getLife() <= 0 || p.getPoisonCounters() >= 10 && !re.hasParam("ValidLoseReason") ? KEEPS_ALIVE_BONUS : CANT_LOSE_BONUS;
+            }
+        }
+        return 0;
     }
 
     /** A permanent that stops the AI's creatures from attacking: worth about a good creature, and more with every creature it locks down. */
@@ -716,7 +732,7 @@ public class ComputerUtilCard {
         } else if (c.isLand()) {
             value = evaluateLandRemovalPriority(ai, c, null, false);
         } else {
-            value = 50 + 30 * c.getCMC();
+            value = 50 + 30 * c.getCMC() + cantLoseBonus(c);
             if (c.isPlaneswalker()) {
                 value += c.getCounters(CounterEnumType.LOYALTY) * 10;
             }

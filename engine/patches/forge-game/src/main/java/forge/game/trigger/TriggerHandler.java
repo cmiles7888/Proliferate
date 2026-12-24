@@ -626,6 +626,34 @@ public class TriggerHandler {
         }
     }
 
+    /**
+     * Proliferate: the abilities of controller that have triggered because c was put into a graveyard, before they are on the
+     * stack: state-based actions (a commander may go to the command zone, CR 903.9a) are checked first. Not the optional ones.
+     */
+    public List<SpellAbility> triggeredByGraveyard(final Card c, final Player controller) {
+        final List<SpellAbility> result = Lists.newArrayList();
+        for (final TriggerWaiting wt : new ArrayList<>(waitingTriggers)) {
+            if (wt.getMode() != TriggerType.ChangesZone || !c.equals(wt.getParams().get(AbilityKey.Card))
+                    || !ZoneType.Graveyard.name().equals(String.valueOf(wt.getParams().get(AbilityKey.Destination)))) {
+                continue;
+            }
+            final boolean collected = wt.getTriggers() != null;
+            for (final Trigger t : collected ? wt.getTriggers() : getActiveTrigger(wt)) {
+                if (controller.equals(collected ? wt.getController(t) : t.getHostCard().getController()) && !t.hasParam("OptionalDecider")) {
+                    result.add(t.ensureAbility());
+                }
+            }
+        }
+        for (final SpellAbility sa : game.getStack().getSimultaneousStackEntries()) {
+            final Trigger t = sa.getTrigger();
+            if (t != null && t.getMode() == TriggerType.ChangesZone && ZoneType.Graveyard.name().equals(t.getParam("Destination"))
+                    && c.equals(sa.getTriggeringObject(AbilityKey.Card)) && controller.equals(sa.getActivatingPlayer()) && !t.hasParam("OptionalDecider")) {
+                result.add(sa);
+            }
+        }
+        return result;
+    }
+
     private List<Trigger> getActiveTrigger(final TriggerWaiting wt) {
         List<Trigger> trigger = Lists.newArrayList();
         for (final Trigger t : getActiveTriggersSnapshot()) {

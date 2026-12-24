@@ -41,16 +41,17 @@ final class AiStyles {
      * Game-start options for LiveGame.play: an AI personality per seat name (missing = Forge's default choice),
      * the starting life for every player (0 = the format's own: 40 Commander, 20 Constructed) and whether the AI
      * may mulligan. NONE = everything as before. spreadAttacks (0.3.4) = "AI attacks: Spread around": the AIs choose whom to
-     * attack by what the attack does (SmartAi.TARGET); it matters from three players on.
+     * attack by what the attack does (SmartAi.TARGET); it matters from three players on. freeMulligan (0.3.6, fb-0242) = the first
+     * mulligan costs no card in a two-player game either; with more players and in Brawl it never does.
      */
-    record Setup(Map<String, String> styles, int startingLife, boolean aiMulligans, boolean houseRules, boolean spreadAttacks) {
+    record Setup(Map<String, String> styles, int startingLife, boolean aiMulligans, boolean houseRules, boolean spreadAttacks, boolean freeMulligan) {
         static final Setup NONE = new Setup(Map.of(), 0, true);
 
         /** Without house rules (2026-12-17: houseRules = "Allow banned cards" for this game, see HouseRules). */
-        Setup(Map<String, String> styles, int startingLife, boolean aiMulligans) { this(styles, startingLife, aiMulligans, false, false); }
+        Setup(Map<String, String> styles, int startingLife, boolean aiMulligans) { this(styles, startingLife, aiMulligans, false, false, false); }
 
         /** The same setup with the house rule on or off. */
-        Setup withHouseRules(boolean on) { return new Setup(styles, startingLife, aiMulligans, on, spreadAttacks); }
+        Setup withHouseRules(boolean on) { return new Setup(styles, startingLife, aiMulligans, on, spreadAttacks, freeMulligan); }
 
         Setup {
             Map<String, String> clean = new LinkedHashMap<>();
