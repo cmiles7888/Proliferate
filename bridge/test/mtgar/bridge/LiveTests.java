@@ -143,6 +143,7 @@ public class LiveTests {
         run("wipeNoNag", only, Reliability033Tests::wipeNoNag);
         run("heroicEndTurn", only, Reliability033Tests::heroicEndTurn);
         run("thirstOneArtifact", only, Reliability033Tests::thirstOneArtifact);
+        run("researchOneLand", only, Reliability033Tests::researchOneLand);   // fb-0308
         run("shortCostSays", only, Reliability033Tests::shortCostSays);
         run("deckImportFixes", only, Reliability033Tests::deckImportFixes);
         run("decksImportNotes", only, Decks033Tests::importNotes);

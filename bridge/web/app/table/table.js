@@ -2568,7 +2568,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     if (!b) { b = el('button', 'tw-countb'); e.append(b); }
     const untapped = members.filter(c => !c.tapped).length;
     const sig = n > 1 ? (paying && untapped < n ? `${fmtNum(untapped)}/${fmtNum(n)}` : `×${fmtNum(n)}`) : '−';   // R14 table: ×12,345
-    if (b.textContent !== sig) b.textContent = sig;
+    if (b.textContent !== sig) b.innerHTML = sig[0] === '×' ? `<i>×</i>${sig.slice(1)}` : sig;   // (numbers only; the × goes where strips are thin, fb-0303)
     b.title = n > 1 ? (paying ? `${untapped} of ${n} untapped` : n > SPREAD_MAX ? `${n} identical: too many to spread out` : `${n} identical: click to spread them out`) : 'Stack them again';
     b.setAttribute('aria-label', n > 1 ? `${n} identical ${members[0].name || 'cards'}${n > SPREAD_MAX ? '' : ': spread them out'}` : 'Stack them again');
     b.classList.toggle('tw-countb-open', n <= 1);
@@ -2897,6 +2897,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       root.style.setProperty('--toast-top', toastTop);
       root.style.setProperty('--toast-left', toastLeft);
     }
+    const slim = (r, strip) => { const on = !small && strip < 26; if (r.classList.contains('tw-slim') !== on) r.classList.toggle('tw-slim', on); };   // fb-0303: little of each card in sight
     for (const [r, total, count, avail] of jobs) {
       const gap = 6;
       // 2026-12-18 (QA: crowded opponents' rows spilled past their panel, over the next player's commander box): on a
@@ -2918,6 +2919,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
             r.style.height = cwS < base ? Math.round(base * CH + 8) + 'px' : '';
             r._ov = v; r.style.setProperty('--ov', v);
           }
+          slim(r, cwS + g - parseFloat(v));
         } else if (r._cwK) { r.style.setProperty('--cw', base + 'px'); r.style.height = ''; }
         if (r.classList.contains('tw-tight') !== tight) r.classList.toggle('tw-tight', tight);
         r._cwK = key;
@@ -2930,6 +2932,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (pmin) r.classList.toggle('tw-p2-rscroll', over > 0 && over + gap > vmax);
       if (r._ov !== v) { r._ov = v; r.style.setProperty('--ov', v); }   // R14 table perf: write only what changed
       r.classList.toggle('tw-squeezed', over > 0);
+      slim(r, over > 0 && r._cw ? r._cw + gap - parseFloat(v) : Infinity);
     }
     // R23 table2: on a phone, a board whose cards are hard to read offers its overview (the magnifier chip, table.css)
     if (small) for (const f of [myF, ...oppFs]) {

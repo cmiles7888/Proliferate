@@ -1473,6 +1473,7 @@ public class BridgeController extends PlayerControllerHuman {
             }
             if (spentDie(sa)) continue;   // 0.3.3 (F-3)
             hasActions = true;
+            if ((lastChance || !game.getStack().isEmpty()) && CastWhy.regeneratesNothing(sa, player)) continue;   // fb-0306
             if (mayBePayable(p)) couldPay = true;   // 0.3.3: threats stop unless every action is surely unpayable
             Card host = sa.getHostCard();
             boolean permanentAbility = !sa.isSpell() && !sa.isLandAbility() && host != null
