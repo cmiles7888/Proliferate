@@ -486,7 +486,12 @@ public class PlayerControllerAi extends PlayerController {
     /** Proliferate R33 rules: is this exiled card remembered by a delayed trigger, or exiled by a permanent still in play? */
     private static boolean commanderComesBack(Card c) {
         try {
-            if (c == null || c.getGame() == null || !c.isInZone(forge.game.zone.ZoneType.Exile)) return false;
+            if (c == null || c.getGame() == null) return false;
+            if (c.isInZone(forge.game.zone.ZoneType.Graveyard)) {   // 0.3.6 (fb-0253): Marchesa, the Black Rose with a +1/+1 counter
+                for (SpellAbility sa : c.getGame().getTriggerHandler().triggeredByGraveyard(c, c.getOwner())) if (returnsFromGraveyard(sa, c)) return true;
+                return false;
+            }
+            if (!c.isInZone(forge.game.zone.ZoneType.Exile)) return false;
             java.lang.reflect.Field f = forge.game.trigger.TriggerHandler.class.getDeclaredField("delayedTriggers");
             f.setAccessible(true);
             for (Object t : new ArrayList<>((Collection<?>) f.get(c.getGame().getTriggerHandler()))) {
@@ -504,6 +509,21 @@ public class PlayerControllerAi extends PlayerController {
         } catch (ReflectiveOperationException | RuntimeException e) {
             return false;
         }
+    }
+
+    /** Does this ability of the owner's, or one that follows from it (at the next end step), surely put c onto the battlefield? */
+    private static boolean returnsFromGraveyard(SpellAbility sa, Card c) {
+        for (; sa != null; sa = sa.getSubAbility()) {
+            if (sa.hasParam("UnlessCost") || sa.hasParam("Optional") || sa.getMapParams().keySet().stream().anyMatch(k -> k.startsWith("Condition"))) return false;
+            if (sa.getApi() == ApiType.DelayedTrigger || sa.getApi() == ApiType.ImmediateTrigger) {
+                if (returnsFromGraveyard(sa.getAdditionalAbility("Execute"), c)) return true;
+            } else if (sa.getApi() == ApiType.ChangeZone) {
+                String which = sa.getParamOrDefault("Defined", "");
+                if (sa.getParamOrDefault("Origin", "").contains("Graveyard") && "Battlefield".equals(sa.getParam("Destination"))
+                        && (which.contains("Trigger") || which.equals("Self") && c.equals(sa.getHostCard()))) return true;
+            }
+        }
+        return false;
     }
 
     /** Does this ability, or one that follows from it, put the cards its permanent exiled onto the battlefield? */

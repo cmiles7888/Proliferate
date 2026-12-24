@@ -14,7 +14,7 @@ import forge.game.zone.ZoneType;
 
 /**
  * aiCommanderHome: an AI's exiled commander goes back to the command zone, unless it comes back to the battlefield by itself.
- * (oBambino on Discord, Dec 23, 2026: "Swords to Plowshares vs Valgavoth", the commander stayed in exile.)
+ * (oBambino on Discord, Dec 23, 2026: "Swords to Plowshares vs Valgavoth", the commander stayed in exile.) From the graveyard the same (fb-0253).
  */
 final class AiCommanderHomeTests {
     private AiCommanderHomeTests() {}
@@ -30,6 +30,12 @@ final class AiCommanderHomeTests {
         { "exiled until the Priest leaves", "Isamaru, Hound of Konda", "Banisher Priest", "", "", "Exile" },
         { "exiled until the Ring leaves", "Isamaru, Hound of Konda", "Oblivion Ring", "", "", "Exile" },
         { "back at the end step", "Isamaru, Hound of Konda", "Flickerwisp", "", "", "Battlefield" },
+        // fb-0253: from the graveyard its own ability brings it back, the command zone would only cost the commander tax
+        { "died with a +1/+1 counter, back at the end step", "Marchesa, the Black Rose", "Murder", "", "|Counters:P1P1=1", "Battlefield" },
+        { "toughness 0, back at the end step", "Marchesa, the Black Rose", "Dismember", "", "|Counters:P1P1=1", "Battlefield" },
+        { "died without a counter", "Marchesa, the Black Rose", "Murder", "", "", "Command" },
+        { "another permanent of the AI's gives it back", "Isamaru, Hound of Konda", "Murder", "", ";Mikaeus, the Unhallowed", "Battlefield" },
+        { "you would get it", "Isamaru, Hound of Konda", "Murder", ";Grave Betrayal", "", "Command" },
     };
 
     static void aiCommanderHome() throws Exception {

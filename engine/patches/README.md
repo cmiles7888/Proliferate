@@ -539,3 +539,6 @@ run don't have the script patches, so those tests put the patched script in plac
 - `forge-game/.../Match.java` (`preparePlayerZone`, `setCardNumbers`; 0.3.6): the card numbers of a deck are dealt in random order. They
   followed the deck list, so in a game with friends a number alone said which card it was. The order comes from its own generator, never
   from `MyRandom`: draws and dice of a seeded game are what they were. Test: `leakNumbersMixed`.
+- `forge-ai/.../PlayerControllerAi.java`, `forge-game/.../trigger/TriggerHandler.java` (`triggeredByGraveyard`), `zone/MagicStack.java`
+  (`getSimultaneousStackEntries`) (0.3.6, fb-0253): the AI's commander stays in the graveyard when an ability of the AI's that has just
+  triggered surely returns it to the battlefield (Marchesa, the Black Rose with a +1/+1 counter). Test: `aiCommanderHome`.
