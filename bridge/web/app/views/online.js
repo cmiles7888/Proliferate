@@ -243,6 +243,7 @@ export async function render(view, params = {}) {
           <div class="row ol-startrow" style="margin-top:16px">
             <p class="small dim" style="flex:1 1 100%;margin:0">The game runs on your PC. Keep this window open and don't let the PC sleep until everybody is done.</p>
             <button type="button" class="btn primary" id="olStart">${icon('play', 'sm')} Start the game</button>
+            <label class="field" id="olMyDeckF" hidden>Your deck<select id="olMyDeck">${deckOptions(opts.deck)}</select></label>
             <button type="button" class="btn" id="olBack" hidden>${icon('swords', 'sm')} Back to the game</button>
             <span class="spacer"></span>
             <button type="button" class="btn danger" id="olClose">${icon('close', 'sm')} Close the room</button></div>
@@ -360,7 +361,7 @@ export async function render(view, params = {}) {
       const friends = v.seats.filter(s => s.kind === 'friend'), open = v.seats.filter(s => s.kind === 'open').length;
       const notReady = friends.filter(s => !s.ready).length;
       body.querySelector('#olReadyNote').textContent = `${friends.length} joined${open ? ` · ${open} open (AI if nobody comes)` : ''}${notReady ? ` · ${notReady} not ready` : ''}`;
-      body.querySelector('#olStart').hidden = !!v.started;
+      body.querySelector('#olStart').hidden = body.querySelector('#olMyDeckF').hidden = !!v.started;
       shareWhat = { code: v.code, invite: (v.lan && v.lan.invite) || (v.internet && v.internet.invite) || '', link: (v.lan && v.lan.link) || '', online: !!(v.online && v.online.enabled && v.online.status === 'ready') };
       body.querySelector('#olBack').hidden = !v.started;
       chat.set(v.chat || []);
@@ -386,6 +387,17 @@ export async function render(view, params = {}) {
       else if (st === 'error') inner = `<p class="small ol-bad">${esc(n.error || "The friends' port could not open.")}</p>${retry}`;
       return `<div class="ol-where"><div class="ol-where-h">${icon('external', 'sm')} Internet</div>${sw}${inner}</div>`;
     }
+    // 0.3.6: another deck for the next game, without a new room (the same request as "Open the room")
+    body.querySelector('#olMyDeck').onchange = async e => {
+      const deck = specOf(e.target.value), before = opts.deck;
+      if (!deck) { e.target.value = before; return; }
+      try {
+        const r = await post('/api/online/host', { name: opts.name || 'Host', format: opts.format, deck, seats: (opts.seats || []).map(k => k === 'ai' ? { kind: 'ai', deck: { random: true } } : { kind: 'friend' }),
+          lan: opts.lan, online: opts.online, internet: opts.internet, relay: relay(), strict: opts.strict, strongAi: opts.strongAi, houseRules: hostHouse });
+        if (!r || r.ok === false) throw new Error((r && r.error) || 'That deck did not work.');
+        opts.deck = e.target.value; saveOpts(opts); paint(r);
+      } catch (x) { e.target.value = before; toast(x.message, 'bad'); }
+    };
     body.querySelector('#olStart').onclick = async () => {
       const err = body.querySelector('#olStartErr');
       err.innerHTML = '';
@@ -424,12 +436,13 @@ export async function render(view, params = {}) {
     const badges = [];
     if (s.kind === 'host') badges.push('<span class="chip">Host</span>');
     if (s.kind === 'ai') badges.push('<span class="chip">AI</span>');
+    if (s.ai) badges.push('<span class="chip ol-warn" title="They can take the seat back at any time">The AI plays for them</span>');   // 0.3.6
     if (s.kind === 'friend') {
       badges.push(s.inGame ? '<span class="chip ol-good">Playing</span>' : s.ready ? `<span class="chip ol-good">${icon('check', 'sm')} Ready</span>` : '<span class="chip ol-wait">Not ready</span>');
       // R15 live-friends (M4): how long the game has waited for this friend; idle past the limit = a warning
       if (s.inGame && typeof s.deciding === 'number' && s.deciding >= 10) {
         const idle = s.deciding >= (info.idleWarnSeconds || 120);
-        badges.push(`<span class="chip ${idle ? 'ol-warn' : 'ol-wait'}" title="${idle ? 'Not answering for a while: you can remove them from the game' : 'The game is waiting for their decision'}">${idle ? icon('warn', 'sm') + ' Idle' : 'Deciding'} ${Math.floor(s.deciding / 60)}:${String(s.deciding % 60).padStart(2, '0')}</span>`);
+        badges.push(`<span class="chip ${idle ? 'ol-warn' : 'ol-wait'}" title="${idle ? 'Not answering for a while: at the table you can pass for them or let the AI play' : 'The game is waiting for their decision'}">${idle ? icon('warn', 'sm') + ' Idle' : 'Deciding'} ${Math.floor(s.deciding / 60)}:${String(s.deciding % 60).padStart(2, '0')}</span>`);
       }
       // R15 live-friends (M3): a friend on another app version (same protocol, so they can play)
       if (s.app && info.appVersion && s.app !== info.appVersion) badges.push(`<span class="chip ol-warn" title="You have Proliferate ${esc(info.appVersion)}">Proliferate ${esc(s.app)}</span>`);

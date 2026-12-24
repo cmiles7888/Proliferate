@@ -221,14 +221,21 @@ final class PortableNet extends Net.Client {
         private volatile Channel ch;
         private volatile boolean closeSent, opened;
         private final Net.WebSocket socket = new Net.WebSocket() {
-            @Override public CompletableFuture<?> sendText(String text) {
+            @Override public CompletableFuture<?> sendText(String text) { return send(new TextWebSocketFrame(text)); }
+
+            @Override public CompletableFuture<?> sendBinary(byte[] data) {   // 0.3.6
+                return send(new io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame(io.netty.buffer.Unpooled.wrappedBuffer(data)));
+            }
+
+            private CompletableFuture<?> send(io.netty.handler.codec.http.websocketx.WebSocketFrame frame) {
                 Channel c = ch;
                 if (c == null || !c.isActive()) {
+                    frame.release();
                     CompletableFuture<Void> f = new CompletableFuture<>();
                     f.completeExceptionally(new IOException("WebSocket closed"));
                     return f;
                 }
-                return future(c.writeAndFlush(new TextWebSocketFrame(text)));
+                return future(c.writeAndFlush(frame));
             }
 
             @Override public CompletableFuture<?> sendClose(int code, String reason) {

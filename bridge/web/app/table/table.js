@@ -9,6 +9,9 @@ import { setGameServer } from './images.js';
 import { createAnimator } from './anim.js';
 import { createArrows } from './arrows.js';
 import { questionKey } from './util.js';   // 0.3.3 (J-32)
+import { createFriends } from './friends.js';   // 0.3.6
+import { canUnpack, readPacked } from '../common/packed.js';   // 0.3.6
+import { createPulse } from '../common/pulse.js';   // 0.3.6
 import { createOpenWatch, createJoinKey, longWait } from './openwatch.js';   // 0.3.3 (J-38)
 import { createRowGuide } from './rowguide.js';   // 0.3.3 (J-36)
 import { reducedMotion } from './commander-fx.js';
@@ -586,9 +589,24 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   let reconnectTimer = 0, replaced = false, outage = false, welcomedAt = 0, ended = false;
   const lookups = new Map(); let lookupRef = 1;
 
+  // 0.3.6: a friend's table: the host asks every few seconds whether we are here, and its silence tells us that the line is dead
+  const pulse = createPulse({ answer: text => { if (sock?.readyState === 1) sock.send(text); } });
+  const packs = isRemote && canUnpack();   // ... and packs what it sends over the relay, if this browser can unpack it
+  const pulseTimer = isRemote ? setInterval(() => pulse.check(), 2000) : 0;
+  signal.addEventListener('abort', () => clearInterval(pulseTimer));
+  // 0.3.6: the network is back, or a friend looks at the table again: try now, not at the end of a wait that grew to 15 s
+  const tryNow = () => {
+    if (!isRemote || !outage || document.hidden || ended || replaced || gameOver && !reconnectTimer) return;
+    if (sock?.readyState === 1 || sock?.readyState === 0 && Date.now() - triedAt < 3000) return;
+    retry = 0; triedAt = Date.now(); connect();
+  };
+  let triedAt = 0;
+  window.addEventListener('online', tryNow, { signal });
+  document.addEventListener('visibilitychange', tryNow, { signal });
+
   // 0.3.3 (J-38): the first connection, and every one after it
   // (a friend's page never tries again by key: the host may still have a version that doesn't know it)
-  const joinKey = createJoinKey('play.joinKey.' + wsUrl), joinMsg = token => token ? { type: 'join', token } : { type: 'join', key: joinKey.get() };
+  const joinKey = createJoinKey('play.joinKey.' + wsUrl), joinMsg = token => token ? { type: 'join', token, ...(isRemote ? { hb: 1, ...(packs ? { pack: 1 } : {}) } : {}) } : { type: 'join', key: joinKey.get() };
   const mayRejoin = () => joinedWithToken ? !!myToken() : !isRemote;
   let pageAt = Date.now(), openAt = 0, ghosts = [];
   // a friend's host opens the inner connection only when the join arrives, so the late join of a try we gave up counts as newer
@@ -607,12 +625,14 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     // it never opened, or nobody answers: as if it had closed, and nothing more is heard from it
     const drop = () => { const closed = my.onclose; my.onopen = my.onmessage = my.onclose = my.onerror = null; if (my.readyState === 1) ghosts.push(Date.now()); try { my.close(); } catch { /* gone */ } closed?.({ code: 0 }); checkStopped(); };
     if (typeof ws === 'string') opening.started(my, drop);
+    pulse.start(drop);
     const token = myToken();
     const first = joinMsg(token);   // (its key is made and kept before anything is sent: a reload from here on finds it)
     const join = () => { openAt = Date.now(); if (typeof ws === 'string') opening.opened(my, drop); joinedWithToken = !!token; send(first); };
     my.onopen = join;
     if (my.readyState === 1) join();
-    my.onmessage = e => { if (sock !== my) return; opening.heard(); let m; try { m = JSON.parse(e.data); } catch { return; } if (!/"name":\s*""/.test(e.data)) m._named = true; onMessage(m); };
+    const take = text => { if (sock !== my) return; opening.heard(); if (isRemote && pulse.heard(text)) return; let m; try { m = JSON.parse(text); } catch { return; } if (!/"name":\s*""/.test(text)) m._named = true; onMessage(m); };
+    my.onmessage = e => take(e.data);
     my.onclose = ev => {
       if (signal.aborted || sock !== my) return;
       opening.stop();
@@ -636,6 +656,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (ev?.code === 1012) hostGone = true;   // the relay is there, the host is not
       scheduleReconnect();
     };
+    if (packs) readPacked(my, { onText: take, onClose: my.onclose, onBad: drop });
   }
   /** 0.3.6: a friend's table while the way to the host is down: what happened, as far as this page can know, and that nothing is lost. */
   let hostGone = false, awayTimer = 0;
@@ -690,42 +711,11 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     } catch { /* the app server is down too: keep trying */ }
   }
   /** R10 online: "Waiting for Bob…" / "Waiting for Bob to reconnect (2:52)…" while another human decides. */
-  let waitTimer = 0;
   let withFriends = false;   // 0.3.3: another person plays at this table (only then does the server say who it waits for)
-  signal.addEventListener('abort', () => clearInterval(waitTimer));   // R15 live-friends: no timer after the table closes
-  function showWaiting(m) {
-    let w = root.querySelector('.tw-waiting');
-    clearInterval(waitTimer); waitTimer = 0;
-    if (!m || !m.name || gameOver) { if (w) w.hidden = true; return; }
-    if (!w) { w = el('div', 'tw-waiting'); w.setAttribute('role', 'status'); root.appendChild(w); }
-    w.hidden = false;
-    if (m.disconnected && typeof m.graceLeft === 'number') {
-      let left = m.graceLeft;
-      w.textContent = '';
-      const says = w.appendChild(el('span', ''));
-      if (!isRemote) {   // 0.3.6: the host's table: they changed to their phone, or another browser
-        const b = w.appendChild(el('button', 'tw-link', 'Other device?'));
-        b.type = 'button'; b.title = 'A code that gives them this seat on another device';
-        b.style.cssText = 'pointer-events:auto;margin-left:8px;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit';
-        b.onclick = async () => { b.disabled = true; try { ctx.tell(await (await import('../common/backcode.js')).returnCode({ name: m.name })); } catch (e) { toast(e.message, 'bad'); } b.disabled = false; };
-      }
-      if (m.link) { says.textContent = 'The online connection is down. It comes back by itself, and everybody keeps their seat.'; return; }   // 0.3.6
-      const paint = () => { says.textContent = `Waiting for ${m.name} to reconnect (${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})…`; };
-      paint();
-      waitTimer = setInterval(() => { left = Math.max(0, left - 1); paint(); if (!left) { clearInterval(waitTimer); waitTimer = 0; } }, 1000);
-    } else {
-      // R15 live-friends (M4): count up after 30 s, so a friend who stopped answering is visible; after 2 minutes the
-      // host's table says the host can remove them (Play with friends: their seat concedes)
-      const t0 = Date.now() - 1000 * (Number(m.for) || 0);   // (0.3.6: the server says it a few seconds late, on purpose)
-      const paint = () => {
-        const s = Math.floor((Date.now() - t0) / 1000);
-        w.textContent = s < 30 ? `Waiting for ${m.name}…` : `Waiting for ${m.name}… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-          + (s >= 120 && !isRemote ? ' · You can remove an idle player in Play with friends.' : '');
-      };
-      paint();
-      waitTimer = setInterval(paint, 1000);
-    }
-  }
+  // 0.3.6: who the game waits for, reminders, the AI on a friend's seat (friends.js)
+  const friends = createFriends({ root, ctx, el, toast, isRemote, send, signal, chime: () => sfx.nudge(), redraw: () => { if (ctx.state) renderOpponents(ctx.state); },
+    dropQuestion() { if (!ctx.decision) return; ctx.decision = null; decide.reset(); dialogs.close(); arrows.stopAim(); decide.render(); } });
+  function showWaiting(m) { friends.waiting(gameOver ? null : m); }
 
   const againBtn = () => $('.tw-over .tw-over-again') || $('.tw-over .tw-wagain');
   let lostAt = 0;
@@ -923,7 +913,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     // R19 pause: a paused game is quiet on purpose: no resend, no "Still waiting", no reconnect counts that time
     if (ctx.paused) lastMsgAt = Date.now();
     if (!ctx.state && !gameOver && !ended && !replaced && !ctx.paused && $('.tw-turn-who').textContent !== 'Could not join') {
-      const t = longWait({ ms: Date.now() - pageAt, seated: !!ctx.me, open: sock?.readyState === 1 && Date.now() - openAt > 10000, mayRejoin: mayRejoin() });
+      const t = longWait({ ms: Date.now() - pageAt, seated: !!ctx.me, open: sock?.readyState === 1 && Date.now() - openAt > 10000, mayRejoin: mayRejoin(), others: friends.othersFirst });
       if (t && $('.tw-prompt').textContent !== t) $('.tw-prompt').innerHTML = `<span class="tw-ptext tw-longwait">${esc(t)}</span>`;   // (the first board or question draws over it)
     }
     // 0.3.3 (J-38): seated, and no first board: a big game may take its time to start, so ask first (a server that is there
@@ -984,6 +974,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         send({ type: 'settings', smartStops: { packStack: true } });   // 0.3.3 (A-143): this page reads a short stack; asked again at every join (and with every answer, decide.js)
         if (!ctx.state) $('.tw-turn-who').textContent = 'Shuffling…';
         pace.onWelcome(m);   // R19 pause: paused right now? (before the state, which may be older)
+        friends.welcome(m);   // 0.3.6: the AI may play this seat
         seatToken = m.token;
         if (concedeLater && concedeLater.token !== m.token) dropConcede(true);
         else if (concedeLater) { concedeLater.ok = false; pace.release(); }   // (a held game never asks: the concession would wait for Play)
@@ -1059,6 +1050,9 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       case 'gameOver': if (resultAgain(m)) break; if (sandbox.gameOver(m, newGameReset)) break; showGameOver(m); watch.gameOver(m, $('.tw-over')); addWatchSaveLog(); break;   // R18 watch: its own results   // R10 goldfish: Reset = next game
       case 'sandbox': sandbox.onReply(m); break;         // R10 goldfish: a practice tool's answer
       case 'ended': showEnded(m); break;                 // R2-12: the server stopped the game
+      case 'nudge': friends.nudged(m); break;            // 0.3.6: the others wait for you
+      case 'seatAi': friends.seatAi(m); break;           // ... the AI plays a friend's seat, or not any more
+      case 'passedFor': friends.passed(m); break;        // ... the host passed for you, this once
       case 'waitingFor': withFriends = true; showWaiting(m); break;          // R10 online: another human is deciding (or reconnecting)
       case 'chat': if (m.text) { addLog([{ text: `${m.from || 'Friend'}: ${m.text}`, hidden: true }], ctx.state); toast(`${m.from || 'Friend'}: ${m.text}`); } break;
       case 'notice': showNotice(m); break;               // a targeted spell you could not answer (server, Dec 10)
@@ -2131,7 +2125,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       const cms = p.commanders || [];
       const th = threatOf(p);
       const reason = reasonText(p.lostBecause) || 'eliminated';
-      const sub = p.eliminated ? `Out: ${reason}` : cms.length ? cms.map(c => c.name).join(' & ') : (s.activePlayer === p.name ? 'Active turn' : '');
+      const sub = p.eliminated ? `Out: ${reason}` : friends.playedByAi(p.name) ? 'The AI plays for them' : cms.length ? cms.map(c => c.name).join(' & ') : (s.activePlayer === p.name ? 'Active turn' : '');
       const sig = [p.life, p.handSize, th.power, th.n, sub, p.eliminated, myLife].join('|');
       if (t._sig !== sig) {
         t._sig = sig;
@@ -2284,6 +2278,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       panel.classList.toggle('tw-out', !!p.eliminated);
       panel.classList.toggle('tw-pinned', pinned === p.name);
       panel.querySelector('.tw-opp-status').textContent = p.eliminated ? `Out: ${reasonText(p.lostBecause) || 'eliminated'}`
+        : friends.playedByAi(p.name) && !gameOver ? 'The AI plays for them'   // 0.3.6
         : gameOver ? '' : s.priorityPlayer === p.name ? 'Thinking…' : s.activePlayer === p.name ? 'Active turn' : '';   // R6 QA: nobody thinks after the end
       setLife(panel.querySelector('.tw-life-n'), p.life);
       setMarks(panel.querySelector('.tw-opp-marks'), p.eliminated ? '' : marksHtml(p));   // R10: status markers
@@ -4579,6 +4574,18 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       const again = over.querySelector('.tw-over-again');
       again.disabled = true; again.textContent = 'Waiting for the host'; again.title = 'The host starts the next game for everyone';
     }
+    else if (withFriends) {   // 0.3.6: everybody back to the room, the same people and code, for a game with other decks
+      const b = el('button', 'tw-btn tw-over-room', 'Back to the room'); b.title = 'Same friends, same code. Everybody can take another deck.';
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          const r = await (await import('../common/api.js')).post('/api/online/again', {});
+          if (!r || r.ok === false || r.error) throw new Error((r && r.error) || 'That did not work. Try again.');
+          exit(); setTimeout(() => { location.hash = '#/online'; }, 50);
+        } catch (e) { b.disabled = false; toast(e.message, 'bad'); }
+      };
+      over.querySelector('.tw-over-btns').insertBefore(b, over.querySelector('.tw-over-again'));
+    }
     over.querySelector('.tw-over-exit').onclick = () => exit();
     const saveLog = over.querySelector('.tw-over-log');
     if (saveLog) saveLog.onclick = () => downloadGameLog();
@@ -4659,7 +4666,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     clearTimeout(exitTimer);
     exitTimer = setTimeout(() => { exitArmed = 0; b.classList.remove('tw-armed'); b.blur(); }, armMs);
     // 0.3.3: alone against the AI the game waits as long as you like; only a game with friends has a limit (OnlineHost.GRACE_SECONDS)
-    toast(`Click again to leave. The game waits for you until you rejoin${isRemote || withFriends ? ' (up to 3 minutes, then you concede)' : ''}. To give up, use Concede.`, '', root.classList.contains('tw-touch') ? 6000 : undefined);
+    toast(`Click again to leave. The game waits for you until you rejoin${isRemote ? ' (up to 3 minutes, then the AI plays for you until you are back)' : withFriends ? ' (up to 3 minutes, then you concede)' : ''}. To give up, use Concede.`, '', root.classList.contains('tw-touch') ? 6000 : undefined);
   };
 
   root.addEventListener('click', e => {

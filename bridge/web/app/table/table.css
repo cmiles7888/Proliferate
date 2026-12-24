@@ -1535,6 +1535,20 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-waiting, .tw-conceding { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); z-index: 40; pointer-events: none;
   padding: 5px 14px; border-radius: 999px; font-size: 13px; color: #e9dcc0; background: rgba(12, 18, 34, .88);
   border: 1px solid rgba(244, 184, 96, .35); box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
+/* 0.3.6: what you can do about it (friends.js); your own seat played by the AI; somebody waits for you */
+.tw-waiting { width: max-content; max-width: min(calc(100% - 16px), 720px); box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; text-align: center; border-radius: 16px; }
+.tw-waiting[hidden], .tw-wait-btns:empty { display: none; }
+.tw-wait-btns { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.tw-wait-b { pointer-events: auto; font: inherit; font-weight: 600; color: inherit; cursor: pointer; min-height: 28px; padding: 2px 11px; border-radius: 999px; border: 1px solid rgba(244, 184, 96, .45); background: rgba(244, 184, 96, .14); }
+.tw-wait-b:hover:not(:disabled) { background: rgba(244, 184, 96, .3); }
+.tw-wait-b:disabled { opacity: .6; cursor: default; }
+.tw-touch .tw-wait-b { min-height: 38px; }
+.tw-m .tw-aiseat { top: 56%; }   /* the short messages stand above it */
+.tw-aiseat { position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%); z-index: 45; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; width: max-content; max-width: calc(100% - 16px); box-sizing: border-box;
+  padding: 12px 18px; border-radius: 14px; font-size: 15px; color: #e9dcc0; background: rgba(12, 18, 34, .94); border: 1px solid rgba(244, 184, 96, .5); box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
+.tw-nudged .tw-actions { animation: tw-nudge 1s ease-in-out 5; border-radius: 12px; }
+@keyframes tw-nudge { 50% { box-shadow: 0 0 0 3px rgba(244, 184, 96, .85), 0 0 26px rgba(244, 184, 96, .55); } }
+@media (prefers-reduced-motion: reduce) { .tw-nudged .tw-actions { animation: none; box-shadow: 0 0 0 3px rgba(244, 184, 96, .85); } }
 .tw-conceding { top: 92px; }   /* 0.3.3 (hunt): a concession waiting for the connection, under "Waiting for Bob" */
 /* R11 "Playable now": cards you may play from exile, a graveyard or the top of a library. The tray shares the hand's
    grid cell (left side); the hand gets that much more left padding, so the tray never covers a hand card, the action
