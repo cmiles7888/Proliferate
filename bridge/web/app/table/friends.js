@@ -175,7 +175,7 @@ export function createFriends(o) {
         try {
           const r = await post('/api/online/kick', { seat: String(p.seat) });
           if (!r || r.ok === false) throw new Error((r && r.error) || 'That did not work. Try again.');
-          people = people.filter(x => x !== p); toast(`${p.name} is out. Your old link still works for them: make a new code in the room.`, '', 7000); closePanel(); sitting(people);
+          people = people.filter(x => x !== p); toast(`${p.name} is out. "New code" in the room keeps them from coming back.`, '', 7000); closePanel(); sitting(people);
         } catch (e) { toast(e.message, 'bad'); out.disabled = false; }
       };
     }
