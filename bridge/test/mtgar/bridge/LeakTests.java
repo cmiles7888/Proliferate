@@ -167,6 +167,8 @@ final class LeakTests {
         final Map<Integer, List<String>> story = new HashMap<>();
         /** number shown -> {card, how often it had been lost then} */
         final Map<Integer, int[]> shown = new HashMap<>();
+        /** number shown -> where that was, for a readable failure */
+        final Map<Integer, String> shownAt = new HashMap<>();
         /** kind of leak -> how often, and the first one */
         final Map<String, Integer> leaks = new TreeMap<>();
         final Map<String, String> first = new LinkedHashMap<>();
@@ -183,7 +185,7 @@ final class LeakTests {
         Wire(String name, Truth truth) { this.name = name; this.truth = truth; inner = null; truth.seats.add(this); }
 
         /** Another game at the same table: the cards of the last one are nobody's any more. */
-        void forget() { view = null; dark.clear(); lost.clear(); hiddenAs.clear(); lastMove.clear(); story.clear(); shown.clear(); }
+        void forget() { view = null; dark.clear(); lost.clear(); hiddenAs.clear(); lastMove.clear(); story.clear(); shown.clear(); shownAt.clear(); }
 
         PlayerView view() {
             if (view == null && truth.game != null) for (Player p : truth.game.getRegisteredPlayers()) if (p.getName().equals(name)) view = p.getView();
@@ -226,11 +228,24 @@ final class LeakTests {
             first.putIfAbsent(kind, what.length() > 2600 ? what.substring(0, 2600) : what);
         }
 
+        /** Where the cards of that name are, and who may tell them. */
+        private String where(String n) {
+            StringBuilder b = new StringBuilder("\n      now:");
+            for (Card c : truth.game.getCardsInGame()) if (c.getName().equals(n) || c.getState(forge.card.CardStateName.Original).getName().equals(n)) {
+                b.append(' ').append(c).append(" of ").append(c.getOwner()).append(" in ").append(c.getZone()).append(c.isFaceDown() ? " face down" : "").append(", by ").append(c.getExiledBy()).append(", may play:");
+                for (Player p : truth.game.getPlayers()) if (!c.mayPlay(p).isEmpty()) b.append(' ').append(p);
+                b.append(", may look:");
+                for (Player p : truth.game.getPlayers()) if (!dark(c, p.getView())) b.append(' ').append(p);
+                b.append(';');
+            }
+            return b.toString();
+        }
+
         private void names(String text) {
             for (String n : truth.names) if (!knows.contains(n) && text.contains(n)) {
                 if (text.contains(" names " + n + " (") || text.contains(" triggered " + n)) { knows.add(n); continue; }   // somebody named that card (Liar's Pendulum), or showed it (miracle)
                 int at = text.indexOf(n);
-                leak("name of an unknown card", n + ": ..." + text.substring(Math.max(0, at - 150), Math.min(text.length(), at + 120)) + "\n      after " + truth.last + "\n      in " + text.substring(0, Math.min(text.length(), 300)));
+                leak("name of an unknown card", n + ": ..." + text.substring(Math.max(0, at - 150), Math.min(text.length(), at + 420)) + where(n) + "\n      after " + truth.last + "\n      in " + text.substring(0, Math.min(text.length(), 300)));
             }
         }
 
@@ -247,6 +262,7 @@ final class LeakTests {
             Card is = truth.game.findById(real);
             int zone = is == null || is.getZone() == null ? -1 : is.getZone().getZoneType().ordinal();
             int[] before = shown.putIfAbsent(says, new int[] { real, now, zone });
+            if (before == null && is != null) shownAt.put(says, "in " + where + " at message " + messages + ", lost " + now + ", " + is.getZone() + (is.isFaceDown() ? ", face down" : ", face up") + (dark(is, view) ? ", they can't tell it" : ", they may tell it"));
             if (before == null) return;
             if (before[0] != real) leak("one number for two cards", where + " = " + says);
             else if (before[1] != now) {
@@ -255,7 +271,7 @@ final class LeakTests {
                 // outside the board a message may still name the card as it was (it dealt damage, then was exiled); the new number is on the board
                 if (!where.startsWith(".state")) return;
                 Card c = truth.game.findById(real);
-                leak("a card followed out of sight", where + " = " + says + ", " + c + " in " + (c == null ? null : c.getZone()) + " lost " + before[1] + " -> " + now + ", moves " + story.get(real) + ", message " + messages);
+                leak("a card followed out of sight", where + " = " + says + (c == null ? "" : dark(c, view) ? " (they can't tell it)" : " (they may tell it)") + ", first shown " + shownAt.get(says) + ", " + c + " in " + (c == null ? null : c.getZone()) + " lost " + before[1] + " -> " + now + ", moves " + story.get(real) + ", message " + messages);
                 before[1] = now;   // told once
             }
         }
