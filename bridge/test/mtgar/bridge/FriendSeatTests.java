@@ -162,6 +162,12 @@ public class FriendSeatTests {
         });
     }
 
+    /** 0.3.6 (FriendsSoak): "Opal Palace (277)'s Effect" had the engine's own number of the card in its name. */
+    static void effectNamesPlain() {
+        check("Opal Palace's Effect".equals(ViewJson.plain("Opal Palace (277)'s Effect")), "no number: " + ViewJson.plain("Opal Palace (277)'s Effect"));
+        for (String n : List.of("Opal Palace", "B.F.M. (Big Furry Monster)", "Erase (Not the Urza's Legacy One)")) check(n.equals(ViewJson.plain(n)), n + " stays");
+    }
+
     /** 0.3.6 (FriendsSoak): whenever somebody has to decide, the others' last board has the same stack, turn and step. */
     static void othersSeeTheStack() throws Exception {
         String[] who = {"Ann", "Ben", "Cora"};
