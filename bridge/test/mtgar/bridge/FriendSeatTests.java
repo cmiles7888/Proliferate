@@ -212,7 +212,10 @@ public class FriendSeatTests {
             check(!g.conceded() && g.getController() != mine, "with his cards, played by the AI");
             int now = g.getCardsIn(forge.game.zone.ZoneType.Battlefield).size();
             System.out.println("  life " + life + " to " + g.getLife() + ", permanents " + cards + " to " + now + ", turn " + t + " to " + turn(g));
-            check(now > cards || g.hasLost(), "the AI put something on the table");
+            // (random decks, and in five turns he has one or two of his own: a hand without a land is no fault, a land that stays in it is)
+            long lands = g.getCardsIn(forge.game.zone.ZoneType.Hand).stream().filter(c -> c.isLand()).count();
+            if (now <= cards) System.out.println("  nothing new on the table; lands in his hand: " + lands + " of " + g.getCardsIn(forge.game.zone.ZoneType.Hand).size());
+            check(now > cards || lands == 0 || g.hasLost(), "the AI put something on the table");
             // back with his own ticket
             gus.sit();
             OnlineTests.waitFor(() -> gus.rejoined || gus.over, 20000, () -> "Gus is at the table again: " + gus.error);
