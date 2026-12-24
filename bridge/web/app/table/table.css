@@ -2251,3 +2251,15 @@ button.tw-stat[data-tip] { cursor: pointer; }
 /* 0.3.3 (J-36): phone: the arrow at the end of a long row glows when a card you can choose lies behind it */
 .tw-table.tw-p2 .tw-row.tw-p2-rscroll.tw-lit-r:has(.tw-choosable, .tw-targetable)::after,
 .tw-table.tw-p2 .tw-row.tw-p2-rscroll.tw-lit-l:has(.tw-choosable, .tw-targetable)::before { opacity: 1; color: var(--t-target); border-color: var(--t-target); box-shadow: 0 0 10px var(--t-target); }
+
+/* 0.3.6: the friends at your table (friends.js): a quick word, Mute, and for the host Remove. Only there when friends play. */
+.tw-friends { position: absolute; top: 56px; right: 8px; z-index: 97; width: 330px; max-width: calc(100% - 16px); max-height: calc(100% - 64px); overflow-y: auto; box-sizing: border-box; padding: 12px;
+  border-radius: 14px; background: var(--t-bg1); border: 1px solid var(--t-line); box-shadow: 0 14px 40px rgba(0, 0, 0, .5); color: var(--t-ink); }
+.tw-fr-words { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tw-fr-say, .tw-fr-b { font: inherit; font-size: 13.5px; font-weight: 600; color: inherit; cursor: pointer; min-height: 36px; padding: 4px 10px; border-radius: 9px; border: 1px solid var(--t-line); background: rgba(255, 255, 255, .05); }
+.tw-fr-say:hover, .tw-fr-b:hover:not(:disabled) { background: rgba(255, 255, 255, .12); }
+.tw-fr-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--t-line); }
+.tw-fr-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+.tw-fr-b[aria-pressed="true"] { color: var(--t-dim); border-style: dashed; }
+.tw-fr-out { color: #ffb4bd; }
+.tw-touch .tw-fr-say, .tw-touch .tw-fr-b { min-height: 44px; font-size: 14.5px; }

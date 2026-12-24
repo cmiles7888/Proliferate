@@ -90,7 +90,7 @@ public class BridgeController extends PlayerControllerHuman {
         if (choice == Decider.SANDBOX) { askAfterSandbox = true; return null; }   // R10 goldfish: Forge asks again on the new board
         if (choice != Decider.UNDO) return choice;
         String undone = undo.undo();
-        if (undone != null) { decider.undone(undone); askAfterUndo = true; }
+        if (undone != null) { decider.undone(undone, undo.undoneSeen()); askAfterUndo = true; }
         else decider.note("error", "Could not undo: " + undo.whyNot());
         return null;
     }
@@ -521,7 +521,7 @@ public class BridgeController extends PlayerControllerHuman {
         if (ok && heldStop && chosenSa.isManaAbility()) decider.stops.rearmHold();
         String back = ok ? null : undo.takeBackCancelled();   // 0.3.3 (E-8): Cancel takes back what was paid too
         if (back != null) {
-            decider.undone(back);
+            decider.undone(back, null);
             if (!decider.stops.enabled()) askAfterUndo = true;   // (smart stops: askAfterCancel)
         }
         if (ok) decider.rememberTargets(chosenSa);   // R14 engine: tell the player if it later fizzles / had no targets

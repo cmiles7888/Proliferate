@@ -2,8 +2,8 @@
 // a code and bring their own deck; empty seats get an AI) or join a friend's room. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import { api, get, post } from '../common/api.js';
 import { h, esc, icon, toast, confirmDialog, deckTitle, isDeckFile } from '../common/ui.js';
-import { mountGame, gameMounted, gameState, lastWs } from '../common/game.js';
-import { QUICK_CHAT, guestTarget, cleanRelay, connectLobby, rememberSeat, seatLine, saveRoom, savedSeats, forgetRoom, seatGone } from '../common/lobby.js';
+import { mountGame, unmountGame, gameMounted, gameState, lastWs } from '../common/game.js';
+import { QUICK_CHAT, guestTarget, cleanRelay, connectLobby, rememberSeat, seatLine, saveRoom, savedSeats, forgetRoom, seatGone, muted, muteButton } from '../common/lobby.js';
 import { returnCode } from '../common/backcode.js';
 import { qrSvg } from '../common/qr.js';            // R21 connect: the invite as a QR code (made here, no outside service)
 import { androidApp } from '../common/platform.js';   // R21 connect: "this phone" wording when the phone app hosts
@@ -234,6 +234,7 @@ export async function render(view, params = {}) {
           <div class="panel-title"><h2 id="h-olroom">Your room</h2><span class="chip" id="olFmt"></span></div>
           <label class="ol-check ol-house"><input type="checkbox" id="olHouseLive"><span><b>House rules: Allow banned cards</b> · friends see it in the lobby; changing it asks everyone to ready up again.</span></label><!-- 2026-12-17 -->
           <div class="ol-code-wrap"><div class="ol-code-label">Room code</div><div class="ol-code" id="olCode">······</div>
+            <button type="button" class="btn sm ghost" id="olNewCode" title="The old code and link let nobody else in. Whoever is here stays.">New code</button>
             <button type="button" class="btn sm ph-only m-share-code" id="olShare">${icon('external', 'sm')} Share invite</button></div><!-- R29 screens: phone only -->
           <div id="olWhere"></div>
         </section>
@@ -268,6 +269,16 @@ export async function render(view, params = {}) {
         if (navigator.share) { await navigator.share({ title: 'Proliferate invite', text }); return; }
         await navigator.clipboard.writeText(text); toast('Invite copied');
       } catch (e) { if (!e || e.name !== 'AbortError') toast('Could not share: copy the code instead.', 'bad'); }
+    };
+    body.querySelector('#olNewCode').onclick = async e => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      try {
+        const r = await post('/api/online/code', {});
+        if (!r || r.ok === false) throw new Error((r && r.error) || 'That did not work. Try again.');
+        paint(r); toast('New code. The old link lets nobody else in; whoever is here stays.', 'good');
+      } catch (x) { toast(x.message, 'bad'); }
+      b.disabled = false;
     };
     const chat = chatBox(body.querySelector('#olChat'), text => post('/api/online/chat', { text }).then(paint).catch(e => toast(e.message, 'bad')));
     let lastSeats = '';
@@ -343,6 +354,7 @@ export async function render(view, params = {}) {
       if (sj !== lastSeats) {
         lastSeats = sj;
         body.querySelector('#olList').innerHTML = v.seats.map(seatRow).join('');
+        muteButtons(body.querySelector('#olList'), () => { lastSeats = ''; paint(v); });
         body.querySelectorAll('[data-back]').forEach(b => b.onclick = async () => {
           try {
             toast(await returnCode({ id: b.dataset.back }), '', 12000);
@@ -353,7 +365,7 @@ export async function render(view, params = {}) {
           // R15 live-friends (M4): a player in the game can be removed too (their seat concedes): an idle friend no longer stalls everyone
           const inGame = b.dataset.ingame === '1';
           if (!(await confirmDialog(inGame ? 'Remove this player from the game?' : 'Remove this player?',
-            inGame ? 'Their seat concedes and the game goes on without them. They can join your next game with the code.' : 'They leave the room and can join again with the code.',
+            inGame ? 'Their seat concedes and the game goes on without them. With the code they can join your next game; to keep them out, press New code after this.' : 'They leave the room. With the code they can come back; to keep them out, press New code after this.',
             inGame ? 'Remove from the game' : 'Remove', 'danger'))) return;
           try { paint(await post('/api/online/kick', { id: b.dataset.kick })); } catch (e) { toast(e.message, 'bad'); }
         });
@@ -451,15 +463,19 @@ export async function render(view, params = {}) {
       if (s.legality) badges.push(`<span class="chip ol-warn" title="${esc(s.legality)}">${icon('warn', 'sm')} Not format-legal</span>`);
     }
     if (s.banned) badges.push(`<span class="chip ol-warn" title="${esc(s.banned)}">Banned cards (house rules)</span>`);   // 2026-12-17
+    const other = !s.you && (s.kind === 'friend' || s.kind === 'host' && tab === 'join');
     return `<div class="ol-row ${s.kind === 'open' ? 'ol-open' : ''} ${s.you ? 'ol-you' : ''}">
       <span class="ol-num">${s.seat}</span>
       <div class="ol-main"><div class="ol-who">${esc(who)}${s.you ? ' <span class="dim small">(you)</span>' : ''}</div>
         <div class="dim small">${s.kind === 'open' ? 'Waiting for a friend…' : esc(deck || (s.kind === 'friend' ? 'Choosing a deck…' : ''))}</div></div>
       <div class="ol-badges">${badges.join('')}</div>
+      ${other ? muteButton(s.name) : ''}
       ${s.id ? (s.back ? `<span class="small">Return code <b>${esc(s.back)}</b></span>` : `<button type="button" class="btn sm ghost" data-back="${esc(s.id)}" title="They changed to another device or browser: a code gives them this seat there">Other device</button>`) : ''}
       ${s.id ? `<button type="button" class="btn sm ghost" data-kick="${esc(s.id)}" data-ingame="${s.inGame ? 1 : 0}" aria-label="Remove ${esc(who)}${s.inGame ? ' from the game' : ''}">${icon('close', 'sm')}</button>` : ''}
     </div>`;
   }
+
+  const muteButtons = (el, again) => el.querySelectorAll('[data-mute]').forEach(b => b.onclick = () => { muted.set(b.dataset.mute, !muted.has(b.dataset.mute)); again(); });
 
   function chatBox(el, onSend) {
     el.innerHTML = `<div class="ol-chat-h small dim">Chat</div><div class="ol-chat-log" aria-live="polite"></div>
@@ -470,7 +486,8 @@ export async function render(view, params = {}) {
     el.querySelectorAll('[data-q]').forEach(b => b.onclick = () => onSend(b.dataset.q));
     el.querySelector('form').onsubmit = e => { e.preventDefault(); const i = el.querySelector('input'); if (i.value.trim()) onSend(i.value.trim()); i.value = ''; };
     return {
-      set(list) {
+      set(all) {
+        const list = all.filter(c => !muted.has(c.from));
         const key = JSON.stringify(list.map(c => c.at));
         if (key === shown) return;
         shown = key;
@@ -578,7 +595,10 @@ export async function render(view, params = {}) {
       room: code, name, key, back, app: info.appVersion || '',   // R15 live-friends (M3)
       onStatus: (st, text) => { gState.status = st; gState.statusText = text || ''; if (alive && tab === 'join') paintGuest(); },
       onLobby: m => {
-        gState.lobby = m; gState.chat = m.chat || [];
+        // 0.3.6: the host went back to the room after the game: so does this window (it stayed at the result, also when the next game began)
+        if (gState.playing && !m.started && gameMounted()) { unmountGame(); history.replaceState(history.state, '', '#/online'); toast('Back in the room. Keep your deck or take another one.'); }
+        gState.playing = !!m.started;
+        gState.lobby = m; gState.chat = m.chat || []; gState.code = m.room || code;
         try { sessionStorage.setItem(SESSION, JSON.stringify({ url, code, name, key: m.key })); } catch { /* ignore */ }
         saveRoom(url, { code, name: m.name, key: m.key });
         if (alive && tab === 'join') { if (body.querySelector('#olGList')) paintGuest(); else guestLobbyView(); }   // keep the deck choice and a half-typed message
@@ -671,6 +691,8 @@ export async function render(view, params = {}) {
     st.textContent = gState.status === 'open' ? (L ? `Host: ${L.host}` : '') : gState.status === 'reconnecting' ? (gState.statusText || 'Reconnecting…') : 'Connecting…';
     if (L) {
       body.querySelector('#olGList').innerHTML = L.seats.map(seatRow).join('');
+      muteButtons(body.querySelector('#olGList'), paintGuest);
+      body.querySelector('#h-olg .ol-code').textContent = gState.code;
       body.querySelector('#olGFmt').textContent = L.format === 'constructed' ? 'Constructed' : 'Commander';
       const me = L.seats.find(s => s.you) || {};
       const ready = body.querySelector('#olGReady');

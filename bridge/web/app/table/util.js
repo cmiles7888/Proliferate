@@ -234,6 +234,7 @@ const ICONS = {
   download: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14"/>',   // 2026-12-17: save the game log
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   chevron: '<path d="M9 6l6 6-6 6"/>',
+  chat: '<path d="M4 5h16v11h-8.5L7 20v-4H4z"/>',   // 0.3.6: the friends at your table
   warn: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>',
   link: '<path d="M10 14l4-4M8 12l-2 2a3 3 0 0 0 4 4l2-2M16 12l2-2a3 3 0 0 0-4-4l-2 2"/>',
   flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
@@ -551,7 +552,7 @@ export const appDialogOpen = () => !!document.querySelector('dialog[open]');
  * 0.3.3 (D-143): the table's windows, the one on top first: the result covers everything after it (a graveyard that was open
  * when the game ended). Not the Practice tools, the log or the click counter: people play with those open.
  */
-export const WINDOWS = ['tw-ask', 'tw-menu', 'tw-moremenu', 'tw-stopmenu', 'tw-sbx-modal', 'tw-over', 'tw-help', 'tw-pin', 'tw-viewer', 'tw-settings'];
+export const WINDOWS = ['tw-ask', 'tw-menu', 'tw-moremenu', 'tw-stopmenu', 'tw-sbx-modal', 'tw-over', 'tw-help', 'tw-pin', 'tw-viewer', 'tw-settings', 'tw-friends'];
 /** The open window on top, or null. find(class) = its element (table.js). "View board" puts the result away (tw-peek). */
 export function topWindow(find) {
   for (const c of WINDOWS) { const w = find(c); if (w && !w.hidden && !(c === 'tw-over' && w.classList.contains('tw-peek'))) return { name: c, el: w }; }

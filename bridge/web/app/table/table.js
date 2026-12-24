@@ -669,9 +669,9 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (signal.aborted || ended || gameOver) return;
       w = w || root.appendChild(el('div', 'tw-conceding tw-hostaway'));
       w.setAttribute('role', 'status');
-      w.textContent = navigator.onLine === false ? 'You are offline. Your seat is kept for a few minutes; this page goes back by itself.'
-        : hostGone ? "Your host's PC doesn't answer. It may be asleep, offline or closed. Your seat is kept; this page keeps trying."
-        : "The connection to your host is down. Your seat is kept; this page keeps trying.";
+      w.textContent = navigator.onLine === false ? 'You are offline. Check your Wi-Fi. Your seat is kept; this page goes back by itself.'
+        : hostGone ? "Your host's PC doesn't answer. Ask them whether it is asleep or Proliferate is closed. Your seat is kept; this page keeps trying."
+        : "The connection to your host is down. Your seat is kept; this page keeps trying. If it takes long, ask your host whether their PC is on.";
     }, 4000);
   }
   let failedTries = 0, everWelcomed = false, firstTries = 0;
@@ -804,7 +804,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const again = againBtn();
     if (again) { again.disabled = true; again.textContent = 'Game closed'; again.title = text; }
     const note = $('.tw-over .tw-over-note');
-    if (note) note.textContent = text + ' Start a new game from Home.';
+    if (note) note.textContent = isRemote ? text + ' Exit takes you back to the room page.' : text + ' Start a new game from Home.';
   }
   /** R2-12: {"type":"ended"} from the server, or a stopped game found after reconnect attempts. */
   function showEnded(m = {}) {
@@ -825,8 +825,12 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       <div class="tw-over-btns"><button class="tw-btn tw-over-board">${icon('eye')} View board</button><button class="tw-btn tw-over-exit">${icon('exit')} Home</button><button class="tw-primary-btn tw-ready tw-over-new">New game</button></div>
     </div>`;
     over.hidden = false;
+    if (isRemote) {   // 0.3.6: a friend starts nothing here
+      over.querySelector('.tw-over-new').remove();
+      over.querySelector('p').textContent = /\bask\b/i.test(why) ? why : `${why} If you want to play on, ask your host to open a new room and send you its link.`;
+    }
     over.querySelector('.tw-over-exit').onclick = () => exit();
-    over.querySelector('.tw-over-new').onclick = () => { exit(); setTimeout(() => { if (location.hash.startsWith('#/home') || !location.hash) location.hash = '#/play'; }, 50); };
+    if (!isRemote) over.querySelector('.tw-over-new').onclick = () => { exit(); setTimeout(() => { if (location.hash.startsWith('#/home') || !location.hash) location.hash = '#/play'; }, 50); };
     over.querySelector('.tw-over-board').onclick = () => {
       const peek = over.classList.toggle('tw-peek');
       over.querySelector('.tw-over-board').innerHTML = peek ? `${icon('eye')} Show message` : `${icon('eye')} View board`;
@@ -1054,7 +1058,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       case 'seatAi': friends.seatAi(m); break;           // ... the AI plays a friend's seat, or not any more
       case 'passedFor': friends.passed(m); break;        // ... the host passed for you, this once
       case 'waitingFor': withFriends = true; showWaiting(m); break;          // R10 online: another human is deciding (or reconnecting)
-      case 'chat': if (m.text) { addLog([{ text: `${m.from || 'Friend'}: ${m.text}`, hidden: true }], ctx.state); toast(`${m.from || 'Friend'}: ${m.text}`); } break;
+      case 'chat': if (m.text && !friends.mutes?.(m.from)) { addLog([{ text: `${m.from || 'Friend'}: ${m.text}`, hidden: true }], ctx.state); toast(`${m.from || 'Friend'}: ${m.text}`); } break;
       case 'notice': showNotice(m); break;               // a targeted spell you could not answer (server, Dec 10)
       // R19 rules (#11): a calm note only you get ("Timely Ward is on top of your library: you'll draw it next turn")
       case 'info': if (m.text) ctx.tell(m.text); break;
@@ -1237,7 +1241,12 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     for (const u of evs) {
       if (u.event === 'DamageDealt' && !gameOver) recap.damage(u, s);    // R10: biggest hits
       // 0.3.3: another player took something back: said without what it was (it may be a face-down card), the name only if it is sent
-      if (u.event === 'TakenBack') addLog([{ text: u.player && typeof u.player === 'string' ? `${u.player} took back their last action.` : 'The last action was taken back.', quiet: true }], s, u.turn);
+      // 0.3.6: "what" = everybody saw it (the server checks); then it is worth a short word, a spell has just left the stack
+      if (u.event === 'TakenBack') {
+        const by = typeof u.player === 'string' && u.player, said = by && typeof u.what === 'string' && u.what ? `${by} took back: ${u.what}` : '';
+        addLog([{ text: said || (by ? `${by} took back their last action.` : 'The last action was taken back.'), quiet: true }], s, u.turn);
+        if (said) toast(said);
+      }
       if (u.event === 'Undo') {                                          // R10: Undo for misclicks (server took it back)
         toast(u.undone ? `Undone: ${u.undone}` : 'Undone');
         addLog([{ text: `Undo: ${u.undone || 'your last action'} was taken back`, quiet: true }], s, u.turn);
@@ -4586,6 +4595,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       };
       over.querySelector('.tw-over-btns').insertBefore(b, over.querySelector('.tw-over-again'));
     }
+    friends.closePanel(); friends.goodGame(over.querySelector('.tw-over-btns'));
     over.querySelector('.tw-over-exit').onclick = () => exit();
     const saveLog = over.querySelector('.tw-over-log');
     if (saveLog) saveLog.onclick = () => downloadGameLog();

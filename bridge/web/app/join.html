@@ -16,10 +16,10 @@
 <body>
 <main class="ol-join-page" id="page">
   <div class="page-head"><div><div class="eyebrow">Proliferate</div><h1>Join the game</h1>
-    <p>Your friend's Proliferate runs the game. Paste your deck list (or let the host pick a precon for you), then press Ready.</p>
+    <p>Your friend hosts this game of Magic. No download, no account: pick a deck and play right here.</p>
     <p id="appLink" hidden><a class="btn" id="appLinkA" href="#">Open in the Proliferate app</a> <span class="small dim">if it is on this phone: your own decks, no pasting.</span></p></div></div>
   <section class="panel">
-    <div class="panel-title"><h2>Room <span class="ol-code sm" id="code"></span></h2><span class="small dim" id="status">Connecting…</span></div>
+    <div class="panel-title"><h2>Room <span class="ol-code sm" id="code"></span></h2><span class="small dim" id="status"></span></div>
     <div class="row" id="nameRow"><label class="field" style="flex:1">Your name<input type="text" id="name" maxlength="24" placeholder="Friend"></label>
       <button type="button" class="btn primary" id="go" style="align-self:flex-end">Join</button></div>
     <div class="row" id="backRow" hidden></div>
@@ -29,13 +29,15 @@
       <div id="versionNote" style="margin-bottom:10px"></div><!-- page and host of different versions: on top, where it is seen -->
       <div class="ol-list" id="seats"></div>
       <div class="divider"></div>
-      <label class="field">Deck list (Arena, MTGO or Moxfield export; put the commander under a "Commander" line)
+      <h3 class="ol-join-h">Your deck</h3>
+      <div class="row ol-join-deck"><button type="button" class="btn" id="randomDeck">Give me a ready-made deck</button>
+        <button type="button" class="btn" id="ownDeck" aria-expanded="false" aria-controls="ownList">Paste my own list</button></div>
+      <div id="ownList" hidden><label class="field">From Moxfield, Archidekt, Arena or MTGO. Put your commander under the word "Commander".
         <textarea id="deckText" spellcheck="false" placeholder="Commander&#10;1 Lathril, Blade of the Elves&#10;&#10;Deck&#10;1 Llanowar Elves&#10;..."></textarea></label>
-      <div class="row" style="margin-top:10px"><button type="button" class="btn" id="sendDeck">Use this list</button>
-        <button type="button" class="btn ghost" id="randomDeck">Let the host pick a random precon</button></div>
+        <div class="row" style="margin-top:10px"><button type="button" class="btn" id="sendDeck">Use this list</button></div></div>
       <div id="deckNote" style="margin-top:10px"></div>
       <div id="house" style="margin-top:10px"></div><!-- 2026-12-17: the host's house rules, seen before ready -->
-      <div class="row" style="margin-top:14px"><button type="button" class="btn primary" id="ready" disabled>I'm ready</button></div>
+      <div class="row ol-join-ready"><button type="button" class="btn primary" id="ready" disabled>I'm ready</button><span class="small dim" id="readyNote"></span></div>
       <div class="divider"></div>
       <div class="ol-chat-log" id="chat"></div>
       <div class="ol-quick" id="quick"></div>
@@ -46,7 +48,7 @@
 <div class="table-layer" id="tableLayer" hidden style="position:fixed;inset:0"></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <script type="module">
-import { connectLobby, rememberSeat, QUICK_CHAT, seatLine, saveRoom, savedSeats, forgetRoom, seatGone } from '/app/common/lobby.js';
+import { connectLobby, rememberSeat, QUICK_CHAT, seatLine, saveRoom, savedSeats, forgetRoom, seatGone, muted, muteButton } from '/app/common/lobby.js';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const path = location.pathname.split('/').filter(Boolean), atHost = path[0] === 'r' && path.length > 1;   // /r/<CODE> = from the host's PC, /<CODE> = from the relay
@@ -69,18 +71,23 @@ if (atHost && /Android/i.test(navigator.userAgent) && !/Proliferate-Android/.tes
   $('#appLink').hidden = false;
 }
 $('#name').value = localStorage.getItem('join.name') || '';
-let lobby = null, me = null, wasPlaying = false, closeTable = null;   // (closeTable: the table is up; the host can bring everybody back to this page after a game)
+let room = null, lobby = null, me = null, wasPlaying = false, closeTable = null;   // (closeTable: the table is up; the host can bring everybody back to this page after a game)
 const note = (el, kind, text) => { $(el).innerHTML = text ? `<div class="notice ${kind}"><div>${esc(text)}</div></div>` : ''; };
 $('#quick').innerHTML = QUICK_CHAT.map(q => `<button type="button" class="btn sm" data-q="${esc(q)}">${esc(q)}</button>`).join('');
 $('#quick').onclick = e => { const b = e.target.closest('[data-q]'); if (b && lobby) lobby.chat(b.dataset.q); };
 function paint(m) {
+  room = m;
   me = m.seats.find(s => s.you) || null;
+  $('#code').textContent = m.room || code;   // (the host may have made a new one)
   $('#seats').innerHTML = m.seats.map(s => { const { who, deck } = seatLine(s);
-    return `<div class="ol-row ${s.kind === 'open' ? 'ol-open' : ''} ${s.you ? 'ol-you' : ''}"><span class="ol-num">${s.seat}</span><div class="ol-main"><div class="ol-who">${esc(who)}${s.you ? ' (you)' : ''}</div><div class="dim small">${esc(deck || (s.kind === 'ai' ? 'AI' : ''))}</div></div><div class="ol-badges">${s.kind === 'friend' ? (s.ready ? '<span class="chip ol-good">Ready</span>' : '<span class="chip ol-wait">Not ready</span>') : `<span class="chip">${s.kind === 'host' ? 'Host' : s.kind === 'ai' ? 'AI' : 'Open'}</span>`}</div></div>`; }).join('');
+    return `<div class="ol-row ${s.kind === 'open' ? 'ol-open' : ''} ${s.you ? 'ol-you' : ''}"><span class="ol-num">${s.seat}</span><div class="ol-main"><div class="ol-who">${esc(who)}${s.you ? ' (you)' : ''}</div><div class="dim small">${esc(deck || (s.kind === 'ai' ? 'AI' : s.kind === 'open' ? 'An AI plays it if nobody comes' : s.kind === 'friend' ? 'Choosing a deck…' : ''))}</div></div>${s.kind === 'host' || s.kind === 'friend' && !s.you ? muteButton(s.name) : ''}<div class="ol-badges">${s.kind === 'friend' ? (s.ready ? '<span class="chip ol-good">Ready</span>' : '<span class="chip ol-wait">Not ready</span>') : `<span class="chip">${s.kind === 'host' ? 'Host' : s.kind === 'ai' ? 'AI' : 'Open'}</span>`}</div></div>`; }).join('');
+  $('#seats').querySelectorAll('[data-mute]').forEach(b => b.onclick = () => { muted.set(b.dataset.mute, !muted.has(b.dataset.mute)); paint(room); });
   $('#ready').disabled = !me || !me.deck;
+  const others = m.seats.filter(s => s.kind === 'friend' && !s.you && !s.ready).length;
+  $('#readyNote').textContent = !me || !me.deck ? 'Pick a deck first.' : !me.ready ? '' : others ? 'Waiting for the others.' : `${m.host} can start now.`;
   note('#house', 'warn', m.houseRules ? "House rules: banned cards allowed. The host allows cards from the banned list in everyone's own deck for this game. Ready up only if that is fine with you." : '');   // 2026-12-17
   $('#ready').textContent = me && me.ready ? 'Not ready' : "I'm ready";
-  $('#chat').innerHTML = (m.chat || []).map(c => `<div><b>${esc(c.from)}</b> ${esc(c.text)}</div>`).join('') || '<div class="dim small">No messages yet.</div>';
+  $('#chat').innerHTML = (m.chat || []).filter(c => !muted.has(c.from)).map(c => `<div><b>${esc(c.from)}</b> ${esc(c.text)}</div>`).join('') || '<div class="dim small">No messages yet.</div>';
 }
 // 0.3.6: this tab's own key, else (a tab that was closed) the one the browser kept: then the page asks, a second friend may use this browser
 const tabKey = () => sessionStorage.getItem('join.key.' + code) || '';
@@ -98,15 +105,16 @@ function go(name, key, back = '') {
   $('#nameRow').hidden = $('#backRow').hidden = $('#codeRow').hidden = true; $('#lobby').hidden = false;
   lobby = connectLobby(url, { room: code, name, key, back,
     onStatus: (st, t) => { $('#status').textContent = st === 'open' ? 'Connected' : t || (st === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'); },
-    onLobby: m => { if (wasPlaying && !m.started && closeTable) { closeTable(); note('#deckNote', '', 'The game is over. Keep your deck or pick another one, then press I\'m ready.'); } wasPlaying = !!m.started; sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); if (!atHost) checkVersion(m.app); },
+    onLobby: m => { if (wasPlaying && !m.started && closeTable) { closeTable(); note('#deckNote', '', 'Back in the room. Keep your deck or pick another one, then press I\'m ready.'); } wasPlaying = !!m.started; sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); if (!atHost) checkVersion(m.app); },
     onDeckOk: m => note('#deckNote', 'good', `${m.name}${m.commander ? ' · ' + m.commander : ''} · ${m.cards} cards${m.legality ? ' (not format-legal: ' + m.legality + ')' : ''}${m.banned ? '. ' + m.banned : ''}`),
     onDeckError: t => note('#deckNote', 'bad', t),
-    onChat: m => { const d = document.createElement('div'); d.innerHTML = `<b>${esc(m.from)}</b> ${esc(m.text)}`; $('#chat').append(d); },
+    onChat: m => { if (muted.has(m.from)) return; if (room) (room.chat ||= []).push(m); if ($('#chat').querySelector('.dim')) $('#chat').textContent = ''; const d = document.createElement('div'); d.innerHTML = `<b>${esc(m.from)}</b> ${esc(m.text)}`; $('#chat').append(d); },
     onNotice: t => note('#err', '', t),
     onGone: (t, why) => {   // R15 live-friends: can try again
       if (seatGone(why)) { sessionStorage.removeItem('join.key.' + code); forgetRoom(url, (lobby && lobby.key) || 'none'); }
       // (the words of the app, and of the host's, say "update Proliferate": here is none, only this page)
       if (!atHost && (why === 'version' || /can't play together/.test(t))) t = "Your host's Proliferate and this page are too far apart to play together. Ask your host to update Proliferate, then reload this page.";
+      $('#status').textContent = '';
       note('#err', 'bad', t); $('#lobby').hidden = true; $('#nameRow').hidden = false; $('#codeRow').hidden = why !== 'back'; lobby = null; offerBack();
     },
     onStart: async m => {
@@ -130,8 +138,9 @@ function go(name, key, back = '') {
 offerBack();
 // R15 live-friends: a reloaded page (this tab already has a seat key for the room) goes straight back in
 if (sessionStorage.getItem('join.key.' + code) && localStorage.getItem('join.name')) $('#go').click();
+$('#ownDeck').onclick = () => { const w = $('#ownList'); w.hidden = !w.hidden; $('#ownDeck').setAttribute('aria-expanded', String(!w.hidden)); if (!w.hidden) $('#deckText').focus(); };
 $('#sendDeck').onclick = () => { const text = $('#deckText').value; if (!text.trim()) { note('#deckNote', 'bad', 'Paste a deck list first.'); return; } note('#deckNote', '', 'The host is checking your deck…'); lobby.deck({ name: 'My deck', text }); };
-$('#randomDeck').onclick = () => { note('#deckNote', '', 'The host is picking a precon…'); lobby.deck({ random: true }); };
+$('#randomDeck').onclick = () => { note('#deckNote', '', 'Picking a deck for you…'); lobby.deck({ random: true }); };
 $('#ready').onclick = () => lobby && lobby.ready(!(me && me.ready));
 $('#name').addEventListener('keydown', e => { if (e.key === 'Enter') $('#go').click(); });
 </script>

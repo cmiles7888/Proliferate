@@ -337,6 +337,10 @@ public class LiveTests {
         run("aiTakesSeat", only, FriendSeatTests::aiTakesSeat);
         run("aiAnyMoment", only, FriendSeatTests::aiAnyMoment);
         run("roomAgain", only, FriendSeatTests::roomAgain);
+        run("joinTwice", only, FriendsFinishTests::joinTwice);
+        run("newRoomCode", only, FriendsFinishTests::newRoomCode);
+        run("tableWords", only, FriendsFinishTests::tableWords);
+        run("undoSeen", only, FriendsFinishTests::undoSeen);
         run("othersSeeTheStack", only, FriendSeatTests::othersSeeTheStack);
         run("gameUnreachableKeepsTicket", only, FriendSeatTests::gameUnreachableKeepsTicket);
         run("effectNamesPlain", only, FriendSeatTests::effectNamesPlain);

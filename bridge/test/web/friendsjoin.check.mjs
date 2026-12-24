@@ -1,0 +1,40 @@
+// 0.3.6: joining a friend's room: one join is one seat however often it is tried, and a plain word for every way it can fail.  Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
+export default async function ({ eq, page }) {
+  const store = () => { const m = new Map(); return { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; };
+  const had = { s: globalThis.sessionStorage, w: globalThis.WebSocket, t: globalThis.setTimeout, i: globalThis.setInterval };
+  globalThis.sessionStorage = store();
+  const sockets = [], waits = [];
+  globalThis.WebSocket = class { constructor(u) { this.url = u; this.readyState = 1; this.sent = []; sockets.push(this); } send(t) { this.sent.push(JSON.parse(t)); } close() { this.readyState = 3; } };
+  globalThis.setTimeout = (f, ms) => { waits.push(f); return waits.length; };
+  globalThis.setInterval = () => 0;
+  try {
+    const l = await page('common/lobby.js'), url = 'ws://x/r/K7QP4M', o = { room: 'K7QP4M', name: 'Ben' };
+    const hello = () => { const s = sockets.at(-1); s.onopen(); return s.sent[0]; }, again = () => { sockets.at(-1).onclose({ code: 1006 }); waits.pop()(); };
+    const c = l.connectLobby(url, o), first = hello();
+    eq('a new join carries a number nobody can guess, and no key', [first.ask?.length >= 32, first.key], [true, '']);
+    again();
+    eq('the answer got lost: the same number', hello().ask, first.ask);
+    c.close();
+    l.connectLobby(url, o); eq('Join pressed again: still the same', hello().ask, first.ask);
+    sockets.at(-1).onmessage({ data: JSON.stringify({ type: 'lobby', key: 'KEY', protocol: 1, seats: [] }) });
+    again();
+    const later = hello(); eq('with the key it is no longer sent', [later.key, 'ask' in later], ['KEY', false]);
+    l.connectLobby(url, o); eq('the next join has another one', hello().ask === first.ask, false);
+
+    const gone = (type, text) => { let t; l.connectLobby(url, { ...o, onGone: x => t = x }); hello(); sockets.at(-1).onmessage({ data: JSON.stringify({ type, text }) }); return t; };
+    eq('the host closed it: why, and what now', gone('closed', 'The host closed Proliferate.'), 'The host closed Proliferate. If you want to play on, ask them to open a new room and send you its link.');
+    eq('removed', gone('kicked', 'The host removed you from the room.'), 'The host removed you from the room. If that was a mistake, ask them.');
+    eq('the host\'s words say it already', gone('closed', 'No seat. Ask them.'), 'No seat. Ask them.');
+
+    globalThis.setTimeout = had.t;
+    const asked = [], ok = async u => { asked.push(u); return {}; }, dead = async () => { throw new TypeError('no'); };
+    const why = [await l.whyNoRoom(url, 'K7QP4M', ok), await l.whyNoRoom(url, 'K7QP4M', dead), await l.whyNoRoom('wss://r.example/g/K7QP4M', 'K7QP4M', dead), await l.whyNoRoom('wss://r.example/g/K7QP4M', 'K7QP4M', ok)];
+    eq('wrong code / the PC is off / no internet: three different reasons', [/no open room with the code K7QP4M/.test(why[0]), /host's PC doesn't answer/.test(why[1]), /Check your internet/.test(why[2]), why[3] === why[0]], [true, true, true, true]);
+    eq('each says what to do', why.map(w => /\b(ask|check)\b/i.test(w)), [true, true, true, true]);
+    eq('asked at the host, asked at the relay', asked, ['http://x/app/version.json', 'https://r.example/health']);
+
+    l.muted.set('Gus', true); l.muted.set('Olga', true); l.muted.set('Olga', false);
+    eq('muted: one person, by name', [l.muted.has('Gus'), l.muted.has('Olga'), l.muted.list()], [true, false, ['Gus']]);
+    eq('the button is safe with any name', /<b>/.test(l.muteButton('<b>"x')), false);
+  } finally { Object.assign(globalThis, { sessionStorage: had.s, WebSocket: had.w, setTimeout: had.t, setInterval: had.i }); }
+}

@@ -10,6 +10,8 @@ export default async ({ eq, root }) => {
   eq('one line, no toast', run([sent]), [['The last action was taken back.'], []]);
   eq('never what it was', run([more]), [['The last action was taken back.'], []]);
   eq('with the player\'s name', run([{ ...more, player: 'Hana' }]), [['Hana took back their last action.'], []]);
+  // 0.3.6: "what" comes only when everybody saw it (UndoSupport.seen)
+  eq('what everybody saw is named, and said', run([{ ...sent, player: 'Hana', what: 'Cast Opt' }]), [['Hana took back: Cast Opt'], ['Hana took back: Cast Opt']]);
   eq('together with other updates: once', run([{ event: 'CardTapped' }, sent, { event: 'LandPlayed' }])[0].length, 1);
   eq('your own Undo, as before', run([{ event: 'Undo', undone: 'Cast Opt' }]), [['Undo: Cast Opt was taken back'], ['Undone: Cast Opt']]);
 };
