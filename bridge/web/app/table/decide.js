@@ -2,7 +2,7 @@
 // Everything else goes to dialogs.js. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 
 import { damageToYou, mateMayBlock, bandsOf } from './combatmath.js';
-import { splitOf, sendTo, attackRules, tooMany, trimAttack, limitSaid, setSplit, splitEven, canAttack, aimLabel } from './split.js';
+import { splitOf, sendTo, attackRules, tooMany, trimAttack, limitSaid, setSplit, splitEven, canAttack, aimLabel, whoGoes } from './split.js';
 import { el, esc, icon, manaPips, shortLabel, priceHtml, isCreature, isLand, isType, promptKey, taxWords, extraWords, cleanForge, readableTypes, joinGeneric, applySavedOrder, aboutCards, movesCard, gainLifeFirst, orderSaid, offerVerb, commanderHomeText, PHASES } from './util.js';
 import { grantWords, cancelWords, whyCant, cardWhy, targetText, askSingle, keepButton, stepTargets, someTargeted, autoLimit, cantPay, autoCosts, handPay } from './casting.js';
 
@@ -1969,21 +1969,24 @@ export function createDecider(ctx) {
     const atkTo = new Map();
     for (const oid of atk.values()) { const o = d.options.find(x => x.id === oid); if (o) atkTo.set(o.defender, (atkTo.get(o.defender) || 0) + 1); }
     renderAim(defs.filter(x => x !== ctx.me && ctx.player(x)), atkTo);
+    const go = defs.length > 1 ? whoGoes(atk, [...ids], loose, filled) : { word: 'All', what: 'all', ids: [...ids] };   // fb-0265
     for (const x of defs) {
       // R18 attack: every creature that can attack x does; a must-attack creature that can't (goaded by x) goes to a legal player
-      const n = [...ids].filter(id => { const o = d.options.find(o => o.card.id === id && o.defender === x); return o && (!o.mustAttack || o.mustBest !== false); }).length;
-      dyn(`${icon('sword')}<span class="tw-all-t"><span class="tw-all-l">All </span>→ ${esc(defShort(x))}</span>${atkTo.get(x) ? `<em class="tw-atk-n">${atkTo.get(x)}</em>` : ''}`, () => {
-        atk.clear();
-        for (const id of ids) {
+      const n = go.ids.filter(id => { const o = d.options.find(o => o.card.id === id && o.defender === x); return o && (!o.mustAttack || o.mustBest !== false); }).length;
+      dyn(`${icon('sword')}<span class="tw-all-t"><span class="tw-all-l">${go.word} </span>→ ${esc(defShort(x))}</span>${atkTo.get(x) ? `<em class="tw-atk-n">${atkTo.get(x)}</em>` : ''}`, () => {
+        if (go.what === 'picked') return aimAttack(d, x);
+        const sent = go.what === 'rest' ? [...atk.keys()].filter(id => !go.ids.includes(id)) : [];   // these stay where you sent them
+        if (!sent.length) atk.clear();
+        for (const id of go.ids) {
           const o = d.options.find(o => o.card.id === id && o.defender === x);
           const best = mustSet.has(id) ? bestOpt(d, id, x) : null;
           if (o && (!mustSet.has(id) || o.mustBest !== false || !best)) atk.set(id, o.id);
           else if (best) atk.set(id, best.id);
         }
         const power = id => Number(d.options.find(o => o.card.id === id).card.power) || 0;
-        trimAttack(atk, d.options, rules, [...atk.keys()].sort((a, b) => (rules.legal?.has(b) || false) - (rules.legal?.has(a) || false) || mustSet.has(b) - mustSet.has(a) || power(b) - power(a)));   // no. 46
+        trimAttack(atk, d.options, rules, [...atk.keys()].sort((a, b) => sent.includes(b) - sent.includes(a) || (rules.legal?.has(b) || false) - (rules.legal?.has(a) || false) || mustSet.has(b) - mustSet.has(a) || power(b) - power(a)));   // no. 46
         settled(); defender = x; render();
-      }, 'tw-btn-atk').title = `Attack ${x} with every creature that can (${n})` + (ids.size > n && [...mustSet].some(id => !d.options.some(o => o.card.id === id && o.defender === x && o.mustBest !== false)) ? '; creatures that must attack someone else go there' : '');
+      }, 'tw-btn-atk').title = `${go.what === 'picked' ? `Send what you just picked to ${x}` : `Attack ${x} with every creature that ${go.what === 'rest' ? "isn't attacking yet" : 'can'}`} (${n})` + (go.what === 'all' && ids.size > n && [...mustSet].some(id => !d.options.some(o => o.card.id === id && o.defender === x && o.mustBest !== false)) ? '; creatures that must attack someone else go there' : '');
     }
     if (atk.size) { const cb = dyn(ctx.phone?.active ? icon('close') : 'Clear', () => { atk.clear(); aimFirst = false; render(); }, 'tw-btn-clear'); if (ctx.phone?.active) { cb.title = 'Clear: no attackers'; cb.setAttribute('aria-label', 'Clear all attackers'); } }   // R30 (M1): an icon on a phone, so the row fits
     // R15 table-prompts (G-10): creatures that must attack if able ("mustAttack"): dashed sword badge + a chip; the reason
@@ -2022,6 +2025,7 @@ export function createDecider(ctx) {
     const nLoose = [...loose].filter(id => atk.has(id)).length;
     const whom = defender === ctx.me ? 'you' : defender, other = foes > 1 ? 'another player' : 'something else';
     const aimSays = nLoose && defs.length > 1 ? `${nLoose > 1 ? `These ${nLoose} attack` : 'It attacks'} ${whom}. Click ${other} to send ${nLoose > 1 ? 'them' : 'it'} there instead.`
+      : foes > 1 && !aimFirst && !atk.size ? `Pick ${d.attacksFor ? `${d.attacksFor}'s ` : ''}creatures, then click the player they attack. Pick more for another player.`   // fb-0265
       : `Click ${d.attacksFor ? `${d.attacksFor}'s ` : ''}creatures to attack ${whom}${defs.length > 1 ? `, or pick them and then click ${other}` : ''}.`;
     const refused = (/Last try was invalid:\s*([\s\S]+)$/i.exec(d.prompt || '') || [])[1];
     // summary chips: "3 attackers → Bob"

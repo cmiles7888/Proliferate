@@ -88,6 +88,18 @@ export function sendTo(atk, ids, options, x, rules = null) {
   });
 }
 
+/**
+ * fb-0265 ("I can't seem to attack multiple opponents"): the buttons "→ Bob" sent every creature, so the second one took them all
+ * back from the first player. Whom they send now, and the word that says so: what you just picked ("These 2"), else the ones that
+ * don't attack yet ("Rest"), else everyone ("All"). ids = all that can attack, loose = picked since the last player, filled = put
+ * in by the page.
+ */
+export function whoGoes(atk, ids, loose, filled = new Set()) {
+  const picked = ids.filter(id => loose.has(id) && atk.has(id)), rest = ids.filter(id => !atk.has(id) || filled.has(id));
+  if (picked.length) return { word: picked.length > 1 ? `These ${picked.length}` : 'It', what: 'picked', ids: picked };
+  return rest.length && rest.length < ids.length ? { word: 'Rest', what: 'rest', ids: rest } : { word: 'All', what: 'all', ids };
+}
+
 /** fb-0179: the words on the button each opponent wears while you attack with two or more of them at the table. */
 export const aimLabel = (aimed, n, any) => n ? `${n} attacking here${aimed ? '' : ' \u00b7 add more'}` : aimed ? (any ? 'Now pick creatures' : 'Attacking here') : any ? 'Attack here too' : 'Attack here';
 

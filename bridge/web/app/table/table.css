@@ -588,8 +588,7 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-actions .tw-dyn.tw-dyn:has(> .tw-btn-atk + .tw-btn-atk + .tw-btn-atk) { flex-wrap: wrap; padding-top: 5px; overflow: visible; max-height: none; min-height: 0; }
 .tw-dyn:has(> .tw-btn-atk + .tw-btn-atk + .tw-btn-atk) > .tw-btn { flex: 1 1 74px; min-width: min(74px, 100%);   /* 0.3.3: with planeswalkers out, six buttons shared one line at 40 px each */ padding: 0 6px; position: relative; }
 .tw-dyn:has(> .tw-btn-atk + .tw-btn-atk + .tw-btn-atk) > .tw-btn:not(.tw-btn-atk) { flex: none; padding: 0 9px; }
-.tw-dyn:has(> .tw-btn-atk + .tw-btn-atk + .tw-btn-atk) > .tw-btn-atk > .tw-ic,
-.tw-dyn:has(> .tw-btn-atk + .tw-btn-atk + .tw-btn-atk) .tw-all-l { display: none; }
+.tw-dyn:has(> .tw-btn-atk + .tw-btn-atk + .tw-btn-atk) > .tw-btn-atk > .tw-ic { display: none; }
 .tw-dyn:has(> .tw-btn-atk + .tw-btn-atk + .tw-btn-atk) .tw-atk-n { display: inline-grid; }
 .tw-actions:has(.tw-btn-atk + .tw-btn-atk + .tw-btn-atk) .tw-chips > .tw-chip-atk { display: none; }
 @media (max-height: 820px) {

@@ -23,4 +23,9 @@ export default async ({ eq, page }) => {
   // most of it goaded: Ann gets the few that may attack her, the rest still all attack
   const most = options.map(o => o.card.id < 170 ? { ...o, mustAttack: true, mustBest: o.defender !== 'Ann' } : o);
   splitEven(atk, members, most, foes, new Set(members.slice(0, 70))); eq('split 15', atk.size, 80); eq('split 16', now().Ann, 10);
+  // fb-0265: whom the buttons "→ Bob" send
+  const { whoGoes } = await page('table/split.js'), four = [1, 2, 3, 4], go = (on, loose = [], filled = []) => { const g = whoGoes(new Map(on.map(i => [i, 0])), four, new Set(loose), new Set(filled)); return [g.word, g.ids]; };
+  eq('nothing picked, or only what the page filled in: all', [go([]), go([1], [], [1])], [['All', four], ['All', four]]);
+  eq('just picked: those', [go([2], [2]), go([1, 2, 3], [2, 3])], [['It', [2]], ['These 2', [2, 3]]]);
+  eq('some sent already: the others; everyone sent: all again', [go([1, 2]), go(four)], [['Rest', [3, 4]], ['All', four]]);
 };
