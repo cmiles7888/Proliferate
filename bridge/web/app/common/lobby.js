@@ -3,6 +3,7 @@
 // (a plain browser on the home network). No app server calls here, so a plain browser can use it too. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 
 import { createPulse } from './pulse.js';
+import { canUnpack, readPacked } from './packed.js';
 
 export const QUICK_CHAT = ['Good game', 'One sec', 'Your turn', 'Good luck, have fun', 'Nice play!', 'Be right back'];
 export const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
@@ -70,6 +71,7 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
   const began = Date.now();
   let ws = null, closed = false, retry = 0, timer = 0, lobbyKey = key, backCode = back, opened = false, lastOk = 0, warned = false;
   const call = (f, ...a) => { try { if (typeof on[f] === 'function') on[f](...a); } catch (e) { console.warn(e); } };
+  const packs = canUnpack();
   const pulse = createPulse({ answer: text => { if (ws && ws.readyState === 1) ws.send(text); }, limit: 90000 });   // (the host asks here every 20 s)
   const watch = setInterval(() => { if (closed) clearInterval(watch); else pulse.check(); }, 2000);
   function open() {
@@ -78,10 +80,10 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
     try { ws = new WebSocket(url); } catch (e) { schedule(); return; }
     const my = ws;
     pulse.start(() => { my.close(); my.onclose?.({ code: 1006 }); my.onclose = null; });
-    my.onopen = () => { send({ type: 'hello', room, name, key: lobbyKey, v: PROTOCOL, hb: 1, app: app || '', ...(backCode && !lobbyKey ? { back: backCode } : {}) }); };
-    my.onmessage = e => {
-      if (my !== ws || pulse.heard(e.data)) return;
-      let m; try { m = JSON.parse(e.data); } catch { return; }
+    my.onopen = () => { send({ type: 'hello', room, name, key: lobbyKey, v: PROTOCOL, hb: 1, ...(packs ? { pack: 1 } : {}), app: app || '', ...(backCode && !lobbyKey ? { back: backCode } : {}) }); };
+    const take = text => {
+      if (my !== ws || pulse.heard(text)) return;
+      let m; try { m = JSON.parse(text); } catch { return; }
       switch (m.type) {
         case 'lobby': {
           // R15 live-friends (M3): a host with another protocol can't play with us: say so plainly, no reconnects
@@ -99,6 +101,7 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
         case 'error': call('onNotice', m.error || m.text || 'Error'); break;
       }
     };
+    my.onmessage = e => take(e.data);
     my.onclose = ev => {
       if (my !== ws) return;
       if (ev && ev.code === 4000) { closed = true; call('onGone', 'You opened this room in another window.', 'replaced'); return; }
@@ -108,6 +111,7 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
       if (!opened && retry >= 2 && !(lobbyKey && Date.now() - began < 600000)) { closed = true; call('onGone', "Couldn't reach that room. Check the code or address, and that the host is still hosting.", 'unreachable'); return; }
       schedule();
     };
+    if (packs) readPacked(my, { onText: take, onClose: my.onclose, onBad: () => { my.close(); my.onclose?.({ code: 1006 }); my.onclose = null; } });
   }
   function schedule() {
     if (closed) return;

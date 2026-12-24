@@ -120,6 +120,7 @@ public class FriendSeatTests {
             java.util.Random rnd = new java.util.Random(games);
             gus.stopAt = m -> { String k = ScriptPolicy.str(m, "kind"); return kinds.getOrDefault(k, 0) < 3 && rnd.nextInt(k.equals("priority") ? 6 : 2) == 0; };
             p.start();
+            OnlineTests.waitFor(() -> gus.asked.get() > 0, 60000, "the game has begun");
             while (done < n) {
                 OnlineTests.waitFor(() -> gus.quiet || gus.over || player(p, "Gus").hasLost(), 240000, () -> how + ": Gus is asked something (turn " + turn(player(p, "Gus")) + ", kinds " + kinds + ")");
                 if (!gus.quiet) break;   // (he lost, or won)

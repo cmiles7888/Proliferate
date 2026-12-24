@@ -121,6 +121,8 @@ public class FriendsLinkTests {
         volatile boolean stop, quiet, over, rejoined;
         volatile boolean dead, oldPage;   // the phone is off but nobody was told: nothing is answered; oldPage = doesn't know "hb"
         volatile int beats;
+        volatile boolean packs;   // this page reads packed messages
+        volatile FriendPackTests.Unpack unpack;
         volatile boolean passes;   // plays only lands (random players tap and untap for minutes)
         volatile java.util.function.Predicate<JsonObject> stopAt;   // stops answering at this question
         volatile boolean smart;   // turns the smart stops on with every answer, as the page does (only then the game tells them)
@@ -140,7 +142,8 @@ public class FriendsLinkTests {
 
         void sit() throws Exception {
             OnlineTests.Ws w = ws = OnlineTests.Ws.open(url);
-            w.send("{\"type\":\"join\",\"token\":\"" + token + "\"" + (oldPage ? "" : ",\"hb\":1") + "}");
+            if (packs) { var u = unpack = new FriendPackTests.Unpack(); w.unpack = b -> { try { return u.read(b); } catch (Exception | AssertionError e) { error = "unpack: " + e; return "{\"type\":\"broken\"}"; } }; }
+            w.send("{\"type\":\"join\",\"token\":\"" + token + "\"" + (packs ? ",\"pack\":1" : "") + (oldPage ? "" : ",\"hb\":1") + "}");
             Thread t = new Thread(() -> {
                 while (!stop && ws == w) try {
                     String s = w.next(200);

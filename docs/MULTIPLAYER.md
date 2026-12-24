@@ -65,8 +65,13 @@ Where things are:
   in "Waiting for Gus to reconnect" at the table, and reads out the 6-letter **return code**. The friend joins the room
   there and types it. It works once, for 10 minutes; ten wrong ones make every return code of the room void. The old
   device is out from then on: key and ticket are new.
+- **A line that dies without a goodbye** (Wi-Fi gone, a phone asleep; 0.3.6): the host asks every connection each 5 seconds
+  (`{"type":"hb"}`) and gives it up after 18 seconds of silence (`FriendPulse`; in the lobby every 20 and 72 seconds). Any
+  message from the friend counts as an answer. The friend's page does the same the other way: nothing heard for 25
+  seconds means connect again (`common/pulse.js`). Only pages that said `"hb":1` are measured. The seat is kept as with
+  every other lost connection.
 - **The relay restarts, or the host's internet is gone for a moment:** the host's link comes back by itself (after 1, 2, 4,
-  then every 5 seconds; a link that died without a word is noticed within 30 seconds), the room keeps its code, and the
+  then every 5 seconds; a link that died without a word is noticed within 20 seconds), the room keeps its code, and the
   friends' pages follow. Meanwhile nobody's 3 minutes run, for 15 minutes at most; once the link is back they start anew.
 - **The host closes the window:** the browser asks first while friends are in the room or at the table
   (`/api/game/status` `friends`, `common/leaveguard.js`). Every way the app ends closes the room first, so the friends read
@@ -147,6 +152,22 @@ it. The rules:
 - **The relay forwards and forgets.** It keeps nothing on disk, logs only room counts (no codes with addresses, no game
   messages), and has its own limits (see below).
 
+### A friend who is slow, or gone
+
+There is no clock and nobody loses by time (0.3.6).
+
+- **After 30 seconds** of waiting for one person they get one quiet reminder (a sound, their question lights up), and
+  everybody else has a button **Remind them** in the waiting line for another one (at most every 20 seconds).
+- **After 2 minutes** the host can choose: keep waiting, **pass for them this once** (that question gets the plain
+  answer: no attack, no block, no card, the hand is kept; on their own turn, the rest of it is passed too), or **let the AI play for them**.
+  Nothing of this happens by itself.
+- **The AI takes the seat** (`SeatAi`) when the host says so, or when a friend was gone for the 3 minutes. It plays that
+  seat's cards from where the game stands. Who was only away has it back as soon as they look at the table again
+  (same browser, or the return code on another device); if the host decided it, they press **Take my seat back**. The host can give it back too. It changes hands only where Forge asks "what do you do now?": priority, attack,
+  block, opening hand. A question that is open at that moment gets its plain answer first. A person's hidden information stays with that seat.
+- Nobody concedes that way. Only the friend (or the host with **Remove**) ends a seat's game.
+- The waiting line still doesn't say what somebody is asked, and in the first 30 seconds not who, unless the board shows it.
+
 ### What a friend may send
 
 Everything else is dropped (`OnlineHost.Session`), whatever a page or a made-up client sends.
@@ -159,6 +180,8 @@ Everything else is dropped (`OnlineHost.Session`), whatever a page or a made-up 
 | `join` | table | Always with their own seat's token, whatever they wrote in it |
 | an answer (no `type`) | table | To their own open question; Forge accepts only what it offered. The settings in it as below; parts of the wrong kind are taken out (they would throw in the middle of the host's game). At most 60 while nothing is asked |
 | `resend` | table | Their own open question once more |
+| `nudge` | table | A sound for the player everybody waits for, once in 20 seconds, only when the line offers it |
+| `takeBack` | table | Their own seat back from the AI |
 | `settings` | table | Their own seat's stops, "always let these resolve", End turn and Stop, a loop's Stop, holding priority, mana to keep open, how to pay, how fast they see it, how they read the stack (`OnlineHost.FRIEND_STOPS`). **Not** `pause` and `watch`: those are the host's |
 | `lookup` | table | One card's text by its exact name. The search for a near name costs the host's PC a second each, so a friend gets "not found" |
 
@@ -299,6 +322,12 @@ and the open decision again).
   30 seconds. A lost connection is told when it happens, not when the game would ask that player something.
   `{"type":"waitingFor","seat":2,"name":"Bob","disconnected":true,"graceLeft":172}` while the game waits for a dropped
   seat. Only in games with more than one human seat. Clients that don't know it ignore it.
+  0.3.6: `"nudge":true` = this line has the button **Remind them**; `"offer":<seconds waited>` = the host may choose (host's table
+  only); `"ai":true` with `disconnected` = when the time is up the AI takes the seat, nobody concedes.
+- `{"type":"nudge","by":"Hana"}` or `{"type":"nudge","auto":true}`: the table waits for you.
+- `{"type":"seatAi","seat":2,"name":"Bob","ai":true,"why":"away|host|back"}`: who plays that seat now. The same entries stand in
+  the `welcome` (`"seatAi":[...]`), for somebody who comes back.
+- `{"type":"passedFor"}`: the host passed for you, this once.
 - `{"type":"chat","from":"Gus","text":"Good game","at":ms}`: chat, to friends' tables and lobby pages.
 
 ### Host API (127.0.0.1 only)
@@ -326,9 +355,17 @@ GET /host        WebSocket of a host.  host -> relay: "H<CODE>:<key>" register (
                  relay -> host: "K<CODE>" ok, "E<reason>" (Etaken, Efull, Ebad), "O<id>" guest connected,
                  "M<id>:<text>" from guest id, "C<id>" guest left.
                  "P" from the host is answered with "P" (is this link still alive?).
-GET /g/<CODE>    WebSocket of a guest: text frames passed through unchanged.
+                 Binary: "M<id>:" and then the bytes, both ways. A host asks with ":b" after the key whether they pass; "K<CODE>:b" = yes.
+GET /g/<CODE>    WebSocket of a guest: frames passed through unchanged, text or binary.
 GET /health      "ok"
 ```
+
+**Packed messages** (0.3.6, `FriendPack` and `common/packed.js`). The host uploads every table once per friend, so what goes to
+friends over the relay is packed: a big message is written as what changed since the last big one of the same connection, and everything goes through one
+deflate stream per connection. Used only when the relay said `:b` and the page said `"pack":1` in its `hello` or `join`;
+an older page, host or relay gets plain text as before. A new connection starts from nothing. The page takes at most 8 MB per
+message, and drops the line (and connects again) when more comes out than the message said. Friends send plain text, and the
+host never unpacks anything from outside. The home network has the normal WebSocket compression.
 
 The same host (same key) takes its room back after its link drops; meanwhile the room waits 2 minutes and the relay
 closes the friends' connections with code 1012, so their tables and lobby pages reconnect on their own.

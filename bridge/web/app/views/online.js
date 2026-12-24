@@ -424,12 +424,13 @@ export async function render(view, params = {}) {
     const badges = [];
     if (s.kind === 'host') badges.push('<span class="chip">Host</span>');
     if (s.kind === 'ai') badges.push('<span class="chip">AI</span>');
+    if (s.ai) badges.push('<span class="chip ol-warn" title="They can take the seat back at any time">The AI plays for them</span>');   // 0.3.6
     if (s.kind === 'friend') {
       badges.push(s.inGame ? '<span class="chip ol-good">Playing</span>' : s.ready ? `<span class="chip ol-good">${icon('check', 'sm')} Ready</span>` : '<span class="chip ol-wait">Not ready</span>');
       // R15 live-friends (M4): how long the game has waited for this friend; idle past the limit = a warning
       if (s.inGame && typeof s.deciding === 'number' && s.deciding >= 10) {
         const idle = s.deciding >= (info.idleWarnSeconds || 120);
-        badges.push(`<span class="chip ${idle ? 'ol-warn' : 'ol-wait'}" title="${idle ? 'Not answering for a while: you can remove them from the game' : 'The game is waiting for their decision'}">${idle ? icon('warn', 'sm') + ' Idle' : 'Deciding'} ${Math.floor(s.deciding / 60)}:${String(s.deciding % 60).padStart(2, '0')}</span>`);
+        badges.push(`<span class="chip ${idle ? 'ol-warn' : 'ol-wait'}" title="${idle ? 'Not answering for a while: at the table you can pass for them or let the AI play' : 'The game is waiting for their decision'}">${idle ? icon('warn', 'sm') + ' Idle' : 'Deciding'} ${Math.floor(s.deciding / 60)}:${String(s.deciding % 60).padStart(2, '0')}</span>`);
       }
       // R15 live-friends (M3): a friend on another app version (same protocol, so they can play)
       if (s.app && info.appVersion && s.app !== info.appVersion) badges.push(`<span class="chip ol-warn" title="You have Proliferate ${esc(info.appVersion)}">Proliferate ${esc(s.app)}</span>`);

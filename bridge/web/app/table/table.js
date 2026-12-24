@@ -10,6 +10,7 @@ import { createAnimator } from './anim.js';
 import { createArrows } from './arrows.js';
 import { questionKey } from './util.js';   // 0.3.3 (J-32)
 import { createFriends } from './friends.js';   // 0.3.6
+import { canUnpack, readPacked } from '../common/packed.js';   // 0.3.6
 import { createPulse } from '../common/pulse.js';   // 0.3.6
 import { createOpenWatch, createJoinKey, longWait } from './openwatch.js';   // 0.3.3 (J-38)
 import { createRowGuide } from './rowguide.js';   // 0.3.3 (J-36)
@@ -577,12 +578,13 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
 
   // 0.3.6: a friend's table: the host asks every few seconds whether we are here, and its silence tells us that the line is dead
   const pulse = createPulse({ answer: text => { if (sock?.readyState === 1) sock.send(text); } });
+  const packs = isRemote && canUnpack();   // ... and packs what it sends over the relay, if this browser can unpack it
   const pulseTimer = isRemote ? setInterval(() => pulse.check(), 2000) : 0;
   signal.addEventListener('abort', () => clearInterval(pulseTimer));
 
   // 0.3.3 (J-38): the first connection, and every one after it
   // (a friend's page never tries again by key: the host may still have a version that doesn't know it)
-  const joinKey = createJoinKey('play.joinKey.' + wsUrl), joinMsg = token => token ? { type: 'join', token, ...(isRemote ? { hb: 1 } : {}) } : { type: 'join', key: joinKey.get() };
+  const joinKey = createJoinKey('play.joinKey.' + wsUrl), joinMsg = token => token ? { type: 'join', token, ...(isRemote ? { hb: 1, ...(packs ? { pack: 1 } : {}) } : {}) } : { type: 'join', key: joinKey.get() };
   const mayRejoin = () => joinedWithToken ? !!myToken() : !isRemote;
   let pageAt = Date.now(), openAt = 0, ghosts = [];
   // a friend's host opens the inner connection only when the join arrives, so the late join of a try we gave up counts as newer
@@ -607,7 +609,8 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const join = () => { openAt = Date.now(); if (typeof ws === 'string') opening.opened(my, drop); joinedWithToken = !!token; send(first); };
     my.onopen = join;
     if (my.readyState === 1) join();
-    my.onmessage = e => { if (sock !== my) return; opening.heard(); if (isRemote && pulse.heard(e.data)) return; let m; try { m = JSON.parse(e.data); } catch { return; } if (!/"name":\s*""/.test(e.data)) m._named = true; onMessage(m); };
+    const take = text => { if (sock !== my) return; opening.heard(); if (isRemote && pulse.heard(text)) return; let m; try { m = JSON.parse(text); } catch { return; } if (!/"name":\s*""/.test(text)) m._named = true; onMessage(m); };
+    my.onmessage = e => take(e.data);
     my.onclose = ev => {
       if (signal.aborted || sock !== my) return;
       opening.stop();
@@ -631,6 +634,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (ev?.code === 1012) hostGone = true;   // the relay is there, the host is not
       scheduleReconnect();
     };
+    if (packs) readPacked(my, { onText: take, onClose: my.onclose, onBad: drop });
   }
   /** 0.3.6: a friend's table while the way to the host is down: what happened, as far as this page can know, and that nothing is lost. */
   let hostGone = false, awayTimer = 0;
@@ -4622,7 +4626,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     clearTimeout(exitTimer);
     exitTimer = setTimeout(() => { exitArmed = 0; b.classList.remove('tw-armed'); b.blur(); }, armMs);
     // 0.3.3: alone against the AI the game waits as long as you like; only a game with friends has a limit (OnlineHost.GRACE_SECONDS)
-    toast(`Click again to leave. The game waits for you until you rejoin${isRemote || withFriends ? ' (up to 3 minutes, then you concede)' : ''}. To give up, use Concede.`, '', root.classList.contains('tw-touch') ? 6000 : undefined);
+    toast(`Click again to leave. The game waits for you until you rejoin${isRemote ? ' (up to 3 minutes, then the AI plays for you until you are back)' : withFriends ? ' (up to 3 minutes, then you concede)' : ''}. To give up, use Concede.`, '', root.classList.contains('tw-touch') ? 6000 : undefined);
   };
 
   root.addEventListener('click', e => {

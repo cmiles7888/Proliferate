@@ -77,7 +77,7 @@ export default async ({ eq, page, root }) => {
   const dog = src.slice(src.indexOf('  const watchdog = setInterval(() => {'), src.indexOf("  signal.addEventListener('abort', () => clearInterval(watchdog))")), ask = src.slice(src.indexOf('  const quietFor = '), src.indexOf('  ctx.resync = resync;'));
   const quiet = (seconds, { board, answers, paused = false, sleep = 0 }) => {
     const w = { now: 1e6, asked: [], joined: [], tick: null };
-    w.set = new Function('env', `const { w } = env, Date = { now: () => w.now }, ws = 'ws://x', isRemote = false, setInterval = f => { w.tick = f; }, decide = { render() {} }, dialogs = {}, toast = () => {}, prompt = {}, $ = () => prompt, mayRejoin = () => true, longWait = () => '', pageAt = 0, openAt = 0;
+    w.set = new Function('env', `const { w } = env, Date = { now: () => w.now }, ws = 'ws://x', isRemote = false, setInterval = f => { w.tick = f; }, decide = { render() {} }, dialogs = {}, friends = {}, toast = () => {}, prompt = {}, $ = () => prompt, mayRejoin = () => true, longWait = () => '', pageAt = 0, openAt = 0;
       let sock = { readyState: 1 }, gameOver = false, ended = false, replaced = false, lastMsgAt = w.now, lastResendAt = 0, resendSilentUntil = 0, stalledShown = false, lastAnswerAt = w.now, waitsSince = 0;
       const ctx = { me: 'You', state: ${board} ? { players: [] } : null, paused: ${paused}, isOut: () => false }, secs = () => Math.round((w.now - 1e6) / 1000);
       const send = m => { w.asked.push(secs()); if (${answers}) lastMsgAt = w.now; }, connect = () => { w.joined.push(secs()); };\n${ask}\n${dog}`);

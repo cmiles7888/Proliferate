@@ -1060,6 +1060,10 @@ final class OnlineHost {
         void close(int code, String reason);
         String via();      // "home" or "online"
         String address();  // for per-address limits (the relay hides it: "relay")
+        /** 0.3.6: this page can unpack (FriendPack): from now on it gets everything packed, if the way there lets binary messages through. */
+        default void pack() {}
+        /** The connection is over. */
+        default void over() {}
         /** 0.3.6: nobody is there any more: don't wait for a goodbye to get through. */
         default void cut() { close(1001, "no answer"); }
     }
@@ -1219,6 +1223,7 @@ final class OnlineHost {
                 }
                 guest = g;
                 kind = "game";
+                if (msg.has("pack")) conn.pack();   // (before anything is sent: the welcome is packed already)
                 backAlready(g);
                 if (msg.has("hb")) pulse.on();
                 up = new Upstream(this);
@@ -1264,6 +1269,7 @@ final class OnlineHost {
                 g.app = cleanVersion(str(msg, "app"));
                 guest = g;
                 kind = "lobby";
+                if (msg.has("pack")) conn.pack();
                 if (msg.has("hb")) pulse.on();
                 sendJson(lobbyFor(r, g));
                 if (g.inGame && app.gameHasToken(g.token)) sendStart(g);   // a reloaded page goes back to its table
@@ -1369,6 +1375,7 @@ final class OnlineHost {
 
         void onClose() {
             r.sessions.remove(this);
+            conn.over();
             if (up != null) up.close();
             Guest g = guest;
             if (g != null && "lobby".equals(kind)) {
@@ -1966,6 +1973,7 @@ final class OnlineHost {
         private int backoff = 1;
         private volatile long heardAt;
         private volatile boolean answersPings;   // (an older relay says nothing to "P")
+        private volatile boolean binary;   // 0.3.6: this relay passes packed messages on (it says so when it opens the room)
 
         RelayLink(Room r, String base) { this.r = r; this.base = base; }
 
@@ -2011,6 +2019,14 @@ final class OnlineHost {
             }
         }
 
+        private void send(byte[] data) {
+            Net.WebSocket w = ws;
+            if (w == null) return;
+            synchronized (this) {
+                chain = chain.thenCompose(v -> w.sendBinary(data)).exceptionally(t -> null);
+            }
+        }
+
         void close() {
             closed = true;
             app.linkDown(false);
@@ -2025,9 +2041,13 @@ final class OnlineHost {
             ws = w;
             synchronized (this) { chain = CompletableFuture.completedFuture(null); }   // (what the last link never got out must not hold this one up)
             heardAt = System.currentTimeMillis();
-            send("H" + r.code + ":" + r.key);
+            binary = false;
+            register();
             watch(w);
         }
+
+        /** ":b" asks whether this relay takes binary messages; an older one takes it for a part of the key. */
+        private void register() { send("H" + r.code + ":" + r.key + ":b"); }
 
         /** The PC slept, or its Wi-Fi changed: the link is dead and nothing says so for minutes. Asked now and then, a silent one is replaced. */
         private void watch(Net.WebSocket w) {
@@ -2060,13 +2080,13 @@ final class OnlineHost {
             char k = t.charAt(0);
             String rest = t.substring(1);
             switch (k) {
-                case 'K' -> { r.relayStatus = "ready"; r.relayError = null; backoff = 1; app.linkDown(false); System.err.println("Online: room " + r.code + " is open on the relay"); }
+                case 'K' -> { binary = rest.endsWith(":b"); r.relayStatus = "ready"; r.relayError = null; backoff = 1; app.linkDown(false); System.err.println("Online: room " + r.code + " is open on the relay"); }
                 case 'E' -> {
                     if (rest.startsWith("taken")) {
                         synchronized (OnlineHost.this) {
                             if (r.guests.isEmpty()) {   // nobody has the code yet: take another one
                                 r.code = newCode();
-                                send("H" + r.code + ":" + r.key);
+                                register();
                                 return;
                             }
                         }
@@ -2084,7 +2104,17 @@ final class OnlineHost {
                 case 'O' -> {
                     int id = Integer.parseInt(rest.trim());
                     Session s = new Session(new Conn() {
-                        @Override public void send(String text) { RelayLink.this.send("M" + id + ":" + WireSize.fitForRelay(text)); }   // R15 wire: never over the relay's 2 MB frame limit
+                        private volatile FriendPack pack;
+                        @Override public void send(String text) {
+                            FriendPack p = pack;
+                            if (p == null || text.equals(FriendPulse.BEAT)) { RelayLink.this.send("M" + id + ":" + WireSize.fitForRelay(text)); return; }   // R15 wire: never over the relay's 2 MB frame limit
+                            synchronized (p) {   // (packed and sent in the same order)
+                                byte[] b = p.pack("M" + id + ":", WireSize.fitForPage(text));
+                                if (b != null) RelayLink.this.send(b);
+                            }
+                        }
+                        @Override public void pack() { if (binary && pack == null) pack = new FriendPack(); }
+                        @Override public void over() { if (pack != null) pack.end(); }
                         @Override public void close(int code, String reason) {
                             Session was = sessions.remove(id);
                             if (was == null) return;
