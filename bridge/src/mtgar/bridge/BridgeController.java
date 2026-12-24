@@ -1611,11 +1611,14 @@ public class BridgeController extends PlayerControllerHuman {
         }
     }
 
+    private static final Set<forge.game.ability.ApiType> HELPS_ITS_TARGET = java.util.EnumSet.of(forge.game.ability.ApiType.Pump,
+            forge.game.ability.ApiType.Attach, forge.game.ability.ApiType.PutCounter, forge.game.ability.ApiType.Animate, forge.game.ability.ApiType.Protection);
+
     /** fb-0256: an opponent's pump, Aura or Equipment aimed at a creature that Mayhem Devil's damage would kill first: what to sacrifice, or null. */
     private String killsItsTarget(SpellAbility top, List<Playable> playable) {
         Payoff pay = sacrificePays(playable);
         if (pay != null) for (SpellAbility s = top; s != null; s = s.getSubAbility()) {
-            if (s.getTargets() == null) continue;
+            if (s.getTargets() == null || !HELPS_ITS_TARGET.contains(s.getApi())) continue;   // not for their Murder: that creature dies anyway
             for (Card c : s.getTargets().getTargetCards()) for (forge.game.trigger.Trigger t : pay.triggers()) {
                 SpellAbility does = t.ensureAbility();
                 if (!c.isCreature() || !c.isInPlay() || does == null || does.getApi() != forge.game.ability.ApiType.DealDamage || !does.usesTargeting()) continue;

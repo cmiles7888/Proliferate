@@ -88,6 +88,7 @@ final class Reports5Tests {
             { "Treasures alone, removal and an attack", "Hill Giant" + two, "Murder>Hill Giant", "Grizzly Bears", "{'autoEndTurn':true}" },
             { "Mayhem Devil without a Treasure", "Mayhem Devil", "Giant Growth>Grizzly Bears", "", "{'autoEndTurn':true}" },
             { "a pump on a creature too big", "Mayhem Devil" + two, "Giant Growth>Craw Wurm", "", "{'autoEndTurn':true,'stopBeforeMyTurn':false}" },
+            { "removal at another creature", "Mayhem Devil" + two, "Murder>Grizzly Bears", "", "{'autoEndTurn':true,'stopBeforeMyTurn':false}" },
             { "a creature spell", "Mayhem Devil" + two, "Grizzly Bears", "", "{'autoEndTurn':true,'stopBeforeMyTurn':false}" },
         };
         List<String> bad = new ArrayList<>();
