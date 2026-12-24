@@ -21,7 +21,7 @@
     "ROOM_MB": "3072",        // each room may pass this much in its life, then it closes (as Relay.java --room-mb)
     "IP_MB_DAY": "6144",      // each address a day (--ip-mb-day)
     "ROOMS_PER_IP": "3",      // rooms one address may hold (--rooms-per-ip)
-    "TALK_LINKS": "",         // "Talk on Discord": the invite codes of the voice rooms, with commas (discord.gg/<code>); empty = no voice rooms
+    "TALK_LINKS": "jnW5Vs77UW,3t7BtgCP8X,YVYB5Hbznh,x4GPmEU8ck,5YUUYsAJqJ,Yz8meGSKJt,a8S9VtNHbv,hr9ZF7CHm9,SV5mUMJHqD,RaPk5TeZA2,fpyrPbP7WP,ySz9UhFfsZ",         // "Talk on Discord": the invite codes of the voice rooms, with commas (discord.gg/<code>); empty = no voice rooms
     "LOCATION": "enam"        // where the rooms live: enam = eastern North America, weur = western Europe
   }
 }
