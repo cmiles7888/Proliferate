@@ -1329,6 +1329,7 @@ public class BridgeController extends PlayerControllerHuman {
         // Tapping for mana alone, or spells we can't pay for, are not worth a question.
         boolean worthAsking = false, anyAction = false;
         boolean outlet = outletMatters(playable);   // 0.3.3 (combos audit #1)
+        if (sacrificePays(playable) != null) worthAsking = true;   // fb-0256
         for (Playable p : playable) {
             if (p.sa().isManaAbility()) { if (outlet && manaOutlet(p.sa())) anyAction = true; continue; }
             if (mayBePayable(p)) anyAction = true;   // 0.3.3: not when every action surely can't be paid
@@ -1367,7 +1368,7 @@ public class BridgeController extends PlayerControllerHuman {
             JsonObject from = playFrom(sa, card);   // R11: a card played from exile / a graveyard / the top of a library
             if (from != null) extra.add("playFrom", from);
             if (sa.isManaAbility()) extra.addProperty("mana", true);
-            if (manaOutlet(sa)) extra.addProperty("outlet", true);   // fb-0151: offered with automatic payment on too
+            if (manaOutlet(sa) || sacrificesItself(sa)) extra.addProperty("outlet", true);   // fb-0151, fb-0256: offered with automatic payment on too
             if (!p.affordable()) {
                 extra.addProperty("affordable", false);
                 // ChainPay: no "?" when surely not; R19 rules (#9): "?" only when it may really be payable
@@ -1442,6 +1443,7 @@ public class BridgeController extends PlayerControllerHuman {
         // without a stop): with something on the stack, tapping for mana is something to do while you hold
         if (!hasActions && decider.stops.holding() && !game.getStack().isEmpty())
             for (Playable p : playable) if (p.sa().isManaAbility()) { hasActions = true; break; }
+        if (sacrificePays(playable) != null) hasActions = couldPay = worthResponding = true;   // fb-0256: as any free ability
         String elsewhere = otherZoneStop(game, playable);
         if (elsewhere != null) hasActions = true;   // fb-0100: also when the only thing to do is a mana outlet (Ashnod's Altar)
         SmartStops.Verdict v = decider.stops.decide(game, player, hasActions, worthResponding, elsewhere,
@@ -1510,7 +1512,7 @@ public class BridgeController extends PlayerControllerHuman {
             JsonObject from = playFrom(sa, card);   // R11: a card played from exile / a graveyard / the top of a library
             if (from != null) extra.add("playFrom", from);
             if (sa.isManaAbility()) extra.addProperty("mana", true);
-            if (manaOutlet(sa)) extra.addProperty("outlet", true);   // fb-0151: offered with automatic payment on too
+            if (manaOutlet(sa) || sacrificesItself(sa)) extra.addProperty("outlet", true);   // fb-0151, fb-0256: offered with automatic payment on too
             if (!p.affordable()) {
                 extra.addProperty("affordable", false);
                 // ChainPay: no "?" when surely not; R19 rules (#9): "?" only when it may really be payable
@@ -1572,6 +1574,57 @@ public class BridgeController extends PlayerControllerHuman {
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    /** fb-0256: a Treasure, a Lotus Petal, an Eldrazi Spawn: its mana ability sacrifices it. Offered by hand, no stop by itself. */
+    private static boolean sacrificesItself(SpellAbility sa) {
+        if (!sa.isManaAbility() || sa.getPayCosts() == null) return false;
+        for (forge.game.cost.CostPart c : sa.getPayCosts().getCostParts()) if (c instanceof forge.game.cost.CostSacrifice && c.payCostFromSource()) return true;
+        return false;
+    }
+
+    /** What sacrificing for mana sets off: the first card that can go, how many can, and the triggers of your other cards. */
+    private record Payoff(Card first, int cards, Set<forge.game.trigger.Trigger> triggers) {}
+
+    /**
+     * fb-0256 (Treasures and Mayhem Devil: they could only go to pay for something): sacrificing for mana is a free ability of its own
+     * when another card of yours triggers on it (Mayhem Devil, Disciple of the Vault, Marionette Master). Null when nothing does.
+     */
+    private Payoff sacrificePays(List<Playable> playable) {
+        try {
+            Set<Card> go = new LinkedHashSet<>();
+            for (Playable p : playable) {
+                SpellAbility sa = p.sa();
+                if (sacrificesItself(sa)) go.add(sa.getHostCard());
+                else if (manaOutlet(sa)) for (forge.game.cost.CostPart c : sa.getPayCosts().getCostParts())
+                    if (c instanceof forge.game.cost.CostSacrifice)
+                        go.addAll(forge.game.card.CardLists.getValidCards(player.getCardsIn(ZoneType.Battlefield), c.getType().split(";"), player, sa.getHostCard(), sa));
+            }
+            if (go.isEmpty()) return null;
+            Set<Card> paying = new LinkedHashSet<>();
+            Set<forge.game.trigger.Trigger> triggers = new LinkedHashSet<>();
+            for (Card c : player.getCardsIn(ZoneType.Battlefield)) for (forge.game.trigger.Trigger t : c.getTriggers())
+                for (Card k : go) if (k != c && SmartStops.diesTrigger(t, k)) { triggers.add(t); paying.add(k); }
+            return triggers.isEmpty() ? null : new Payoff(paying.iterator().next(), paying.size(), triggers);
+        } catch (RuntimeException e) {
+            return null;   // only a reason to stop
+        }
+    }
+
+    /** fb-0256: an opponent's pump, Aura or Equipment aimed at a creature that Mayhem Devil's damage would kill first: what to sacrifice, or null. */
+    private String killsItsTarget(SpellAbility top, List<Playable> playable) {
+        Payoff pay = sacrificePays(playable);
+        if (pay != null) for (SpellAbility s = top; s != null; s = s.getSubAbility()) {
+            if (s.getTargets() == null) continue;
+            for (Card c : s.getTargets().getTargetCards()) for (forge.game.trigger.Trigger t : pay.triggers()) {
+                SpellAbility does = t.ensureAbility();
+                if (!c.isCreature() || !c.isInPlay() || does == null || does.getApi() != forge.game.ability.ApiType.DealDamage || !does.usesTargeting()) continue;
+                does.setActivatingPlayer(player);
+                int each = forge.game.ability.AbilityUtils.calculateAmount(t.getHostCard(), does.getParamOrDefault("NumDmg", "0"), does);
+                if (does.canTarget(c) && (long) each * pay.cards() >= c.getLethalDamage()) return nameOf(pay.first());
+            }
+        }
+        return null;
     }
 
     /**
@@ -1659,6 +1712,7 @@ public class BridgeController extends PlayerControllerHuman {
             if (!player.getManaPool().isEmpty()) return new SmartStops.Idle(false, false);
             int[] avail = { -1 };   // mana this player could make, colours ignored (Forge's estimate), computed when needed
             boolean outlet = outletMatters(playable, false);
+            if (sacrificePays(playable) != null) return new SmartStops.Idle(false, false);   // fb-0256
             for (Playable p : playable) {
                 SpellAbility sa = p.sa();
                 if (sa.isManaAbility()) {
@@ -2127,6 +2181,8 @@ public class BridgeController extends PlayerControllerHuman {
                     return nameOf(sa.getHostCard());
                 }
             }
+            String kills = mine ? null : killsItsTarget(top, playable);
+            if (kills != null) return kills;
             if (!mine) return punishes(top, playable);
         } catch (RuntimeException e) {
             // only a reason to stop
