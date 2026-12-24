@@ -26,6 +26,7 @@
     <div class="row" id="codeRow" hidden><label class="field" style="flex:1">Return code (your host sees it at your seat)<input type="text" id="backCode" maxlength="8" placeholder="K7QP4M" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
       <button type="button" class="btn primary" id="goCode" style="align-self:flex-end">Take my seat back</button></div>
     <div id="lobby" hidden>
+      <div id="versionNote" style="margin-bottom:10px"></div><!-- page and host of different versions: on top, where it is seen -->
       <div class="ol-list" id="seats"></div>
       <div class="divider"></div>
       <label class="field">Deck list (Arena, MTGO or Moxfield export; put the commander under a "Commander" line)
@@ -58,7 +59,7 @@ async function checkVersion(host) {
   const mine = await pageVersion;
   if (saidVersion || !mine || !host || host === mine) return;
   saidVersion = true;
-  note('#err', 'warn', `Your host has Proliferate ${host}, this page is for ${mine}. You can play. If something looks wrong, ask your host to update Proliferate.`);
+  note('#versionNote', 'warn', `Your host has Proliferate ${host}, this page is for ${mine}. You can play. If something looks wrong, ask your host to update Proliferate.`);
 }
 $('#code').textContent = code;
 // R22 p2p: on an Android phone's browser, offer the Proliferate app (MainActivity opens Join with this invite filled in);
