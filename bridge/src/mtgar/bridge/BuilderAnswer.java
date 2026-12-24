@@ -44,9 +44,10 @@ final class BuilderAnswer {
         JsonArray cards = new JsonArray();
         int own = 0, buy = 0, unknown = 0;
         double cost = 0;
+        Map<Integer, String> whys = whys(s, main);
         for (BuilderPool.Card c : main) {
             int n = s.base.count(c);
-            JsonObject x = card(s, c, c.pile(), n, why(s, c));
+            JsonObject x = card(s, c, c.pile(), n, whys.get(c.id));
             JsonArray in = new JsonArray();
             for (BuilderPool.Card i : DeckBuilder.instead(s, c, 3)) in.add(card(s, i, i.pile(), 1, why(s, i)));
             x.add("instead", in);
@@ -159,21 +160,20 @@ final class BuilderAnswer {
 
     static String commanderWhy(BuilderPool.Card c) { return CommanderPick.sentence(c); }
 
-    /** One plain sentence: what the card does, and for what in this deck. */
-    static String why(DeckBuilder.State s, BuilderPool.Card c) {
-        if (c.land()) return LandBuilder.why(s, c);
-        String does = BuilderWords.does(c);
-        String tribe = null;
-        for (String t : s.wants.tribes) if (c.rules.getType().getCreatureTypes().contains(t)) tribe = t;
-        if (s.tribe != null && c.rules.getType().getCreatureTypes().contains(s.tribe)) tribe = s.tribe;
-        for (Map.Entry<Integer, String> e : comboOf(s).entrySet()) if (e.getKey() == c.id) return does + ". Together with " + e.getValue() + " it wins the game.";
-        // what the commander does stands once, above the list; here only what this card does
-        if (does.equals(BuilderWords.PLAIN)) for (DeckBuilder.Pack k : s.packs) if ((PACKS.contains(k.id) || BuilderStyles.extra(k.id.replaceAll("\\d$", "")) != null) && k.cards.get(c.id)) return "One of your " + k.label + ".";
-        return does + (tribe == null ? "." : "; " + (tribe.matches("[AEIOU].*") ? "an " : "a ") + tribe + ".");
+    /** One plain sentence: what the card does for this deck. */
+    static String why(DeckBuilder.State s, BuilderPool.Card c) { return whys(s, List.of(c)).get(c.id); }
+
+    /** The same for a whole deck, so that no line comes again and again while a card has another good one. */
+    static Map<Integer, String> whys(DeckBuilder.State s, List<BuilderPool.Card> cards) {
+        Map<Integer, String> m = BuilderReasons.deck(s, cards), combo = comboOf(s);
+        for (BuilderPool.Card c : cards) {
+            if (c.land()) m.put(c.id, LandBuilder.why(s, c));
+            else if (combo.containsKey(c.id)) m.put(c.id, BuilderWords.does(c) + ". Together with " + combo.get(c.id) + " it wins the game.");
+        }
+        return m;
     }
 
     private static final java.util.regex.Pattern ENTER_PAY = java.util.regex.Pattern.compile("(?i)whenever (?:a|another|one or more|this creature or another) (?:other )?creatures?[^.,]*\\benters?\\b");
-    private static final List<String> PACKS = List.of("pay", "make", "outlet", "fodder", "gear", "reach", "back", "fill", "fat", "blink", "etb", "gift", "safe", "tax", "evade", "slow", "late", "stop", "gain", "burn");
 
     private static Map<Integer, String> comboOf(DeckBuilder.State s) {
         if (!DeckBuilder.is(s, OptimizerStyles.COMBO) || s.req.bracket < 4) return Map.of();

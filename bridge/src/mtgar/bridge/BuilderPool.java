@@ -114,7 +114,7 @@ final class BuilderPool {
         private static final Pattern GIFT = Pattern.compile("(?i)enchanted creature (?:can't be blocked|gets \\+|has|gains)"),
                 HARMS = Pattern.compile("(?i)enchanted (?:creature|permanent)[^.\\n]* (?:can't (?:attack|block(?!ed))|loses|doesn't|gets -|is a)|\\b(?:destroy|gain control|return|counter|tap) (?:up to \\w+ )?(?:target|enchanted)|exile (?:target|enchanted)|damage to|you control enchanted|fights?\\b");
         /** Its own text gives no reason to play it: a body, or nothing the app has words for. */
-        boolean vague() { Boolean b = vague; if (b == null) { String d = BuilderWords.does(this); vague = b = d.equals(BuilderWords.PLAIN) || d.startsWith("A solid"); } return b; }
+        boolean vague() { Boolean b = vague; if (b == null) vague = b = BuilderWords.vague(this); return b; }
         private Boolean vague;
         private String sort() {
             if (land()) return "lands";
