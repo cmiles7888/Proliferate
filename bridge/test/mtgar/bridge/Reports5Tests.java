@@ -10,20 +10,22 @@ import com.google.gson.JsonObject;
 import mtgar.bridge.HuntStopsTests.Seat;
 
 /**
- * 0.3.6, player reports of Dec 23, 2026: fb-0256 (Treasures and Mayhem Devil)
+ * 0.3.6, player reports of Dec 23, 2026: fb-0256 (Treasures and Mayhem Devil), fb-0248 (Isochron Scepter's loop and floating mana)
  * Each entry of TESTS: name, "always" or "named" (runs only when named).
  */
 final class Reports5Tests {
     private Reports5Tests() {}
 
     static final String[][] TESTS = {
-        {"treasureStops", "always"}, {"treasureQuiet", "always"},
+        {"treasureStops", "always"}, {"treasureQuiet", "always"}, {"scepterLoop", "always"}, {"floatingFirst", "always"},
     };
 
     static void run(String name) throws Exception {
         switch (name) {
             case "treasureStops" -> treasureStops();
             case "treasureQuiet" -> treasureQuiet();
+            case "scepterLoop" -> scepterLoop();
+            case "floatingFirst" -> floatingFirst();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
     }
@@ -94,5 +96,56 @@ final class Reports5Tests {
             if (!you.asks.isEmpty()) bad.add(w[0] + ": " + you.asks);
         }
         LiveTests.check(bad.isEmpty(), String.join(" || ", bad));
+    }
+
+    // ------------------------------------------------------------------ fb-0248
+
+    private static int pool(JsonObject d) {
+        JsonObject me = BoardsQaTests.player(d.getAsJsonObject("state"), "You");
+        int n = 0;
+        if (me != null && me.has("manaPool")) for (var e : me.getAsJsonObject("manaPool").entrySet()) n += e.getValue().getAsInt();
+        return n;
+    }
+
+    /** Every payment with Auto, as the table does it: each round of the loop leaves one mana more, never less. */
+    static void scepterLoop() throws Exception {
+        List<Integer> floats = new ArrayList<>();
+        List<String> plans = new ArrayList<>();
+        Seat you = new Seat("{'autoEndTurn':true}", d -> {
+            if (BoardsQaTests.is(d, "priority")) {
+                if (!BoardsQaTests.stackEmpty(d)) return null;
+                int s = BoardsQaTests.opt(d, "Activate Isochron Scepter");
+                floats.add(pool(d));
+                return s >= 0 && floats.size() < 6 ? BoardsQaTests.pick(d, s) : BoardsQaTests.concede();
+            }
+            if (BoardsQaTests.is(d, "payMana")) {
+                plans.add(ScriptPolicy.str(d, "autoPayText"));
+                return BoardsQaTests.pick(d, BoardsQaTests.okButton(d));
+            }
+            return BoardsQaTests.okButton(d) >= 0 ? BoardsQaTests.pick(d, BoardsQaTests.okButton(d)) : null;
+        });
+        HuntStopsTests.go(HuntStopsTests.board(2, "p0battlefield=Isochron Scepter|Id:901|Imprinting:900;Basalt Monolith;Island", "p0exile=Dramatic Reversal|Id:900|ExiledWith:901"),
+                null, forge.game.GameType.Constructed, 1, you, HuntStopsTests.bot());
+        System.out.println("  floating before each round: " + floats + ", " + plans);
+        LiveTests.check(floats.equals(List.of(0, 1, 2, 3, 4, 5)), "one mana more each round: " + floats + " " + plans + " " + you.asks);
+    }
+
+    /** The usual order stays: floating mana first, then your lands. */
+    static void floatingFirst() throws Exception {
+        List<Integer> after = new ArrayList<>();
+        Seat you = new Seat("{'autoEndTurn':true}", d -> {
+            if (BoardsQaTests.is(d, "priority")) {
+                if (after.isEmpty() && pool(d) == 0 && BoardsQaTests.opt(d, "Tap for mana: Basalt Monolith") >= 0) return BoardsQaTests.pick(d, BoardsQaTests.opt(d, "Tap for mana: Basalt Monolith"));
+                if (pool(d) == 3) return BoardsQaTests.pick(d, BoardsQaTests.opt(d, "Cast Mind Stone"));
+                after.add(pool(d));
+                int taps = 0;
+                for (JsonElement e : BoardsQaTests.player(d.getAsJsonObject("state"), "You").getAsJsonArray("battlefield")) if (e.getAsJsonObject().has("tapped") && e.getAsJsonObject().get("tapped").getAsBoolean()) taps++;
+                after.add(taps);
+                return BoardsQaTests.concede();
+            }
+            return BoardsQaTests.is(d, "payMana") ? BoardsQaTests.pick(d, BoardsQaTests.okButton(d)) : null;
+        });
+        HuntStopsTests.go(HuntStopsTests.board(2, "p0hand=Mind Stone", "p0battlefield=Basalt Monolith;Island;Island"), null, forge.game.GameType.Constructed, 1, you, HuntStopsTests.bot());
+        LiveTests.check(after.size() == 2 && after.get(0) == 1 && after.get(1) == 1, "Mind Stone from the floating mana, the Islands stay untapped: " + after);
     }
 }

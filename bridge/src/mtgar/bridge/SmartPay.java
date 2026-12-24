@@ -34,6 +34,7 @@ import forge.gamemodes.match.input.InputPayMana;
  * wrong lands"). Forge's planner (ComputerUtilMana, the "Auto" button) is good; this layer only steps in for plain costs
  * and plain sources, where its choice can be checked and executed exactly, and only when its plan is no larger than
  * Forge's (or keeps open a card Forge's plan would not):
+ * fb-0248: floating mana is spent first, by Forge's plan, with one exception (see refill).
  *   - costs made of generic mana and single coloured pips ({2}{G}{G}); anything else (hybrid, Phyrexian, X, {C}, snow,
  *     floating mana in the pool, spells that track the mana spent) is left to Forge;
  *   - sources: your untapped permanents whose mana abilities cost only {T} (and maybe life) and make exactly one mana of
@@ -101,6 +102,7 @@ final class SmartPay {
         final List<Hold> holds = new ArrayList<>();     // pinned cards first, then instant-speed cards, cheapest first
         List<Hold> kept = List.of();                    // the holds SmartPay's plan keeps castable
         List<Pick> plan;                                // SmartPay's plan, or null (Forge's plan is used)
+        boolean refill;                                 // fb-0248: the plan taps what this very spell or ability untaps again
     }
 
     /** A plan for the rest of this payment, or null when SmartPay does not apply (Forge's plan is used). */
@@ -133,10 +135,51 @@ final class SmartPay {
             sources(p);
             holds(p, pinned == null ? Set.of() : pinned, smart && ENABLED);
             if (p.plannable) p.plan = plan(p);
+            else if (ENABLED && smart && !cost.isPaid() && !player.getManaPool().isEmpty()) {
+                p.plan = refill(player, sa, cost);
+                p.refill = p.plan != null;
+            }
             return p;
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /**
+     * fb-0248 (Isochron Scepter with Dramatic Reversal and Basalt Monolith: Auto paid {2} with the floating mana, the Monolith stayed
+     * untapped, and the loop made nothing): floating mana pays first, except for something that untaps your permanents: then those
+     * are tapped for it, biggest first, and the floating mana stays. Null when nothing like that is here.
+     */
+    private static List<Pick> refill(Player player, SpellAbility sa, ManaCostBeingPaid cost) {
+        List<SpellAbility> does = new ArrayList<>();
+        for (SpellAbility s = sa; s != null; s = s.getSubAbility()) does.add(s);
+        if (sa.getApi() == ApiType.Play) for (Card c : sa.getHostCard().getImprintedCards()) for (SpellAbility s : c.getSpellAbilities()) does.add(s);
+        Set<Card> back = new HashSet<>();
+        for (SpellAbility s : does) if (s.getApi() == ApiType.UntapAll)
+            back.addAll(forge.game.card.CardLists.getValidCards(player.getCardsIn(ZoneType.Battlefield), s.getParamOrDefault("ValidCards", "").split(","), player, s.getHostCard(), s));
+        back.remove(sa.getHostCard());
+        Map<Pick, Integer> found = new LinkedHashMap<>();
+        for (Card c : back) {
+            Pick best = null;
+            int most = 0;
+            if (!c.isTapped()) for (SpellAbility ma : c.getManaAbilities()) {
+                ma.setActivatingPlayer(player);
+                if (!usable(ma) || !ma.isUndoable() || ma.getSubAbility() != null || ma.getPayCosts().getCostParts().size() != 1 || !(ma.getPayCosts().getCostParts().get(0) instanceof CostTap)) continue;
+                String r = ma.getManaPart().getManaRestrictions();
+                if (r != null && !r.isEmpty()) continue;
+                List<String> made = new ArrayList<>();
+                for (String t : TYPES) if (canProduce(ma, t)) made.add(t);
+                int n = ma.amountOfManaGenerated(true);
+                if (made.size() == 1 && n > most && cost.isAnyPartPayableWith((byte) atom(made.get(0)), player.getManaPool())) { best = new Pick(c, ma, made.get(0), true); most = n; }
+            }
+            if (best != null) found.put(best, most);
+        }
+        List<Pick> order = new ArrayList<>(found.keySet());
+        order.sort(Comparator.<Pick>comparingInt(k -> -found.get(k)).thenComparingInt(k -> k.card().getId()));
+        List<Pick> out = new ArrayList<>();
+        int owed = cost.getConvertedManaCost();
+        for (Pick k : order) if (owed > 0) { out.add(k); owed -= found.get(k); }
+        return out.isEmpty() ? null : out;
     }
 
     /** Tests and older callers: a plan for a plain cost with no pinned cards (instant-speed cards in hand are kept). */
@@ -355,6 +398,7 @@ final class SmartPay {
      * even when it taps more sources than Forge's (a Sol Ring Forge would tap instead of two lands, say).
      */
     static boolean savesHold(Payment p, List<Card> forge) {
+        if (p != null && p.refill) return true;
         if (p == null || p.plan == null || p.plan.isEmpty() || forge == null || p.kept.isEmpty()) return false;
         List<Source> after = without(p.sources, ids(forge));
         for (Hold h : p.kept) if (match(List.of(), List.of(h), after, Set.of()) == null) return true;
