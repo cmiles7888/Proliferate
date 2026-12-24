@@ -308,7 +308,7 @@ final class CollectionApi {
             out.addProperty("saved", true);
         }
         totals(next, out);
-        out.add("decks", decks(next, null));
+        out.add("decks", decks(next, false));
         JsonArray bad = new JsonArray();
         for (JsonObject p : next.problems) if (bad.size() < 200) bad.add(p);
         out.add("problems", bad);
@@ -347,14 +347,13 @@ final class CollectionApi {
 
     private JsonObject decks() throws IOException {
         JsonObject o = new JsonObject();
-        Map<String, String> texts = new HashMap<>();
-        o.add("decks", decks(store.state(), texts));
+        o.add("decks", decks(store.state(), true));
         return o;
     }
 
-    private JsonArray decks(CollectionState s, Map<String, String> files) {
+    private JsonArray decks(CollectionState s, boolean withFiles) {
         JsonArray a = new JsonArray();
-        for (CollectionState.Deck d : s.decks.values()) a.add(deck(s, d, false, files != null));
+        for (CollectionState.Deck d : s.decks.values()) a.add(deck(s, d, false, withFiles));
         return a;
     }
 

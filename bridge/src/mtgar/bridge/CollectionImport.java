@@ -45,7 +45,7 @@ final class CollectionImport {
                 return no;
             }
             int[] n = overlap();
-            if (n[1] >= 200 && n[0] >= 0.9 * n[1] && n[1] >= 0.5 * n[2]) {
+            if (r.rowCards() > 0 && n[1] >= 100 && n[0] >= 0.5 * n[1] && n[0] >= 0.5 * n[2]) {   // most of the old list, too: a booster box on top of a big list is no copy of it
                 JsonObject no = no("newer", fmt(n[0]) + " of the " + fmt(n[1]) + " cards in this list are in your collection already. It looks like a newer copy of the same list. Replace the old list with it, or add every card a second time?");
                 no.addProperty("have", n[0]);
                 no.addProperty("of", n[1]);
@@ -89,7 +89,7 @@ final class CollectionImport {
         out.addProperty("before", before);
         out.addProperty("after", s.total(p -> true));
         out.addProperty("addedByHandDropped", ownFree);
-        if (ownFree > 0) said.add(cards(ownFree) + " you had added here by hand " + (ownFree == 1 ? "isn't" : "aren't") + " part of a list and went out with the old one.");
+        if (ownFree > 0) said.add(cards(ownFree) + " that hadn't come with a list (added by hand, or left over from a deck) went out with the old one.");
         out.add("lists", counts(r.lists));
         out.add("folderDecks", counts(r.folderDecks));
         out.add("sameDecks", sameDecks);
@@ -137,8 +137,9 @@ final class CollectionImport {
     private int[] overlap() {
         Map<String, Integer> have = new HashMap<>(), here = new HashMap<>();
         int old = 0;
-        for (var e : s.piles(p -> true)) { have.merge(version(e.getKey().card()), e.getValue(), Integer::sum); if (!e.getKey().own()) old += e.getValue(); }
+        for (var e : s.piles(p -> true)) { have.merge(version(e.getKey().card()), e.getValue(), Integer::sum); if (!e.getKey().own() || e.getKey().deck() != 0 && s.decks.get(e.getKey().deck()).source.equals("list")) old += e.getValue(); }
         for (CollectionReader.Row x : r.rows) here.merge(version(x.card()), x.count(), Integer::sum);
+        for (CollectionReader.DeckIn d : r.decks) if (d.fromList) for (CollectionReader.Row x : d.rows) here.merge(version(x.card()), x.count(), Integer::sum);
         int all = 0, twice = 0;
         for (var e : here.entrySet()) { all += e.getValue(); twice += Math.min(e.getValue(), have.getOrDefault(e.getKey(), 0)); }
         return new int[] {twice, all, old};
