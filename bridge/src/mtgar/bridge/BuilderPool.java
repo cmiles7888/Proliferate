@@ -431,10 +431,73 @@ final class BuilderPool {
     /** Everything a build needs, worked out ahead (the page opened, or the app has time). */
     static void warm() {
         cards();
+        asks();
         for (OptimizerStyles.Style s : OptimizerStyles.STYLES) onPlan(s, null, Set.of());
         for (Feature f : FEATURES) f.hits();
         known();
     }
+
+    // ------------------------------------------------------------------ what a card needs around it
+
+    /** A card that rewards something ("whenever another Goblin enters", "artifacts you control") is dead weight in a deck without it. */
+    static final class Asks {
+        final List<String> ids = new ArrayList<>();
+        final List<Integer> least = new ArrayList<>();
+        int[][] wants, gives;     // per card: the things it asks for, the things it is or makes
+    }
+    private static Asks asks;
+
+    static synchronized Asks asks() {
+        if (asks != null) return asks;
+        List<Card> all = cards();
+        Asks a = new Asks();
+        List<BitSet> gives = new ArrayList<>(), wants = new ArrayList<>();
+        Object[][] kinds = {
+            { "Equipment", 5, "equipment you control|equipment spells?|equipment cards?|equip abilit|equip costs?|attach (?:target|an|any number of|another target) equipment|whenever [^.]*equipped creature you|for each equipment", "^[^\\n]*\\bequipment\\b" },
+            { "Auras", 5, "auras? (?:spells?|cards?|you control)|for each aura|enchanted creatures? you control", "^[^\\n]*\\baura\\b" },
+            { "artifacts", 12, "affinity for artifacts|metalcraft|improvise|artifacts you control|artifact spells? you cast|cast an artifact|for each artifact|(?:an|another)(?: nontoken)? artifact (?:you control )?enters|number of artifacts|artifact spells cost", "^[^\\n]*\\bartifact\\b|creates?[^.]*(?:treasure|clue|food|thopter|servo|construct|artifact)[^.]*token" },
+            { "enchantments", 10, "constellation|enchantments you control|enchantment spells? you cast|cast an enchantment|for each enchantment|(?:an|another) enchantment (?:you control )?enters|number of enchantments|enchantment spells cost", "^[^\\n]*\\benchantment\\b" },
+            { "spells", 15, "whenever you cast (?:or copy )?(?:an|your [a-z]+) instant or sorcery|magecraft|instant (?:and|or) sorcery (?:spells?|cards?) (?:you|in your)|for each instant", "^[^\\n]*\\b(?:instant|sorcery)\\b" },
+            { "Vehicles", 4, "vehicles? you control|vehicle spells?|crews? (?:a )?vehicle", "^[^\\n]*\\bvehicle\\b" },
+            { "planeswalkers", 4, "(?<!or )(?<!and )planeswalkers? you control (?:have|gets?|enters?)|cast a planeswalker|planeswalker spells?|activate[^.]*loyalty abilit[^.]*(?:you control|twice)|loyalty counters? on (?:each|target) planeswalker", "^[^\\n]*\\bplaneswalker\\b" },
+            { "tokens", 9, "tokens? would be created|(?<!non)tokens you control (?:get|have)|would create one or more|\\bpopulate\\b|whenever you create", "creates?[^.]*tokens?" },
+            { "+1/+1 counters", 10, "if one or more \\+1/\\+1 counters would|creatures? you control with (?:a )?\\+1/\\+1 counters?|\\bproliferate\\b|whenever (?:one or more|a) \\+1/\\+1 counters?", "\\+1/\\+1 counter|\\bproliferate\\b|enters with[^.]*counters?|^[^\\n]*\\bplaneswalker\\b|infect|toxic" },
+            { "creatures", 20, "whenever (?:a|another)(?: nontoken)? creature you control (?:enters|dies|deals|attacks)|whenever another creature (?:enters|dies)|(?<!other )creatures you control get \\+|for each creature you control", "^[^\\n]*\\bcreature\\b|creates?[^.]*creature tokens?" },
+            { "Shrines", 4, "shrines? you control", "^[^\\n]*\\bshrine\\b" } };
+        for (Object[] k : kinds) { a.ids.add((String) k[0]); a.least.add((Integer) k[1]); wants.add(hits(Pattern.compile((String) k[2], Pattern.CASE_INSENSITIVE))); gives.add(hits(Pattern.compile((String) k[3], Pattern.CASE_INSENSITIVE))); }
+        // "Aura or Equipment": either will do
+        BitSet both = (BitSet) wants.get(0).clone();
+        both.and(wants.get(1));
+        BitSet any = (BitSet) gives.get(0).clone();
+        any.or(gives.get(1));
+        wants.get(0).andNot(both); wants.get(1).andNot(both);
+        a.ids.add("Auras or Equipment"); a.least.add(6); wants.add(both); gives.add(any);
+        // creature types: what a card says about a type you control or cast; making tokens of the type is no demand
+        Map<String, BitSet> types = new java.util.TreeMap<>();
+        Pattern say = Pattern.compile("\\b([A-Z][a-z]+)(?: creatures?)?(?: you control| spells?\\b| creature cards?| cards? (?:from|in) your| enters| dies| attacks)");
+        for (Card c : all) {
+            java.util.regex.Matcher m = say.matcher(c.hay);
+            while (m.find()) {
+                String t = m.group(1);
+                if (!isType(t)) t = t.endsWith("ves") ? t.substring(0, t.length() - 3) + "f" : t.endsWith("men") ? t.substring(0, t.length() - 2) + "an" : t.replaceFirst("s$", "");
+                if (isType(t) && !c.name.contains(m.group(1)) && !names(t).matcher(c.hay.replaceAll("(?s)(?<![Cc]reate[^.]{0,80})" + m.group(1), "")).find()) types.computeIfAbsent(t, x -> new BitSet()).set(c.id);
+            }
+        }
+        for (Map.Entry<String, BitSet> e : types.entrySet()) { a.ids.add(e.getKey()); a.least.add(7); wants.add(e.getValue()); gives.add(tribe(e.getKey())); }
+        a.wants = lists(wants, all.size());
+        a.gives = lists(gives, all.size());
+        return asks = a;
+    }
+
+    private static int[][] lists(List<BitSet> l, int n) {
+        int[][] out = new int[n][];
+        List<List<Integer>> x = new ArrayList<>();
+        for (int i = 0; i < n; i++) x.add(null);
+        for (int k = 0; k < l.size(); k++) for (int c = l.get(k).nextSetBit(0); c >= 0; c = l.get(k).nextSetBit(c + 1)) { if (x.get(c) == null) x.set(c, new ArrayList<>(2)); x.get(c).add(k); }
+        for (int i = 0; i < n; i++) out[i] = x.get(i) == null ? NONE : x.get(i).stream().mapToInt(Integer::intValue).toArray();
+        return out;
+    }
+    private static final int[] NONE = {};
 
     /** How strongly the known decks of this commander play a style (1 = as much as such a deck should), or -1. */
     static double plays(String commander, String style) {
@@ -460,7 +523,6 @@ final class BuilderPool {
         n.lift = new double[all.size()];
         Set<String> self = new HashSet<>();
         for (Card c : commanders) self.add(c.name);
-        record Sim(Known k, double sim) {}
         List<Sim> sims = new ArrayList<>();
         double own = 0;
         for (double x : w.weights) own += x * x;
@@ -488,12 +550,43 @@ final class BuilderPool {
                 if (s < 0.7) continue;
                 if (style.cmd() != null && style.cmd().matcher(k.wants().text).find()) s += 0.4;
             }
-            double shared = Integer.bitCount(k.mask() & mask), any = Integer.bitCount(k.mask() | mask);
-            s *= mask == 0 && k.mask() == 0 ? 1 : 0.4 + 0.6 * shared / Math.max(1, any);
-            sims.add(new Sim(k, s));
+            sims.add(new Sim(k, s * colours(k, mask)));
         }
+        return mix(n, sims, 24);
+    }
+
+    /** Commanders whose decks hold the same cards as a deck that is already begun (the cards say more than the commander's text). */
+    static Near nearCards(List<Card> commanders, List<Card> cards, int mask) {
+        Near n = new Near();
+        n.share = new double[cards().size()];
+        n.lift = new double[cards().size()];
+        Set<String> self = new HashSet<>();
+        for (Card c : commanders) self.add(c.name);
+        List<Sim> sims = new ArrayList<>();
+        double most = 0;
+        for (Known k : known()) {
+            if (self.contains(k.name()) || Integer.bitCount(k.mask() & mask) == 0 && mask != 0) continue;
+            double s = 0;
+            for (Card c : cards) s += Math.max(0, Math.min(1, k.cards().getOrDefault(c.name, 0) / (double) k.top()) - c.usual);
+            s *= colours(k, mask);
+            if (s > 0) { sims.add(new Sim(k, s)); most = Math.max(most, s); }
+        }
+        List<Sim> l = new ArrayList<>();
+        for (Sim x : sims) l.add(new Sim(x.k(), x.sim() / most));
+        return mix(n, l, 20);
+    }
+
+    private record Sim(Known k, double sim) {}
+
+    private static double colours(Known k, int mask) {
+        double shared = Integer.bitCount(k.mask() & mask), any = Integer.bitCount(k.mask() | mask);
+        return mask == 0 && k.mask() == 0 ? 1 : 0.4 + 0.6 * shared / Math.max(1, any);
+    }
+
+    private static Near mix(Near n, List<Sim> sims, int top) {
+        List<Card> all = cards();
         sims.sort((a, b) -> a.sim() != b.sim() ? Double.compare(b.sim(), a.sim()) : a.k().name().compareTo(b.k().name()));
-        if (sims.size() > 24) sims = sims.subList(0, 24);
+        if (sims.size() > top) sims = sims.subList(0, top);
         if (sims.isEmpty()) return n;
         n.any = true;
         for (Sim s : sims) if (n.like.size() < 3) n.like.add(s.k().name());

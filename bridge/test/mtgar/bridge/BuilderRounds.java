@@ -350,7 +350,7 @@ public final class BuilderRounds {
             new Asks("enchantments", p("constellation|enchantments you control|enchantment spells? you cast|cast an enchantment spell|for each enchantment you|enchantment you control enters"), c -> type(c, "Enchantment"), 8),
             new Asks("instants and sorceries", p("whenever you cast (?:or copy )?an instant or sorcery|magecraft|instant and sorcery (?:spells|cards) (?:you|in)|instant or sorcery spells? you cast"), c -> type(c, "Instant") || type(c, "Sorcery"), 12),
             new Asks("Vehicles", p("vehicles? you control|vehicle spell|crews? vehicles"), c -> type(c, "Vehicle"), 3),
-            new Asks("planeswalkers", p("planeswalkers? you control|planeswalker spell|loyalty abilit(?:y|ies) of (?:a )?planeswalkers? you"), c -> type(c, "Planeswalker"), 3),
+            new Asks("planeswalkers", p("(?<!or )(?<!and )planeswalkers? you control (?:have|get|enter)|planeswalker spell"), c -> type(c, "Planeswalker"), 3),
             new Asks("tokens", p("if (?:one or more|an effect would create)[^.]*tokens? would be created|creature tokens you control (?:get|have)|tokens you control (?:get|have)|would create one or more tokens|populate"), c -> c.hay.matches("(?is).*create.{0,80}token.*"), 7),
             new Asks("+1/+1 counters", p("if one or more \\+1/\\+1 counters would be put|creatures? you control with (?:a )?\\+1/\\+1 counters?|\\bproliferate\\b"), c -> c.hay.matches("(?is).*(?:counters? on|proliferate|enters with|loyalty).*") || type(c, "Planeswalker"), 7),
             new Asks("creatures", p("whenever (?:a|another) (?:nontoken )?creature you control (?:enters|dies)|creatures you control get \\+|for each creature you control"), c -> type(c, "Creature") || c.hay.matches("(?is).*create.{0,80}creature token.*"), 14),
@@ -363,8 +363,10 @@ public final class BuilderRounds {
         List<String> l = new ArrayList<>();
         for (BuilderPool.Card c : spells) {
             if (c.info.role().equals(RealCurve.LAND)) continue;
+            boolean either = ASKS.get(0).says.matcher(c.hay).find() && c.hay.contains("Aura");   // "Aura or Equipment": one of them is enough
             for (Asks a : ASKS) if (a.says.matcher(c.hay).find()) {
                 int n = 0;
+                if (either && (a.id.equals("Equipment") || a.id.equals("Auras"))) { for (BuilderPool.Card y : all) if (y != c && (type(y, "Aura") || type(y, "Equipment"))) n++; if (n >= a.least) continue; n = 0; }
                 for (BuilderPool.Card y : all) if (y != c && a.has.test(y)) n++;
                 if (n < a.least) { l.add(c.name + " (" + a.id + ": " + n + ")"); break; }
             }
@@ -388,13 +390,13 @@ public final class BuilderRounds {
     }
 
     private static final String[][] CLAIMS = {
-            { "\\bDraws|Refills|draw with", "draw|into your hand|exile the top|exile cards? from the top|play .* top" }, { "Treasure", "Treasure" }, { "Clues", "Clue|investigate" }, { "\\+1/\\+1 counters", "\\+1/\\+1 counter|counters?" },
+            { "\\bDraws|Refills your hand|draw with", "draw|into your hand|exile the top|exile cards? from the top|play .* top" }, { "Treasure", "Treasure" }, { "Clues", "Clue|investigate" }, { "\\+1/\\+1 counters", "\\+1/\\+1 counter|counters?" },
             { "^Finds (?:a|several) land", "land|Plains|Forest|Island" }, { "Stops a spell", "counter" }, { "graveyard", "graveyard|mill|encore|surveil|discard" }, { "Gains you life", "gain|lifelink" }, { "through the air|flyer", "flying" },
             { "Lets you sacrifice", "sacrifice" }, { "Attacks right away", "haste" }, { "^Equipment", "equip" }, { "^Untaps", "untap" }, { "Taps for mana", "\\{T\\}[^\\n]*add" }, { "extra turn", "extra turn" }, { "attack twice", "additional combat|double strike" }, { "extra lands", "land" } };
 
     private static String untrue(BuilderPool.Card c, String why, Set<String> in) {
         String first = why.replaceFirst("[.;].*", "");
-        for (String[] x : CLAIMS) if (p(x[0]).matcher(first).find() && !p(x[1]).matcher(c.hay).find()) return x[0];
+        for (String[] x : CLAIMS) if (!first.contains("next draws") && p(x[0]).matcher(first).find() && !p(x[1]).matcher(c.hay).find()) return x[0];
         java.util.regex.Matcher m = Pattern.compile("Together with (.+?) it wins").matcher(why);
         if (m.find() && !in.contains(m.group(1))) return "partner card missing";
         return null;
@@ -407,7 +409,7 @@ public final class BuilderRounds {
         JsonObject t = q.deepCopy(), deck = new JsonObject();
         for (JsonElement e : o.getAsJsonArray("cards")) deck.add(e.getAsJsonObject().get("name").getAsString(), e.getAsJsonObject().get("count"));
         List<String> odd = new ArrayList<>();
-        for (String s : pets(x.mask(), 30, r)) if (!deck.has(s) && odd.size() < 15) { odd.add(s); deck.addProperty(s, 1); }
+        for (String s : pets(x.mask(), 30, r)) if (!deck.has(s) && !x.name().equals(s) && odd.size() < 15) { odd.add(s); deck.addProperty(s, 1); }
         t.add("deck", deck);
         JsonObject a = ask("trim", t, x.name() + " overfull");
         if (a == null || !a.get("ok").getAsBoolean()) { fault("overfull deck not trimmed", x.name() + ": " + a); return; }

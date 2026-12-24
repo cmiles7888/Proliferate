@@ -62,7 +62,7 @@ final class LandBuilder {
             if (was && !out.basic) drop(s, this, out, false);   // its own place counts as free
             for (int i = s.pool.nextSetBit(0); i >= 0; i = s.pool.nextSetBit(i + 1)) {
                 BuilderPool.Card c = s.all.get(i);
-                if (!c.land() || lands.contains(c) || !allowed(s, this, c)) continue;
+                if (c == out || !c.land() || lands.contains(c) || !allowed(s, this, c)) continue;
                 if (s.req.budget != null && s.req.budget > 0 && s.spent - s.price(out) + s.price(c) > s.req.budget) continue;
                 if (Integer.bitCount(makes(s, c) & makes) < Integer.bitCount(makes)) continue;
                 l.add(c);
