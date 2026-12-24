@@ -106,7 +106,7 @@ final class AutoPay {
         Map<String, Integer> names = new LinkedHashMap<>(), hand = new LinkedHashMap<>();
         for (Card c : plan) {
             JsonObject j = new JsonObject();
-            j.addProperty("id", c.getId());
+            j.addProperty("id", Ids.of(c, me));
             j.addProperty("name", c.getName());
             taps.add(j);
             (c.isInZone(forge.game.zone.ZoneType.Hand) ? hand : names).merge(c.getName(), 1, Integer::sum);

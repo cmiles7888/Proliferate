@@ -540,6 +540,36 @@ public class BridgeController extends PlayerControllerHuman {
      */
     @Override
     public boolean playSaFromPlayEffect(SpellAbility tgtSA) {
+        boolean was = castingFree;
+        castingFree = true;
+        try {
+            return playFree(tgtSA);
+        } finally {
+            castingFree = was;
+        }
+    }
+
+    /** A card an effect lets you cast is being cast (its own questions are part of that cast). */
+    private boolean castingFree = false;
+
+    /**
+     * Known no. 50 (cascade into Bonecrusher Giant, "Yes", then Cancel at "Which ability?": the free cast was gone without a word):
+     * a card with two halves that an effect lets you cast is offered again, as after a Cancel anywhere else in that cast.
+     */
+    @Override
+    public SpellAbility getAbilityToPlay(Card hostCard, List<SpellAbility> abilities, forge.util.ITriggerEvent triggerEvent) {
+        SpellAbility picked = super.getAbilityToPlay(hostCard, abilities, triggerEvent);
+        if (picked != null || castingFree || hostCard == null || abilities.size() < 2 || !getGame().getStack().isResolving()) return picked;
+        for (SpellAbility sa : abilities) if (!sa.isSpell() && !sa.isLandAbility()) return null;
+        SpellAbility by = getGame().getStack().getResolvingAbility();
+        boolean free = false;
+        for (SpellAbility x = by; x != null; x = x.getSubAbility()) free |= x.getApi() == forge.game.ability.ApiType.Discover || x.hasParam("WithoutManaCost");
+        for (int i = 0; i < FREE_CAST_AGAIN && picked == null && !decider.hasConceded() && !getGame().isGameOver() && offerAgain(hostCard, free, null); i++)
+            picked = super.getAbilityToPlay(hostCard, abilities, triggerEvent);
+        return picked;
+    }
+
+    private boolean playFree(SpellAbility tgtSA) {
         Game game = getGame();
         Card host = tgtSA.getHostCard();
         forge.game.zone.Zone from = game.getZoneOf(host);
@@ -554,6 +584,8 @@ public class BridgeController extends PlayerControllerHuman {
             if (super.playSaFromPlayEffect(tgtSA)) return true;
             if (once || i >= FREE_CAST_AGAIN || decider.decisionsAsked == asked || decider.hasConceded() || game.isGameOver()) return false;
             Card now = game.getCardState(host, null);
+            // known no. 6 (Mizzix's Mastery, Isochron Scepter): the copy of a card is in no zone's list, only the taken-back cast knows it
+            if (now == null && host.isToken() && host.getCopiedPermanent() != null) now = tgtSA.getHostCard();
             if (now == null || !from.equals(game.getZoneOf(now)) || !offerAgain(tgtSA, now)) return false;
             tgtSA.setHostCard(now);
             for (Card e : effects) {
@@ -566,16 +598,19 @@ public class BridgeController extends PlayerControllerHuman {
 
     /** "Cast Lightning Bolt after all?" with the card, never answered for the player (the offer fields: HeadlessGui.offerOf). */
     private boolean offerAgain(SpellAbility tgtSA, Card card) {
+        return offerAgain(card, tgtSA.hasParam("WithoutManaCost"), tgtSA.getPayCosts() == null ? null : tgtSA.getPayCosts().getTotalMana());
+    }
+
+    private boolean offerAgain(Card card, boolean free, forge.card.mana.ManaCost cost) {
         String ifNot = "If you don't, " + CastBack.ifNotCast(getGame().getStack().getResolvingAbility(), card, player) + ".";
         JsonObject offer = new JsonObject();
         offer.addProperty("verb", "cast");
         offer.addProperty("name", card.getName());
         offer.addProperty("zone", card.getZone().getZoneType().name());
-        offer.addProperty("free", tgtSA.hasParam("WithoutManaCost"));
+        offer.addProperty("free", free);
         offer.addProperty("ifNot", ifNot);
         offer.addProperty("again", true);
-        forge.card.mana.ManaCost cost = tgtSA.getPayCosts() == null ? null : tgtSA.getPayCosts().getTotalMana();
-        if (!tgtSA.hasParam("WithoutManaCost") && cost != null && !cost.isNoCost()) offer.addProperty("cost", cost.getSimpleString());
+        if (!free && cost != null && !cost.isNoCost()) offer.addProperty("cost", cost.getSimpleString());
         JsonObject extra = new JsonObject();
         extra.addProperty("important", true);
         extra.add("card", ViewJson.card(card, player.getView()));
@@ -3065,7 +3100,7 @@ public class BridgeController extends PlayerControllerHuman {
      * Cara's Elspeth attacked Bob's): the table keys the chosen defender by this name, so two card defenders with the same
      * name get their controller's name added ("Elspeth, Knight-Errant (Cara)"), and the id if that is still the same.
      */
-    private static String defenderName(Combat combat, GameEntity d) {
+    private static String defenderName(Combat combat, GameEntity d, PlayerView viewer) {
         if (!(d instanceof Card dc)) return d.getName();
         int same = 0, sameOwner = 0;
         for (GameEntity o : combat.getDefenders()) {
@@ -3074,7 +3109,7 @@ public class BridgeController extends PlayerControllerHuman {
             if (oc.getController() == dc.getController()) sameOwner++;
         }
         if (same <= 1) return d.getName();
-        return dc.getName() + " (" + dc.getController().getName() + (sameOwner > 1 ? ", #" + dc.getId() : "") + ")";
+        return dc.getName() + " (" + dc.getController().getName() + (sameOwner > 1 ? ", #" + Ids.of(dc, viewer) : "") + ")";
     }
 
     /** Forge asks: "which creatures attack, and whom?" */
@@ -3141,10 +3176,10 @@ public class BridgeController extends PlayerControllerHuman {
                 if (CombatUtil.canAttack(c, d)) {           // Forge decides who may attack whom
                     JsonObject extra = new JsonObject();
                     extra.add("card", ViewJson.card(c, me()));
-                    extra.addProperty("defender", defenderName(combat, d));
+                    extra.addProperty("defender", defenderName(combat, d, me()));
                     // 0.3.3 (audit: two planeswalkers with the same name, only one could be attacked): which one, by id (the
                     // table already reads defenderId), and the label names it like any card ("... (Opponent, #123)")
-                    if (d instanceof Card dc) extra.addProperty("defenderId", dc.getId());
+                    if (d instanceof Card dc) extra.addProperty("defenderId", Ids.of(dc, me()));
                     // 0.3.3 (combat audit #8): an attack tax (Propaganda, Ghostly Prison) is shown before Attack is pressed
                     try {
                         forge.game.cost.Cost tax = CombatUtil.getAttackCost(getGame(), c, d);
@@ -3249,7 +3284,7 @@ public class BridgeController extends PlayerControllerHuman {
                     extra.add("card", ViewJson.card(c, me()));
                     o.add(ViewJson.label(c, me()), extra);
                 }
-                List<Integer> ids = decider.ask("choose", again + "Attack " + defenderName(combat, d) + " as a band? Choose the creatures that attack together, or none. "
+                List<Integer> ids = decider.ask("choose", again + "Attack " + defenderName(combat, d, me()) + " as a band? Choose the creatures that attack together, or none. "
                         + "A band is any number of creatures with banding and at most one without.", o, 0, alone.size(), false);
                 if (ids.size() < 2) break;
                 forge.game.card.CardCollection band = new forge.game.card.CardCollection();
@@ -3507,8 +3542,8 @@ public class BridgeController extends PlayerControllerHuman {
                 String t = ChoiceWords.oneMustBlock(e.getKey().getName(), e.getValue().stream().map(Card::getName).toList(), blockersNeeded(e.getKey()));
                 ones += " " + t;
                 JsonObject o = new JsonObject();
-                o.addProperty("attacker", e.getKey().getId());
-                o.add("blockers", ChoiceWords.ids(e.getValue()));
+                o.addProperty("attacker", Ids.of(e.getKey(), me()));
+                o.add("blockers", ChoiceWords.ids(e.getValue(), me()));
                 o.addProperty("need", blockersNeeded(e.getKey()));
                 o.addProperty("text", t);
                 list.add(o);

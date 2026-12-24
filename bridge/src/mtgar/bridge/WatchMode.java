@@ -250,7 +250,7 @@ final class WatchMode {
         }
         if (event instanceof GameEventLandPlayed e && e.player() != null && e.player().getId() == myId) {
             JsonObject c = cap("land", "Plays " + e.land().getName(), "Its land for the turn", null);
-            c.addProperty("card", e.land().getId());
+            c.addProperty("card", Ids.of(e.land(), me.getView()));
             return c;
         }
         if (event instanceof GameEventSpellAbilityCast e && e.si() != null && e.si().getActivatingPlayer() != null
@@ -265,7 +265,7 @@ final class WatchMode {
             String text = kind.equals("cast") ? "Casts " + name : kind.equals("trigger") ? name + " triggers" : "Activates " + name;
             List<String> targets = sa == null ? List.of() : targets(sa, me);
             JsonObject c = cap(kind, text, sa == null ? null : why(sa), targets);
-            if (host != null) c.addProperty("card", host.getId());
+            if (host != null) c.addProperty("card", Ids.of(host, me.getView()));
             return c;
         }
         if (event instanceof GameEventAttackersDeclared e && e.player() != null && e.player().getId() == myId && !e.attackersMap().isEmpty()) {

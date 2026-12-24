@@ -130,12 +130,12 @@ final class ManaUntap {
     }
 
     /** "paidWith":[{"id","name","canUntap", "why"?}] for the client (nothing when no source was tapped yet). */
-    static void describe(List<Source> sources, JsonObject extra) {
+    static void describe(List<Source> sources, JsonObject extra, forge.game.player.PlayerView me) {
         if (sources.isEmpty()) return;
         JsonArray arr = new JsonArray();
         for (Source s : sources) {
             JsonObject j = new JsonObject();
-            j.addProperty("id", s.card().getId());
+            j.addProperty("id", Ids.of(s.card(), me));
             j.addProperty("name", s.card().getName());
             j.addProperty("canUntap", s.why() == null);
             if (s.why() != null) j.addProperty("why", s.why());

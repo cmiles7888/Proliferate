@@ -127,4 +127,31 @@ final class CardPictureTests {
             if (!format.equals("brawl100")) check(alchemy.isEmpty(), format + ": paper cards only");
         }
     }
+
+    /** fb-0099: Forge picks its lands from every card there is, the Alchemy ones ("A-Faceless Haven") too: many random decks, no such land. */
+    static void randomDecksPaperLands() {
+        var db = forge.model.FModel.getMagicDb().getCommonCards();
+        forge.deck.Deck two = new forge.deck.Deck("two");
+        for (String n : new String[] { "A-Faceless Haven", "A-Base Camp", "Base Camp", "Island" }) two.getMain().add(db.getCard(n));
+        check(two.getMain().toFlatList().stream().filter(c -> c.getName().startsWith("A-")).count() == 2, "the test deck has two Alchemy lands");
+        Formats.paperOnly(two);
+        List<String> now = new ArrayList<>(two.getMain().toFlatList().stream().map(c -> c.getName()).sorted().toList());
+        check(now.equals(List.of("Base Camp", "Faceless Haven", "Island", "Island")), "paper card, or a basic when the deck has it: " + now);
+        List<String> alchemy = new ArrayList<>();
+        for (String format : new String[] { "brawl", "oathbreaker" }) {
+            Formats.Spec spec = new Formats.Spec(format, "", 0, "random", "random");
+            for (int i = 0; i < 60; i++) {
+                forge.deck.Deck d = Formats.randomDeck(spec, "T");
+                List<String> names = new ArrayList<>();
+                for (forge.item.PaperCard pc : d.getAllCardsInASinglePool().toFlatList()) {
+                    if (pc.getName().startsWith("A-")) alchemy.add(format + ": " + pc.getName());
+                    else if (!pc.getRules().getType().isBasicLand()) names.add(pc.getName());
+                }
+                check(names.size() == new java.util.HashSet<>(names).size(), format + ": no card twice " + names);
+                check(Formats.legality(format, d) == null, format + ": legal: " + Formats.legality(format, d));
+            }
+        }
+        System.out.println("  120 random decks, Alchemy versions: " + alchemy);
+        check(alchemy.isEmpty(), "paper cards only: " + alchemy);
+    }
 }

@@ -388,6 +388,7 @@ public final class Formats {
                     case "brawl" -> standardBrawlDeck();
                     default -> throw new IllegalArgumentException("no generator for " + spec.format());
                 };
+                if (d != null && !"brawl100".equals(spec.format())) paperOnly(d);   // (Brawl with 100 cards is Arena's own format)
                 if (d != null && legality(spec.format(), d) == null) {
                     d.setName(seatName + "'s " + spec.label().split(" ·")[0] + " deck (" + d.getCommanders().get(0).getName() + ")");
                     return d;
@@ -398,6 +399,29 @@ public final class Formats {
         }
         throw new IllegalArgumentException(seatName + ": Forge could not generate a legal " + spec.label() + " deck"
                 + (last == null ? "" : " (" + last.getMessage() + ")"));
+    }
+
+    /**
+     * fb-0099: Forge picks a deck's lands from every card there is, the Alchemy versions ("A-Faceless Haven") too: each
+     * becomes the paper card, or a basic land when the deck has that card already (or no paper version exists).
+     */
+    static void paperOnly(Deck d) {
+        var db = FModel.getMagicDb().getCommonCards();
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (PaperCard pc : d.getAllCardsInASinglePool().toFlatList()) names.add(pc.getName());
+        for (java.util.Map.Entry<DeckSection, CardPool> section : d) {
+            CardPool pool = section.getValue();
+            for (PaperCard pc : pool.toFlatList()) {
+                if (!pc.getName().startsWith("A-")) continue;
+                PaperCard paper = db.getCard(pc.getName().substring(2));
+                if (paper == null || !names.add(paper.getName())) {
+                    if (section.getKey() != DeckSection.Main) continue;   // a commander is never swapped for a land
+                    paper = pool.toFlatList().stream().filter(x -> x.getRules().getType().isBasicLand()).findFirst().orElse(db.getCard("Wastes"));
+                }
+                pool.remove(pc);
+                pool.add(paper);
+            }
+        }
     }
 
     private static GameFormat standard() { return FModel.getFormats().getStandard(); }
@@ -647,7 +671,7 @@ public final class Formats {
      * {"event":"PlanarDie","result":"Chaos"|"Planeswalk"|"Blank","player"}, {"event":"Planeswalk","card","name"},
      * {"event":"SchemeSetInMotion","card","name","player","ongoing"}. Null for anything else.
      */
-    static JsonObject eventDetails(Game game, GameEvent event) {
+    static JsonObject eventDetails(Game game, GameEvent event, PlayerView viewer) {
         try {
             if (event instanceof GameEventRollDie r && r.planar() != null) {
                 JsonObject d = new JsonObject();
@@ -664,7 +688,7 @@ public final class Formats {
                 JsonObject d = new JsonObject();
                 boolean scheme = c.getType().isScheme();
                 d.addProperty("event", scheme ? "SchemeSetInMotion" : "Planeswalk");
-                d.addProperty("card", c.getId());
+                d.addProperty("card", Ids.of(c, viewer));
                 d.addProperty("name", c.getName());
                 if (scheme) {
                     d.addProperty("player", c.getOwner().getName());
@@ -723,7 +747,7 @@ public final class Formats {
             for (Player p : game.getRegisteredPlayers()) decks.addProperty(p.getName(), p.getCardsIn(ZoneType.PlanarDeck).size());
             o.add("planarDeckSizes", decks);
             if (w != null && w.lastRoll != null) o.add("lastRoll", w.lastRoll);
-            if (w != null && w.lastWalk != null) o.add("lastPlaneswalk", w.lastWalk);
+            if (w != null && w.lastWalk != null) o.add("lastPlaneswalk", numbered(w.lastWalk, pv));
         }
         if (ae) {
             o.addProperty("archenemyGame", true);
@@ -742,7 +766,7 @@ public final class Formats {
                 o.addProperty("schemeDeckSize", p.getCardsIn(ZoneType.SchemeDeck).size());
                 break;
             }
-            if (w != null && w.lastScheme != null) o.add("lastScheme", w.lastScheme);
+            if (w != null && w.lastScheme != null) o.add("lastScheme", numbered(w.lastScheme, pv));
         }
         if (team || ae) {
             if (team) o.addProperty("sharedLife", true);
@@ -770,6 +794,15 @@ public final class Formats {
             o.add("allies", allies);
         }
         v.add("variant", o);
+    }
+
+    /** 0.3.6: what the watcher keeps for everybody has the engine's number; with friends each gets their own (Ids). */
+    private static JsonObject numbered(JsonObject o, PlayerView viewer) {
+        if (!Ids.guarded(viewer)) return o;
+        JsonObject c = o.deepCopy();
+        c.addProperty("id", Ids.of(o.get("id").getAsInt(), viewer));
+        if (c.has("card")) c.getAsJsonObject("card").add("id", c.get("id"));
+        return c;
     }
 
     /** ViewJson: the role of a commander-zone card in Oathbreaker ("Oathbreaker" / "Signature spell"), with its rule. */
