@@ -267,7 +267,7 @@ final class UndoSupport {
             forge.game.zone.ZoneType z = c == null || c.getZone() == null ? null : c.getZone().getZoneType();
             if (z != forge.game.zone.ZoneType.Stack && z != forge.game.zone.ZoneType.Battlefield && z != forge.game.zone.ZoneType.Graveyard
                     && z != forge.game.zone.ZoneType.Exile && z != forge.game.zone.ZoneType.Command) return null;
-            return c.isFaceDown() || sa.isCastFaceDown() || c.getName().isEmpty() ? null : describe(sa, c.getName());
+            return c.isFaceDown() || sa.isCastFaceDown() || c.getName().isEmpty() ? null : describe(sa, ViewJson.plain(c.getName()));
         } catch (RuntimeException e) {
             return null;   // said without it
         }
