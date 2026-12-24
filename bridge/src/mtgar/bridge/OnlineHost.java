@@ -321,6 +321,7 @@ final class OnlineHost {
             case "/api/online/start": return post ? start(body(ex)) : null;
             case "/api/online/stop": return post ? stopHosting("The host closed the room.") : null;
             case "/api/online/kick": return post ? kick(str(body(ex), "id")) : null;
+            case "/api/online/again": return post ? again() : null;   // 0.3.6
             case "/api/online/back": return post ? backCode(str(body(ex), "id")) : null;
             case "/api/online/pass": case "/api/online/ai": return post ? friendSeat(path.substring(12), body(ex)) : null;   // 0.3.6
             case "/api/online/chat": return post ? hostChat(str(body(ex), "text")) : null;
@@ -767,6 +768,20 @@ final class OnlineHost {
         Room r = room;
         if (r == null) return error("You are not hosting a room.");
         addChat(r, r.hostName, text);
+        return hostView();
+    }
+
+    /** POST /api/online/again: the game is over, everybody goes back to the room: same people, same code, time for another deck (0.3.6). */
+    synchronized JsonObject again() {
+        Room r = room;
+        if (r == null) return error("You are not hosting a room.");
+        if (r.started) {
+            if (anyInGame(r) && !app.gameFinished()) return error("The game is still running.");
+            if (anyInGame(r)) app.stop("The host went back to the room.");
+            r.started = false;
+            for (Guest g : r.guests.values()) { g.inGame = false; g.seat = 0; g.ready = false; }
+            broadcastLobby();
+        }
         return hostView();
     }
 

@@ -891,7 +891,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     // R19 pause: a paused game is quiet on purpose: no resend, no "Still waiting", no reconnect counts that time
     if (ctx.paused) lastMsgAt = Date.now();
     if (!ctx.state && !gameOver && !ended && !replaced && !ctx.paused && $('.tw-turn-who').textContent !== 'Could not join') {
-      const t = longWait({ ms: Date.now() - pageAt, seated: !!ctx.me, open: sock?.readyState === 1 && Date.now() - openAt > 10000, mayRejoin: mayRejoin() });
+      const t = longWait({ ms: Date.now() - pageAt, seated: !!ctx.me, open: sock?.readyState === 1 && Date.now() - openAt > 10000, mayRejoin: mayRejoin(), others: friends.othersFirst });
       if (t && $('.tw-prompt').textContent !== t) $('.tw-prompt').innerHTML = `<span class="tw-ptext tw-longwait">${esc(t)}</span>`;   // (the first board or question draws over it)
     }
     // 0.3.3 (J-38): seated, and no first board: a big game may take its time to start, so ask first (a server that is there
@@ -4545,6 +4545,18 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     if (isRemote) {   // R10 online: only the host starts the next game (it starts for everyone)
       const again = over.querySelector('.tw-over-again');
       again.disabled = true; again.textContent = 'Waiting for the host'; again.title = 'The host starts the next game for everyone';
+    }
+    else if (withFriends) {   // 0.3.6: everybody back to the room, the same people and code, for a game with other decks
+      const b = el('button', 'tw-btn tw-over-room', 'Back to the room'); b.title = 'Same friends, same code. Everybody can take another deck.';
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          const r = await (await import('../common/api.js')).post('/api/online/again', {});
+          if (!r || r.ok === false || r.error) throw new Error((r && r.error) || 'That did not work. Try again.');
+          exit(); setTimeout(() => { location.hash = '#/online'; }, 50);
+        } catch (e) { b.disabled = false; toast(e.message, 'bad'); }
+      };
+      over.querySelector('.tw-over-btns').insertBefore(b, over.querySelector('.tw-over-again'));
     }
     over.querySelector('.tw-over-exit').onclick = () => exit();
     const saveLog = over.querySelector('.tw-over-log');

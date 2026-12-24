@@ -54,6 +54,8 @@ Where things are:
    (Play with friends) shows "Idle 2:31" and a Remove button during the game: the seat concedes, the friend's table
    says "The host removed you from the game", and that seat token never joins again. Rematch: the host's table starts
    the next game for everybody (friends keep their decks).
+   Another deck: **Back to the room** on the host's result screen (0.3.6) brings everybody back there, same code; each picks a
+   deck and presses I'm ready, the host picks theirs beside Start.
 7. **Host:** Close the room ends the room (and its game).
 
 ### Coming back
@@ -340,6 +342,9 @@ and the open decision again).
 | `POST /api/online/start` | `{force}`: start; `{notReady:true}` when friends are not ready (force = AI takes their seats). Answers `{ws, players}` like `/api/game/start` |
 | `POST /api/online/kick` | `{id}`: before the start the friend leaves the room; during the game their seat concedes (`WebSocketServer.forfeit`) and their token can't rejoin |
 | `POST /api/online/back` | `{id}`: a return code for that friend's seat: `{name, room, code, minutes}`; `seats[].back` shows it while it counts |
+| `POST /api/online/pass` | `{id}` or `{seat}`: the friend's open question gets its plain answer, this once (0.3.6) |
+| `POST /api/online/ai` | `{id}` or `{seat}`, `{on}`: the AI plays that seat, or gives it back (0.3.6). `seats[].ai` in the lobby view says who has one |
+| `POST /api/online/again` | after a game: everybody back to the room, same code, nobody ready (0.3.6). Refused while the game runs |
 | `POST /api/online/chat` | `{text}` |
 | `POST /api/online/stop` | close the room (and its game) |
 | `GET /api/online/discover` | R22 p2p: `{ok, games:[{name, code, port, address, invite, link, app, protocol, format, open, started, compatible}]}`, rooms answering on this network (not our own); takes ~1.2 s, the last result is reused for 1 s. `lobby.lan.discovery` = `on|off|error` |

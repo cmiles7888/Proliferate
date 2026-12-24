@@ -1490,6 +1490,12 @@ public final class AppServer {
     }
 
     /** R10: true while the current game is still the one these seat tokens belong to (OnlineHost's guests). */
+    /** 0.3.6: the result is on the screen (or was); nobody is playing any more. */
+    boolean gameFinished() {
+        GameSession s = game;
+        return s == null || !s.running() || "over".equals(s.status);
+    }
+
     boolean gameHasToken(String token) {
         GameSession s = game;
         return s != null && s.running() && s.tokens != null && token != null && s.tokens.contains(token);

@@ -17,6 +17,7 @@ import forge.game.player.Player;
  *   slowFriend     one reminder by itself, more from the others, the host's offer; nothing happens by itself, however long it takes
  *   hostPassesFor  the host passes at 40 questions of every kind: the friend stays in the game, the game moves on, the friend plays on
  *   aiTakesSeat    away for too long: the AI plays that seat with everything it has, the friend comes back and plays on
+ *   roomAgain      after a game everybody goes back to the room, takes another deck and plays again, same code
  *   aiAnyMoment    the host lets the AI play and gives the seat back, at 25 questions of every kind
  */
 public class FriendSeatTests {
@@ -159,6 +160,36 @@ public class FriendSeatTests {
             gus.ws.send("{\"type\":\"takeBack\"}");
             Thread.sleep(1100);   // (one a second)
         });
+    }
+
+    static void roomAgain() throws Exception {
+        try (var p = new FriendsLinkTests.Party(2, 0, true)) {
+            var gus = p.join("Gus", true);
+            var olga = p.join("Olga", false);
+            p.hostPasses = gus.passes = olga.passes = true;
+            p.start();
+            OnlineTests.waitFor(() -> gus.asked.get() > 1, 60000, "the game runs");
+            check(!ok(host(p, "again", "{}")), "not in the middle of a game");
+            String ticket = gus.token;
+            player(p, "Gus").setLife(0, null);
+            player(p, "Olga").setLife(0, null);
+            OnlineTests.waitFor(() -> gus.over && olga.over, 60000, "the game is over");
+            JsonObject r = null;
+            for (int i = 0; i < 50 && (r == null || !r.has("code")); i++) { Thread.sleep(100); r = host(p, "again", "{}"); }   // (the result is saved first)
+            check(p.code.equals(ScriptPolicy.str(r, "code")) && !r.get("started").getAsBoolean(), "back in the room, the same code: " + r);
+            for (var f : List.of(gus, olga)) {
+                f.over = false;
+                JsonObject l;
+                do { l = f.lobby.nextOfType("lobby", 10000); check(l != null, f.name + " reads that the room is open again"); } while (l.get("started").getAsBoolean());
+                f.lobby.send(OnlineTests.obj("{'type':'deck','random':true}"));
+                check(f.lobby.nextOfType("deckOk", 30000) != null, f.name + " takes another deck");
+                f.lobby.send(OnlineTests.obj("{'type':'ready','ready':true}"));
+            }
+            int before = gus.asked.get();
+            p.start();
+            check(!gus.token.equals(ticket), "a new ticket for the new game");
+            OnlineTests.waitFor(() -> gus.asked.get() > before + 1 && olga.asked.get() > 1, 60000, "and they play again");
+        }
     }
 
     static void aiTakesSeat() throws Exception {

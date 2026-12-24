@@ -139,5 +139,6 @@ export function createFriends(o) {
     passed(m) { o.dropQuestion?.(); toast(m.text || 'Your host passed for you this once.', '', 5000); },
     playedByAi: name => [...ais.values()].includes(name),
     get away() { return !!mine; },
+    get othersFirst() { return !!now && !now.disconnected; },   // the game is there, somebody else is asked
   };
 }
