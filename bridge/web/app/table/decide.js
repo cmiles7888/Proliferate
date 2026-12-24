@@ -1116,9 +1116,11 @@ export function createDecider(ctx) {
     const R = root.getBoundingClientRect();
     let cx = ev.clientX, cy = ev.clientY;
     if (!cx && !cy) { const r = cardEl(cardId)?.getBoundingClientRect(); if (r) { cx = r.right; cy = r.top + r.height / 2; } }
-    const x = Math.max(8, Math.min(R.width - m.offsetWidth - 8, cx - R.left + 6));
-    const y = Math.max(8, Math.min(R.height - m.offsetHeight - 8, cy - R.top - m.offsetHeight / 2));
-    m.style.translate = `${x}px ${y}px`;
+    // fb-0300: Settings > Text size zooms the menu (a11y.css), its size and this distance with it: at 115 % and 130 % only a strip was on screen
+    const z = parseFloat(getComputedStyle(m).zoom) || 1, w = m.offsetWidth * z, h = m.offsetHeight * z;
+    const x = Math.max(8, Math.min(R.width - w - 8, cx - R.left + 6));
+    const y = Math.max(8, Math.min(R.height - h - 8, cy - R.top - h / 2));
+    m.style.translate = `${x / z}px ${y / z}px`;
   }
   function closeMenu() { els.menu.hidden = true; }
 
