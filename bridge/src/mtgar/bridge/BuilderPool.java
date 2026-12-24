@@ -1,0 +1,571 @@
+// mtg-ar bridge. Copyright (C) 2026 Tyler Domingue. GPL-3.0-or-later (see bridge/LICENSE).
+package mtgar.bridge;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Collection;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
+
+import forge.card.CardEdition;
+import forge.card.CardRules;
+import forge.card.mana.ManaCostShard;
+import forge.deck.CardRelationMatrixGenerator;
+import forge.game.GameFormat;
+import forge.item.PaperCard;
+import forge.model.FModel;
+
+/**
+ * Deck Builder: the table of EVERY card a Commander deck may hold (about 32,000), made once per start (about 2 seconds), plus
+ * what the builder asks about cards: is it on plan for a style, does it do what a commander's text asks for, how often do decks
+ * of commanders LIKE this one play it. No network.
+ *
+ * Left out of the table (the app's own legality check lets them through, a player at a table would not): cards that exist only
+ * on Arena / Magic Online, cards that exist only in joke sets, cards not released yet, and cards that need things outside the
+ * 100 cards (Attractions, stickers, Contraptions, "from outside the game").
+ *
+ * Commanders the deck data (OptimizerPool: Commander.dat + the bundled precons) doesn't know, about half of them, are read from their
+ * text: FEATURES is a list of "a commander that says this wants cards that do that". The same list finds the known commanders
+ * most like it, and their decks' cards are the evidence (Near).
+ */
+final class BuilderPool {
+    private BuilderPool() {}
+
+    /** One card. id = its place in the table; pips = coloured symbols W U B R G (hybrid symbols are left out: either colour pays). */
+    static final class Card {
+        final int id;
+        final PaperCard paper;
+        final CardRules rules;
+        final String name, hay;
+        final RealCurve.Info info;
+        final int mask, power, toughness;
+        final int[] pips = new int[5];
+        final boolean basic, noAi;
+        int rank;             // Scryfall's popularity rank, 0 = not loaded / unknown
+        double pop, usual;    // 0-1
+
+        Card(int id, PaperCard p, RealCurve.Info info) {
+            this.id = id;
+            paper = p;
+            rules = p.getRules();
+            name = p.getName();
+            this.info = info;
+            mask = rules.getColorIdentity().getColor() & 31;
+            power = num(rules.getMainPart().getPower());
+            toughness = num(rules.getMainPart().getToughness());
+            basic = OptimizerPlan.BASICS.contains(name);
+            noAi = rules.getAiHints() != null && rules.getAiHints().getRemAIDecks();
+            if (rules.getManaCost() != null) for (ManaCostShard s : rules.getManaCost()) {
+                int c = s.getColorMask() & 31;
+                if (Integer.bitCount(c) == 1) for (int i = 0; i < 5; i++) if (c == 1 << i) pips[i]++;
+            }
+            hay = OptimizerStyles.hay(rules) + "\n" + marks();
+        }
+
+        /** Searchable marks for what the text does not say in words (#big = power 4 or more ...). */
+        private String marks() {
+            StringBuilder b = new StringBuilder();
+            boolean c = rules.getType().isCreature();
+            if (c && power >= 4) b.append("#big ");
+            if (c && power <= 2) b.append("#small ");
+            if (c && toughness >= 4 && toughness > power) b.append("#wall ");
+            if (c && has("Flying")) b.append("#flyer ");
+            if (info.printed() >= 5) b.append("#mv5 ");
+            if (info.printed() >= 6) b.append("#mv6 ");
+            if (rules.getType().isLegendary() && !info.land()) b.append("#legend ");
+            if (mask == 0 && !info.land()) b.append("#colorless ");
+            if (Integer.bitCount(rules.getColor().getColor() & 31) >= 2) b.append("#multi ");
+            return b.toString();
+        }
+
+        private boolean has(String keyword) {
+            for (String k : rules.getMainPart().getKeywords()) if (k.equals(keyword)) return true;
+            return false;
+        }
+
+        private static int num(String s) { try { return s == null ? 0 : Integer.parseInt(s); } catch (NumberFormatException e) { return 0; } }
+
+        boolean land() { return info.land(); }
+        int cost() { return info.effective(); }
+        /** The pile it lies in: "lands", "ramp", "draw", "removal", "wipes", "protection", "win" or "plan" (exactly one). */
+        String pile() {
+            if (land()) return "lands";
+            String r = OptimizerPlan.ringOf(info);
+            if (r != null) return r.equals("interaction") ? "removal" : r;
+            return info.role().equals(RealCurve.WINCON) ? "win" : "plan";
+        }
+        @Override public String toString() { return name; }
+    }
+
+    // ------------------------------------------------------------------ the table
+
+    private static volatile List<Card> cards;
+    private static final Map<String, Card> BY_NAME = new HashMap<>();   // lower-case name and front face
+    private static final Map<String, BitSet> STYLE = new ConcurrentHashMap<>(), HITS = new ConcurrentHashMap<>();
+    private static long popAt = -1;
+
+    /** Every card a Commander deck may hold; the first call takes about 2 seconds (call it from a background thread at start). */
+    static synchronized List<Card> cards() {
+        if (cards == null) {
+            OptimizerPool.load();
+            GameFormat f = FModel.getFormats().get("Commander");
+            Date now = new Date();
+            List<PaperCard> in = new ArrayList<>();
+            for (PaperCard p : FModel.getMagicDb().getCommonCards().getUniqueCards()) {
+                CardRules r = p.getRules();
+                if (r == null || r.isCustom() || p.getName().startsWith("A-") && p.getName().length() > 2 && Character.isUpperCase(p.getName().charAt(2))) continue;
+                if (f != null && (f.getBannedCardNames().contains(p.getName()) || !f.getFilterRules().test(p))) continue;
+                if (!forge.StaticData.instance().getCommanderPredicate().test(p) || !onPaper(p, now)) continue;
+                if (NEEDS_MORE.matcher(OptimizerStyles.hay(r)).find()) continue;
+                in.add(p);
+            }
+            in.sort(java.util.Comparator.comparing(PaperCard::getName));   // the same order on every PC, so ties fall the same way
+            List<Card> out = new ArrayList<>(in.size());
+            for (PaperCard p : in) {
+                RealCurve.Info i = RealCurve.of(p.getRules());
+                if (i == null) continue;
+                Card c = new Card(out.size(), p, i);
+                c.usual = OptimizerPool.usual(c.name);
+                out.add(c);
+                BY_NAME.putIfAbsent(key(c.name), c);
+            }
+            for (Card c : out) if (c.name.contains(" // ")) BY_NAME.putIfAbsent(key(c.name.substring(0, c.name.indexOf(" // "))), c);
+            cards = List.copyOf(out);
+        }
+        if (popAt != ScryfallBulk.cardsAt()) {   // the popularity list came in (or got newer) since
+            popAt = ScryfallBulk.cardsAt();
+            for (Card c : cards) {
+                ScryfallBulk.Info b = ScryfallBulk.card(c.name);
+                c.rank = b == null ? 0 : b.rank();
+                double p = ScryfallBulk.popularity(c.name);
+                c.pop = p >= 0 ? p : Math.min(1, 1.2 * Math.sqrt(c.usual));
+            }
+        }
+        return cards;
+    }
+
+    static boolean ready() { return cards != null; }
+
+    private static final Pattern NEEDS_MORE = Pattern.compile("(?i)\\battractions?\\b|\\bstickers?\\b|\\{TK\\}|\\bcontraptions?\\b|\\bfrom outside the game\\b(?![^(]*\\))|\\bante\\b|\\bassemble\\b|^[^\\n]*\\b(?:conspiracy|scheme|phenomenon|vanguard|dungeon)\\b");
+
+    /** Printed on paper, in a set that is not a joke set, and out already. */
+    private static boolean onPaper(PaperCard p, Date now) {
+        for (PaperCard q : FModel.getMagicDb().getCommonCards().getAllCards(p.getName())) {
+            CardEdition e = FModel.getMagicDb().getEditions().get(q.getEdition());
+            if (e == null || e.getType() == CardEdition.Type.ONLINE || e.getType() == CardEdition.Type.FUNNY || e.getType() == CardEdition.Type.UNKNOWN) continue;
+            if ("SLX".equals(e.getCode())) continue;   // the second name of a card that is in the list under its first name
+            if (e.getDate() == null || !e.getDate().after(now)) return true;
+        }
+        return false;
+    }
+
+    static String key(String name) { return BracketAnalyzer.norm(name); }
+
+    /** A card by its name (any case, front face alone is fine); null = not one a Commander deck may hold. */
+    static Card find(String name) {
+        cards();
+        String k = key(name);
+        Card c = BY_NAME.get(k);
+        if (c == null && k.contains("//")) c = BY_NAME.get(k.substring(0, k.indexOf("//")).trim());
+        if (c == null && k.contains("/")) c = BY_NAME.get(k.replaceAll("\\s*/+\\s*", " // "));
+        if (c == null) {   // "Lim-Dul's Vault", "Jotun Grunt": as typed on a keyboard without accents
+            PaperCard p = FModel.getMagicDb().getCommonCards().getCard(name.trim());
+            if (p != null) c = BY_NAME.get(key(p.getName()));
+        }
+        return c;
+    }
+
+    /** The cards that match a pattern; worked out once per pattern (a few hundredths of a second), then kept. */
+    static BitSet hits(Pattern p) {
+        return HITS.computeIfAbsent(p.pattern(), k -> scan(c -> p.matcher(c.hay).find()));
+    }
+
+    private static BitSet scan(java.util.function.Predicate<Card> test) {
+        List<Card> all = cards();
+        boolean[] hit = new boolean[all.size()];
+        IntStream.range(0, all.size()).parallel().forEach(i -> hit[i] = test.test(all.get(i)));
+        BitSet b = new BitSet(all.size());
+        for (int i = 0; i < hit.length; i++) if (hit[i]) b.set(i);
+        return b;
+    }
+
+    /** The nonland cards on plan for a style (tribe: only for Tribal). Good stuff has none of its own. */
+    static BitSet onPlan(OptimizerStyles.Style s, String tribe, Set<String> comboPieces) {
+        if (s.id().equals(OptimizerStyles.GOOD)) return new BitSet();
+        if (s.id().equals(OptimizerStyles.TRIBAL)) return tribe == null ? new BitSet() : tribe(tribe);
+        return STYLE.computeIfAbsent(s.id(), k -> {
+            OptimizerStyles.Ctx ctx = new OptimizerStyles.Ctx(null, comboPieces, List.of());
+            Pattern also = ALSO.get(k), not = NOT.get(k);
+            return scan(c -> !c.land() && (OptimizerStyles.onPlan(s, ctx, c.info, c.rules, c.hay) || also != null && also.matcher(c.hay).find())
+                    && (not == null || !not.matcher(c.hay).find()));
+        });
+    }
+
+    private static Pattern p(String re) { return Pattern.compile(re, Pattern.CASE_INSENSITIVE); }
+
+    /** On plan although the Deck Lab's style pattern misses them / off plan although it matches (the pattern reads single words). */
+    private static final Map<String, Pattern> ALSO = Map.of(
+            "tokens", p("whenever (?:a|another|one or more) (?:nontoken )?creatures? (?:you control )?enters?"),
+            "aristocrats", p("^[^\\n]*creature[\\s\\S]*(?:undying|persist)\\b|return this card from your graveyard"),
+            "reanimator", p("^[^\\n]*creature[\\s\\S]*#mv6[\\s\\S]*#big|^[^\\n]*creature[\\s\\S]*#big[\\s\\S]*#mv6")),
+            NOT = Map.of(
+            "voltron", p("^[^\\n]*\\bcreature\\b(?![\\s\\S]*(?:\\bequip|\\baura|\\battached|\\benchanted))"),   // a creature with hexproof of its own does nothing for the one you suit up
+            "tokens", p("^(?![\\s\\S]*(?:creature tokens?|populate|tokens? you control|tokens? would|creatures you control get|creatures? (?:you control )?enters?))"));   // Treasure, Food and Clues alone are no crowd
+
+    /** Cards of this creature type, or that name it. */
+    static BitSet tribe(String type) {
+        return HITS.computeIfAbsent("tribe:" + type, k -> {
+            Pattern named = names(type);
+            return scan(c -> !c.land() && (c.rules.getType().getCreatureTypes().contains(type) || named.matcher(c.hay).find()
+                    || c.hay.contains("hangeling") || CHOSEN_TYPE.matcher(c.hay).find()));
+        });
+    }
+
+    /** Only the creatures of the type itself (changelings too). */
+    static BitSet tribeCreatures(String type) {
+        return HITS.computeIfAbsent("creatures:" + type, k -> scan(c -> c.rules.getType().isCreature()
+                && (c.rules.getType().getCreatureTypes().contains(type) || c.hay.contains("Changeling"))));
+    }
+
+    static final Pattern CHOSEN_TYPE = p("(?:creatures?|permanents?)[^.\\n]* of the chosen type|chosen creature type|share(?:s)? a creature type|creature type of your choice");
+
+    static Pattern names(String type) {
+        String t = Pattern.quote(type);
+        String many = type.endsWith("f") ? Pattern.quote(type.substring(0, type.length() - 1)) + "ves" : type.endsWith("man") ? Pattern.quote(type.substring(0, type.length() - 2)) + "en" : t + "e?s";
+        return Pattern.compile("(?<!non-)(?<!non)\\b(?:" + t + "|" + many + ")\\b");
+    }
+
+    // ------------------------------------------------------------------ what a commander asks for
+
+    /**
+     * "A commander whose text matches cmd wants cards whose type line + text match card."
+     * says = what the commander does or likes, in plain words ("makes creature tokens"); because = what such a card does for it.
+     */
+    record Feature(String id, String says, String because, Pattern cmd, Pattern card) {
+        BitSet hits() { return BuilderPool.hits(card); }
+    }
+
+    private static Feature f(String id, String says, String because, String cmd, String card) { return new Feature(id, says, because, p(cmd), p(card)); }
+    /** A named mechanic: a commander that names it wants the cards that name it. */
+    private static Feature w(String word, String says) { return f(word, says, "is part of the " + word + " theme", "\\b" + word, "\\b" + word); }
+
+    static final List<Feature> FEATURES = List.of(
+            f("spells", "rewards you for casting instants and sorceries", "is an instant or sorcery, or pays you for casting them",
+                    "\\binstants? (?:and|or|and/or) sorcer|magecraft|noncreature spells?|prowess|\\binstant, sorcery", "^[^\\n]*\\b(?:instant|sorcery)\\b|magecraft|whenever you (?:cast|copy)[^.]*(?:instant|sorcery|noncreature)|instant and sorcery"),
+            f("makestokens", "makes creature tokens", "makes the most of many creature tokens",
+                    "create[^.]*creature tokens?|populate", "(?:creature )?tokens? you control|creatures you control (?:get \\+|have|gain)|populate|if [^.]*tokens? would be created|whenever (?:a|another|one or more) (?:nontoken )?creatures? (?:you control )?enters?|sacrifice (?:a|another) creature\\s*:|convoke|for each creature you control"),
+            f("tokens", "cares about tokens", "makes tokens", "tokens? you control|populate|whenever [^.]*\\btokens? |if [^.]*tokens? would be", "create[^.]*\\btokens?\\b|populate|tokens? would be created"),
+            f("plus", "grows creatures with +1/+1 counters", "adds or uses +1/+1 counters", "\\+1/\\+1 counters?", "\\+1/\\+1 counters?|proliferate|(?:twice|double)[^.\\n]*counters"),
+            f("minus", "uses -1/-1 counters", "works with -1/-1 counters", "-1/-1 counter", "-1/-1 counters?|proliferate|\\bpersist\\b|\\bwither\\b"),
+            f("counters", "cares about counters of every kind", "adds or multiplies counters", "proliferate|one or more counters|number of counters|kinds? of counters?|counters? (?:among|on (?:it|them|that|permanents|creatures))",
+                    "proliferate|\\+1/\\+1 counters?|(?:charge|loyalty|oil|experience|energy) counters?|double[^.\\n]*counters|additional counter|\\btoxic\\b"),
+            f("artifacts", "gets more out of artifacts", "is an artifact, or rewards you for them",
+                    "artifacts? (?:you control|spells?|cards?|creatures? you|enters?|tokens?|and/or|or enchantment you)|sacrifice an? (?:\\w+ )?artifact|noncreature artifact|for each artifact|\\bhistoric\\b|\\bmodular\\b|affinity for artifacts", "^[^\\n]*\\bartifact\\b|artifacts? you control|whenever [^.]*\\bartifact|create[^.]*(?:treasure|clue|food|thopter|servo|artifact) tokens?|affinity for artifacts"),
+            f("equipment", "wants to carry Equipment", "is Equipment, or makes it better", "\\bequip(?:ment|ped)?\\b", "\\bequip(?:ment|ped)?\\b"),
+            f("auras", "wants to be enchanted with Auras", "is an Aura, or pays you for them", "\\bauras?\\b|enchanted (?:creature|permanent|player)|is enchanted", "\\bauras?\\b|enchanted creature"),
+            f("enchantments", "gets more out of enchantments", "is an enchantment, or rewards you for them", "enchantments? (?:you control|spells?|cards?|enters?|or)|constellation|artifact or enchantment", "^[^\\n]*\\benchantment\\b|constellation|enchantments? you control|cast an enchantment"),
+            f("yourgrave", "uses your graveyard", "fills your graveyard or works from there", "(?:your|from a|from any) graveyard|\\bescape\\b|\\bflashback\\b|self-mill", "you(?:r library)? mills?|\\bmill (?:a|two|three|four|five|x)|surveil|\\bflashback\\b|\\bescape\\b|\\bunearth\\b|\\bdredge\\b|into your graveyard|from your graveyard|cards? in your graveyard"),
+            f("reanimate", "brings creatures back from the graveyard", "brings creatures back, or is worth bringing back", "(?:creature|permanent|nonland)[^.]*cards? [^.]*(?:from|in) (?:your|a|their|any) graveyards?", "graveyard (?:to|onto) the battlefield|return target creature card|into your graveyard|you mill|^[^\\n]*creature[\\s\\S]*\\bwhen [^.]*(?:enters|dies)"),
+            f("mill", "puts opponents' libraries into the graveyard", "mills opponents, or uses their full graveyards", "(?:opponent|player)s?\\b[^.]*\\bmills?\\b|opponents?' graveyards?|put into an opponent's graveyard", "(?:opponent|player)s?\\b[^.]*\\bmills?\\b|opponents?' graveyards?|each graveyard"),
+            f("youdiscard", "turns your discards into value", "discards cards, or is better in the graveyard", "whenever you discard|discard (?:a|your|two|one or more|an?)\\b|you discarded", "discard (?:a|your|two|one|that)\\b[^.]*|\\bmadness\\b|\\bcycling\\b|\\bconnives?\\b"),
+            f("theydiscard", "makes opponents discard", "makes opponents discard, or punishes empty hands", "(?:opponent|each player|that player|target player)s? discards?|cards? in (?:their|that player's) hand", "(?:opponent|each player|that player|target player)s? discards?|cards? in (?:their|that player's) hand"),
+            f("cycling", "rewards cycling", "has cycling, or rewards it", "\\bcycl(?:e|ing)\\b", "\\bcycl(?:e|ing)\\b|whenever you discard"),
+            f("sacrifice", "sacrifices creatures for value", "is good to sacrifice, or pays you when something is",
+                    "sacrifices? (?:a|an|another|one|two|three|x|any number)(?! (?:\\w+ )?lands?)|whenever you sacrifice", "create[^.]*\\btokens?\\b|when(?:ever)? [^.]*\\bdies\\b|whenever you sacrifice|return this card from your graveyard|\\bundying\\b|\\bpersist\\b|sacrifice (?:a|another) (?:creature|permanent)"),
+            f("dies", "gets something each time a creature dies", "makes creatures die at the right time, or pays you when they do", "\\bdies\\b|\\bdie\\b|died this turn|creatures? [^.]*put into [^.]*graveyard from the battlefield", "sacrifice (?:a|an|another) (?:\\w+ )?(?:creature|permanent)|whenever [^.]*\\bdies\\b|create[^.]*creature tokens?|return this card from your graveyard"),
+            f("enters", "rewards creatures that enter the battlefield", "does something when it enters, or makes creatures enter again",
+                    "whenever (?:a|an|another|one or more|this creature or)[^.]*(?:creature|permanent|nontoken|human|elf|dragon|\\w+) (?:you control )?enters?|enters(?: the battlefield)? under your control|triggers? an additional time", "^[^\\n]*creature[\\s\\S]*\\bwhen [^.\\n]*\\benters\\b|exile [^.]*you control[^.]*return|create[^.]*creature tokens?|triggers an additional time"),
+            f("blink", "exiles your creatures and brings them back", "has an effect when it enters that you can use again and again", "exile [^.]*(?:then|\\. )?return|return (?:it|that card|those cards|them) to the battlefield", "^[^\\n]*creature[\\s\\S]*\\bwhen [^.\\n]*\\benters\\b|exile [^.]*you control[^.]*return|triggers an additional time"),
+            f("lifegain", "rewards you for gaining life", "gains you life, or pays you for it", "you gain(?:ed)? [^.]*life|gained life|\\blifelink\\b|life you gained|life total is", "you gain [^.]*life|\\blifelink\\b|whenever you gain life|would gain life|gained life"),
+            f("drain", "punishes opponents' life totals", "makes opponents lose life", "opponents? (?:loses?|lost) [^.]*life|loses? that much life|loses life", "(?:each|target|an) opponent (?:loses|lost)|player loses [^.]*life|damage to each opponent"),
+            f("paylife", "pays its own life for power", "pays life for cards or power", "pay (?:\\d+|x) life|you (?:lose|lost) [^.]*life", "pay (?:\\d+|x) life|you lose [^.]*life|\\blifelink\\b"),
+            f("burn", "deals damage without attacking", "deals damage, or makes damage bigger", "deals? [^.]*damage to (?:any target|each opponent|each player|target (?:player|opponent|creature or))|noncombat damage|(?:would deal|source you control deals) [^.]*damage", "deals? [^.]*damage to (?:any target|each opponent|each player|each other|target (?:player|opponent|creature or))|noncombat damage|(?:double|triple|plus \\d) [^.]*damage|damage plus"),
+            f("attack", "wants to attack", "helps your creatures attack", "whenever [^.]*\\battacks?\\b|attacking creatures?|attacked (?:this|with)|\\bmyriad\\b|\\bexalted\\b|\\bbattle cry\\b|\\bmobilize\\b", "\\bhaste\\b|whenever [^.]*\\battacks?\\b|additional combat|attacking creatures?|can't be blocked|creatures you control (?:get \\+|have|gain)"),
+            f("connect", "gets paid when it deals combat damage to a player", "helps your creatures get through", "combat damage to (?:a player|an opponent|one or more|that player|them)|\\bninjutsu\\b", "can't be blocked|\\bdouble strike\\b|combat damage to (?:a player|an opponent|one or more)|\\bninjutsu\\b|\\bmenace\\b|additional combat|\\bshadow\\b|\\bskulk\\b|#small [\\s\\S]*#flyer"),
+            f("landfall", "rewards you for playing lands", "gets you more lands, or pays you when one enters", "\\blandfall\\b|whenever (?:a|one or more|another) lands?|additional lands?|number of lands|lands? you control", "\\blandfall\\b|whenever a land|search your library for [^.]*lands?|additional lands?|lands? you control|put a land card|play lands? "),
+            f("landsback", "plays lands from the graveyard", "puts lands into the graveyard or gets them back", "land cards? [^.]*graveyard|lands? (?:is|are|cards?) put into [^.]*graveyard|play lands? from your graveyard", "land cards? [^.]*graveyard|sacrifice (?:a|this) land|lands? from your graveyard|you mill|search your library for [^.]*lands?"),
+            f("draw", "gets stronger the more cards you draw", "draws cards, or rewards you for drawing", "whenever you draw|(?:second|third) card|cards? you(?:'ve| have) drawn|maximum hand size|cards in your hand|would draw a card", "\\bdraws? (?:a|two|three|four|x|that many|cards)|whenever you draw|cards in your hand"),
+            f("theydraw", "uses the cards opponents draw", "makes everyone draw, or punishes it", "(?:opponent|player)s? draws?|each player's draw step", "(?:each|target|that) (?:player|opponent)s? draws?|whenever an opponent draws|discards? (?:their|his or her|your) hand"),
+            f("steal", "plays with opponents' cards", "takes opponents' cards, or lets you use them", "gains? control of|you don't own|opponents? own|(?:opponent|player)'s? library[^.]*exile|exile[^.]*(?:opponent|player)'s? library", "gain control of|you don't own|opponent'?s? library[^.]*(?:exile|cast|play)|exile the top [^.]*(?:each|that|target) (?:opponent|player)|mana of any type can be spent"),
+            f("copy", "copies things", "copies a creature or a spell, or is worth copying", "\\bcop(?:y|ies)\\b", "\\bcop(?:y|ies)\\b"),
+            f("untap", "wants to be tapped and untapped", "untaps it or makes its ability come sooner", "(?:^|\\n|, )\\{T\\}[^\\n]*:|\\buntap\\b|becomes? tapped", "\\buntap (?:target|all|it|that|each|up to|another|equipped|enchanted)|(?:equipped creature|creatures you control|target creature)[^.]* (?:has|have|gains?) [^.]*haste|activate abilities [^.]*as though|becomes tapped"),
+            f("big", "wants creatures with high power", "has high power, or uses it", "power (?:4|5|6|7) or greater|(?:greatest|total|highest) power|greater power|power among", "#big|power (?:4|5|6|7) or greater|(?:greatest|total) power|equal to (?:its|that creature's|the) [^.]*power"),
+            f("small", "helps creatures with low power", "has low power, or helps creatures that do", "power (?:1|2|3) or less|power less than|base power and toughness 1/1", "#small[^#]*$|power (?:1|2|3) or less"),
+            f("walls", "fights with toughness instead of power", "has high toughness", "\\bdefenders?\\b|toughness rather than|toughness (?:greater|4|5)|total toughness|greatest toughness", "#wall|\\bdefenders?\\b|toughness rather than"),
+            f("flyers", "leads flying creatures", "flies, or helps creatures that do", "creatures? (?:you control )?with flying|flying creatures?", "#flyer|with flying"),
+            f("vehicle", "drives Vehicles", "is a Vehicle, or helps drive them", "\\bvehicles?\\b|\\bcrews?\\b", "\\bvehicles?\\b|\\bcrews?\\b"),
+            f("legends", "leads legendary permanents", "is legendary, or rewards you for legends", "legendary (?:creature|permanent|spell|card)s?|\\bhistoric\\b|another legendary", "#legend|legendary (?:creature|permanent|spell)s?|\\bhistoric\\b"),
+            f("walkers", "works with planeswalkers", "is a planeswalker, or keeps them alive", "planeswalkers? (?:you control|spell|card)|loyalty (?:abilit|counter)", "^[^\\n]*planeswalker|loyalty (?:abilit|counter)|planeswalkers? you control|proliferate"),
+            f("exilecast", "plays cards from exile", "lets you play cards from exile, or pays you for it", "(?:cast|play)[^.]*from exile|exile the top [^.]*(?:\\. |, )(?:you may|until)|from anywhere other than your hand|(?:cast|play) (?:it|that card|them|those cards) this turn", "exile the top [^.]*[\\s\\S]{0,60}(?:play|cast)|from exile|\\bforetell\\b|\\bplot\\b|\\bsuspend\\b|\\bcascade\\b|\\bdiscover\\b|\\badventure\\b|other than your hand"),
+            f("topdeck", "uses the top card of your library", "puts the right card on top of your library, or looks there", "top (?:card )?of your library|\\bscry\\b|\\bsurveil\\b|\\bmiracle\\b", "\\bscry\\b|\\bsurveil\\b|top (?:\\w+ )?(?:cards? )?of your library|\\bmiracle\\b"),
+            f("offturn", "plays on opponents' turns", "can be played on an opponent's turn", "(?:each|an) opponents?'?s? turns?|\\bflash\\b|not your turn|isn't your turn|during each other", "\\bflash\\b|^[^\\n]*\\binstant\\b|during each other player's|opponent's turn"),
+            f("cheat", "puts big things onto the battlefield without paying", "is expensive to cast, so skipping its cost is worth a lot", "from your hand onto the battlefield|put [^.]*(?:creature|permanent|dragon|eldrazi)[^.]*onto the battlefield|without paying", "#mv6|top of your library|from your hand onto the battlefield"),
+            f("costly", "wants expensive spells", "costs a lot, which is what it wants", "mana value (?:4|5|6|7|8) or greater|(?:greatest|highest) mana value|equal to (?:its|that (?:spell|card)'s) mana value", "#mv5"),
+            f("xspells", "wants spells with X in their cost", "has X in its cost, or makes a lot of mana", "\\{X\\} (?:in|spell)|\\bx spells?\\b|with \\{x\\}|amount of mana", "\\{X\\}|double [^.]*mana|additional mana"),
+            f("colorless", "likes colourless cards", "is colourless", "\\bcolorless\\b|\\bdevoid\\b", "#colorless|\\bcolorless\\b|\\bdevoid\\b"),
+            f("multi", "likes cards of several colours", "has several colours", "\\bmulticolored\\b|\\bcolors? (?:of|among)|exactly (?:two|three) colors", "#multi|\\bmulticolored\\b"),
+            f("poison", "wins with poison", "gives poison counters, or adds to them", "\\bpoison(?:ed)?\\b|\\binfect\\b|\\btoxic\\b|\\bcorrupted\\b", "\\bpoison(?:ed)?\\b|\\binfect\\b|\\btoxic\\b|\\bproliferate\\b"),
+            f("energy", "uses energy", "makes or uses energy", "\\{E\\}|\\benergy\\b", "\\{E\\}|\\benergy\\b"),
+            f("extracombat", "adds attack phases", "makes each attack count for more", "additional combat phase", "additional combat|\\bdouble strike\\b|\\bhaste\\b|whenever [^.]*\\battacks?\\b|combat damage to a player"),
+            f("goad", "forces opponents to attack each other", "makes opponents attack somebody else", "\\bgoad|attacks? [^.]*(?:if able|other than you)|attacks one of your opponents", "\\bgoad|attacks? [^.]*if able|can't attack you|attacks (?:one of )?your opponents"),
+            f("gifts", "gives the whole table something", "gives everyone something, or keeps you safe", "each (?:player|opponent) (?:may|draws|gains|creates)|\\bjoin forces\\b|\\bvotes?\\b|\\btempting offer\\b", "each (?:player|opponent) (?:may|draws|gains|creates|untaps)|\\bvotes?\\b|can't attack you|\\bjoin forces\\b"),
+            f("taxes", "slows everybody else down", "slows opponents down", "costs? \\{\\d\\} more|can't cast|can't untap|don't untap|can't (?:attack|search|activate)", "costs? \\{\\d\\} more|can't (?:cast|attack|search|activate|untap)|doesn't untap|don't untap"),
+            f("treasure", "makes Treasure", "makes or uses Treasure", "\\btreasures?\\b", "\\btreasures?\\b|whenever you sacrifice|whenever [^.]*artifact"),
+            f("facedown", "plays creatures face down", "can be played face down, or rewards it", "\\bmorph\\b|\\bface[- ]down\\b|\\bmanifest\\b|\\bdisguise\\b|\\bcloak\\b", "\\bmorph\\b|\\bmegamorph\\b|\\bface[- ]down\\b|\\bmanifest\\b|\\bdisguise\\b|\\bcloak\\b"),
+            f("saga", "tells Sagas", "is a Saga, or gets more out of them", "\\bsagas?\\b|\\blore counters?\\b", "\\bsagas?\\b|\\blore counters?\\b|proliferate"),
+            f("clue", "investigates for Clues", "makes or uses Clues", "\\bclues?\\b|\\binvestigate\\b", "\\bclues?\\b|\\binvestigates?\\b|whenever you sacrifice"),
+            f("dungeon", "takes the initiative or goes into dungeons", "ventures into the dungeon or takes the initiative", "\\bventure\\b|\\binitiative\\b|\\bdungeon\\b", "\\bventure\\b|\\binitiative\\b|\\bdungeon\\b"),
+            f("monarch", "makes you the monarch", "makes you the monarch, or protects the crown", "\\bmonarch\\b", "\\bmonarch\\b|can't attack you|\\bdeathtouch\\b"),
+            f("party", "gathers a party", "counts for the party", "\\bparty\\b", "\\bparty\\b|^[^\\n]*(?:cleric|rogue|warrior|wizard)"),
+            f("outlaws", "leads outlaws", "is an outlaw, or helps them", "\\boutlaws?\\b", "\\boutlaws?\\b|^[^\\n]*(?:assassin|mercenary|pirate|rogue|warlock)"),
+            w("foods?", "bakes Food"), w("blood tokens?", "makes Blood"), w("maps?", "makes Maps"), w("roles?", "hands out Roles"), w("mutate", "mutates creatures"), w("kick(?:er|ed)", "likes kicked spells"),
+            w("snow", "wants snow cards"), w("shrines?", "gathers Shrines"), w("gates?", "wants Gates"), w("explores?", "explores"), w("crimes?", "commits crimes"), w("adventures?", "sends creatures on Adventures"),
+            w("rooms?", "unlocks Rooms"), w("modified", "leads modified creatures"), w("cascade", "cascades"), w("time counters?", "uses time counters"), w("the ring tempts", "is tempted by the Ring"), w("flip", "flips coins"),
+            w("connives?", "connives"), w("suspect", "suspects creatures"), w("powerstones?", "makes Powerstones"), w("lessons?", "learns Lessons"), w("exhaust", "uses exhaust abilities"), w("bend", "bends the elements"), w("spacecraft|station", "stations Spacecraft"),
+            w("experience counters?", "collects experience"), w("ongoing|sieges?|battles?\\b(?!field)", "fights battles"), w("landwalk|swampwalk|islandwalk|forestwalk", "walks past blockers"));
+
+    /** What one commander (or a pair) asks for. */
+    static final class Wants {
+        final List<Feature> features = new ArrayList<>();
+        final List<Double> weights = new ArrayList<>();
+        final Set<String> tribes = new LinkedHashSet<>();   // creature types its text names
+        String text = "";
+    }
+
+    private static final Map<String, Wants> WANTS = new ConcurrentHashMap<>();
+
+    static Wants wants(List<CardRules> commanders) {
+        StringBuilder k = new StringBuilder();
+        for (CardRules r : commanders) k.append(r.getName()).append('|');
+        return WANTS.computeIfAbsent(k.toString(), x -> {
+            Wants o = new Wants();
+            StringBuilder t = new StringBuilder();
+            for (CardRules r : commanders) t.append(own(r)).append('\n');
+            o.text = t.toString();
+            for (Feature f : FEATURES) if (f.cmd().matcher(o.text).find()) {
+                o.features.add(f);
+                // a theme only few cards have says more about the deck than one that half of all cards fit
+                o.weights.add(Math.max(0.35, Math.min(1, 1 - 0.13 * (Math.log(Math.max(60, f.hits().cardinality())) / Math.log(2) - 9.5))));
+            }
+            for (String type : types()) if (o.text.contains(type) && names(type).matcher(o.text).find()) o.tribes.add(type);
+            return o;
+        });
+    }
+
+    /** A commander's rules text without reminder text and without its own name ("Goblin ... " in a name is not a tribe). */
+    static String own(CardRules r) {
+        String t = Optimizer.oracle(r).replaceAll("\\([^)]*\\)", "");
+        // a line of plain keywords ("Flying, vigilance, deathtouch, lifelink") is how it fights, not what it wants
+        t = t.replaceAll("(?im)^(?:(?:flying|vigilance|deathtouch|lifelink|trample|haste|first strike|double strike|menace|reach|hexproof|indestructible|flash|defender|shroud|fear|intimidate|ward ?(?:\\{\\d\\}|—[^\\n]*)?)(?:, |; |\\s*$))+", "");
+        String n = r.getName().contains(" // ") ? r.getName().substring(0, r.getName().indexOf(" // ")) : r.getName();
+        t = t.replace(n, "this creature");
+        String shortName = n.replaceFirst(",.*| of .*| the .*", "");
+        return shortName.length() > 3 ? t.replaceAll("\\b" + Pattern.quote(shortName) + "\\b", "this creature") : t;
+    }
+
+    private static List<String> types;
+    private static synchronized List<String> types() {
+        if (types == null) {
+            Set<String> s = new java.util.TreeSet<>();
+            for (Card c : cards()) for (String t : c.rules.getType().getCreatureTypes()) if (t.length() > 2) s.add(t);
+            types = List.copyOf(s);
+        }
+        return types;
+    }
+
+    static boolean isType(String t) { return t != null && types().contains(t); }
+
+    // ------------------------------------------------------------------ commanders like this one
+
+    /** A commander the deck data knows: what its text asks for, and how strongly its decks play each style. */
+    private record Known(String name, int mask, Wants wants, Map<String, Integer> cards, int top, Map<String, Double> styles) {}
+    private static volatile List<Known> known;
+
+    private static synchronized List<Known> known() {
+        if (known != null) return known;
+        List<Card> all = cards();
+        List<Known> out = new ArrayList<>();
+        Map<String, List<Map.Entry<PaperCard, Integer>>> m = CardRelationMatrixGenerator.cardPools.get("Commander");
+        if (m == null || m.isEmpty()) m = forge.deck.io.CardThemedMatrixIO.loadMatrix("Commander");
+        if (m == null) m = Map.of();
+        List<Map.Entry<String, List<Map.Entry<PaperCard, Integer>>>> es = new ArrayList<>(m.entrySet());
+        es.sort(Map.Entry.comparingByKey());
+        for (Map.Entry<String, List<Map.Entry<PaperCard, Integer>>> e : es) {
+            Card c = BY_NAME.get(key(e.getKey()));
+            if (c == null) continue;
+            Map<String, Integer> has = new HashMap<>();
+            int top = 1;
+            for (Map.Entry<PaperCard, Integer> x : e.getValue()) if (x.getKey() != null) { has.merge(x.getKey().getName(), x.getValue(), Integer::sum); top = Math.max(top, x.getValue()); }
+            Map<String, Double> st = new HashMap<>();
+            for (OptimizerStyles.Style s : OptimizerStyles.STYLES) {
+                if (s.id().equals(OptimizerStyles.GOOD) || s.id().equals(OptimizerStyles.TRIBAL)) continue;
+                BitSet plan = onPlan(s, null, Set.of());
+                double hit = 0, sum = 0;
+                for (Map.Entry<String, Integer> x : has.entrySet()) {
+                    Card k = BY_NAME.get(key(x.getKey()));
+                    if (k == null || k.land()) continue;
+                    double wt = (double) x.getValue() / top;
+                    sum += wt;
+                    if (plan.get(k.id)) hit += wt;
+                }
+                st.put(s.id(), sum == 0 ? 0 : hit / sum / s.share());
+            }
+            out.add(new Known(c.name, c.mask, wants(List.of(c.rules)), has, top, st));
+        }
+        known = List.copyOf(out);
+        return known;
+    }
+
+    /** Everything a build needs, worked out ahead (the page opened, or the app has time). */
+    static void warm() {
+        cards();
+        for (OptimizerStyles.Style s : OptimizerStyles.STYLES) onPlan(s, null, Set.of());
+        for (Feature f : FEATURES) f.hits();
+        known();
+    }
+
+    /** How strongly the known decks of this commander play a style (1 = as much as such a deck should), or -1. */
+    static double plays(String commander, String style) {
+        for (Known k : known()) if (k.name().equals(commander)) return k.styles().getOrDefault(style, 0.0);
+        return -1;
+    }
+
+    /**
+     * How often decks of commanders like this one play each card: share (0-1) and lift (share minus what is usual for the card).
+     * like = the names of the closest ones.
+     */
+    static final class Near {
+        double[] share, lift;
+        final List<String> like = new ArrayList<>();
+        boolean any;
+    }
+
+    /** By what the commander asks for (style = null), or by a style played in these colours. */
+    static Near near(List<Card> commanders, Wants w, int mask, OptimizerStyles.Style style, String tribe) {
+        List<Card> all = cards();
+        Near n = new Near();
+        n.share = new double[all.size()];
+        n.lift = new double[all.size()];
+        Set<String> self = new HashSet<>();
+        for (Card c : commanders) self.add(c.name);
+        record Sim(Known k, double sim) {}
+        List<Sim> sims = new ArrayList<>();
+        double own = 0;
+        for (double x : w.weights) own += x * x;
+        own += w.tribes.size() * 1.5;
+        for (Known k : known()) {
+            if (self.contains(k.name()) || Integer.bitCount(k.mask() & mask) == 0 && mask != 0) continue;
+            double s;
+            if (style == null) {
+                double dot = 0, theirs = 0;
+                for (int i = 0; i < k.wants().features.size(); i++) {
+                    double x = k.wants().weights.get(i);
+                    theirs += x * x;
+                    if (w.features.contains(k.wants().features.get(i))) dot += x * x;
+                }
+                for (String t : k.wants().tribes) { theirs += 1.5; if (w.tribes.contains(t)) dot += 1.5; }
+                s = own == 0 || theirs == 0 ? 0 : dot / Math.sqrt(own * theirs);
+                if (s < 0.3) continue;
+            } else if (style.id().equals(OptimizerStyles.TRIBAL)) {
+                Card c = BY_NAME.get(key(k.name()));
+                if (tribe == null || c == null) continue;
+                s = k.wants().tribes.contains(tribe) ? 1 : c.rules.getType().getCreatureTypes().contains(tribe) ? 0.25 : 0;
+                if (s == 0) continue;
+            } else {
+                s = Math.min(1.6, k.styles().getOrDefault(style.id(), 0.0));
+                if (s < 0.7) continue;
+                if (style.cmd() != null && style.cmd().matcher(k.wants().text).find()) s += 0.4;
+            }
+            double shared = Integer.bitCount(k.mask() & mask), any = Integer.bitCount(k.mask() | mask);
+            s *= mask == 0 && k.mask() == 0 ? 1 : 0.4 + 0.6 * shared / Math.max(1, any);
+            sims.add(new Sim(k, s));
+        }
+        sims.sort((a, b) -> a.sim() != b.sim() ? Double.compare(b.sim(), a.sim()) : a.k().name().compareTo(b.k().name()));
+        if (sims.size() > 24) sims = sims.subList(0, 24);
+        if (sims.isEmpty()) return n;
+        n.any = true;
+        for (Sim s : sims) if (n.like.size() < 3) n.like.add(s.k().name());
+        // per colour identity: how much weight the commanders have that could play such a card at all
+        double[] could = new double[32];
+        for (Sim s : sims) for (int m = 0; m < 32; m++) if ((m & ~s.k().mask()) == 0) could[m] += s.sim() * s.sim();
+        for (Sim s : sims) for (Map.Entry<String, Integer> e : s.k().cards().entrySet()) {
+            Card c = BY_NAME.get(key(e.getKey()));
+            if (c != null) n.share[c.id] += s.sim() * s.sim() * Math.min(1, (double) e.getValue() / s.k().top());
+        }
+        double base = sims.get(0).sim() * sims.get(0).sim();
+        for (Card c : all) {
+            if (n.share[c.id] == 0) continue;
+            n.share[c.id] /= could[c.mask] + 0.6 * base;   // a card only one lookalike could play is not "played by all"
+            n.lift[c.id] = n.share[c.id] - c.usual;
+        }
+        return n;
+    }
+
+    // ------------------------------------------------------------------ two-card combos
+
+    /** Two-card combos besides the bracket file's own list, so a Bracket 2-3 deck never holds one by accident. */
+    static final List<List<String>> PAIRS = pairs();
+
+    private static List<List<String>> pairs() {
+        List<List<String>> out = new ArrayList<>();
+        cross(out, List.of("Kiki-Jiki, Mirror Breaker", "Splinter Twin"), List.of("Corridor Monitor", "Combat Celebrant", "Hyrax Tower Scout", "Bounding Krasis", "Village Bell-Ringer", "Zealous Conscripts", "Intruder Alarm", "Deceiver Exarch", "Pestermite", "Restoration Angel"));
+        cross(out, List.of("Dualcaster Mage", "Naru Meha, Master Wizard"), List.of("Ghostly Flicker", "Displace", "Electroduplicate", "Molten Duplication", "Twinflame", "Heat Shimmer", "Quasiduplicate", "Cackling Counterpart", "Saw in Half"));
+        cross(out, List.of("Exquisite Blood", "Bloodthirsty Conqueror"), List.of("Defiant Bloodlord", "Starscape Cleric", "Vizkopa Guildmage", "Dina, Soul Steeper", "Vito, Thorn of the Dusk Rose", "Sanguine Bond", "Marauding Blight-Priest", "Enduring Tenacity"));
+        cross(out, List.of("Staff of Domination", "Umbral Mantle", "Sword of the Paruns", "Pemmin's Aura", "Freed from the Real"), List.of("Priest of Titania", "Elvish Archdruid", "Circle of Dreams Druid", "Marwyn, the Nurturer", "Karametra's Acolyte", "Viridian Joiner", "Bloom Tender", "Faeburrow Elder", "Wirewood Channeler",
+                "Magus of the Coffers", "Metalworker", "Selvala, Heart of the Wilds", "Kami of Whispered Hopes", "Sanctum Weaver", "Incubation Druid", "Gyre Sage", "Argothian Elder", "Arbor Adherent", "Cradle Clearcutter"));
+        cross(out, List.of("Scurry Oak", "Herd Baloth", "Basking Broodscale"), List.of("Rosie Cotton of South Lane", "Ivy Lane Denizen", "Cathars' Crusade", "Juniper Order Ranger", "Blade of the Bloodchief", "Sadistic Glee"));
+        cross(out, List.of("Animate Dead", "Necromancy", "Dance of the Dead"), List.of("Leonin Relic-Warder", "Abdel Adrian, Gorion's Ward", "Worldgorger Dragon"));
+        cross(out, List.of("Deadeye Navigator", "Emiel the Blessed", "Displacer Kitten"), List.of("Peregrine Drake", "Great Whale", "Palinchron"));
+        cross(out, List.of("Aggravated Assault"), List.of("Savage Ventmaw", "Neheb, the Eternal", "Bear Umbra", "Nature's Will", "Grand Warlord Radha", "Old Gnawbone", "Sword of Feast and Famine", "Klauth, Unrivaled Ancient", "Hellkite Charger"));
+        cross(out, List.of("Basalt Monolith"), List.of("Forsaken Monument", "Mesmeric Orb", "Zirda, the Dawnwaker", "Rings of Brighthearth", "Power Artifact"));
+        cross(out, List.of("Devoted Druid"), List.of("Swift Reconfiguration", "Luxior, Giada's Gift", "Quillspike", "Machine God's Effigy", "Vizier of Remedies"));
+        cross(out, List.of("Spike Feeder"), List.of("Archangel of Thune", "Heliod, Sun-Crowned", "Light of Promise", "Cleric Class", "Sunbond"));
+        cross(out, List.of("Aluren"), List.of("Shrieking Drake", "Cavern Harpy"));
+        cross(out, List.of("Ashaya, Soul of the Wild"), List.of("Quirion Ranger", "Scryb Ranger", "Argothian Elder"));
+        cross(out, List.of("Presence of Gond"), List.of("Midnight Guard", "Intruder Alarm"));
+        cross(out, List.of("Time Sieve"), List.of("Thopter Assembly", "Tivit, Seller of Secrets"));
+        cross(out, List.of("Niv-Mizzet, Parun", "Niv-Mizzet, the Firemind"), List.of("Curiosity", "Ophidian Eye", "Tandem Lookout"));
+        cross(out, List.of("Combat Celebrant"), List.of("Helm of the Host", "Rionya, Fire Dancer"));
+        out.addAll(List.of(List.of("Food Chain", "Prossh, Skyraider of Kher"), List.of("Intruder Alarm", "Krenko, Mob Boss"), List.of("Gravecrawler", "Phyrexian Altar"), List.of("Animar, Soul of Elements", "Ancestral Statue"),
+                List.of("Eldrazi Displacer", "Brood Monitor"), List.of("Famished Paladin", "Resplendent Mentor"), List.of("The Gitrog Monster", "Dakmor Salvage"), List.of("Sliver Queen", "Mana Echoes"), List.of("Zirda, the Dawnwaker", "Grim Monolith"),
+                List.of("Sage of Hours", "Ezuri, Claw of Progress"), List.of("The Chain Veil", "Teferi, Temporal Archmage"), List.of("Magistrate's Scepter", "Contagion Engine"), List.of("Palinchron", "High Tide"), List.of("Palinchron", "Phantasmal Image"),
+                List.of("Earthcraft", "Squirrel Nest"), List.of("Curiosity", "Glint-Horn Buccaneer"), List.of("Sensei's Divining Top", "Mystic Forge"), List.of("Bolas's Citadel", "Aetherflux Reservoir"), List.of("Mindcrank", "Bloodchief Ascension"),
+                List.of("Phyrexian Dreadnought", "Stifle"), List.of("Painter's Servant", "Grindstone")));
+        return List.copyOf(out);
+    }
+
+    private static void cross(List<List<String>> out, Collection<String> a, Collection<String> b) { for (String x : a) for (String y : b) if (!x.equals(y)) out.add(List.of(x, y)); }
+
+    /** lower-case card -> the lower-case cards it makes a two-card combo with (the bracket file's list and PAIRS). */
+    static Map<String, Set<String>> combos(BracketAnalyzer.Data data) {
+        Map<String, Set<String>> m = new LinkedHashMap<>();
+        List<List<String>> all = new ArrayList<>(PAIRS);
+        if (data != null) for (BracketAnalyzer.Combo c : data.combos) if (c.cards().size() == 2) all.add(c.cards());
+        for (List<String> c : all) {
+            m.computeIfAbsent(key(c.get(0)), k -> new HashSet<>()).add(key(c.get(1)));
+            m.computeIfAbsent(key(c.get(1)), k -> new HashSet<>()).add(key(c.get(0)));
+        }
+        return m;
+    }
+
+    static String words(Collection<String> l) {
+        List<String> a = new ArrayList<>(l);
+        return a.isEmpty() ? "" : a.size() == 1 ? a.get(0) : String.join(", ", a.subList(0, a.size() - 1)) + " and " + a.get(a.size() - 1);
+    }
+
+    static String lower(String s) { return s.toLowerCase(Locale.ROOT); }
+
+    /** Tests only. */
+    static int[] sizes() { return new int[] { cards().size(), known().size(), Arrays.stream(FEATURES.toArray()).toArray().length }; }
+}

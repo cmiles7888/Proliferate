@@ -1,0 +1,148 @@
+// mtg-ar bridge. Copyright (C) 2026 Tyler Domingue. GPL-3.0-or-later (see bridge/LICENSE).
+package mtgar.bridge;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Deck Builder: what a card DOES in a few plain words ("Draws cards again and again"), read from its rules text. The first line of the
+ * list that fits is taken, so the special ones stand first. No card is described by something its text does not say.
+ */
+final class BuilderWords {
+    private BuilderWords() {}
+
+    private record Say(Pattern p, String words) {}
+    private static final List<Say> LANDS = new ArrayList<>(), RAMP = new ArrayList<>(), DRAW = new ArrayList<>(), REMOVAL = new ArrayList<>(), WIPES = new ArrayList<>(), PROTECT = new ArrayList<>(), ANY = new ArrayList<>();
+
+    private static void a(List<Say> l, String re, String words) { l.add(new Say(Pattern.compile(re, Pattern.CASE_INSENSITIVE), words)); }
+
+    static {
+        a(RAMP, "play (?:an|two|three) additional lands?|any number of lands", "Lets you play extra lands");
+        a(RAMP, "^[^\\n]*creature[\\s\\S]*\\{T\\}[^\\n]*: add", "A creature that taps for mana");
+        a(RAMP, "^[^\\n]*artifact[\\s\\S]*\\{T\\}[^\\n]*: add", "Taps for mana every turn");
+        a(RAMP, "enchant (?:land|forest)[\\s\\S]*\\badds?\\b", "Makes one land give more mana");
+        a(RAMP, "search your library for (?:up to )?(?:two|three)[^.]*lands?", "Finds several lands");
+        a(RAMP, "search your library for [^.]*(?:lands?|forest|plains|island|swamp|mountain)[^.]*(?:onto the battlefield|put (?:it|that card|them) onto)", "Puts an extra land onto the battlefield");
+        a(RAMP, "search your library for [^.]*lands?", "Finds a land");
+        a(RAMP, "put [^.]*lands? cards?[^.]*onto the battlefield", "Puts an extra land onto the battlefield");
+        a(RAMP, "costs? \\{?\\w\\}? less", "Makes your spells cheaper");
+        a(RAMP, "treasure", "Makes Treasure, which is mana for later");
+        a(RAMP, "double[^.]*mana|adds? (?:an )?additional|one mana of any type that land", "Makes your lands give more mana");
+        a(RAMP, "\\badds? ", "Makes extra mana");
+        a(DRAW, "each player[^.]*discards?[^.]*hand[^.]*draws?|discards? (?:their|your) hand[^.]*draws?", "Gives everyone a fresh hand");
+        a(DRAW, "search your library for (?:a|an|up to|two|three)[^.]*cards?", "Finds the card you need");
+        a(DRAW, "whenever [^.]*, (?:you may (?:pay [^.]*\\. if you do, )?)?draw|whenever [^.]*draw (?:a|that many|two) cards?", "Draws you cards again and again");
+        a(DRAW, "at the beginning of [^.]*draw", "Draws you an extra card every turn");
+        a(DRAW, "when [^.]*enters[^.]*draw", "Draws when it enters, and leaves you a body");
+        a(DRAW, "\\{T\\}[^\\n]*: draw|\\}: draw|: draw", "Turns spare mana or cards into new ones");
+        a(DRAW, "draw (?:three|four|five|six|seven|x|that many|cards equal)", "Refills your hand");
+        a(DRAW, "draw (?:a|two) cards?", "Replaces itself with fresh cards");
+        a(DRAW, "exile the top [^.]*[\\s\\S]*may (?:play|cast)", "Gives you extra cards to play from the top of your library");
+        a(DRAW, "investigate", "Makes Clues to draw with");
+        a(DRAW, "look at the top|reveal the top", "Digs for the best card on top of your library");
+        a(DRAW, "scry|surveil", "Improves your next draws");
+        a(WIPES, "overload", "Early it answers one thing, late it clears every opponent's board");
+        a(WIPES, "destroy all creatures|destroy each creature|all creatures get -|deals? [^.]*damage to each creature|exile all creatures|each creature gets -", "Clears all creatures when you fall behind");
+        a(WIPES, "you don't control|opponents control|each opponent sacrifices", "Clears opponents' boards and leaves yours alone");
+        a(WIPES, "destroy all|exile all|return all|destroy each|exile each", "Clears the table when you fall behind");
+        a(WIPES, "damage to each", "Sweeps away many creatures at once");
+        a(WIPES, ".", "Deals with many things at once");
+        a(REMOVAL, "counter target (?:spell|noncreature|instant|activated|creature spell|artifact)|counter (?:it|that spell)", "Stops a spell before it happens");
+        a(REMOVAL, "(?:destroy|exile) (?:up to one )?(?:another )?target (?:permanent|nonland permanent)|target nonland permanent[^.]*(?:exile|library)|owner of target permanent", "Gets rid of almost anything");
+        a(REMOVAL, "(?:destroy|exile) (?:up to one |another )?target (?:artifact or enchantment|artifact, enchantment|artifact|enchantment|noncreature)", "Answers artifacts or enchantments");
+        a(REMOVAL, "(?:destroy|exile) (?:up to (?:one|two|three) (?:other )?|another )?target (?:\\w+ )*?creatures?", "Gets rid of a creature");
+        a(REMOVAL, "gain control of target", "Takes an opponent's best card for yourself");
+        a(REMOVAL, "return (?:up to \\w+ |another )?target [^.]*owner(?:'s|s'|s’) hands?", "Sends a problem back to its owner's hand");
+        a(REMOVAL, "\\bfights?\\b|deals? damage equal to its power", "Uses your creature to kill another one");
+        a(REMOVAL, "deals? [^.]*damage to (?:any target|target|up to|each of)", "Deals damage where you need it");
+        a(REMOVAL, "(?:opponent|player) sacrifices|sacrifices? (?:a|an) (?:creature|permanent|nontoken)", "Makes an opponent give up a creature");
+        a(REMOVAL, "gets? -\\d+/-\\d+", "Shrinks a creature, often to death");
+        a(REMOVAL, "enchanted (?:creature|permanent)", "Switches off a creature");
+        a(REMOVAL, ".", "Answers something an opponent does");
+        a(PROTECT, "phases? out", "Takes your things out of harm's way");
+        a(PROTECT, "equipped creature (?:has|gets|gains)[^.]*(?:hexproof|shroud|indestructible)", "Equipment that keeps a creature safe");
+        a(PROTECT, "enchanted creature[^.]*(?:hexproof|shroud|indestructible|protection)", "Keeps one creature safe");
+        a(PROTECT, "permanents you control (?:gain|have)[^.]*(?:hexproof|indestructible)", "Saves everything you have from removal and wipes");
+        a(PROTECT, "creatures you control (?:gain|have|get)[^.]*(?:hexproof|indestructible|shroud|protection)", "Keeps your creatures alive");
+        a(PROTECT, "(?:hexproof|indestructible|shroud|protection from)", "Saves your best creature");
+        a(PROTECT, "change the target|new targets", "Turns a spell aimed at you against somebody else");
+        a(PROTECT, ".", "Protects what you have");
+        a(ANY, "you win the game", "Can win the game by itself");
+        a(ANY, "takes? an extra turn", "Gives you an extra turn");
+        a(ANY, "additional combat phase", "Lets you attack twice");
+        a(ANY, "if [^.]*tokens? would be created", "Makes more tokens each time you make some");
+        a(ANY, "if [^.]*counters? would be (?:put|placed)|(?:twice|double) [^.]*counters", "Makes your counters grow faster");
+        a(ANY, "(?:double|twice) [^.]*damage|damage[^.]*(?:double|triple|twice) that|deals (?:double|that much damage plus)", "Makes all your damage bigger");
+        a(ANY, "creatures you control (?:get|gain|have) [^.]*(?:trample|double strike)|creatures you control get \\+(?:x|[2-9])", "Turns a board of creatures into a winning attack");
+        a(ANY, "(?:whenever|when) [^.]*\\bdies\\b[^.]*(?:each opponent|target (?:player|opponent)|any target)[^.]*(?:loses|damage)", "Hurts opponents each time a creature dies");
+        a(ANY, "whenever [^.]*(?:creature|permanent|artifact|land|token|enchantment)[^.]*enters?[^.]*(?:each opponent|damage to|any target|loses)", "Hurts opponents each time something of yours enters");
+        a(ANY, "whenever you gain life[^.]*(?:opponent|player) loses", "Turns each life gain into damage");
+        a(ANY, "whenever you gain life", "Pays you every time you gain life");
+        a(ANY, "whenever [^.]*dies", "Pays you when creatures die");
+        a(ANY, "whenever you cast [^.]*, [^.]*create", "Makes a creature for each spell you cast");
+        a(ANY, "whenever you cast [^.]*(?:damage|loses)", "Hurts opponents for each spell you cast");
+        a(ANY, "whenever you cast|magecraft", "Pays you for casting spells");
+        a(ANY, "copy (?:target|that|it)[^.]*(?:spell|instant|sorcery)", "Copies your best spell");
+        a(ANY, "constellation|whenever [^.]*enchantment[^.]*enters", "Pays you for each enchantment");
+        a(ANY, "landfall|whenever a land", "Pays you for each land you play");
+        a(ANY, "whenever [^.]*artifact[^.]*enters", "Pays you for each artifact");
+        a(ANY, "other (?:\\w+ )?(?:creatures|\\w+s) you control (?:get|have)|creatures you control get|creatures? (?:you control )?of the chosen type get", "Makes your other creatures stronger");
+        a(ANY, "gain control of", "Takes something from an opponent");
+        a(ANY, "graveyard (?:to|onto) the battlefield", "Brings something back from the graveyard into play");
+        a(ANY, "return [^.]*from your graveyard to your hand", "Gets a card back from your graveyard");
+        a(ANY, "exile [^.]*you control[^.]*return", "Lets a creature enter again, with all its effects");
+        a(ANY, "sacrifice (?:a|another) (?:creature|permanent|artifact)[^.\\n]*:", "Lets you sacrifice creatures whenever you like");
+        a(ANY, "proliferate", "Adds another counter to everything that has one");
+        a(ANY, "create[^.]*(?:two|three|four|five|x|that many|a number of)[^.]*creature tokens?", "Makes several creatures at once");
+        a(ANY, "(?:whenever|at the beginning)[^.]*create[^.]*creature tokens?", "Makes new creatures again and again");
+        a(ANY, "create[^.]*copy", "Makes copies of your best cards");
+        a(ANY, "create[^.]*creature tokens?", "Brings an extra creature with it");
+        a(ANY, "\\+1/\\+1 counters? on (?:each|all)", "Makes all your creatures grow");
+        a(ANY, "\\+1/\\+1 counters?", "Grows with +1/+1 counters");
+        a(ANY, "each opponent (?:loses|discards|mills|sacrifices)", "Hits every opponent at once");
+        a(ANY, "damage to each opponent|damage to any target|damage to target", "Deals damage without attacking");
+        a(ANY, "(?:player|opponent)s? mills?", "Empties opponents' libraries");
+        a(ANY, "costs? \\{\\d\\} more|can't (?:cast|attack|untap)", "Slows opponents down");
+        a(ANY, "each player (?:draws|may)", "Gives everyone something, so they leave you alone");
+        a(ANY, "whenever [^.]*combat damage to (?:a player|an opponent|one or more)", "Pays you when creatures get through");
+        a(ANY, "whenever [^.]*attacks?", "Pays you for attacking");
+        a(ANY, "equipped creature (?:gets|has)", "Makes the creature that carries it stronger");
+        a(ANY, "enchanted creature (?:gets|has)", "Makes the creature it is on stronger");
+        a(ANY, "can't be blocked", "Gets past blockers");
+        a(ANY, "\\bdraws? ", "Draws cards along the way");
+        a(ANY, "you gain [^.]*life|lifelink", "Gains you life");
+        a(ANY, "\\buntap", "Untaps your things for a second use");
+        a(ANY, "when [^.]*enters", "Does something useful the moment it enters");
+        a(ANY, "\\bmills?\\b|into your graveyard|\\bsurveil", "Fills your graveyard");
+        a(ANY, "\\bflying\\b[\\s\\S]*#big|#big[\\s\\S]*#flyer", "A big flyer that ends games");
+        a(ANY, "\\bhaste\\b", "Attacks right away");
+        a(ANY, "#big", "A big creature to attack with");
+        a(ANY, "#flyer", "Attacks through the air");
+    }
+
+    /** "Draws you cards again and again" (no full stop). */
+    static String does(BuilderPool.Card c) {
+        String hay = c.hay.replaceAll("\\([^)]*\\)", "");
+        List<Say> l = switch (c.pile()) { case "ramp" -> RAMP; case "draw" -> DRAW; case "removal" -> REMOVAL; case "wipes" -> WIPES; case "protection" -> PROTECT; default -> ANY; };
+        String s = first(l, hay);
+        if (s == null && l != ANY) s = first(ANY, hay);
+        if (s != null) return s;
+        return c.rules.getType().isCreature() ? "A solid " + c.power + "/" + c.toughness + " body for " + c.info.printed() + " mana" : "Supports the plan";
+    }
+
+    private static String first(List<Say> l, String hay) {
+        for (Say s : l) { Matcher m = s.p().matcher(hay); if (m.find()) return s.words(); }
+        return null;
+    }
+
+    static String colours(int mask) {
+        List<String> l = new ArrayList<>();
+        String[] n = { "white", "blue", "black", "red", "green" };
+        for (int i = 0; i < 5; i++) if ((mask & 1 << i) != 0) l.add(n[i]);
+        return l.isEmpty() ? "colourless" : BuilderPool.words(l);
+    }
+
+    static String money(double d) { return d >= 100 ? "$" + Math.round(d) : String.format(java.util.Locale.ROOT, "$%.2f", d); }
+}

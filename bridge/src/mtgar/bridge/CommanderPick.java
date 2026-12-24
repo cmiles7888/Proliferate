@@ -1,0 +1,166 @@
+// mtg-ar bridge. Copyright (C) 2026 Tyler Domingue. GPL-3.0-or-later (see bridge/LICENSE).
+package mtgar.bridge;
+
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+
+import forge.deck.DeckFormat;
+
+/**
+ * Deck Builder: five commanders for the chosen colours and style, different from each other, with one plain sentence each. Score:
+ * does its text (or do its decks) support the style, are there enough cards for it (in the collection when only own cards count), how
+ * popular it is, is it owned; for a beginner also how easy it is to play.
+ */
+final class CommanderPick {
+    private CommanderPick() {}
+
+    /** req: colours ("WU" or "" = any, "C" = colourless), style, tribe, bracket, budget, owned, never; beginner = simple ones first. */
+    static JsonObject suggest(DeckBuilder.Req q, String colours, boolean beginner, int n) {
+        List<BuilderPool.Card> all = BuilderPool.cards();
+        OptimizerStyles.Style style = OptimizerStyles.byId(q.style);
+        String tribe = q.tribe == null || q.tribe.isBlank() ? null : Character.toUpperCase(q.tribe.trim().charAt(0)) + q.tribe.trim().substring(1);
+        if (tribe != null && !BuilderPool.isType(tribe)) {
+            String one = tribe.endsWith("ves") ? tribe.substring(0, tribe.length() - 3) + "f" : tribe.replaceFirst("s$", "");
+            if (!BuilderPool.isType(one)) return cant("I don't know the creature type \"" + q.tribe + "\".");
+            tribe = one;
+        }
+        if (tribe != null && style == null) style = OptimizerStyles.byId(OptimizerStyles.TRIBAL);
+        int want = mask(colours);
+        boolean only = q.budget != null && q.budget <= 0;
+        boolean mine = q.owned != null && !q.owned.isEmpty();
+        if (only && !mine) return cant("You chose \"only my cards\", but your collection is empty. Add your cards first, or allow cards to buy.");
+        BitSet owned = new BitSet();
+        if (mine) for (BuilderPool.Card c : all) if (q.owned.getOrDefault(BuilderPool.key(c.name), 0) > 0 && !c.land()) owned.set(c.id);
+        Set<String> never = new HashSet<>();
+        for (String x : q.never) never.add(BuilderPool.key(x));
+
+        record Pick(BuilderPool.Card c, double v, String main, OptimizerStyles.Style style, String tribe) {}
+        List<Pick> l = new ArrayList<>();
+        Map<Integer, BitSet> byMask = new HashMap<>();
+        for (BuilderPool.Card c : all) {
+            if (!DeckFormat.Commander.isLegalCommander(c.rules) || c.rules.canBeBackground() || never.contains(BuilderPool.key(c.name))) continue;
+            if (want >= 0 && (want == 0 ? c.mask != 0 : c.mask != want)) continue;
+            boolean has = mine && q.owned.getOrDefault(BuilderPool.key(c.name), 0) > 0;
+            if (only && !has) continue;
+            if (q.budget != null && q.budget > 0 && !has) { OptimizerPrices.Quote p = OptimizerPrices.quote(c.name); if (p == null || p.usd() == null || p.usd() > 0.35 * q.budget) continue; }
+            if (over(c, q)) continue;
+            BuilderPool.Wants w = BuilderPool.wants(List.of(c.rules));
+            if (w.features.isEmpty() && w.tribes.isEmpty()) continue;          // nothing to build around
+            OptimizerStyles.Style st = style;
+            double fit;
+            String type = tribe;
+            if (st == null) { DeckBuilder.Suits b = DeckBuilder.suits(List.of(c), w).get(0); st = b.style(); fit = Math.min(1, b.fit()); if (st.id().equals(OptimizerStyles.TRIBAL)) type = DeckBuilder.tribeOf(List.of(c), w, c.mask); }
+            else if (st.id().equals(OptimizerStyles.TRIBAL)) {
+                if (type == null) type = w.tribes.isEmpty() ? null : DeckBuilder.tribeOf(List.of(c), w, c.mask);
+                if (type == null) continue;
+                fit = w.tribes.contains(type) ? 1 : c.rules.getType().getCreatureTypes().contains(type) ? 0.35 : BuilderPool.CHOSEN_TYPE.matcher(c.hay).find() ? 0.5 : 0;
+            } else if (st.id().equals(OptimizerStyles.GOOD)) fit = 0.5;
+            else {
+                double plays = BuilderPool.plays(c.name, st.id());
+                boolean says = st.cmd() != null && st.cmd().matcher(w.text).find();
+                fit = plays < 0 ? (says ? 0.75 : 0) : (says ? 0.4 : 0) + 0.6 * Math.min(1, plays);
+            }
+            if (fit < 0.3) continue;
+            double enough = 1;
+            if (mine) {
+                BitSet can = byMask.computeIfAbsent(c.mask, m -> { BitSet b = new BitSet(); for (int i = owned.nextSetBit(0); i >= 0; i = owned.nextSetBit(i + 1)) if ((all.get(i).mask & ~m) == 0) b.set(i); return b; });
+                BitSet plan = (BitSet) can.clone();
+                plan.and(BuilderPool.onPlan(st, type, Set.of()));
+                enough = 0.5 * Math.min(1, can.cardinality() / 90.0) + 0.5 * Math.min(1, plan.cardinality() / 30.0);
+                if (only && can.cardinality() < 63) continue;                  // not enough cards for a whole deck
+            }
+            double v = 0.40 * fit + (mine ? 0.35 : 0.05) * enough + 0.30 * Math.min(1, 1.15 * c.pop) + (has ? 0.12 : 0) + (beginner ? 0.22 * easy(c) : 0) - (c.info.printed() >= 7 ? 0.05 : 0);
+            String main = st.id() + (type == null ? "" : type);
+            double top = 0;
+            if (style != null) for (int i = 0; i < w.features.size(); i++) if (w.weights.get(i) > top) { top = w.weights.get(i); main = w.features.get(i).id(); }
+            l.add(new Pick(c, v, main, st, type));
+        }
+        if (l.isEmpty()) return cant(only ? "None of your own cards can lead such a deck: it needs a legendary creature in these colours and enough cards to go with it. Try other colours, or allow a few cards to buy."
+                : "I found no commander in " + (want < 0 ? "any colours" : BuilderWords.colours(want)) + (style == null ? "" : " that suits " + (tribe != null ? DeckBuilder.many(tribe) : style.label())) + ". Try other colours or another style.");
+        l.sort(Comparator.comparingDouble((Pick p) -> -p.v()).thenComparing(p -> p.c().name));
+        List<Pick> out = new ArrayList<>();
+        Map<String, Integer> same = new HashMap<>();
+        Set<String> who = new HashSet<>();
+        for (int pass = 0; pass < 2; pass++) for (Pick p : l) {
+            if (out.size() >= n) break;
+            String person = p.c().name.replaceFirst(",.*| of .*| the .*", "");   // never two versions of the same character
+            if (out.contains(p) || pass == 0 && (same.getOrDefault(p.main(), 0) >= 2 || who.contains(person))) continue;
+            // the last place goes to a little-known one, if a good one is there
+            if (pass == 0 && out.size() == n - 1 && p.c().rank > 0 && p.c().rank < 4000 && p.v() > 0) {
+                Pick rare = l.stream().filter(x -> x.c().rank > 4000 && !out.contains(x) && x.v() > p.v() - 0.17 && same.getOrDefault(x.main(), 0) < 2).findFirst().orElse(null);
+                if (rare != null) { out.add(rare); break; }
+            }
+            out.add(p);
+            same.merge(p.main(), 1, Integer::sum);
+            who.add(person);
+        }
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", true);
+        JsonArray a = new JsonArray();
+        for (Pick p : out) {
+            JsonObject x = new JsonObject();
+            x.addProperty("name", p.c().name);
+            x.addProperty("colours", BuilderAnswer.letters(p.c().mask));
+            x.addProperty("cost", p.c().info.printed());
+            x.addProperty("why", sentence(p.c()));
+            x.addProperty("style", p.style().id());
+            x.addProperty("styleLabel", p.tribe() != null && p.style().id().equals(OptimizerStyles.TRIBAL) ? DeckBuilder.many(p.tribe()) : p.style().label());
+            if (p.tribe() != null && p.style().id().equals(OptimizerStyles.TRIBAL)) x.addProperty("tribe", p.tribe());
+            if (mine) x.addProperty("owned", q.owned.getOrDefault(BuilderPool.key(p.c().name), 0) > 0);
+            x.addProperty("easy", easy(p.c()) >= 0.6);
+            OptimizerPrices.Quote pr = OptimizerPrices.quote(p.c().name);
+            if (pr != null && pr.usd() != null) x.addProperty("price", pr.usd());
+            a.add(x);
+        }
+        o.add("commanders", a);
+        return o;
+    }
+
+    private static JsonObject cant(String why) { JsonObject o = AppServer.error(why); o.addProperty("cant", true); return o; }
+
+    private static boolean over(BuilderPool.Card c, DeckBuilder.Req q) {
+        return BracketAnalyzer.analyze(List.of(new BracketAnalyzer.Card(c.name, 1, Optimizer.oracle(c.rules), true, false)), q.data).get("bracket").getAsInt() > q.bracket;
+    }
+
+    /** "WU" -> 3; "C" -> 0; empty = -1 (any). */
+    static int mask(String colours) {
+        if (colours == null || colours.isBlank()) return -1;
+        int m = 0;
+        for (char ch : colours.toUpperCase().toCharArray()) { int i = "WUBRG".indexOf(ch); if (i >= 0) m |= 1 << i; }
+        return m;
+    }
+
+    /** 0-1: one or two colours, not too expensive, little text, no fiddly words. */
+    static double easy(BuilderPool.Card c) {
+        double v = 0;
+        String t = BuilderPool.own(c.rules);
+        int n = Integer.bitCount(c.mask);
+        if (n >= 1 && n <= 2) v += 0.25;
+        if (c.info.printed() >= 2 && c.info.printed() <= 5) v += 0.25;
+        if (t.length() < 200) v += 0.25; else if (t.length() < 300) v += 0.1;
+        if (!t.matches("(?is).*(?:\\bcopy\\b|\\bchoose\\b|each player can't|extra turn|instead|can't cast|face down|as though).*")) v += 0.25;
+        return v;
+    }
+
+    /** One plain sentence: what this commander does or likes. */
+    static String sentence(BuilderPool.Card c) {
+        BuilderPool.Wants w = BuilderPool.wants(List.of(c.rules));
+        List<BuilderPool.Feature> f = new ArrayList<>(w.features);
+        f.sort(Comparator.comparingDouble(x -> -w.weights.get(w.features.indexOf(x)) - (x.id().equals("makestokens") ? 1 : 0)));
+        List<String> parts = new ArrayList<>();
+        if (!w.tribes.isEmpty()) parts.add("helps " + DeckBuilder.many(w.tribes.iterator().next()));
+        for (BuilderPool.Feature x : f) if (parts.size() < 2) parts.add(x.says());
+        if (parts.isEmpty()) return "A plain " + c.power + "/" + c.toughness + " fighter: the deck around it does the work.";
+        String s = String.join(" and ", parts);
+        return Character.toUpperCase(s.charAt(0)) + s.substring(1) + ".";
+    }
+}

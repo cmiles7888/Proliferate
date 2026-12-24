@@ -1,0 +1,988 @@
+// mtg-ar bridge. Copyright (C) 2026 Tyler Domingue. GPL-3.0-or-later (see bridge/LICENSE).
+package mtgar.bridge;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+
+import forge.card.CardRules;
+import forge.deck.Deck;
+import forge.deck.DeckFormat;
+import forge.deck.DeckSection;
+import forge.model.FModel;
+
+/**
+ * Deck Builder: a legal, playable 100-card Commander deck from ZERO (Optimizer / OptimizerPlan improve a deck that exists). No network.
+ *
+ *   build(Req) -> the answer of POST /api/builder/build (docs/APP-API.md "Deck Builder").
+ *
+ * How a deck is made (all numbers are Proliferate's own estimates; the bench BuilderBench measures the result):
+ *   1. pool: every card of BuilderPool inside the colours, minus banned / refused / what the bracket forbids / (budget 0) what isn't owned
+ *   2. a score per card, 0-1 (score()): how often decks with this commander and with commanders like it play it, whether it is on plan
+ *      for the style, whether it does what the commander's text asks for, how popular it is; minus cost, colour strain, price
+ *   3. slots: how many ramp / draw / removal / wipe / protection cards, from the style's bands, less what the commander does itself;
+ *      a number the player set is met exactly
+ *   4. packages: what this style needs to work (makers AND payoffs, sacrifice outlets AND things to sacrifice ...), finishers,
+ *      answers to artifacts and enchantments, creatures to block with, cheap plays
+ *   5. cards are taken one by one, always the one that adds the most now (its score + the needs it fills); then every card has to
+ *      defend its place twice against the best card left out
+ *   6. lands last, from what the chosen cards really cost (LandBuilder); cards those lands can't pay for go out again
+ *   7. checks: the game's own legality check, the bracket, the budget. A deck that fails is repaired or not shown at all.
+ * The same wishes always give the same deck; "version" 1, 2, ... gives others.
+ */
+final class DeckBuilder {
+    private DeckBuilder() {}
+
+    static final List<String> PILES = List.of("ramp", "draw", "removal", "wipes", "protection");
+    static final Map<String, String> PILE_LABEL = Map.of("lands", "Lands", "ramp", "Ramp", "draw", "Card draw", "removal", "Removal", "wipes", "Board wipes", "protection", "Protection", "win", "Finishers", "plan", "The plan");
+
+    /** What the player asks for. */
+    static final class Req {
+        List<String> commanders = new ArrayList<>();
+        String style, style2, tribe, name;
+        int bracket = 2, version;
+        Double budget;                          // null = no limit, 0 = only my cards
+        Map<String, Integer> slots = new HashMap<>();   // "lands", "ramp", "draw", "removal" (wipes are part of it), "wipes", "protection"
+        Map<String, Integer> owned;             // lower-case name -> free copies; null = no collection
+        List<String> keep = new ArrayList<>(), never = new ArrayList<>();
+        BracketAnalyzer.Data data;
+    }
+
+    /** "This can't work, because ...": plain words for the player. */
+    static final class Cant extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        final transient JsonObject more = new JsonObject();
+        Cant(String why) { super(why, null, false, false); }
+    }
+
+    /** One thing the deck must hold a number of. min = wished number, label for the answer. */
+    static final class Pack {
+        final String id, label;
+        final BitSet cards;
+        final int min;
+        final double weight;
+        int have;
+        Pack(String id, String label, BitSet cards, int min, double weight) { this.id = id; this.label = label; this.cards = cards; this.min = min; this.weight = weight; }
+    }
+
+    /** One build in progress. */
+    static final class State {
+        Req req;
+        List<BuilderPool.Card> all, commanders = new ArrayList<>();
+        int mask, colours, size;                // size = 99, or 98 with two commanders
+        OptimizerStyles.Style style, style2;
+        String tribe, styleWhy;
+        BuilderPool.Wants wants;
+        BuilderPool.Near like, styled;
+        BitSet pool = new BitSet(), plan = new BitSet(), text = new BitSet();
+        double[] score;                         // static score per card id
+        double lambda;                          // score per dollar for cards to buy
+        Map<String, Integer> target = new LinkedHashMap<>(), low = new HashMap<>(), high = new HashMap<>();
+        Set<String> locked = new HashSet<>();
+        Map<String, String> slotNote = new HashMap<>();
+        List<Pack> packs = new ArrayList<>();
+        int lands;
+        boolean landsLocked;
+        Map<String, Set<String>> combos;
+        Set<Integer> pinned = new LinkedHashSet<>(), banned = new HashSet<>();
+        // the deck so far
+        List<BuilderPool.Card> picks = new ArrayList<>();
+        BitSet in = new BitSet();
+        Map<String, Integer> pile = new HashMap<>();
+        int[] curve = new int[8];
+        int gc, fast, extra, tutors;
+        double spent;
+        LandBuilder.Result base;
+        final List<String> notes = new ArrayList<>();
+        boolean relaxed;
+        List<BuilderPool.Card> shortlist;       // kept for instead()
+
+        int bracket() { return req.bracket; }
+        boolean owns(BuilderPool.Card c) { return req.owned != null && req.owned.getOrDefault(BuilderPool.key(c.name), 0) > 0 || c.basic; }
+        double price(BuilderPool.Card c) {      // what it costs to have it: 0 = owned, NaN = no price known
+            if (owns(c)) return 0;
+            Double p = prices[c.id] == 0 ? null : prices[c.id];
+            if (p == null) {
+                OptimizerPrices.Quote q = OptimizerPrices.quote(c.name);
+                p = q == null || q.usd() == null ? Double.NaN : Math.max(0.01, q.usd());
+                prices[c.id] = p;
+            }
+            return p;
+        }
+        double[] prices;
+        String cmdName() { String n = commanders.get(0).name; n = n.contains(" // ") ? n.substring(0, n.indexOf(" // ")) : n; return n.replaceFirst(",.*", ""); }
+        int count(String p) { return pile.getOrDefault(p, 0); }
+        boolean gameChanger(BuilderPool.Card c) { return named(req.data.gameChangers, c.name); }
+    }
+
+    static boolean named(Map<String, String> m, String name) {
+        String n = BracketAnalyzer.norm(name);
+        return m.containsKey(n) || n.contains(" // ") && m.containsKey(n.substring(0, n.indexOf(" // ")));
+    }
+
+    private static Pattern p(String re) { return Pattern.compile(re, Pattern.CASE_INSENSITIVE); }
+
+    // ------------------------------------------------------------------ the whole job
+
+    /** The answer for the page: the deck, or {"ok":false,"cant":true,"error":"..."} in plain words. */
+    static JsonObject build(Req req) {
+        long t0 = System.nanoTime();
+        try {
+            State s = solve(req);
+            JsonObject o = BuilderAnswer.of(s);
+            o.addProperty("ms", (System.nanoTime() - t0) / 1_000_000);
+            return o;
+        } catch (Cant c) {
+            JsonObject o = AppServer.error(c.getMessage());
+            o.addProperty("cant", true);
+            if (c.more != null) for (Map.Entry<String, com.google.gson.JsonElement> e : c.more.entrySet()) o.add(e.getKey(), e.getValue());
+            return o;
+        }
+    }
+
+    static State solve(Req req) {
+        State s = setup(req);
+        if (req.budget == null || req.budget <= 0) {
+            finish(s);
+            return checked(s);
+        }
+        // a budget: the dearer the money (lambda), the cheaper the deck; the best deck that fits
+        double cmd = 0;
+        for (BuilderPool.Card c : s.commanders) cmd += price(s, c);
+        if (cmd > req.budget) throw new Cant("Your commander alone costs about " + BuilderWords.money(cmd) + ", which is more than your budget of " + BuilderWords.money(req.budget) + ".");
+        State best = null;
+        double lo = 0, hi = 0.02;
+        for (int i = 0; i < 9; i++) {
+            State t = again(s);
+            t.lambda = i == 0 ? 0.0004 : best == null ? hi : (lo + hi) / 2;
+            finish(t);
+            if (t.spent + cmd <= req.budget + 0.001) { best = t; hi = t.lambda; if (i == 0 || hi - lo < 0.0006 || t.spent + cmd > 0.93 * req.budget) break; }
+            else { lo = t.lambda; if (best == null) hi = Math.min(6, Math.max(t.lambda * 4, 0.01)); }
+        }
+        if (best == null) {
+            State t = again(s);
+            t.lambda = 40;
+            finish(t);
+            if (t.spent + cmd > req.budget + 0.001)
+                throw new Cant("A deck for " + BuilderWords.money(req.budget) + " isn't possible here: the cheapest playable one I found costs about " + BuilderWords.money(t.spent + cmd) + ".");
+            best = t;
+        }
+        return checked(best);
+    }
+
+    private static double price(State s, BuilderPool.Card c) {
+        double p = s.price(c);
+        if (Double.isNaN(p)) throw new Cant("I have no price for " + c.name + " yet, so I can't keep to a budget. Load the prices, or build without a budget.");
+        return p;
+    }
+
+    /** The same wishes, an empty deck (the scores are shared). */
+    private static State again(State s) {
+        State t = new State();
+        t.req = s.req; t.all = s.all; t.commanders = s.commanders; t.mask = s.mask; t.colours = s.colours; t.size = s.size;
+        t.style = s.style; t.style2 = s.style2; t.tribe = s.tribe; t.styleWhy = s.styleWhy; t.wants = s.wants; t.like = s.like; t.styled = s.styled;
+        t.pool = s.pool; t.plan = s.plan; t.text = s.text; t.score = s.score; t.prices = s.prices; t.target.putAll(s.target); t.low.putAll(s.low); t.high.putAll(s.high);
+        t.locked = s.locked; t.slotNote.putAll(s.slotNote); t.landsLocked = s.landsLocked; t.lands = s.lands; t.combos = s.combos; t.pinned = s.pinned;
+        t.banned.addAll(s.banned);
+        t.notes.addAll(s.notes);
+        for (Pack p : s.packs) t.packs.add(new Pack(p.id, p.label, p.cards, p.min, p.weight));
+        return t;
+    }
+
+    // ------------------------------------------------------------------ 1-4: wishes -> pool, scores, slots, packages
+
+    static State setup(Req req) {
+        State s = new State();
+        s.req = req;
+        s.all = BuilderPool.cards();
+        s.prices = new double[s.all.size()];
+        commanders(s);
+        s.combos = BuilderPool.combos(req.data);
+        s.wants = BuilderPool.wants(rules(s.commanders));
+        style(s);
+        pool(s);
+        slots(s);
+        packs(s);
+        pins(s);
+        score(s);
+        return s;
+    }
+
+    static List<CardRules> rules(List<BuilderPool.Card> l) { List<CardRules> r = new ArrayList<>(); for (BuilderPool.Card c : l) r.add(c.rules); return r; }
+
+    private static void commanders(State s) {
+        if (s.req.commanders.isEmpty()) throw new Cant("Choose a commander first, or let me suggest one.");
+        if (s.req.commanders.size() > 2) throw new Cant("A deck has one commander, or two that are partners.");
+        for (String n : s.req.commanders) {
+            BuilderPool.Card c = BuilderPool.find(n);
+            if (c == null) {
+                forge.item.PaperCard pc = FModel.getMagicDb().getCommonCards().getCard(n.trim());
+                if (pc == null) throw new Cant("I don't know a card called \"" + n + "\".");
+                forge.game.GameFormat f = FModel.getFormats().get("Commander");
+                throw new Cant(pc.getName() + (f != null && f.getBannedCardNames().contains(pc.getName()) ? " is banned in Commander." : " can't be played in a paper Commander deck."));
+            }
+            if (!DeckFormat.Commander.isLegalCommander(c.rules)) throw new Cant(c.name + " can't be a commander: it has to be a legendary creature, or say that it can be your commander.");
+            if (s.commanders.contains(c)) throw new Cant("Your two commanders have to be different cards.");
+            s.commanders.add(c);
+            s.mask |= c.mask;
+        }
+        if (s.commanders.size() == 2 && !s.commanders.get(0).rules.canBePartnerCommanders(s.commanders.get(1).rules) && !s.commanders.get(1).rules.canBePartnerCommanders(s.commanders.get(0).rules))
+            throw new Cant(s.commanders.get(0).name + " and " + s.commanders.get(1).name + " can't lead a deck together: they aren't partners.");
+        if (s.commanders.size() == 1 && s.commanders.get(0).rules.canBeBackground())
+            throw new Cant(s.commanders.get(0).name + " is a Background: it needs a commander that says \"Choose a Background\".");
+        s.colours = Integer.bitCount(s.mask);
+        s.size = 100 - s.commanders.size();
+        // the commander itself may ask for more than the bracket gives
+        JsonObject b = BracketAnalyzer.analyze(bracketCards(s, List.of()), s.req.data);
+        int now = b.get("bracket").getAsInt();
+        if (now > s.req.bracket) throw new Cant(names(s.commanders) + " can't lead a Bracket " + s.req.bracket + " deck: with it a deck is Bracket " + now + " or higher ("
+                + b.getAsJsonArray("reasons").get(0).getAsString() + "). Choose Bracket " + now + ", or another commander.");
+    }
+
+    static String names(List<BuilderPool.Card> l) { List<String> n = new ArrayList<>(); for (BuilderPool.Card c : l) n.add(c.name); return BuilderPool.words(n); }
+
+    /** The style: the player's, or the one that suits the commander best. */
+    private static void style(State s) {
+        Req q = s.req;
+        if (q.tribe != null && !q.tribe.isBlank()) {
+            String t = Character.toUpperCase(q.tribe.trim().charAt(0)) + q.tribe.trim().substring(1);
+            if (!BuilderPool.isType(t) && t.endsWith("s")) t = t.endsWith("ves") ? t.substring(0, t.length() - 3) + "f" : t.substring(0, t.length() - 1);
+            if (!BuilderPool.isType(t)) throw new Cant("I don't know the creature type \"" + q.tribe + "\".");
+            s.tribe = t;
+            if (q.style == null) q.style = OptimizerStyles.TRIBAL;
+        }
+        if (q.style != null) {
+            s.style = OptimizerStyles.byId(q.style);
+            if (s.style == null) throw new Cant("I don't know the style \"" + q.style + "\".");
+        }
+        List<Suits> suits = suits(s.commanders, s.wants);
+        if (s.style == null) {
+            Suits best = suits.get(0);
+            s.style = best.style();
+            s.styleWhy = best.why();
+        }
+        if (q.style2 != null) s.style2 = OptimizerStyles.byId(q.style2);
+        if (s.style2 == s.style) s.style2 = null;
+        if (s.tribe == null && (is(s, OptimizerStyles.TRIBAL))) {
+            s.tribe = tribeOf(s.commanders, s.wants, s.mask);
+            if (s.tribe == null) throw new Cant("Tribal needs a creature type, and " + s.cmdName() + " has none that enough cards support. Choose a type (Elf, Dragon ...) or another style.");
+        }
+        if (s.style.id().equals(OptimizerStyles.COMBO) && q.bracket < 4)
+            s.notes.add("Two-card combos start at Bracket 4, so this deck is built around " + s.cmdName() + "'s engine without them.");
+    }
+
+    static boolean is(State s, String style) { return s.style.id().equals(style) || s.style2 != null && s.style2.id().equals(style); }
+
+    /** How well a style suits a commander (higher = better), and why in a few words. */
+    record Suits(OptimizerStyles.Style style, double fit, String why) {}
+
+    static List<Suits> suits(List<BuilderPool.Card> commanders, BuilderPool.Wants w) {
+        List<Suits> out = new ArrayList<>();
+        int mask = 0;
+        for (BuilderPool.Card c : commanders) mask |= c.mask;
+        String who = commanders.get(0).name.replaceFirst(",.*| // .*", "");
+        for (OptimizerStyles.Style st : OptimizerStyles.STYLES) {
+            double plays = -1;
+            for (BuilderPool.Card c : commanders) plays = Math.max(plays, BuilderPool.plays(c.name, st.id()));
+            boolean says = st.cmd() != null && st.cmd().matcher(w.text).find();
+            double fit;
+            String why;
+            if (st.id().equals(OptimizerStyles.GOOD)) { fit = 0.62; why = "A balanced deck of strong cards fits " + who + " best."; }
+            else if (st.id().equals(OptimizerStyles.TRIBAL)) {
+                String t = tribeOf(commanders, w, mask);
+                boolean named = t != null && w.tribes.contains(t);
+                fit = named ? 1.25 : 0.1;
+                why = named ? who + "'s own text helps " + many(t) + "." : "";
+            } else {
+                fit = (says ? 0.65 : 0) + (plays < 0 ? (says ? 0.35 : 0) : 0.6 * Math.min(1.3, plays));
+                if (st.id().equals("control") || st.id().equals("combo") || st.id().equals("stax") || st.id().equals("tempo") || st.id().equals("blink")) fit -= 0.2;   // their patterns fit nearly every deck a little
+                if (st.id().equals("grouphug") && !says) fit -= 0.3;
+                why = says ? who + "'s own text supports it." : "Decks with " + who + " usually play this way.";
+            }
+            out.add(new Suits(st, fit, why));
+        }
+        out.sort((a, b) -> Double.compare(b.fit(), a.fit()));
+        return out;
+    }
+
+    static String many(String type) { return type.endsWith("f") ? type.substring(0, type.length() - 1) + "ves" : type.endsWith("man") ? type.substring(0, type.length() - 2) + "en" : type.matches(".*(?:s|x|ch|sh)") ? type + "es" : type.endsWith("y") && !type.matches(".*[aeiou]y") ? type.substring(0, type.length() - 1) + "ies" : type + "s"; }
+
+    /** The creature type a tribal deck of this commander would play: one its text names, else its own with the most support. */
+    static String tribeOf(List<BuilderPool.Card> commanders, BuilderPool.Wants w, int mask) {
+        String best = null;
+        double most = 0;
+        Set<String> own = new LinkedHashSet<>();
+        for (BuilderPool.Card c : commanders) own.addAll(c.rules.getType().getCreatureTypes());
+        for (String t : union(w.tribes, own)) {
+            int n = 0;
+            BitSet b = BuilderPool.tribeCreatures(t);
+            for (int i = b.nextSetBit(0); i >= 0; i = b.nextSetBit(i + 1)) if ((BuilderPool.cards().get(i).mask & ~mask) == 0) n++;
+            if (n < 20) continue;
+            double v = Math.log(n) + (w.tribes.contains(t) ? 5 : 0) + (own.contains(t) ? 1.5 : 0) - (t.equals("Human") && !w.tribes.contains(t) ? 3 : 0);
+            if (v > most) { most = v; best = t; }
+        }
+        return best;
+    }
+
+    private static List<String> union(Collection<String> a, Collection<String> b) { Set<String> s = new LinkedHashSet<>(a); s.addAll(b); return new ArrayList<>(s); }
+
+    private static void pool(State s) {
+        Req q = s.req;
+        Set<Integer> no = new HashSet<>();
+        for (String n : q.never) { BuilderPool.Card c = BuilderPool.find(n); if (c != null) no.add(c.id); }
+        boolean onlyMine = q.budget != null && q.budget <= 0;
+        if (onlyMine && (q.owned == null || q.owned.isEmpty())) throw new Cant("You chose \"only my cards\", but your collection is empty. Add your cards first, or allow cards to buy.");
+        if (q.budget != null && q.budget > 0 && !ScryfallBulk.hasCards() && !anyPrice()) throw new Cant("I have no prices yet, so I can't keep to a budget. Load the prices, or build without a budget.");
+        int max = s.colours;
+        for (BuilderPool.Card c : s.all) {
+            if ((c.mask & ~s.mask) != 0 || c.basic || no.contains(c.id) || s.commanders.contains(c)) continue;
+            if (Optimizer.manyCopies(c.rules) || Optimizer.countsItself(c.rules)) continue;     // one Relentless Rats is nothing
+            if (q.bracket < 5 && named(q.data.massLandDenial, c.name)) continue;
+            boolean gc = s.gameChanger(c);
+            if (gc && BracketAnalyzer.gcLimit(q.bracket) == 0) continue;
+            if (q.data.isFastMana(c.name) && BracketAnalyzer.fastLimit(q.bracket) == 0) continue;
+            if (q.bracket < 4 && BracketAnalyzer.isExtraTurn(Optimizer.oracle(c.rules))) continue;
+            if (onlyMine && !s.owns(c)) continue;
+            if (q.budget != null && q.budget > 0) { double p = s.price(c); if (Double.isNaN(p) || p > Math.max(0.35 * q.budget, 1)) continue; }
+            s.pool.set(c.id);
+        }
+    }
+
+    private static boolean anyPrice() { for (String n : List.of("Sol Ring", "Arcane Signet", "Cultivate", "Swords to Plowshares")) if (OptimizerPrices.quote(n) != null) return true; return false; }
+
+    // ------------------------------------------------------------------ slots
+
+    /** What the commander does by itself: "draw", "ramp", "removal" -> 3 again and again, 2 under a condition, 1 once. */
+    static Map<String, Integer> jobs(List<BuilderPool.Card> commanders) {
+        Map<String, Integer> j = new LinkedHashMap<>();
+        for (BuilderPool.Card c : commanders) for (String line : BuilderPool.own(c.rules).split("\n")) {
+            String l = line.toLowerCase(Locale.ROOT);
+            int kind = l.matches("^when .*\\benters\\b.*") && !l.contains("whenever") ? 1 : l.matches(".*\\b(?:dies|if|unless|second|third|only)\\b.*") ? 2 : 3;
+            if (l.matches(".*\\b(?:you (?:may )?|, |: |then |and )draws? (?:a|two|three|four|that many|x|cards?)\\b.*") && !l.matches(".*(?:opponent|that player|each player) draws.*") && !l.contains("draw a card, then discard") && !l.contains("discard a card, then draw")) j.merge("draw", kind, Math::max);
+            if (l.matches(".*\\badds? (?:\\{|one|two|three|an additional|x|that much).*") || l.matches(".*create[^.]*treasure.*") || l.matches(".*(?:play an additional land|land card[^.]*onto the battlefield).*") || l.matches(".*spells? you cast [^.]*cost.*less.*")) j.merge("ramp", kind, Math::max);
+            if (l.matches(".*(?:destroy|exile) (?:up to one )?target [^.]*(?:creature|permanent|artifact|enchantment).*") && !l.contains("you control") && !l.contains("graveyard") || l.matches(".*damage to (?:any target|target creature|target permanent).*")) j.merge("removal", kind, Math::max);
+        }
+        return j;
+    }
+
+    private static void slots(State s) {
+        OptimizerStyles.Style a = s.style, b = s.style2;
+        int cost = 0;
+        for (BuilderPool.Card c : s.commanders) cost = Math.max(cost, c.info.printed());
+        Map<String, Integer> jobs = jobs(s.commanders);
+        for (String p : PILES) {
+            double[] x = band(a, p), y = b == null ? x : band(b, p);
+            double[] w = band(a, "wipes"), v = b == null ? w : band(b, "wipes");
+            double lo = (x[0] + y[0]) / 2, mid = (x[1] + y[1]) / 2, hi = (x[2] + y[2]) / 2;
+            if (p.equals("removal")) { lo -= (w[0] + v[0]) / 2; mid -= (w[1] + v[1]) / 2; hi -= (w[1] + v[1]) / 2; }   // "removal" here is without the wipes; the slider shows both
+            int job = jobs.getOrDefault(p, 0), less = job == 0 ? 0 : cost <= 4 ? (job == 3 ? 3 : job == 2 ? 2 : 1) : job == 3 ? 2 : job == 2 ? 1 : 0;
+            int t = (int) Math.round(mid);
+            if (less > 0) {
+                t = Math.max((int) Math.round(lo), t - less);
+                if (t < Math.round(mid)) s.slotNote.put(p, s.cmdName() + (p.equals("draw") ? " already draws cards" : p.equals("ramp") ? " already gives you mana" : " already removes things") + ", so " + t + " instead of " + Math.round(mid) + ".");
+            }
+            if (p.equals("ramp") && cost >= 6) { t++; s.slotNote.putIfAbsent(p, s.cmdName() + " costs " + cost + ", so one more than usual."); }
+            if (p.equals("protection") && (a.id().equals("voltron") || !jobs.isEmpty())) t++;
+            s.low.put(p, Math.min(t, (int) Math.round(lo)));
+            s.target.put(p, t);
+            s.high.put(p, Math.max(t, (int) Math.round(hi)));
+        }
+        // what the player set himself: met exactly
+        Map<String, Integer> q = s.req.slots;
+        for (String p : List.of("ramp", "draw", "protection", "wipes")) if (q.containsKey(p)) lock(s, p, q.get(p));
+        if (q.containsKey("removal")) {
+            int all = q.get("removal");
+            if (q.containsKey("wipes") && q.get("wipes") > all) throw new Cant("Board wipes are part of removal: you asked for " + q.get("wipes") + " wipes but only " + all + " removal cards.");
+            if (!q.containsKey("wipes")) { s.target.put("wipes", Math.min(all, s.target.get("wipes"))); lock(s, "wipes", s.target.get("wipes")); }
+            lock(s, "removal", all - s.target.get("wipes"));
+        }
+        s.lands = q.containsKey("lands") ? q.get("lands") : Math.round((a.landsLo() + a.landsHi()) / 2f);
+        s.landsLocked = q.containsKey("lands");
+        if (s.landsLocked && (s.lands < 20 || s.lands > 60)) throw new Cant(s.lands + " lands can't work: a Commander deck needs between 20 and 60 of them, most have 35 to 38.");
+        int set = s.landsLocked ? s.lands : 30;
+        for (String p : s.locked) set += s.target.get(p);
+        if (set > s.size) throw new Cant("Your choices need " + set + " cards" + (s.landsLocked ? "" : " (with at least 30 lands)") + ", but a deck has room for " + s.size + " besides the commander. Lower one of them.");
+    }
+
+    private static void lock(State s, String p, int n) {
+        if (n < 0) throw new Cant("A number of cards can't be below zero.");
+        s.locked.add(p);
+        s.target.put(p, n); s.low.put(p, n); s.high.put(p, n);
+        s.slotNote.remove(p);
+    }
+
+    /** The style's band for a pile; good stuff has the bundled precons' quartiles. */
+    private static double[] band(OptimizerStyles.Style st, String pile) {
+        double[] b = st.band(pile.equals("removal") ? "interaction" : pile);
+        if (b != null) return b;
+        JsonObject base = CurveStats.baseline();
+        String key = pile.equals("removal") ? "interaction" : pile;
+        if (base != null && base.has("static") && base.getAsJsonObject("static").has(key) && base.getAsJsonObject("static").get(key).isJsonObject()) {
+            JsonObject o = base.getAsJsonObject("static").getAsJsonObject(key);
+            return new double[] { o.get("p25").getAsDouble(), o.get("median").getAsDouble(), o.get("p75").getAsDouble() };
+        }
+        return switch (pile) { case "ramp" -> new double[] { 8, 10, 12 }; case "draw" -> new double[] { 6, 8, 11 }; case "removal" -> new double[] { 8, 10, 12 }; case "wipes" -> new double[] { 1, 2, 3 }; default -> new double[] { 2, 4, 6 }; };
+    }
+
+    // ------------------------------------------------------------------ packages
+
+    private static final Pattern ANSWERS = p("(?:destroy|exile|return|counter|gain control of|put|shuffle)s? (?:up to \\w+ )?(?:other )?(?:another )?target (?:\\w+, )*(?:\\w+ or )?(?:artifact|enchantment|permanent|nonland permanent|noncreature|spell|nonbasic)|destroy all (?:artifacts|enchantments|nonland)|owner of target (?:nonland )?permanent|destroy target creature or enchantment|each (?:artifact|enchantment|nonland permanent)");
+    private static final Pattern CREATURE = p("^[^\\n]*\\bcreature\\b");
+    private static final Pattern OVERRUN = p("creatures you control (?:get|gain|have)[^.]*(?:\\+[2-9x]/|trample|double strike|can't be blocked)|additional combat phase|creatures you control get \\+(?:x|[2-9])|(?:double|twice) [^.]*(?:power|damage)|you win the game|each opponent loses (?:x|half|life equal|that much|[3-9])|deals? (?:x|[4-9]|\\d\\d|that much|damage equal)[^.]*damage to (?:each opponent|any target|each player)|whenever (?:a|another|one or more)[^.]*(?:enters|dies|attacks?)[^.]*(?:each opponent (?:loses|gets)|damage to (?:each opponent|any target|target player|that player)|(?:player|opponent) loses)");
+
+    private static void pack(State s, String id, String label, Pattern p, int min, double w) { pack(s, id, label, BuilderPool.hits(p), min, w); }
+    private static void pack(State s, String id, String label, BitSet cards, int min, double w) {
+        BitSet b = (BitSet) cards.clone();
+        b.and(s.pool);
+        for (int i = b.nextSetBit(0); i >= 0; i = b.nextSetBit(i + 1)) if (s.all.get(i).land()) b.clear(i);
+        s.packs.add(new Pack(id, label, b, Math.min(min, b.cardinality()), w));
+    }
+
+    private static BitSet and(BitSet a, BitSet b) { BitSet x = (BitSet) a.clone(); x.and(b); return x; }
+    private static BitSet or(BitSet a, BitSet b) { BitSet x = (BitSet) a.clone(); x.or(b); return x; }
+    private static BitSet h(String re) { return BuilderPool.hits(p(re)); }
+
+    private static void packs(State s) {
+        double k = s.style2 == null ? 1 : 0.6;
+        packs(s, s.style, k);
+        if (s.style2 != null) packs(s, s.style2, 0.5);
+        BitSet creatures = BuilderPool.hits(CREATURE);
+        boolean few = List.of("spellslinger", "control", "enchantress", "artifacts", "stax", "grouphug", "combo", "burn").contains(s.style.id());
+        pack(s, "win", "ways to end the game", or(BuilderPool.hits(OVERRUN), ids(c -> c.info.role().equals(RealCurve.WINCON))), 6, 0.10);
+        pack(s, "answers", "answers to artifacts and enchantments", and(BuilderPool.hits(ANSWERS), ids(c -> c.info.interaction())), 4, 0.10);
+        pack(s, "creatures", "creatures", creatures, few ? 13 : s.style.id().equals("tribal") ? 30 : s.style.id().equals("voltron") ? 13 : 22, 0.05);
+        pack(s, "cheap", "plays for one or two mana", ids(c -> c.cost() <= 2), 18, 0.05);
+        BitSet plan = (BitSet) s.plan.clone();
+        pack(s, "plan", "cards on plan", plan, (int) Math.round(63 * s.style.share()), 0.05);
+        // the cards the commander's own text asks for: its strongest theme first
+        for (int i = 0, n = 0; i < s.wants.features.size() && n < 3; i++) {
+            if (s.wants.weights.get(i) < 0.5) continue;
+            pack(s, "wants:" + s.wants.features.get(i).id(), "cards for " + s.cmdName(), s.wants.features.get(i).hits(), 12, 0.05);
+            n++;
+        }
+    }
+
+    private static BitSet ids(java.util.function.Predicate<BuilderPool.Card> t) { BitSet b = new BitSet(); for (BuilderPool.Card c : BuilderPool.cards()) if (!c.land() && t.test(c)) b.set(c.id); return b; }
+
+    /** What each style needs on both of its sides: things that make it go AND things that pay you. */
+    private static void packs(State s, OptimizerStyles.Style st, double k) {
+        double w = 0.13;
+        switch (st.id()) {
+            case "spellslinger" -> {
+                pack(s, "pay", "payoffs for casting spells", h("magecraft|whenever you (?:cast|copy)[^.]*(?:instant|sorcery|noncreature|a spell)|copy target instant|\\bprowess\\b|for each instant and sorcery|instant and sorcery (?:spells|cards)"), n(10, k), w);
+                pack(s, "spells", "cheap instants and sorceries", ids(c -> c.cost() <= 3 && (c.rules.getType().isInstant() || c.rules.getType().isSorcery())), n(24, k), 0.10);
+            }
+            case "burn" -> {
+                pack(s, "pay", "cards that repeat or multiply damage", h("(?:whenever|at the beginning)[^.]*deals? [^.]*damage to|(?:double|triple|plus \\d) [^.]*damage|damage plus|deals (?:double|twice)"), n(10, k), w);
+                pack(s, "burn", "burn", h("deals? (?:x|\\d+|that much)?[^.]*damage to (?:any target|each opponent|each player|target (?:player|opponent|creature or))"), n(18, k), w);
+            }
+            case "lifegain" -> {
+                pack(s, "pay", "payoffs for gaining life", h("whenever you gain[^.]*life|you gained [^.]*life|would gain life|life total is|life you gained|equal to your life"), n(10, k), w);
+                pack(s, "gain", "cards that gain life over and over", h("(?:whenever|at the beginning)[^.]*you gain|\\blifelink\\b|\\{T\\}[^\\n]*you gain"), n(12, k), w);
+            }
+            case "tokens" -> {
+                pack(s, "make", "token makers", h("(?:whenever|at the beginning|:)[^.]*create[^.]*creature tokens?|create (?:two|three|four|five|x|that many)[^.]*creature tokens?"), n(16, k), w);
+                pack(s, "pay", "payoffs for a crowd", h("creatures you control (?:get|gain|have)|creature tokens you control|tokens? would be created|whenever (?:a|another|one or more) (?:nontoken )?creatures? (?:you control )?(?:enters?|attacks?|dies)|for each creature you control|number of creatures you control|sacrifice (?:a|another) creature\\s*:"), n(12, k), w);
+            }
+            case "voltron" -> {
+                pack(s, "gear", "Auras and Equipment", or(h("^[^\\n]*\\bequipment\\b"), and(h("^[^\\n]*\\baura\\b"), h("enchanted creature (?:gets|has)"))), n(18, k), w);
+                pack(s, "reach", "ways to get through", h("(?:equipped|enchanted|target) creature[^.]*(?:can't be blocked|flying|trample|double strike|menace|protection|shadow)|double strike"), n(10, k), 0.10);
+                pack(s, "gearup", "help for your gear", h("whenever [^.]*(?:equipped|aura|equipment)|(?:aura|equipment) (?:card|spell)s?|attach|equip costs?"), n(6, k), 0.08);
+            }
+            case "aristocrats" -> {
+                pack(s, "outlet", "ways to sacrifice whenever you like", h("sacrifice (?:a|an|another) (?:nontoken )?(?:creature|permanent)[^.\\n]*:"), n(7, k), 0.16);
+                pack(s, "pay", "payoffs when creatures die", h("whenever [^.]*(?:creature|permanent|token)s?[^.]*\\b(?:dies?|sacrificed?)\\b|whenever you sacrifice|whenever this creature or another"), n(11, k), w);
+                pack(s, "fodder", "things worth sacrificing", h("create[^.]*creature tokens?|when this creature dies|return this card from your graveyard|\\bundying\\b|\\bpersist\\b"), n(16, k), w);
+            }
+            case "counters" -> {
+                pack(s, "make", "cards that add +1/+1 counters", h("(?:whenever|at the beginning|:|when )[^.]*(?:put|puts)[^.]*\\+1/\\+1 counters?|\\+1/\\+1 counters? on each|proliferate"), n(16, k), w);
+                pack(s, "pay", "payoffs for counters", h("(?:twice|double)[^.]*counters|counters? would be (?:put|placed)|with (?:a|one or more) (?:\\+1/\\+1 )?counters? on|for each [^.]*counter|whenever (?:one or more|a) \\+1/\\+1 counters?|counters? (?:you control|among)"), n(9, k), w);
+            }
+            case "reanimator" -> {
+                pack(s, "back", "ways to bring creatures back", h("(?:creature|permanent) cards? [^.]*graveyard[^.]*(?:to|onto) the battlefield|enchant creature card in a graveyard|put target creature card from a graveyard|return [^.]*creature[^.]*graveyard to the battlefield"), n(10, k), 0.16);
+                pack(s, "fill", "ways to fill the graveyard", h("you mill|\\bmills? (?:two|three|four|five|six|x)|surveil|discard (?:a|two|your)|into your graveyard|then discard"), n(12, k), w);
+                pack(s, "fat", "creatures worth cheating into play", ids(c -> c.rules.getType().isCreature() && c.info.printed() >= 6), n(9, k), w);
+            }
+            case "landfall" -> {
+                pack(s, "pay", "payoffs for lands", h("\\blandfall\\b|whenever (?:a|one or more) lands?[^.]*enters?|number of lands you control|for each land you control"), n(13, k), 0.16);
+                pack(s, "lands", "extra land drops and land searches", h("additional lands?|search your library for [^.]*lands?[^.]*battlefield|land cards? from your graveyard|play lands? from|put [^.]*land cards?[^.]*battlefield"), n(14, k), w);
+            }
+            case "artifacts" -> {
+                pack(s, "pay", "payoffs for artifacts", h("whenever [^.]*artifact|artifacts? you control|for each artifact|number of artifacts|affinity for artifacts|improvise|artifact (?:spells?|creatures?) you"), n(12, k), w);
+                pack(s, "arts", "artifacts", h("^[^\\n]*\\bartifact\\b"), n(28, k), 0.08);
+            }
+            case "enchantress" -> {
+                pack(s, "draw", "cards that draw from enchantments", h("whenever (?:you cast an enchantment|an(?:other)? enchantment)[^.]*draw|constellation[^.]*draw|enchantment[^.]*enters[^.]*draw"), n(7, k), 0.2);
+                pack(s, "pay", "payoffs for enchantments", h("whenever [^.]*enchantment|constellation|enchantments? you control|for each enchantment|enchantment spells?"), n(11, k), w);
+                pack(s, "ench", "enchantments", h("^[^\\n]*\\benchantment\\b"), n(28, k), 0.08);
+            }
+            case "blink" -> {
+                pack(s, "blink", "ways to blink", h("exile [^.]*(?:you control|another target|target creature|target permanent)[^.]*(?:\\.|,|then)[^.]*return|(?:creature|permanent)s? entering[^.]*triggers? an additional time|enters? the battlefield causes[^.]*additional time"), n(10, k), 0.16);
+                pack(s, "etb", "creatures with a strong effect when they enter", ids(c -> c.rules.getType().isCreature() && c.hay.matches("(?is).*\\bwhen (?:this creature|[^.\\n,]{0,40}) enters.*")), n(20, k), w);
+            }
+            case "combo" -> {
+                pack(s, "find", "tutors", ids(c -> c.info.role().equals(RealCurve.TUTOR) || c.info.tags().contains("tutor")), s.req.bracket >= 4 ? n(8, k) : 3, w);
+            }
+            case "control" -> {
+                pack(s, "stop", "counterspells", h("counter target (?:spell|noncreature|creature spell|activated|instant)"), (s.mask & 2) != 0 ? n(8, k) : 0, w);
+                pack(s, "late", "threats that win late", ids(c -> c.info.printed() >= 5 && (c.rules.getType().isCreature() || c.rules.getType().isPlaneswalker()) || c.rules.getType().isPlaneswalker()), n(8, k), 0.1);
+            }
+            case "grouphug" -> {
+                pack(s, "gift", "gifts for the table", h("each player (?:draws|may|gains|puts|untaps)|each opponent (?:draws|may)|whenever [^.]*(?:player|opponent)[^.]*draws|at the beginning of each player's|for each player"), n(13, k), w);
+                pack(s, "safe", "reasons not to attack you", h("can't attack you|attacks? you[^.]*(?:pays?|unless)|creatures? [^.]*attack(?:s|ing)? you|\\bgoad"), n(6, k), w);
+            }
+            case "stax" -> pack(s, "tax", "taxes and locks", h("can't (?:cast|untap|attack|search|activate|be cast|draw|gain)|don't untap|doesn't untap|costs? \\{\\d+\\} more|each (?:player|opponent) sacrifices"), n(15, k), w);
+            case "tempo" -> {
+                pack(s, "evade", "creatures that connect", and(BuilderPool.hits(CREATURE), h("can't be blocked|#flyer|\\bmenace\\b|combat damage to (?:a player|an opponent)")), n(15, k), w);
+                pack(s, "slow", "ways to slow opponents down", h("\\btap (?:target|up to)|doesn't untap|don't untap|return target [^.]*owner's hand|\\bflash\\b|counter target"), n(12, k), w);
+            }
+            case "tribal" -> {
+                pack(s, "tribe", many(s.tribe), BuilderPool.tribeCreatures(s.tribe), n(26, k), 0.14);
+                BitSet lords = (BitSet) BuilderPool.tribe(s.tribe).clone();
+                Pattern named = BuilderPool.names(s.tribe);
+                for (int i = lords.nextSetBit(0); i >= 0; i = lords.nextSetBit(i + 1)) {
+                    String text = Optimizer.oracle(s.all.get(i).rules);
+                    if (!named.matcher(text).find() && !BuilderPool.CHOSEN_TYPE.matcher(text).find()) lords.clear(i);
+                }
+                pack(s, "lords", "cards that help " + many(s.tribe), lords, n(12, k), w);
+            }
+            default -> { }
+        }
+    }
+
+    private static int n(int full, double k) { return (int) Math.round(full * k); }
+
+    /** The cards the player insists on. */
+    private static void pins(State s) {
+        for (String n : s.req.keep) {
+            BuilderPool.Card c = BuilderPool.find(n);
+            if (c == null) throw new Cant("\"" + n + "\" can't go in: I don't know a card of that name that is allowed in Commander.");
+            if (s.commanders.contains(c) || c.basic) continue;
+            if ((c.mask & ~s.mask) != 0) throw new Cant(c.name + " can't go in: it is " + BuilderWords.colours(c.mask) + ", and " + s.cmdName() + " only allows " + BuilderWords.colours(s.mask) + " cards.");
+            s.pinned.add(c.id);
+        }
+        List<BuilderPool.Card> with = new ArrayList<>();
+        for (int i : s.pinned) with.add(s.all.get(i));
+        JsonObject b = BracketAnalyzer.analyze(bracketCards(s, with), s.req.data);
+        int now = b.get("bracket").getAsInt();
+        if (now > s.req.bracket) throw new Cant("With the cards you want to keep the deck is Bracket " + now + ", not " + s.req.bracket + ": " + b.getAsJsonArray("reasons").get(0).getAsString() + ".");
+        int spells = 0;
+        for (BuilderPool.Card c : with) if (!c.land()) spells++;
+        if (spells > s.size - 30) throw new Cant("You want to keep " + spells + " cards besides lands. That leaves no room for enough lands: " + (s.size - 33) + " is about the most.");
+    }
+
+    // ------------------------------------------------------------------ the score
+
+    private static void score(State s) {
+        Req q = s.req;
+        List<String> cmd = new ArrayList<>();
+        for (BuilderPool.Card c : s.commanders) cmd.add(c.name);
+        s.like = BuilderPool.near(s.commanders, s.wants, s.mask, null, s.tribe);
+        s.styled = BuilderPool.near(s.commanders, s.wants, s.mask, s.style.id().equals(OptimizerStyles.GOOD) ? null : s.style, s.tribe);
+        Set<String> pieces = OptimizerStyles.comboPieces(q.data);
+        BitSet plan1 = BuilderPool.onPlan(s.style, s.tribe, pieces);
+        BitSet plan = s.style2 == null ? plan1 : or(plan1, BuilderPool.onPlan(s.style2, s.tribe, pieces));
+        boolean known = OptimizerPool.known(cmd);
+        double plays = -1;
+        for (String c : cmd) plays = Math.max(plays, BuilderPool.plays(c, s.style.id()));
+        if (is(s, OptimizerStyles.TRIBAL)) plays = s.wants.tribes.contains(s.tribe) ? 1 : 0.3;
+        if (s.style.id().equals(OptimizerStyles.GOOD)) plays = 1;
+        double agree = known ? Math.max(0.15, Math.min(1, plays)) : 0;   // does the known deck of this commander play the wished style?
+        double[] text = new double[s.all.size()];
+        Arrays.fill(text, 1);
+        for (int i = 0; i < s.wants.features.size(); i++) {
+            double w = 0.75 * s.wants.weights.get(i);
+            BitSet b = s.wants.features.get(i).hits();
+            for (int c = b.nextSetBit(0); c >= 0; c = b.nextSetBit(c + 1)) text[c] *= 1 - w;
+        }
+        for (String t : s.wants.tribes) { BitSet b = BuilderPool.tribe(t); for (int c = b.nextSetBit(0); c >= 0; c = b.nextSetBit(c + 1)) text[c] *= 0.3; }
+        s.score = new double[s.all.size()];
+        double wOwn = 0.42 * agree, wLike = 0.10 + 0.16 * (1 - agree), wStyle = 0.08 + 0.12 * (1 - agree), wPlan = 0.17, wText = 0.13, wPop = 0.10;
+        if (s.style.id().equals(OptimizerStyles.GOOD)) { wText += 0.06; wPlan = 0; }
+        for (BuilderPool.Card c : s.all) {
+            if ((c.mask & ~s.mask) != 0) continue;
+            double own = 0;
+            if (known) {
+                double with = Math.max(0, OptimizerPool.with(cmd, c.name)), lift = Math.max(0, with - c.usual);
+                own = 0.6 * Math.sqrt(with) + 0.4 * Math.min(1, 1.6 * Math.sqrt(lift));
+            }
+            double like = 0.5 * Math.sqrt(s.like.share[c.id]) + 0.5 * Math.min(1, 1.8 * Math.sqrt(Math.max(0, s.like.lift[c.id])));
+            double sty = 0.5 * Math.sqrt(s.styled.share[c.id]) + 0.5 * Math.min(1, 1.8 * Math.sqrt(Math.max(0, s.styled.lift[c.id])));
+            double seen = Math.max(own, Math.max(like, sty));
+            // a card that fits by its words but that nobody plays anywhere is usually a weak card
+            double good = 0.25 + 0.75 * Math.min(1, Math.max(1.7 * c.pop, 1.6 * seen));
+            boolean on = plan.get(c.id);
+            if (on) s.plan.set(c.id);
+            double t = 1 - text[c.id];
+            if (t >= 0.3) s.text.set(c.id);
+            double v = wOwn * own + wLike * like + wStyle * sty + good * (wPlan * (on ? 1 : 0) + wText * t) + wPop * Math.min(1, 1.3 * c.pop);
+            if (!c.land()) {
+                v -= 0.028 * Math.max(0, c.cost() - 3) + (c.cost() >= 7 ? 0.03 : 0);
+                v += quality(s, c);
+                for (int i = 0; i < 5; i++) if (s.colours >= 3 && c.pips[i] >= 2) v -= c.pips[i] >= 3 ? 0.09 : c.info.printed() <= 3 ? 0.05 : 0.02;
+                else if (s.colours == 2 && c.pips[i] >= 3) v -= c.info.printed() <= 4 ? 0.05 : 0.02;
+            }
+            if (c.noAi) v -= 0.035;    // the AI can't play it when it pilots this deck (Test vs AI); a person can, so only a small minus
+            if (s.gameChanger(c)) v += q.bracket == 3 ? 0.05 : q.bracket >= 4 ? 0.12 : 0;
+            if (q.version > 0) v += 0.09 * (hash(c.name, q.version) - 0.5);
+            s.score[c.id] = v;
+        }
+        for (Pack x : s.packs) if (x.id.equals("plan")) {   // now known
+            BitSet b = and(s.plan, s.pool);
+            s.packs.set(s.packs.indexOf(x), new Pack(x.id, x.label, b, Math.min(b.cardinality(), s.style.id().equals(OptimizerStyles.GOOD) ? 0 : x.min == 0 ? (int) Math.round(60 * s.style.share()) : x.min), x.weight));
+            break;
+        }
+    }
+
+    private static double hash(String name, int version) {
+        long h = 1125899906842597L + version * 7919L;
+        for (int i = 0; i < name.length(); i++) h = 31 * h + name.charAt(i);
+        h ^= h >>> 29; h *= 0xBF58476D1CE4E5B9L; h ^= h >>> 32;
+        return (h >>> 11) / (double) (1L << 53);
+    }
+
+    /** How well a card does its job, compared with others that do the same one. */
+    private static double quality(State s, BuilderPool.Card c) {
+        double v = 0;
+        String hay = c.hay;
+        switch (c.pile()) {
+            case "ramp" -> v += c.cost() <= 1 ? 0.06 : c.cost() == 2 ? 0.07 : c.cost() == 3 ? 0 : c.cost() == 4 ? -0.04 : -0.12;
+            case "draw" -> { if (REPEAT_DRAW.matcher(hay).find()) v += 0.03; if (c.cost() >= 6) v -= 0.05; if (NO_CARD.matcher(hay).find()) v -= 0.05; }
+            case "removal" -> { if (c.rules.getType().isInstant()) v += 0.025; if (c.cost() <= 2) v += 0.02; if (c.cost() >= 5) v -= 0.05; }
+            case "wipes" -> { if (c.cost() <= 5) v += 0.02; if (c.cost() >= 7) v -= 0.05; }
+            case "protection" -> { if (c.cost() <= 2) v += 0.03; if (c.cost() >= 5) v -= 0.06; }
+            default -> { if (c.info.needsTarget() && !is(s, "voltron") && !is(s, "enchantress")) v -= 0.05; }
+        }
+        if (OWN_DRAWBACK.matcher(hay).find()) v -= 0.08;
+        return v;
+    }
+
+    private static final Pattern REPEAT_DRAW = p("(?:whenever|at the beginning)[^.]*draw"), NO_CARD = p("^(?![\\s\\S]*(?:draws? |into your hand|investigate|may (?:play|cast)|search))"),
+            OWN_DRAWBACK = p("you lose the game|skip your (?:draw|untap)|you can't cast|sacrifice (?:this creature|this enchantment|this artifact) unless|cumulative upkeep(?!.*draw)");
+
+    // ------------------------------------------------------------------ 5: picking
+
+    private static final double NO = -1e9;
+
+    /** What the card adds to the deck as it is now; NO = it can't go in. */
+    private static double value(State s, BuilderPool.Card c, int left) {
+        if (s.in.get(c.id) || s.banned.contains(c.id)) return NO;
+        double v = s.score[c.id];
+        String pile = c.pile();
+        boolean on = s.plan.get(c.id) || s.text.get(c.id);
+        Integer want = s.target.get(pile);
+        if (want != null) {
+            int have = s.count(pile);
+            if (have < want) v += 0.09 + 0.12 * (want - have) / Math.max(3, want);
+            else if (s.locked.contains(pile)) return NO;
+            else if (!s.relaxed) {
+                int cap = on ? s.high.get(pile) + (s.style.planRoles().isEmpty() ? 1 : 4) : want;
+                if (have >= cap) return NO;
+                v -= (on ? 0.03 : 0.07) * (have - want + 1);
+            }
+            if (!s.relaxed && !fits(c, pile)) return NO;
+        }
+        // the places left are needed for what is still missing
+        int need = 0;
+        for (String p : PILES) need += Math.max(0, (s.locked.contains(p) ? s.target.get(p) : s.relaxed ? 0 : s.low.get(p)) - s.count(p));
+        if (left <= need && !(want != null && s.count(pile) < (s.locked.contains(pile) ? want : s.low.get(pile)))) return NO;
+        for (Pack k : s.packs) if (k.cards.get(c.id)) {
+            if (k.have < k.min) v += k.weight * (0.35 + 0.65 * (k.min - k.have) / k.min);
+            else if (k.id.equals("win") && k.have >= k.min + 5) v -= 0.05;
+        }
+        int b = Math.min(7, c.cost());
+        double cap = CURVE[b] * (0.6 + 0.4 * s.style.curveTarget() / 3.4) * (b >= 5 && is(s, "reanimator") ? 1.7 : 1);
+        if (b >= 2 && s.curve[b] >= cap) v -= 0.035 * (s.curve[b] - cap + 1);
+        // bracket
+        int br = s.req.bracket;
+        if (s.gameChanger(c) && s.gc >= BracketAnalyzer.gcLimit(br)) return NO;
+        if (s.req.data.isFastMana(c.name) && s.fast >= BracketAnalyzer.fastLimit(br)) return NO;
+        if (br < 4) {
+            Set<String> with = s.combos.get(BuilderPool.key(c.name));
+            if (with != null) for (BuilderPool.Card x : s.picks) if (with.contains(BuilderPool.key(x.name))) return NO;
+            if (with != null) for (BuilderPool.Card x : s.commanders) if (with.contains(BuilderPool.key(x.name))) return NO;
+            if (c.info.role().equals(RealCurve.TUTOR) && s.tutors >= (br == 3 ? 4 : 2) && !s.relaxed) return NO;
+        }
+        // money
+        double pr = s.price(c);
+        if (pr != 0) {
+            if (s.req.owned != null && !s.req.owned.isEmpty()) v -= 0.12;      // own cards first
+            if (Double.isNaN(pr)) { if (s.req.budget != null) return NO; v -= ScryfallBulk.hasCards() ? 0.05 : 0; }
+            else if (s.req.budget != null) v -= s.lambda * pr;
+            else if (br < 5 && pr > 15) v -= Math.min(0.30, 0.0016 * (pr - 15));   // no limit set: still no $300 card where a $5 one does nearly the same
+        }
+        return v;
+    }
+
+    /** About how many cards a deck of 62 spells wants at each cost (0-7+). */
+    private static final double[] CURVE = { 99, 99, 19, 14, 10, 7, 4, 3 };
+    private static boolean fits(BuilderPool.Card c, String pile) { return OptimizerPlan.fitsCost(c.info, pile.equals("removal") ? "interaction" : pile); }
+
+    private static void add(State s, BuilderPool.Card c) { count(s, c, 1); s.picks.add(c); s.in.set(c.id); }
+    private static void remove(State s, BuilderPool.Card c) { count(s, c, -1); s.picks.remove(c); s.in.clear(c.id); }
+
+    private static void count(State s, BuilderPool.Card c, int d) {
+        s.pile.merge(c.pile(), d, Integer::sum);
+        if (!c.land()) s.curve[Math.min(7, c.cost())] += d;
+        if (s.gameChanger(c)) s.gc += d;
+        if (s.req.data.isFastMana(c.name)) s.fast += d;
+        if (c.info.role().equals(RealCurve.TUTOR)) s.tutors += d;
+        double p = s.price(c);
+        if (!Double.isNaN(p)) s.spent += d * p;
+        for (Pack k : s.packs) if (k.cards.get(c.id)) k.have += d;
+    }
+
+    /** The few thousand cards that can win a place at all: the best of each pile and package. */
+    private static List<BuilderPool.Card> shortlist(State s) {
+        double[] v = new double[s.all.size()];
+        List<BuilderPool.Card> l = new ArrayList<>();
+        for (int i = s.pool.nextSetBit(0); i >= 0; i = s.pool.nextSetBit(i + 1)) {
+            BuilderPool.Card c = s.all.get(i);
+            if (c.land() || s.banned.contains(i)) continue;
+            double p = s.price(c);
+            v[i] = s.score[i] - (Double.isNaN(p) ? 0 : s.req.budget != null && s.req.budget > 0 ? s.lambda * p : 0);
+            l.add(c);
+        }
+        l.sort(Comparator.<BuilderPool.Card>comparingDouble(c -> -v[c.id]).thenComparingInt(c -> c.id));
+        if (l.size() <= 1500) return l;
+        Map<String, Integer> piles = new HashMap<>(), packs = new HashMap<>();
+        List<BuilderPool.Card> out = new ArrayList<>();
+        int n = 0;
+        for (BuilderPool.Card c : l) {
+            boolean take = n++ < 500 || piles.merge(c.pile(), 1, Integer::sum) <= 120;
+            for (Pack k : s.packs) if (k.cards.get(c.id) && packs.merge(k.id, 1, Integer::sum) <= 80) take = true;
+            if (take) out.add(c);
+        }
+        return out;
+    }
+
+    private static void fill(State s, List<BuilderPool.Card> from) {
+        int room = s.size - s.lands;
+        while (spells(s) < room) {
+            BuilderPool.Card c = best(s, from, room - spells(s));
+            if (c == null) { if (s.relaxed) return; s.relaxed = true; continue; }
+            add(s, c);
+        }
+    }
+
+    private static int spells(State s) { int n = 0; for (BuilderPool.Card c : s.picks) if (!c.land()) n++; return n; }
+
+    private static BuilderPool.Card best(State s, List<BuilderPool.Card> from, int left) {
+        BuilderPool.Card best = null;
+        double top = NO / 2;
+        for (BuilderPool.Card c : from) {
+            double v = value(s, c, left);
+            if (v > top) { top = v; best = c; }
+        }
+        return best;
+    }
+
+    /** Every card defends its place against the best card left out (the first picks were made without knowing the later ones). */
+    private static void improve(State s, List<BuilderPool.Card> from, int rounds) {
+        for (int r = 0; r < rounds; r++) {
+            boolean any = false;
+            for (BuilderPool.Card c : new ArrayList<>(s.picks)) {
+                if (s.pinned.contains(c.id) || c.land()) continue;
+                remove(s, c);
+                double mine = value(s, c, 1);
+                BuilderPool.Card b = best(s, from, 1);
+                if (b != null && b != c && value(s, b, 1) > mine + 0.012) { add(s, b); any = true; }
+                else add(s, c);
+            }
+            if (!any) return;
+        }
+    }
+
+    private static void finish(State s) {
+        for (int i : s.pinned) add(s, s.all.get(i));
+        for (String p : PILES) if (s.locked.contains(p) && s.count(p) > s.target.get(p))
+            throw new Cant("You asked for " + s.target.get(p) + " cards in \"" + PILE_LABEL.get(p) + "\", but the cards you want to keep have " + s.count(p) + " of them already.");
+        combo(s);
+        List<BuilderPool.Card> from = shortlist(s);
+        have(s);
+        for (int round = 0; ; round++) {
+            fill(s, from);
+            improve(s, from, 2);
+            int n = lands(s);
+            if (n != s.lands && !s.landsLocked && round < 3) {
+                s.lands = n;
+                // too many now: the weakest go; too few: fill() again
+                while (spells(s) > s.size - s.lands) dropWeakest(s);
+                continue;
+            }
+            int missing = s.size - s.lands - spells(s);
+            if (missing > 0) few(s, missing);
+            s.base = LandBuilder.build(s);
+            List<BuilderPool.Card> cant = round < 5 ? s.base.cantPay(s) : List.of();
+            if (cant.isEmpty() || from.size() < 150) break;
+            for (BuilderPool.Card c : cant) { remove(s, c); s.banned.add(c.id); }
+        }
+        for (BuilderPool.Card c : s.base.lands) if (!s.in.get(c.id)) {
+            double p = s.price(c);
+            if (!Double.isNaN(p)) s.spent += p;
+        }
+    }
+
+    /** Fewer usable cards than places: up to four more basic lands, else say so. */
+    private static void few(State s, int missing) {
+        int extra = s.landsLocked ? 0 : Math.min(missing, Math.max(0, 41 - s.lands));
+        if (missing > extra) {
+            int got = s.size - missing;
+            boolean mine = s.req.budget != null && s.req.budget <= 0;
+            Cant c = new Cant(mine ? "Your cards give " + (got + s.commanders.size()) + " of 100: " + missing + " are missing. In " + BuilderWords.colours(s.mask) + " you have only " + spells(s) + " cards I can use besides lands. Allow a few cards to buy, use another deck's cards, or choose other colours."
+                    : "There aren't enough cards for these wishes: " + missing + " places stay empty. Choose fewer limits.");
+            c.more.addProperty("have", got + s.commanders.size());
+            c.more.addProperty("missing", missing);
+            throw c;
+        }
+        s.lands += extra;
+        s.notes.add("Your cards were a little short here, so there " + (extra == 1 ? "is one more land" : "are " + extra + " more lands") + " than usual.");
+    }
+
+    private static void have(State s) {
+        Map<String, Integer> n = new HashMap<>();
+        for (int i = s.pool.nextSetBit(0); i >= 0; i = s.pool.nextSetBit(i + 1)) if (!s.banned.contains(i)) n.merge(s.all.get(i).pile(), 1, Integer::sum);
+        for (String p : PILES) {
+            int can = n.getOrDefault(p, 0);
+            for (int i : s.pinned) if (!s.pool.get(i) && s.all.get(i).pile().equals(p)) can++;
+            if (s.locked.contains(p) && can < s.target.get(p))
+                throw new Cant("You asked for " + s.target.get(p) + " cards in \"" + PILE_LABEL.get(p) + "\", but only " + can + " can go in this deck" + (s.req.budget != null && s.req.budget <= 0 ? " from your own cards." : "."));
+            s.low.put(p, Math.min(can, s.low.get(p)));
+        }
+    }
+
+    private static void dropWeakest(State s) {
+        BuilderPool.Card worst = null;
+        double least = Double.MAX_VALUE;
+        for (BuilderPool.Card c : new ArrayList<>(s.picks)) {
+            if (c.land() || s.pinned.contains(c.id) || s.locked.contains(c.pile())) continue;
+            if (s.low.containsKey(c.pile()) && s.count(c.pile()) <= s.low.get(c.pile())) continue;
+            remove(s, c);
+            double v = value(s, c, 1);
+            add(s, c);
+            if (v < least) { least = v; worst = c; }
+        }
+        if (worst == null) for (BuilderPool.Card c : s.picks) if (!c.land() && !s.pinned.contains(c.id)) { worst = c; if (!s.locked.contains(c.pile())) break; }
+        if (worst == null) throw new Cant("The cards you want to keep leave no room for enough lands.");
+        remove(s, worst);
+    }
+
+    /** Lands = 37 + 2 x (average cost - 3.3) - 0.28 x (cheap ramp - 10), inside the style's range (ENGINE.md, section 2). */
+    private static int lands(State s) {
+        if (s.landsLocked) return s.lands;
+        double sum = 0;
+        int n = 0, cheap = 0;
+        for (BuilderPool.Card c : s.picks) if (!c.land()) { n++; sum += c.cost(); if (c.pile().equals("ramp") && c.cost() <= 2) cheap++; }
+        double l = 37 + 2 * (sum / Math.max(1, n) - 3.3) - 0.28 * (cheap - 10);
+        int lo = s.style.landsLo(), hi = s.style.landsHi();
+        if (s.req.bracket >= 4) { l -= 2; lo -= 3; } else lo = Math.max(33, lo);
+        return (int) Math.round(Math.max(lo, Math.min(hi, l)));
+    }
+
+    /** Bracket 4 and up with the combo style: the two-card combo whose cards fit best goes in first. */
+    private static void combo(State s) {
+        if (!is(s, OptimizerStyles.COMBO) || s.req.bracket < 4) return;
+        List<List<String>> all = new ArrayList<>();
+        for (BracketAnalyzer.Combo c : s.req.data.combos) if (c.cards().size() == 2) all.add(c.cards());
+        all.addAll(BuilderPool.PAIRS);
+        List<BuilderPool.Card> best = null;
+        double top = 0;
+        for (List<String> names : all) {
+            List<BuilderPool.Card> l = new ArrayList<>();
+            double v = 0;
+            boolean ok = true;
+            for (String n : names) {
+                BuilderPool.Card c = BuilderPool.find(n);
+                if (c == null) { ok = false; break; }
+                if (s.commanders.contains(c)) { v += 0.6; continue; }
+                if (!s.pool.get(c.id)) { ok = false; break; }
+                double p = s.price(c);
+                l.add(c);
+                v += s.score[c.id] - (Double.isNaN(p) ? 0.1 : s.req.budget == null ? 0.0008 * p : s.lambda * p);
+            }
+            if (ok && v > top) { top = v; best = l; }
+        }
+        if (best == null) { s.notes.add("I know no two-card combo in these colours and cards, so the deck wins through its engine."); return; }
+        List<String> n = new ArrayList<>();
+        for (BuilderPool.Card c : best) { if (!s.in.get(c.id)) add(s, c); s.pinned = new LinkedHashSet<>(s.pinned); s.pinned.add(c.id); n.add(c.name); }
+        for (BuilderPool.Card c : s.commanders) if (best.size() < 2) n.add(c.name);
+        s.notes.add("The combo: " + BuilderPool.words(n) + ".");
+    }
+
+    // ------------------------------------------------------------------ 7: checks
+
+    static List<BracketAnalyzer.Card> bracketCards(State s, Collection<BuilderPool.Card> main) {
+        List<BracketAnalyzer.Card> l = new ArrayList<>();
+        for (BuilderPool.Card c : s.commanders) l.add(new BracketAnalyzer.Card(c.name, 1, Optimizer.oracle(c.rules), true, false));
+        for (BuilderPool.Card c : main) l.add(new BracketAnalyzer.Card(c.name, 1, Optimizer.oracle(c.rules), false, c.land()));
+        return l;
+    }
+
+    /** The cards besides the commander, every land included; basics once per kind. */
+    static List<BuilderPool.Card> main(State s) {
+        Set<BuilderPool.Card> l = new LinkedHashSet<>(s.picks);
+        l.addAll(s.base.lands);
+        return new ArrayList<>(l);
+    }
+
+    static Deck deck(State s) {
+        Deck d = new Deck(s.req.name == null || s.req.name.isBlank() ? s.cmdName() + " " + label(s) : s.req.name.trim());
+        for (BuilderPool.Card c : s.commanders) d.getOrCreate(DeckSection.Commander).add(c.paper);
+        for (BuilderPool.Card c : main(s)) d.getMain().add(c.paper, s.base.count(c));
+        return d;
+    }
+
+    static String label(State s) {
+        String a = s.style.id().equals(OptimizerStyles.TRIBAL) ? many(s.tribe) : s.style.label();
+        return s.style2 == null ? a : a + " + " + (s.style2.id().equals(OptimizerStyles.TRIBAL) ? many(s.tribe) : s.style2.label());
+    }
+
+    static JsonObject bracket(State s) { return BracketAnalyzer.analyze(bracketCards(s, main(s)), s.req.data); }
+
+    /** Never show a deck that breaks a rule: the same checks a finished deck gets everywhere else in the app. */
+    private static State checked(State s) {
+        String bad = DeckFormat.Commander.getDeckConformanceProblem(deck(s));
+        if (bad != null) throw new Cant("I couldn't make a legal deck from these wishes (the deck " + bad.replace('\n', ' ') + ").");
+        int b = bracket(s).get("bracket").getAsInt();
+        if (b > s.req.bracket) throw new Cant("I couldn't keep this deck in Bracket " + s.req.bracket + ".");
+        return s;
+    }
+
+    /** What could stand in a card's place: the best cards left out that do the same job (three of them). */
+    static List<BuilderPool.Card> instead(State s, BuilderPool.Card out, int n) {
+        List<BuilderPool.Card> l = new ArrayList<>();
+        if (out.basic) return l;
+        if (out.land()) return s.base.instead(s, out, n);
+        boolean was = s.in.get(out.id), relaxed = s.relaxed;
+        if (was) remove(s, out);
+        if (s.shortlist == null) s.shortlist = shortlist(s);
+        List<BuilderPool.Card> from = s.shortlist;
+        boolean win = out.pile().equals("win") || out.pile().equals("plan");
+        double[] v = new double[s.all.size()];
+        for (BuilderPool.Card c : from) {
+            if (c == out || !(c.pile().equals(out.pile()) || win && (c.pile().equals("win") || c.pile().equals("plan")))) continue;
+            double x = value(s, c, 1);
+            if (x <= NO / 2 || s.req.budget != null && s.req.budget > 0 && s.spent + s.price(c) > s.req.budget) continue;
+            v[c.id] = x;
+            l.add(c);
+        }
+        l.sort(Comparator.comparingDouble(c -> -v[c.id]));
+        if (was) add(s, out);
+        s.relaxed = relaxed;
+        return new ArrayList<>(l.subList(0, Math.min(n, l.size())));
+    }
+}
