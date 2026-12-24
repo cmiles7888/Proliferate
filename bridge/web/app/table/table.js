@@ -231,6 +231,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       b.setAttribute('role', 'menuitem');
       moreMenu.append(b);
     }
+    const talk = moreMenu.querySelector('.tw-b-friends'); if (talk) moreMenu.prepend(talk);   // (first: far from Concede and Leave)
   }
   function unfoldTop() {
     const bar = $('.tw-topbtns');
@@ -826,7 +827,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     </div>`;
     over.hidden = false;
     if (isRemote) {   // 0.3.6: a friend starts nothing here
-      over.querySelector('.tw-over-new').remove();
+      over.querySelector('.tw-over-new').remove(); over.querySelector('.tw-over-exit').innerHTML = `${icon('exit')} Exit`;   // (their page has no Home)
       over.querySelector('p').textContent = /\bask\b/i.test(why) ? why : `${why} If you want to play on, ask your host to open a new room and send you its link.`;
     }
     over.querySelector('.tw-over-exit').onclick = () => exit();

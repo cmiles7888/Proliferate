@@ -2263,3 +2263,4 @@ button.tw-stat[data-tip] { cursor: pointer; }
 .tw-fr-b[aria-pressed="true"] { color: var(--t-dim); border-style: dashed; }
 .tw-fr-out { color: #ffb4bd; }
 .tw-touch .tw-fr-say, .tw-touch .tw-fr-b { min-height: 44px; font-size: 14.5px; }
+.tw-table.tw-m .tw-friends { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: 8px; right: 8px; width: auto; max-width: 440px; margin: 0 auto; }   /* where More was */

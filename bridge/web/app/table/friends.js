@@ -147,7 +147,7 @@ export function createFriends(o) {
     if (b || !bar) return;
     b = el('button', 'tw-ibtn tw-b-friends', icon('chat'));
     b.type = 'button'; b.title = 'Say something to your friends'; b.setAttribute('aria-label', 'Friends'); b.setAttribute('aria-expanded', 'false');
-    b.onclick = e => { e.stopPropagation(); if (panel) closePanel(); else openPanel(); };
+    b.onclick = () => { if (panel) closePanel(); else openPanel(); };   // (the click goes on: on a phone it closes the More menu)
     bar.insertBefore(b, bar.querySelector('.tw-b-log'));
     ctx.refold?.();
     document.addEventListener('pointerdown', e => { if (panel && !e.target.closest?.('.tw-friends, .tw-b-friends')) closePanel(); }, { capture: true, signal });
