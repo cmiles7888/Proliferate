@@ -209,6 +209,7 @@ public class LiveTests {
         run("sameOwnTaxBelow", only, SameAnswerTests::sameOwnTaxBelow);
         run("firebendNotice", only, PlayerReportTests::firebendNotice);
         run("stackKeywords", only, PlayerReportTests::stackKeywords);
+        run("goneTarget", only, PlayerReportTests::goneTarget);
         run("legendWhichToken", only, TableWishesTests::legendWhichToken);   // clarity on the table (TableWishesTests)
         run("clansAllThree", only, TableWishesTests::clansAllThree);
         run("ygraPileFields", only, TableWishesTests::ygraPileFields);

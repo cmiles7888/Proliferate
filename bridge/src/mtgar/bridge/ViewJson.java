@@ -165,6 +165,8 @@ public final class ViewJson {
         v.add("players", players);
 
         JsonArray stack = new JsonArray();   // top of the stack first
+        java.util.Map<Integer, Card> now = null;   // fb-0276: every card where it is now, looked up once and only when something is targeted
+        SpellAbilityStackInstance resolving = game.getStack().isResolving() ? game.getStack().peek() : null;
         for (SpellAbilityStackInstance si : game.getStack()) {
             JsonObject s = new JsonObject();
             s.addProperty("id", si.getId());
@@ -175,9 +177,21 @@ public final class ViewJson {
             s.addProperty("controller", si.getActivatingPlayer().getName());
             // What it targets (card ids / player names), for the /play client's targeting arrows
             JsonArray targetCards = new JsonArray(), targetPlayers = new JsonArray();
+            int gone = 0;   // fb-0276: a card that changed zones since is another object (CR 400.7), no longer the target. Not while the spell itself moves it
             for (forge.game.spellability.SpellAbility sa = si.getSpellAbility(); sa != null; sa = sa.getSubAbility()) {
                 if (sa.getTargets() == null) continue;
-                for (Card c : sa.getTargets().getTargetCards()) targetCards.add(Ids.of(c, pv));
+                for (Card c : sa.getTargets().getTargetCards()) {
+                    if (si != resolving) {
+                        if (now == null) {
+                            java.util.Map<Integer, Card> all = new java.util.HashMap<>();
+                            game.forEachCardInGame(x -> { all.put(x.getId(), x); return true; }, true);
+                            now = all;
+                        }
+                        Card there = now.get(c.getId());
+                        if (there == null || !there.equalsWithGameTimestamp(c)) { gone++; continue; }
+                    }
+                    targetCards.add(Ids.of(c, pv));
+                }
                 for (Player p : sa.getTargets().getTargetPlayers()) targetPlayers.add(p.getName());
             }
             if (!targetCards.isEmpty()) s.add("targetCards", targetCards);
@@ -189,9 +203,13 @@ public final class ViewJson {
                 for (forge.game.spellability.SpellAbility t : sa.getTargets().getTargetSpells()) {
                     SpellAbilityStackInstance ti = game.getStack().getInstanceMatchingSpellAbilityID(t);
                     if (ti != null) targetStack.add(ti.getId());
+                    else if (si != resolving) gone++;
                 }
             }
             if (!targetStack.isEmpty()) s.add("targetStack", targetStack);
+            // it won't resolve (CR 608.2b); a bestowed or mutating creature spell still does, as a creature (CR 702.103e, 702.140b)
+            boolean creature = si.getSpellAbility() != null && (si.getSpellAbility().isBestow() || si.getSpellAbility().isMutate());
+            if (gone > 0 && !creature && targetCards.isEmpty() && targetPlayers.isEmpty() && targetStack.isEmpty()) s.addProperty("noTargetLeft", true);
             s.addProperty("spell", si.isSpell());
             stack.add(s);
         }

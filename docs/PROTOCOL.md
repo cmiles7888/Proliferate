@@ -361,6 +361,7 @@ Options that are buttons carry `"button":"ok"` or `"button":"cancel"`.
   spell on the stack carries `"stackId"` too. Instead of a `None` row such a question has a `"Cancel"` option with
   `"button":"cancel"`, and Forge's `[FINISH TARGETING]` is `"Done choosing targets"` with `"button":"ok"`.
   `state.stack` items also list what they target on the stack: `"targetStack":[stack ids]`.
+  A target that changed zones is another object and is left out of `targetCards`; `"noTargetLeft":true` when none is left (0.3.6).
 - **Card numbers in a game with friends (0.3.6, `Ids.java`):** with more than one person in the game every card number a seat is
   sent (`id`, `targetCards`, `attackingId`, `attachedTo`, `card` / `source` of an update, `#n` in a label...) is a random stand-in
   of its own, not the engine's; another seat has another number for the same card. It stays the same while that player could follow

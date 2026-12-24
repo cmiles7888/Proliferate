@@ -40,6 +40,8 @@ import java.util.TreeMap;
  *   firebendNotice     fb-0184 / GitHub 15: firebending mana with nothing to spend it on is said once; with a use, the game stops
  *   stackKeywords      fb-0170: with a card that gives spells cascade or replicate (Slivers), the whole table was worked out again
  *                      twice for every card an AI could cast; blitz from Henzie is still found
+ *   goneTarget         fb-0276: a creature sacrificed in response: the arrow of the spell that targets it followed it into the
+ *                      graveyard; the spell says that no target is left, and a target that is still there keeps its arrow
  */
 final class PlayerReportTests {
     private PlayerReportTests() {}
@@ -568,5 +570,44 @@ final class PlayerReportTests {
         pod(you, "p0life=40", "p0hand=Withering Torment", "p0battlefield=" + many("Swamp", 3), "p1life=40", "p1hand=", "p1battlefield=Sek'Kuar, Deathkeeper|IsCommander", "p2life=40", "p3life=40");
         System.out.println("  SEK'KUAR " + cast[0] + ", now in: " + where[0]);
         check(cast[0] && (where[0].startsWith("command ") || where[0].startsWith("graveyard ")), "the destroyed commander is in the command zone or the graveyard: " + where[0]);
+
+    /** What the page is told about the spell on the stack: "aims/left", aims = the cards it points at, left = "gone" when it has no target left. */
+    private static List<String> aims(String spell, int targets, boolean sacrifice) throws Exception {
+        List<String> seen = java.util.Collections.synchronizedList(new ArrayList<>());
+        boolean[] did = { false, false };
+        Bot you = new Bot(d -> {
+            if (turn(d) >= 2 && is(d, "priority")) return concede();
+            if (is(d, "target")) return pick(d, opt(d, "Savannah Lions") >= 0 ? opt(d, "Savannah Lions") : Math.max(0, BoardsQaTests.okButton(d)));
+            if (is(d, "select")) return pick(d, opt(d, "Savannah Lions"));
+            if (!is(d, "priority")) return null;
+            if (!did[0] && opt(d, "Cast " + spell) >= 0) { did[0] = true; return pick(d, opt(d, "Bestow") >= 0 ? opt(d, "Bestow") : opt(d, "Cast " + spell)); }
+            if (sacrifice && did[0] && !did[1] && !BoardsQaTests.stackEmpty(d) && opt(d, "Viscera Seer") >= 0) { did[1] = true; return pick(d, opt(d, "Viscera Seer")); }
+            return null;
+        }) {
+            @Override
+            public synchronized JsonObject onMessage(JsonObject m) {
+                if (m.has("state") && m.getAsJsonObject("state").has("stack")) for (var e : m.getAsJsonObject("state").getAsJsonArray("stack")) {
+                    JsonObject it = e.getAsJsonObject();
+                    if (!spell.equals(ScriptPolicy.str(it.getAsJsonObject("source"), "name"))) continue;
+                    String now = (it.has("targetCards") ? it.getAsJsonArray("targetCards").size() : 0) + (it.has("noTargetLeft") ? " gone" : "");
+                    if (seen.isEmpty() || !seen.get(seen.size() - 1).equals(now)) seen.add(now);
+                }
+                return super.onMessage(m);
+            }
+        };
+        BoardsQaTests.play(BigNumberTests.board("p0life=20", "p0hand=" + spell, "p0battlefield=Viscera Seer;" + many("Savannah Lions", targets) + ";" + many("Mountain", 5) + ";" + many("Plains", 5), "p1life=20", "p1battlefield="), 40,
+                new BoardsQaTests.S("You", you), new BoardsQaTests.S("Opponent", null));
+        check(did[0] && did[1] == sacrifice, spell + ": cast " + did[0] + ", sacrificed " + did[1]);
+        return new ArrayList<>(seen);
+    }
+
+    static void goneTarget() throws Exception {
+        List<String> one = aims("Shock", 1, true), two = aims("Jagged Lightning", 2, true), plain = aims("Shock", 1, false);
+        List<String> bestow = aims("Hopeful Eidolon", 1, true);
+        System.out.println("  bestowed on the sacrificed one " + bestow + "; its only target sacrificed " + one + ", one of two " + two + ", nothing sacrificed " + plain);
+        check(one.size() >= 2 && one.get(0).equals("1") && one.get(1).equals("0 gone") && one.lastIndexOf("1") == 0, "the only target is gone: no arrow, and the spell says so: " + one);
+        check(two.contains("2") && two.get(two.size() - 1).startsWith("1") && two.stream().noneMatch(x -> x.contains("gone")), "one of two targets is gone: one arrow left: " + two);
+        check(bestow.contains("1") && bestow.contains("0") && bestow.stream().noneMatch(x -> x.contains("gone")), "a bestowed creature still resolves: no arrow, no such words: " + bestow);
+        check(plain.equals(List.of("1")), "nobody answers: the arrow stays, also while the spell kills its target: " + plain);
     }
 }
