@@ -86,7 +86,8 @@ function paint(m) {
   const others = m.seats.filter(s => s.kind === 'friend' && !s.you && !s.ready).length;
   $('#readyNote').textContent = !me || !me.deck ? 'Pick a deck first.' : !me.ready ? '' : others ? 'Waiting for the others.' : `${m.host} can start now.`;
   note('#house', 'warn', m.houseRules ? "House rules: banned cards allowed. The host allows cards from the banned list in everyone's own deck for this game. Ready up only if that is fine with you." : '');   // 2026-12-17
-  $('#ready').textContent = me && me.ready ? 'Not ready' : "I'm ready";
+  $('#ready').textContent = me && me.ready ? 'Wait, not ready' : "I'm ready";
+  $('#ready').classList.toggle('primary', !(me && me.ready));   // (done: the next step is the host's)
   $('#chat').innerHTML = (m.chat || []).filter(c => !muted.has(c.from)).map(c => `<div><b>${esc(c.from)}</b> ${esc(c.text)}</div>`).join('') || '<div class="dim small">No messages yet.</div>';
 }
 // 0.3.6: this tab's own key, else (a tab that was closed) the one the browser kept: then the page asks, a second friend may use this browser

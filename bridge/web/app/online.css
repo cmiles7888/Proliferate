@@ -110,7 +110,8 @@ html.online-off .nav-item[data-route="online"] .label::after { content: "Soon"; 
 @media (max-width: 520px) {
   .ol-join-page { padding: 18px 12px 90px; }
   .ol-join-page .ol-row { flex-wrap: wrap; row-gap: 8px; }
-  .ol-join-page .ol-main { flex: 1 1 120px; }
+  .ol-join-page .ol-row > .ol-main { flex: 1 1 130px; }
+  .ol-join-page .ol-row > .btn[data-mute] { order: 3; margin-left: auto; min-height: 40px; }
   .ol-join-page #nameRow .btn, .ol-join-page #codeRow .btn, .ol-join-page #sendDeck { flex: 1 1 100%; }
   .ol-join-ready { position: sticky; bottom: 0; z-index: 5; margin: 14px -12px 0; padding: 10px 12px; background: var(--bg1); border-top: 1px solid var(--line); }
   .ol-join-ready .btn { flex: 1 1 100%; min-height: 48px; }
