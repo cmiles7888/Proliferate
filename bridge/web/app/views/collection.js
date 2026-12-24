@@ -67,7 +67,7 @@ export async function render(view) {
 
   const HOW = `<details class="col-how"><summary>How do I get my list out of my app?</summary><ul>
       <li><b>ManaBox</b> Collection, ⋮, Export. Your decks come along.</li>
-      <li><b>Archidekt</b> Collection, Export. Tick Edition Code, Collector Number and Foil.</li>
+      <li><b>Archidekt</b> Collection, Export. Tick Edition Code, Foil and Scryfall ID.</li>
       <li><b>Moxfield</b> Collection, More, Export CSV.</li>
       <li><b>Any other app</b> Look for “Export” or “CSV”. A plain list, one card per line, works too.</li></ul></details>`;
 
@@ -88,7 +88,7 @@ export async function render(view) {
         <div class="col-first-in">
           <span class="mode-ico">${icon('collection')}</span>
           <h2>Bring your cards in</h2>
-          <p>Drop the file from your collection app here. Archidekt, Moxfield, ManaBox, Dragon Shield, Deckbox, TCGplayer, Delver Lens and plain lists all work.</p>
+          <p>${touch() ? 'Take the file from your collection app.' : 'Drop the file from your collection app here.'} Archidekt, Moxfield, ManaBox, Dragon Shield, Deckbox, TCGplayer, Delver Lens and plain lists all work.</p>
           <button type="button" class="btn primary lg" data-file>${icon('import', 'sm')} Choose a file</button>
           <div class="col-or"><button type="button" class="btn ghost sm" data-paste>Paste a list</button><button type="button" class="btn ghost sm" data-type>Type in cards</button><button type="button" class="btn ghost sm" data-own>I only have a deck</button></div>
           <div class="col-paste"></div>

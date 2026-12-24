@@ -156,7 +156,7 @@ html.phone .col .panel { padding: 18px 20px; }
 html.phone .col-two { grid-template-columns: minmax(0, 1fr); }
 html.phone .col-facts { display: grid; grid-template-columns: 1fr 1fr; }
 html.phone .col-go { flex-wrap: wrap; }
-html.phone .col-go .dim { flex: 1 1 100%; text-align: center; }
+html.phone .col-go .dim { display: none; }
 html.phone .col-go .btn { flex: 1; min-height: 48px; }
 html.phone .col-go [data-go] { flex: 2; }
 html.phone .view.col:has(> .col-grid) { padding-bottom: 12px; }
