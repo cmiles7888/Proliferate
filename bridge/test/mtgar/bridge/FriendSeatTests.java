@@ -199,6 +199,8 @@ public class FriendSeatTests {
             OnlineTests.waitFor(() -> gus.over || gus.asked.get() >= 2 && turn(player(p, "Gus")) >= 4, 180000, "a few turns are played");
             Player g = player(p, "Gus");
             FriendsLinkTests.grace(p, 5);
+            // (while mana is counted the game lends the player an AI controller for a moment: look until it is the seat's own)
+            OnlineTests.waitFor(() -> g.getController() instanceof BridgeController, 5000, "Gus plays himself");
             var mine = g.getController();
             int life = g.getLife(), cards = g.getCardsIn(forge.game.zone.ZoneType.Battlefield).size(), t = turn(g);
             gus.ws.abort();
@@ -222,7 +224,7 @@ public class FriendSeatTests {
             long t1 = System.currentTimeMillis();
             OnlineTests.waitFor(() -> gus.asked.get() > asked || gus.over || g.hasLost(), 120000, "Gus is asked again");
             System.out.println("  asked again " + (System.currentTimeMillis() - t1) + " ms after he took the seat back, on turn " + turn(g));
-            check(gus.over || g.hasLost() || g.getController() == mine, "his own controller has the seat");
+            OnlineTests.waitFor(() -> gus.over || g.hasLost() || g.getController() == mine, 5000, "his own controller has the seat");
             OnlineTests.waitFor(() -> gus.asked.get() > asked + 3 || gus.over || g.hasLost(), 120000, "and plays on");
             check(last(olga, "seatAi", m -> !m.get("ai").getAsBoolean()) != null || olga.over, "Olga reads that he is back");
             // an older page doesn't know how to ask: it has the seat as soon as it is here
