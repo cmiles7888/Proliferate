@@ -253,6 +253,13 @@ export function setDeckMeta(file, meta) {
   writeJson(META_KEY, all);
 }
 
+/** The printing the deck has of these cards, for its tile: {name: {set, collectorNumber, art}}. */
+export function picsOf(r, names) {
+  const out = {};
+  for (const l of (r && r.lines) || []) if (l.ok && l.set && names.includes(l.name) && !out[l.name]) out[l.name] = { set: l.set, collectorNumber: l.number, art: l.art };
+  return out;
+}
+
 const BASICS = new Set(['plains', 'island', 'swamp', 'mountain', 'forest', 'wastes', 'snow-covered plains', 'snow-covered island',
   'snow-covered swamp', 'snow-covered mountain', 'snow-covered forest']);
 
@@ -283,7 +290,7 @@ export async function fillDeckMeta(files, onUpdate, alive = () => true) {
   for (const f of files) {
     if (!alive()) return;
     const known = deckMeta(f);
-    const complete = known && known.v >= 3;
+    const complete = known && known.v >= 4;   // 4: + pics
     if (complete && (known.colors != null || !known.commander)) continue;
     try {
       let meta, commanders, top = [];
@@ -292,13 +299,13 @@ export async function fillDeckMeta(files, onUpdate, alive = () => true) {
         commanders = known.commanders || [known.commander];
       } else {
         const d = await api.deckFile(f);
-        if (d.error || !d.text) { setDeckMeta(f, { cards: 0, v: 3 }); continue; }
+        if (d.error || !d.text) { setDeckMeta(f, { cards: 0, v: 4 }); continue; }
         const r = await api.check(d.text, 'commander', []);
         commanders = r.commanders || [];
         top = commanders.length ? [] : topCards(r);
         // R15 screens-firstrun: the deck's own count (main deck + commanders), not its sideboard / companion as well
         const cards = typeof r.mainCards === 'number' ? r.mainCards + commanders.length : r.cards;
-        meta = { cards, commander: commanders[0] || null, commanders, top: top[0] || null, sixty: !commanders.length && constructed(r), v: 3 };
+        meta = { cards, commander: commanders[0] || null, commanders, top: top[0] || null, sixty: !commanders.length && constructed(r), pics: picsOf(r, [...commanders, top[0]]), v: 4 };
       }
       // colour identity: the commanders' (Commander decks) or the most-played cards' colours (others)
       const from = meta.commander ? commanders : top.slice(0, 12);

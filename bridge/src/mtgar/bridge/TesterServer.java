@@ -198,7 +198,7 @@ public final class TesterServer {
     static boolean slow(String path) {
         return path.equals("/api/check") || path.equals("/api/card") || path.equals("/api/deckfile")
                 || path.equals("/api/bracket") || path.startsWith("/api/bracket/")
-                || path.equals("/api/curve") || path.startsWith("/api/curve/");
+                || path.equals("/api/curve") || path.startsWith("/api/curve/") || path.startsWith("/api/collection");
     }
 
     private static final java.util.concurrent.ThreadPoolExecutor SLOW = slowPool();
@@ -233,18 +233,34 @@ public final class TesterServer {
         try {
             handle(ex);
         } catch (LinkageError e) {   // 0.3.3: a class could not be read. The page got no answer at all and waited for a minute
-            if (!FilesReplaced.lookNow()) throw e;
+            if (!FilesReplaced.lookNow()) {
+                failed(ex, e);
+                return;
+            }
             try {
                 send(ex, 200, "application/json", REPLACED);
             } catch (Exception ignored) {
                 ex.close();
             }
+        } catch (Error e) {
+            failed(ex, e);
         } catch (Exception e) {
             try {
                 send(ex, 500, "text/plain", String.valueOf(e).getBytes(StandardCharsets.UTF_8));
             } catch (Exception ignored) {
                 ex.close();
             }
+        }
+    }
+
+    /** An Error in a route: the JDK's server drops the connection without a word and logs nothing. Say it in the log, and answer. */
+    private static void failed(HttpCall ex, Error e) {
+        System.err.println("App server: " + ex.getRequestURI().getPath() + " failed: " + e);
+        e.printStackTrace();
+        try {
+            send(ex, 500, "text/plain", String.valueOf(e).getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+            ex.close();
         }
     }
 
@@ -671,7 +687,7 @@ public final class TesterServer {
             try {
                 File pf = LiveGame.precon(name.substring(7));
                 forge.deck.Deck pd = forge.deck.io.DeckSerializer.fromFile(pf);
-                out.addProperty("text", DeckImport.toText(pd));
+                out.addProperty("text", DeckImport.toText(pd, DeckImport.readText(pf.toPath())));
                 out.addProperty("name", pf.getName().replaceFirst("\\.dck$", ""));
                 out.add("aiSkips", aiSkips(pd));   // 0.2.4 import audit (D2): what the AI will not play when it plays this precon
             } catch (Exception e) {
@@ -695,7 +711,7 @@ public final class TesterServer {
                 out.addProperty("error", name + ": " + DeckImport.notADeck(r));
                 return out;
             }
-            out.addProperty("text", DeckImport.toText(r.parsed()));
+            out.addProperty("text", DeckImport.toText(r.parsed(), DeckImport.readText(f.toPath())));
         } else {
             // 0.3.3 (deck audit): a list saved by Notepad as ANSI or UTF-16 imported fine but Open / Share / Play failed with
             // "Server error 500: MalformedInputException": read it as DeckImport does (BOM-aware, UTF-8 else Windows-1252)

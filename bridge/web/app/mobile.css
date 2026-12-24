@@ -23,7 +23,7 @@ html.phone.portrait .nav {
   background: linear-gradient(180deg, rgba(14, 20, 38, 0.97), rgba(8, 11, 22, 0.99));
 }
 html.phone.portrait .nav .brand, html.phone.portrait .nav .nav-sep, html.phone.portrait .nav .nav-foot,
-html.phone.portrait .nav a.nav-item[data-route="settings"], html.phone.portrait .nav a.nav-item[data-route="support"],
+html.phone.portrait .nav a.nav-item[data-route="collection"], html.phone.portrait .nav a.nav-item[data-route="settings"], html.phone.portrait .nav a.nav-item[data-route="support"],
 html.phone.portrait .nav a.nav-item[data-route="about"] { display: none; }
 html.phone.portrait .nav a.nav-item, html.phone.portrait .nav .nav-more {
   flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; align-items: center; gap: 3px;
@@ -605,7 +605,7 @@ html.phone :is(.view[data-route="play"], .view[data-route="online"], .view[data-
 /* the rail on its side: the five main screens + More (Settings, Support, About in the More sheet); 48 px items, no logo,
    so it never runs past a 340 px tall screen */
 html.phone.landscape .nav .brand, html.phone.landscape .nav .nav-sep,
-html.phone.landscape .nav a.nav-item[data-route="settings"], html.phone.landscape .nav a.nav-item[data-route="support"],
+html.phone.landscape .nav a.nav-item[data-route="collection"], html.phone.landscape .nav a.nav-item[data-route="settings"], html.phone.landscape .nav a.nav-item[data-route="support"],
 html.phone.landscape .nav a.nav-item[data-route="about"] { display: none; }
 html.phone.landscape .nav a.nav-item, html.phone.landscape .nav .nav-more { min-height: 48px; padding: 0; flex: none; justify-content: center; align-items: center; border-radius: 12px; }
 html.phone.landscape .nav .nav-more { display: flex; border: 0; background: transparent; color: var(--ink-dim); font-family: inherit; cursor: pointer; }
@@ -715,6 +715,10 @@ html.phone .m-ed-row { display: grid; grid-template-columns: 26px minmax(0, 1fr)
 html.phone .m-ed-n { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); text-align: center; }
 html.phone .m-ed-name { min-width: 0; padding: 0 4px; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
 html.phone .m-ed-name .card-name { display: block; padding: 8px 0; }
+html.phone .m-ed-name .card-name:has(+ .m-ed-pr) { padding: 8px 0 0; }
+html.phone .m-ed-pr { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 10px 0 0; border: 0; background: none; color: var(--ink-dim); font: 13px/1 var(--font); }
+html.phone .m-ed-pr:active { color: var(--accent); }
+html.phone .editor.has-m-ed .ed-line { display: none; }
 html.phone .m-ed-row.bad .m-ed-name { color: #ffb4ab; }
 html.phone .m-ed-b { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); font: 600 22px/1 var(--font); cursor: pointer; }
 html.phone .m-ed-b:active { background: rgba(255, 255, 255, .1); }

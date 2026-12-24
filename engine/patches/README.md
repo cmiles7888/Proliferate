@@ -553,3 +553,6 @@ run don't have the script patches, so those tests put the patched script in plac
   Angel) before creatures with better numbers, and before all else when that player is at 0 life or less. Test: `aiCantLoseFirst`.
 - `forge-game/.../GameRules.java` (0.3.6, new copy; `isFirstMulliganFree`), `mulligan/MulliganService.java` (`isFirstMulliganFree`; fb-0242):
   a two-player game can be played with a free first mulligan (Play setup). Off by default. Test: `mulliganFreeFirst`.
+- `forge-game/.../staticability/StaticAbilityContinuous.java` (0.3.6, new copy; `mayLookAtThis`): "each player may look at the cards they
+  exiled" (Shared Fate) is worked out card by card. Forge kept one list for all cards: whoever exiled the first one could look at every
+  face-down card, and the others not at their own. Found by `FriendsSoak`. Test: `leakSharedFate`.

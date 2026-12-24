@@ -162,6 +162,65 @@ public class FriendSeatTests {
         });
     }
 
+    /** 0.3.6 (FriendsSoak): the host's PC doesn't get the friend's line to the game: the line closes, no "error" (a reloaded page would drop its ticket). */
+    static void gameUnreachableKeepsTicket() throws Exception {
+        try (var p = new FriendsLinkTests.Party(1, 0, false)) {
+            var gus = p.join("Gus", false);
+            p.start();
+            OnlineTests.waitFor(() -> gus.asked.get() >= 1, 60000, "Gus plays");
+            var port = AppServer.class.getDeclaredField("wsPort");
+            port.setAccessible(true);
+            int real = port.getInt(p.app);
+            gus.ws.abort();
+            port.setInt(p.app, OnlineTests.freePort());
+            gus.error = null;
+            gus.sit();
+            check(gus.ws.waitClosed(30000) && gus.ws.closeCode == 1011, "the line is closed: " + gus.ws.closeCode);
+            check(gus.error == null, "and no error comes first: " + gus.error);
+            port.setInt(p.app, real);
+            gus.rejoined = false;
+            gus.sit();
+            OnlineTests.waitFor(() -> gus.rejoined, 20000, () -> "the same ticket is still good: " + gus.error);
+        }
+    }
+
+    /** 0.3.6 (FriendsSoak): "Opal Palace (277)'s Effect" had the engine's own number of the card in its name. */
+    static void effectNamesPlain() {
+        check("Opal Palace's Effect".equals(ViewJson.plain("Opal Palace (277)'s Effect")), "no number: " + ViewJson.plain("Opal Palace (277)'s Effect"));
+        check("Ride the Avalanche's Effect (Ann's) targets your Insect Token".equals(ViewJson.plain("Ride the Avalanche (144)'s Effect (Ann's) targets your Insect Token")), "nor in a line of text");
+        for (String n : List.of("Opal Palace", "B.F.M. (Big Furry Monster)", "Erase (Not the Urza's Legacy One)")) check(n.equals(ViewJson.plain(n)), n + " stays");
+    }
+
+    /** 0.3.6 (FriendsSoak): whenever somebody has to decide, the others' last board has the same stack, turn and step. */
+    static void othersSeeTheStack() throws Exception {
+        String[] who = {"Ann", "Ben", "Cora"};
+        int[] looked = {0};
+        List<String> old = new java.util.ArrayList<>();
+        for (int seed = 7; seed < 11; seed++) {
+        LeakTests.Truth t = new LeakTests.Truth();
+        java.util.Map<String, JsonObject> last = new java.util.HashMap<>();
+        List<LiveGame.Seat> seats = new java.util.ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            LeakTests.Wire w = new LeakTests.Wire(who[i], t, new LeakTests.Wild(seed * 10 + i));
+            w.look = m -> {
+                // (somebody thinks for a moment: the next event goes out at once, not with those after it)
+                if ("priority".equals(ScriptPolicy.str(m, "kind"))) try { Thread.sleep(90); } catch (InterruptedException e) { return; }
+                if (m.has("state")) last.put(w.name, m.getAsJsonObject("state"));
+                if (!"priority".equals(ScriptPolicy.str(m, "kind")) || last.size() < 3) return;
+                String mine = shows(last.get(w.name));
+                for (var o : last.entrySet()) { looked[0]++; if (!mine.equals(shows(o.getValue()))) old.add(w.name + " is asked at " + mine + ", " + o.getKey() + " sees " + shows(o.getValue())); }
+            };
+            seats.add(new LiveGame.Seat(who[i], "leak" + i, w, LeakTests.deck(i, null)));
+        }
+        LiveGame.play(LiveTests.decksDir(), seats, seed, null, forge.game.GameType.Constructed, 20, 60);
+        }
+        System.out.println("  " + looked[0] + " boards looked at, " + old.size() + " old ones");
+        check(looked[0] > 300, "BOARD NOT REACHED: enough questions (" + looked[0] + ")");
+        check(old.isEmpty(), old.size() + " of " + looked[0] + " boards were old while somebody was asked, first: " + (old.isEmpty() ? "" : old.get(0)));
+    }
+
+    private static String shows(JsonObject s) { return "turn " + s.get("turn") + " " + s.get("phase") + ", stack " + s.getAsJsonArray("stack").size(); }
+
     static void roomAgain() throws Exception {
         try (var p = new FriendsLinkTests.Party(2, 0, true)) {
             var gus = p.join("Gus", true);

@@ -473,7 +473,7 @@ public class Decider {
         }
         loopHint(kind, question);   // R15 engine-leftovers
         String lastError = null;
-        flushOtherSeats();  // Round 6: other bridge seats of this game see the board as it is before anyone waits
+        flushOtherSeats(kind);  // Round 6: other bridge seats of this game see the board as it is before anyone waits
         while (true) {
             JsonObject msg = question.deepCopy();
             msg.addProperty("seq", seq);
@@ -1248,7 +1248,7 @@ public class Decider {
     private void say(String type, String text) {
         JsonObject msg = new JsonObject();
         msg.addProperty("type", type);
-        text = SmartStops.cap(text);  // Round 6: everything the player reads starts with a capital
+        text = SmartStops.cap(ViewJson.plain(text));  // Round 6: everything the player reads starts with a capital
         msg.addProperty("text", text);
         if (type.equals("error")) msg.addProperty("error", text);  // errors always carry "error" (see PROTOCOL.md)
         send(msg);
@@ -1462,6 +1462,7 @@ public class Decider {
         if (packStack) StackPack.pack(state);   // 0.3.3 (A143)
         flushPendingLocked(state);
         msg.add("state", state);
+        shownBoard = boardNow();
         addLogLocked(msg);
     }
 
@@ -1523,6 +1524,7 @@ public class Decider {
             if (packStack) StackPack.pack(state);   // 0.3.3 (A143)
         }
         lastStateAt = System.currentTimeMillis();
+        shownBoard = boardNow();
         batchHeld = false;
         for (int i = 0; i < pending.size(); i++) {
             JsonObject m = pending.get(i);
@@ -1580,10 +1582,36 @@ public class Decider {
         if (paceEndAt > heldFrom) paceEndAt += ms;
     }
 
-    private void flushOtherSeats() {
+    private void flushOtherSeats(String kind) {
         if (game == null) return;
-        for (Decider d : otherSeats()) d.flushPending();
+        // (not while somebody pays or picks targets: that spell is only on its way, the others see it when it is cast)
+        boolean settled = "priority".equals(kind) || "attack".equals(kind) || "block".equals(kind);
+        for (Decider d : otherSeats()) { d.flushPending(); if (settled) d.catchUp(); }
     }
+
+    /** What the last board sent to this seat showed, in one number (see boardNow). Guarded by 'out'. */
+    private int shownBoard = 0;
+
+    /**
+     * 0.3.6: the board moved without an event a table is told about (a spell leaves the stack after "it resolved" went out): with nothing
+     * held back the other players kept the old board for as long as somebody thought, with a spell on the stack that was gone.
+     */
+    private void catchUp() {
+        synchronized (out) { if (shownBoard == 0 || finished || shownBoard == boardNow()) return; }
+        pushState("Board");
+    }
+
+    private int boardNow() {
+        int h = java.util.Objects.hash(game.getPhaseHandler().getTurn(), game.getPhaseHandler().getPhase(), game.getStack().size());
+        for (Player p : game.getRegisteredPlayers()) {
+            h = 31 * h + p.getLife();
+            h = 31 * h + (p.hasLost() ? 1 : 0);
+            for (forge.game.zone.ZoneType z : BOARD_ZONES) h = 31 * h + p.getCardsIn(z).size();
+        }
+        return h == 0 ? 1 : h;
+    }
+    private static final List<forge.game.zone.ZoneType> BOARD_ZONES = List.of(forge.game.zone.ZoneType.Hand, forge.game.zone.ZoneType.Library,
+            forge.game.zone.ZoneType.Battlefield, forge.game.zone.ZoneType.Graveyard, forge.game.zone.ZoneType.Exile, forge.game.zone.ZoneType.Command);
 
     private List<Decider> otherSeats() {
         List<Decider> others = new ArrayList<>();

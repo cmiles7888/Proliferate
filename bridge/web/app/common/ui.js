@@ -180,7 +180,7 @@ function showPreview(target, x, y) {
   }
   if (previewFor !== target) {
     previewEl.innerHTML = '';
-    previewEl.appendChild(cardImage({ name, set: target.dataset.set, art: target.dataset.art }, { width: 250 }));
+    previewEl.appendChild(cardImage({ name, set: target.dataset.set, collectorNumber: target.dataset.number, art: target.dataset.art }, { width: 250 }));
     previewFor = target;
   }
   placePreview(x, y);
