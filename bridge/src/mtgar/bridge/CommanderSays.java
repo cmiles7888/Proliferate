@@ -104,9 +104,9 @@ final class CommanderSays {
             r("theysac", "makes opponents sacrifice", "(?<!whenever a )(?<!whenever an )\\b(?:opponent|player|controller)s? (?:\\w+ )?sacrifices?"),
             r("drain", "makes opponents lose life", OPP + " (?:\\w+ )?loses? (?!the game)[^.]*life|they lose [^.]*life|loses? (?:that much|half|\\d|x) life"),
             r("deaths", "rewards you when creatures die", "whenever (?!this creature dies)[^.]*\\b(?:dies|die)\\b|died this turn"),
-            r("sac", "turns your own creatures into something better", "(?:^|[,:.] |may |cost, |— ?)sacrifice (?:a|an|another|one or more|x|two|three|any number of)(?: other)?(?: \\w+){0,2} ?(?:creatures?|permanents?|[a-z]+s?)(?=[:,. ])(?<!artifact)(?<!land)(?<!lands)(?<!token)(?<!treasure)(?<!food)(?<!clue)|\\bexploit\\b|\\bdevour\\b|whenever (?:you|a player) sacrifices? (?:a|another) (?:creature|permanent)"),
+            r("sac", "rewards you for sacrificing creatures", "(?:^|[,:.] |may |cost, |— ?)sacrifice (?:a|an|another|one or more|x|two|three|any number of)(?: other)?(?: \\w+){0,2} ?(?:creatures?|permanents?|[a-z]+s?)(?=[:,. ])(?<!artifact)(?<!land)(?<!lands)(?<!token)(?<!treasure)(?<!food)(?<!clue)|\\bexploit\\b|\\bdevour\\b|whenever (?:you|a player) sacrifices? (?:a|another) (?:creature|permanent)"),
             r("paylife", "trades your life for power", "pays? (?:\\d+|x|any amount of) life|whenever you lose life|pay life"),
-            r("discard", "turns the cards you discard into something good", "whenever you discard|discard (?:a|two|one or more|your|x|any number of)[^.:\\n]*:|\\bmadness\\b|you may discard"),
+            r("discard", "rewards you for discarding cards", "whenever you discard|discard (?:a|two|one or more|your|x|any number of)[^.:\\n]*:|\\bmadness\\b|you may discard"),
             r("tokens", "makes $1 tokens", "(?<!controller )(?<!opponent )(?<!player )(?<!each )\\bcreates? (?![^.]*that's a copy)[^.]*?((?:(?-i:[A-Z])[\\w'-]+ ){1,2})(?:artifact |enchantment |land )*creature tokens?"),
             r("tokens", "makes creature tokens", "(?<!controller )(?<!opponent )(?<!player )\\bcreates? [^.]*creature tokens?|\\bpopulate\\b|\\bincubate\\b|\\bfabricate\\b|\\bamass"),
             r("tokens", "makes your tokens better", "tokens you control"),
@@ -192,7 +192,7 @@ final class CommanderSays {
             if (s.startsWith("makes creatures leave")) seen.add("raise");   // the coming back is the same thing
         }
         if (parts.isEmpty()) return plain(oracle, power, toughness);
-        if (parts.size() == 2 && parts.get(0).startsWith("rewards you ") && parts.get(1).startsWith("rewards you ")) parts.set(1, parts.get(1).substring(12));
+        if (parts.size() == 2) for (String same : List.of("rewards you ", "makes opponents ")) if (parts.get(0).startsWith(same) && parts.get(1).startsWith(same)) parts.set(1, parts.get(1).substring(same.length()));
         String s = String.join(" and ", parts);
         return Character.toUpperCase(s.charAt(0)) + s.substring(1) + ".";
     }
