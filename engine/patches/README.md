@@ -515,6 +515,13 @@ run don't have the script patches, so those tests put the patched script in plac
   `SmartPlan` (switch "plan", fb-0149, fb-0109): a small group of the cards marked `AI:RemoveDeck:All` is played without Strong AI, chosen
   by effect: a search of the own library for one card (Vampiric Tutor), a fixed amount of mana for a spell of the same turn (Culling the
   Weak), a creature or artifact put into play from the own hand or graveyard (Through the Breach). Called from `AiController`,
+  `SmartCasts` (switch "casts", 0.3.6): the list of cards marked `AI:RemoveDeck:All` that the AI plays in spite of the mark; Forge's card
+  files stay as they are. Each was tried with and without the mark on boards of its own (bridge/test `AiCastScreen`; how to run it is in
+  its header). A card that needs help has a small rule: `SmartOutlet` ("sacrifice a creature: ...", used for a creature that is lost
+  anyway, a win, or a clearly better creature; hook in `ComputerUtil.chooseSacrificeType`), `SmartSpells` (Beast Within, X wipes, Rakdos
+  Charm, Goblin Recruiter's order, attack and defence tricks), `SmartRedirect` (Bolt Bend and its kind; `chooseNewTargetsFor` in
+  `PlayerControllerAi`). `SmartAi.playsAnyway` tells the deck note which marked cards are played: this list, lands, counterspells, and the
+  groups above. To add a card: screen it, add its name to the list, and give it a board in `AiCastTests` when it has a rule.
   `ComputerUtil`, `ComputerUtilAbility` and `ability/ChangeZoneAi`. Tests: `LiveTests aiPlan...` (AiPlanTests.java); decks for `AiDuel`:
   `bridge/test/combo-decks` (`-Dduel.decks=`).
 

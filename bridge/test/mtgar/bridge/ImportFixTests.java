@@ -144,9 +144,9 @@ public final class ImportFixTests {
             ScryfallBulk.resetForTests(null);
         }
         // D2 AI-ignored cards
-        JsonObject d2 = chk("Commander\n1 Atraxa, Praetors' Voice\nDeck\n1 Beast Within\n1 Toxic Deluge\n1 Sol Ring\n" + basics("WUBG", 96));
+        JsonObject d2 = chk("Commander\n1 Atraxa, Praetors' Voice\nDeck\n1 Demonic Consultation\n1 Beast Within\n1 Final Fortune\n1 Sol Ring\n" + basics("WUBG", 95));
         JsonArray sk = d2.getAsJsonArray("aiSkips");
-        check(sk != null && sk.toString().equals("[\"Beast Within\",\"Toxic Deluge\"]"), "D2 aiSkips lists the cards the AI never plays: " + sk);
+        check(sk != null && sk.toString().equals("[\"Demonic Consultation\",\"Final Fortune\"]"), "D2 aiSkips lists the cards the AI never plays: " + sk);
         JsonObject d2b = chk("Commander\n1 Atraxa, Praetors' Voice\nDeck\n1 Sol Ring\n" + basics("WUBG", 98));
         check(d2b.getAsJsonArray("aiSkips").isEmpty(), "D2 a deck without them: empty aiSkips");
         int withSkips = 0, precons = 0;

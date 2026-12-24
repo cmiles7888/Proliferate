@@ -1233,7 +1233,8 @@ public class AiController {
             final Boolean blink = overload != null ? overload : SmartBlink.decideSelf(player, sa);
             final Boolean outlet = blink != null ? blink : SmartOutlet.decide(player, sa);
             final Boolean spell = outlet != null ? outlet : SmartSpells.decide(player, sa);
-            final Boolean smart = spell != null ? spell : SmartPlan.decide(player, sa);
+            final Boolean redirect = spell != null ? spell : SmartRedirect.decide(player, sa);
+            final Boolean smart = redirect != null ? redirect : SmartPlan.decide(player, sa);
             final AiAbilityDecision apiDecision = smart != null ? null : SpellApiToAi.Converter.get(sa).canPlayWithSubs(player, sa);
             boolean canPlay = smart != null ? smart : apiDecision.willingToPlay();
 

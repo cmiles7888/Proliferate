@@ -36,10 +36,17 @@ final class SmartSpells {
 
     /** null = no rule for it; else whether to cast it now, with X, modes and targets chosen. */
     static Boolean decide(final Player ai, final SpellAbility sa) {
-        if (!sa.isSpell() || sa.getHostCard() == null || !SmartCasts.ignoresMark(ai, sa)) {
+        if (sa.getHostCard() == null || !sa.isSpell() && !sa.isActivatedAbility() || !SmartCasts.ignoresMark(ai, sa)) {
             return null;
         }
         final String name = sa.getHostCard().getName();
+        if (!sa.isSpell()) {
+            return switch (name) {
+                case "Reconnaissance" -> saveAttacker(ai, sa);
+                case "Strionic Resonator" -> copyTrigger(ai, sa);
+                default -> null;
+            };
+        }
         if (WIPES.contains(name)) {
             return wipe(ai, sa);
         }
@@ -47,6 +54,16 @@ final class SmartSpells {
             case "Beast Within" -> swap(ai, sa, BEAST);
             case "Curse of the Swine" -> swine(ai, sa);
             case "Rakdos Charm" -> rakdos(ai, sa);
+            case "Call the Coppercoats" -> soldiers(ai, sa);
+            case "Hunter's Insight" -> insight(ai, sa);
+            case "Biomass Mutation" -> biomass(ai, sa);
+            case "Illusionist's Gambit", "Reins of Power" -> turnTheAttack(ai, sa);
+            case "Sylvan Offering" -> x(ai, sa, 4);
+            case "Epic Experiment" -> 4 * CardLists.count(ai.getCardsIn(ZoneType.Library), c -> c.isInstant() || c.isSorcery()) >= ai.getCardsIn(ZoneType.Library).size()
+                    && x(ai, sa, 5);
+            case "Profane Command" -> profane(ai, sa);
+            case "Patriarch's Bidding" -> bidding(ai);
+            case "Throes of Chaos" -> sa.getHostCard().isInZone(ZoneType.Hand); // cascade; not again and again for a land each
             default -> null;
         };
     }
@@ -166,6 +183,202 @@ final class SmartSpells {
         sa.setChosenList(chosen);
         CharmEffect.chainAbilities(sa, chosen);
         return true;
+    }
+
+    // ------------------------------------------------------------------ single cards
+
+    /** All the mana it can spare goes into X, and that is at least this much. */
+    private static boolean x(final Player ai, final SpellAbility sa, final int least) {
+        final int x = ComputerUtilMana.determineLeftoverMana(sa, ai, false);
+        if (x < least || !ai.getGame().getStack().isEmpty()) {
+            return false;
+        }
+        sa.setXManaCostPaid(x);
+        return true;
+    }
+
+    /** Call the Coppercoats: at the end of the turn before its own, or when attacked, for the opponents with the most creatures. */
+    private static boolean soldiers(final Player ai, final SpellAbility sa) {
+        final PhaseHandler ph = ai.getGame().getPhaseHandler();
+        final boolean attacked = ph.is(PhaseType.COMBAT_DECLARE_ATTACKERS) && ph.getPlayerTurn().isOpponentOf(ai) && ComputerUtilCombat.lifeInDanger(ai, ai.getGame().getCombat());
+        if (!ai.getGame().getStack().isEmpty() || !attacked && !(ph.is(PhaseType.END_OF_TURN) && ph.getNextTurn() == ai)) {
+            return false;
+        }
+        sa.resetTargets();
+        final List<Player> rivals = com.google.common.collect.Lists.newArrayList(ai.getOpponents().filter(p -> sa.canTarget(p) && !p.getCreaturesInPlay().isEmpty()));
+        rivals.sort(Comparator.comparingInt((Player p) -> p.getCreaturesInPlay().size()).reversed());
+        int soldiers = 0;
+        for (final Player p : rivals) { // strive: each one more costs {1}{W}
+            sa.getTargets().add(p);
+            if (!ComputerUtilMana.canPayManaCost(sa, ai, 0, false)) {
+                sa.getTargets().remove(p);
+                break;
+            }
+            soldiers += p.getCreaturesInPlay().size();
+        }
+        return soldiers >= 3;
+    }
+
+    private static boolean ownBlocksDeclared(final Player ai) {
+        return ai.getGame().getCombat() != null && ai.getGame().getStack().isEmpty() && ai.getGame().getPhaseHandler().is(PhaseType.COMBAT_DECLARE_BLOCKERS, ai);
+    }
+
+    private static CardCollection unblocked(final Player ai) {
+        final Combat combat = ai.getGame().getCombat();
+        return CardLists.filter(combat.getAttackers(), c -> c.getController() == ai && combat.isUnblocked(c) && combat.getDefenderPlayerByAttacker(c) != null);
+    }
+
+    /** Hunter's Insight on the attacker that got through. */
+    private static boolean insight(final Player ai, final SpellAbility sa) {
+        if (!ownBlocksDeclared(ai)) {
+            return false;
+        }
+        sa.resetTargets();
+        final CardCollection through = CardLists.filter(unblocked(ai), c -> sa.canTarget(c) && c.getNetCombatDamage() >= 3);
+        through.sort(Comparator.comparingInt(Card::getNetCombatDamage).reversed());
+        return !through.isEmpty() && ai.getCardsIn(ZoneType.Library).size() > through.getFirst().getNetCombatDamage() + 3 && sa.getTargets().add(through.getFirst());
+    }
+
+    /** Biomass Mutation after the blocks: it wins, or the attackers that got through hit for much more. */
+    private static boolean biomass(final Player ai, final SpellAbility sa) {
+        if (!ownBlocksDeclared(ai)) {
+            return false;
+        }
+        final int x = ComputerUtilMana.determineLeftoverMana(sa, ai, false);
+        int more = 0;
+        final java.util.Map<Player, Integer> hits = new java.util.HashMap<>();
+        for (final Card c : unblocked(ai)) {
+            more += x - c.getNetPower();
+            hits.merge(ai.getGame().getCombat().getDefenderPlayerByAttacker(c), x, Integer::sum);
+        }
+        if (more < 8 && hits.entrySet().stream().noneMatch(h -> h.getKey().getLife() <= h.getValue() && h.getKey().canLoseLife())) {
+            return false;
+        }
+        sa.setXManaCostPaid(x);
+        return true;
+    }
+
+    /** Illusionist's Gambit and Reins of Power when an attack would hurt it badly. */
+    private static boolean turnTheAttack(final Player ai, final SpellAbility sa) {
+        final PhaseHandler ph = ai.getGame().getPhaseHandler();
+        final Combat combat = ai.getGame().getCombat();
+        if (combat == null || !ai.getGame().getStack().isEmpty() || !ph.getPlayerTurn().isOpponentOf(ai) || !ph.is(PhaseType.COMBAT_DECLARE_BLOCKERS)
+                || !ComputerUtilCombat.lifeInDanger(ai, combat)) {
+            return false;
+        }
+        if (!sa.usesTargeting()) {
+            return true;
+        }
+        sa.resetTargets();
+        return sa.canTarget(ph.getPlayerTurn()) && sa.getTargets().add(ph.getPlayerTurn());
+    }
+
+    /** Reconnaissance: an attacker that would die for nothing comes home. */
+    private static boolean saveAttacker(final Player ai, final SpellAbility sa) {
+        if (!ownBlocksDeclared(ai)) {
+            return false;
+        }
+        final Combat combat = ai.getGame().getCombat();
+        sa.resetTargets();
+        final Card dying = ComputerUtilCard.getBestCreatureAI(CardLists.filter(combat.getAttackers(), c -> c.getController() == ai && sa.canTarget(c)
+                && ComputerUtilCombat.attackerWouldBeDestroyed(ai, c, combat) && !ComputerUtilCombat.willOpposingCreatureDieInCombat(ai, c, combat)));
+        return dying != null && sa.getTargets().add(dying);
+    }
+
+    /** Strionic Resonator: twice what is good for it. */
+    private static final Set<ApiType> GOOD_TWICE = java.util.EnumSet.of(ApiType.Draw, ApiType.Token, ApiType.PutCounter, ApiType.PutCounterAll, ApiType.DealDamage,
+            ApiType.LoseLife, ApiType.Proliferate, ApiType.Destroy, ApiType.CopyPermanent);
+
+    private static boolean copyTrigger(final Player ai, final SpellAbility sa) {
+        final SpellAbility top = ai.getGame().getStack().isEmpty() ? null : ai.getGame().getStack().peekAbility();
+        if (top == null || !top.isTrigger() || top.getActivatingPlayer() != ai || top.getHostCard() == null || top.isCopied()) {
+            return false;
+        }
+        final SpellAbility does = top instanceof forge.game.trigger.WrappedAbility w ? w.getWrappedAbility() : top;
+        if (!GOOD_TWICE.contains(does.getApi()) || !sa.canTarget(top)) {
+            return false;
+        }
+        if (does.getApi() == ApiType.Draw && ai.getCardsIn(ZoneType.Library).size() < 10) {
+            return false;
+        }
+        sa.resetTargets();
+        return sa.getTargets().add(top);
+    }
+
+    /** Profane Command: a creature dies to -X/-X, and its best one comes back or the weakest opponent loses X. */
+    private static Boolean profane(final Player ai, final SpellAbility sa) {
+        sa.setChosenList(null);
+        sa.setSubAbility(null);
+        if (!x(ai, sa, 3)) {
+            return false;
+        }
+        final int x = sa.getXManaCostPaid();
+        AbilitySub lose = null, back = null, weak = null;
+        for (final AbilitySub mode : CharmEffect.makePossibleOptions(sa)) {
+            mode.setActivatingPlayer(ai);
+            mode.resetTargets();
+            if (mode.getApi() == ApiType.LoseLife) {
+                lose = mode;
+            } else if (mode.getApi() == ApiType.ChangeZone) {
+                back = mode;
+            } else if ("True".equals(mode.getParam("IsCurse"))) {
+                weak = mode;
+            }
+        }
+        if (lose == null) {
+            return false;
+        }
+        final SpellAbility drain = lose;
+        final Player weakest = ai.getOpponents().filter(p -> drain.canTarget(p) && p.canLoseLife()).stream().min(Comparator.comparingInt(Player::getLife)).orElse(null);
+        final Card home = back == null ? null : ComputerUtilCard.getBestCreatureAI(CardLists.filter(CardLists.getTargetableCards(ai.getCardsIn(ZoneType.Graveyard), back), c -> c.isCreature() && c.getCMC() <= x));
+        final Card dies = weak == null ? null : ComputerUtilCard.getBestCreatureAI(CardLists.filter(CardLists.getTargetableCards(ai.getOpponents().getCreaturesInPlay(), weak), c -> c.getNetToughness() <= x));
+        final boolean wins = weakest != null && weakest.getLife() <= x;
+        final List<AbilitySub> chosen = com.google.common.collect.Lists.newArrayList();
+        int gain = 0;
+        if (dies != null) {
+            weak.getTargets().add(dies);
+            gain += worth(dies);
+        }
+        if (home != null) {
+            back.getTargets().add(home);
+            gain += worth(home);
+        }
+        if (weakest != null) {
+            lose.getTargets().add(weakest);
+        }
+        if (wins || weakest != null && (dies == null || home == null)) {
+            chosen.add(lose);
+        }
+        if (home != null && chosen.size() < 2) {
+            chosen.add(back);
+        }
+        if (dies != null && chosen.size() < 2) {
+            chosen.add(weak);
+        }
+        if (chosen.size() < 2 || !wins && gain < 200) {
+            return false;
+        }
+        sa.setChosenList(chosen);
+        CharmEffect.chainAbilities(sa, chosen);
+        return true;
+    }
+
+    /** Patriarch's Bidding: what its own best type brings back is worth clearly more than what the opponents get. */
+    private static boolean bidding(final Player ai) {
+        int own = 0, best = 0;
+        for (final Player p : ai.getGame().getPlayers()) {
+            final java.util.Map<String, Integer> types = new java.util.HashMap<>();
+            for (final Card c : CardLists.filter(p.getCardsIn(ZoneType.Graveyard), CardPredicates.CREATURES)) {
+                c.getType().getCreatureTypes().forEach(t -> types.merge(t, ComputerUtilCard.evaluateCreature(c), Integer::sum));
+            }
+            final int value = types.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+            if (p == ai) {
+                own = value;
+            } else if (p.isOpponentOf(ai)) {
+                best += value;
+            }
+        }
+        return own >= best + 250;
     }
 
     // ------------------------------------------------------------------ Goblin Recruiter

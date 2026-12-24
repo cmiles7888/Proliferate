@@ -17,8 +17,100 @@ public final class SmartCasts {
     public static volatile BiPredicate<Player, String> test;
 
     /** The cards the AI plays in spite of the mark. Each was tried on boards of its own (AiCastScreen, AiCastTests). */
-    static final Set<String> PLAYS = Set.of("Goblin Bombardment", "Goblin Welder", "Goblin Recruiter",
-            "Beast Within", "Curse of the Swine", "Toxic Deluge", "Black Sun's Zenith", "Rakdos Charm");
+    static final Set<String> PLAYS = Set.of("""
+            Abundance
+            Aethersnatch
+            Altar of Dementia
+            Assault Suit
+            Bane of the Living
+            Beast Within
+            Biomass Mutation
+            Black Sun's Zenith
+            Bolt Bend
+            Bosh, Iron Golem
+            Call the Coppercoats
+            Carpet of Flowers
+            Cataclysmic Gearhulk
+            Chainer, Nightmare Adept
+            Champion of Stray Souls
+            Clock of Omens
+            Commandeer
+            Copy Enchantment
+            Corpse Augur
+            Curse of Chaos
+            Curse of the Swine
+            Daretti, Scrap Savant
+            Darksteel Mutation
+            Dawnglare Invoker
+            Deadly Tempest
+            Decree of Pain
+            Deflection
+            Devoted Druid
+            Disciple of Bolas
+            Divert
+            Eater of Hope
+            Embercleave
+            Emrakul, the Promised End
+            Epic Experiment
+            Faithless Looting
+            Fresh Meat
+            Gaze of Granite
+            Ghave, Guru of Spores
+            Gitaxian Probe
+            Goblin Bombardment
+            Goblin Recruiter
+            Goblin Welder
+            Greater Good
+            Hull Breach
+            Hunter's Insight
+            Illusionist's Gambit
+            Imp's Mischief
+            Izzet Chemister
+            Jolrael, Mwonvuli Recluse
+            Kenrith's Transformation
+            Kiora's Follower
+            Krark-Clan Ironworks
+            Magus of the Wheel
+            Manifold Key
+            Marshal's Anthem
+            Meddle
+            Mindbreak Trap
+            Mirage Mirror
+            Mirror Entity
+            Misdirection
+            Mishra's Bauble
+            Misleading Signpost
+            Mizzix's Mastery
+            Mystic Confluence
+            Nightmare Unmaking
+            Nyx Weaver
+            Oblivion Stone
+            Oreskos Explorer
+            Patriarch's Bidding
+            Phyrexian Reclamation
+            Profane Command
+            Rakdos Charm
+            Rebound
+            Reconnaissance
+            Redirect
+            Reins of Power
+            Run Away Together
+            Selvala, Explorer Returned
+            Shunt
+            Springleaf Drum
+            Strionic Resonator
+            Swerve
+            Sylvan Library
+            Sylvan Offering
+            Sylvan Safekeeper
+            Throes of Chaos
+            Toxic Deluge
+            Trading Post
+            Tragic Arrogance
+            Treacherous Terrain
+            Viscera Seer
+            Wild Ricochet
+            """.strip().split("\n"));
 
     private SmartCasts() { }
 

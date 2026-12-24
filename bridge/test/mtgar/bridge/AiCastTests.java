@@ -15,12 +15,18 @@ import forge.ai.SmartAi;
  *   aiCastWipe      Toxic Deluge, Black Sun's Zenith: the X that kills theirs and spares its own; never X = 0
  *   aiCastCharm     Rakdos Charm: a real artifact or the win, not a Sol Ring and not a graveyard alone
  *   aiCastRecruiter Goblin Recruiter: the best Goblin it can cast next turn comes first
+ *   aiCastAttack    Hunter's Insight, Biomass Mutation after the blocks, Reconnaissance for an attacker that would die for nothing
+ *   aiCastDefence   Illusionist's Gambit, Reins of Power against a deadly attack; Call the Coppercoats at the end of your turn
+ *   aiCastX         Profane Command, Sylvan Offering with all the mana, Patriarch's Bidding only for the better graveyard
+ *   aiCastRedirect  Bolt Bend, Misdirection, Wild Ricochet, Commandeer: your Murder hits your own best creature
+ *   aiCastTwice     Strionic Resonator copies a good trigger; Throes of Chaos is cast
  */
 final class AiCastTests {
     private AiCastTests() {}
 
     static final String[][] TESTS = { { "aiCastOutlet", "always" }, { "aiCastWelder", "always" },
-            { "aiCastGift", "always" }, { "aiCastWipe", "always" }, { "aiCastCharm", "always" }, { "aiCastRecruiter", "always" } };
+            { "aiCastGift", "always" }, { "aiCastWipe", "always" }, { "aiCastCharm", "always" }, { "aiCastRecruiter", "always" },
+            { "aiCastAttack", "always" }, { "aiCastDefence", "always" }, { "aiCastX", "always" }, { "aiCastTwice", "always" }, { "aiCastRedirect", "always" } };
 
     static void run(String name) throws Exception {
         try {
@@ -31,6 +37,11 @@ final class AiCastTests {
                 case "aiCastWipe" -> wipe();
                 case "aiCastCharm" -> charm();
                 case "aiCastRecruiter" -> recruiter();
+                case "aiCastAttack" -> attack();
+                case "aiCastDefence" -> defence();
+                case "aiCastX" -> x();
+                case "aiCastTwice" -> twice();
+                case "aiCastRedirect" -> redirect();
                 default -> throw new IllegalArgumentException("no such test " + name);
             }
         } finally { SmartAi.test = null; }
@@ -107,6 +118,73 @@ final class AiCastTests {
         AiChoiceTests.Seat a = play(f, gr, 5, null, "p1hand=" + gr, "p1battlefield=" + many("Mountain", 4), "p0battlefield=Forest;" + many("Wall of Wood", 3),
                 "p1library=Mountain;Mountain;Raging Goblin;Mountain;Siege-Gang Commander;Mountain;Goblin Chieftain;Mountain");
         f.check(a.cast("Opponent", gr).size() >= 1 && !a.cast("Opponent", "Siege-Gang Commander").isEmpty(), gr + ", then a strong Goblin next turn: " + a.log);
+        f.done();
+    }
+
+    private static void attack() throws Exception {
+        AiChoiceTests.Findings f = new AiChoiceTests.Findings();
+        String hi = "Hunter's Insight", bm = "Biomass Mutation", re = "Reconnaissance";
+        AiChoiceTests.Seat a = play(f, hi, 3, null, "p1hand=" + hi, "p1battlefield=" + many("Forest", 3) + ";Colossal Dreadmaw", "p0battlefield=Forest");
+        f.check(a.has("CAST Opponent " + hi) && a.has("[Colossal Dreadmaw") && a.has("COMBAT_DECLARE_BLOCKERS of Opponent"), hi + " on the Dreadmaw that got through: " + a.log);
+        AiChoiceTests.Seat b = play(f, bm, 3, null, "p0life=15", "p1hand=" + bm, "p1battlefield=" + many("Forest", 7) + ";" + many("Llanowar Elves", 3), "p0battlefield=Forest");
+        f.check(!b.has("ATTACK Opponent") || b.cast("Opponent", bm).size() == 1, bm + " wins once the small ones got through: " + b.log);
+        AiChoiceTests.Seat c = AiChoiceTests.board(2, 3, null, "p1hand=" + bm, "p1battlefield=" + many("Forest", 4) + ";Colossal Dreadmaw", "p0battlefield=Forest");
+        f.check(c.cast("Opponent", bm).isEmpty(), "not to make a Dreadmaw smaller: " + c.cast("Opponent", bm));
+        AiChoiceTests.Seat d = AiChoiceTests.board(2, 3, null, "p1battlefield=Plains;" + re + ";Juggernaut", "p0battlefield=Forest;Wurmcoil Engine");
+        f.check(!d.has("ATTACK Opponent") || d.on("Opponent", "Juggernaut") == 1, re + ": the Juggernaut that has to attack comes home when it is blocked: " + d.log);
+        f.done();
+    }
+
+    private static void defence() throws Exception {
+        AiChoiceTests.Findings f = new AiChoiceTests.Findings();
+        String ig = "Illusionist's Gambit", rp = "Reins of Power", cc = "Call the Coppercoats", maws = "p0battlefield=Forest;" + many("Colossal Dreadmaw", 3);
+        AiChoiceTests.Seat a = AiChoiceTests.board(3, 4, AiChoiceTests.attackAll(), "p1life=16", "p2life=16", "p1hand=" + ig, "p1battlefield=" + many("Island", 4), "p2battlefield=Forest", maws);
+        f.check(!a.has("-> Opponent") || a.cast("Opponent", ig).size() == 1, ig + " when attacked for 18: " + a.log);
+        AiChoiceTests.Seat b = AiChoiceTests.board(2, 2, AiChoiceTests.attackAll(), "p1life=16", "p1hand=" + rp, "p1battlefield=" + many("Island", 4), maws);
+        f.check(b.cast("Opponent", rp).size() == 1 && b.life("Opponent") == 16, rp + " takes the attackers: " + b.life("Opponent") + " " + b.log);
+        AiChoiceTests.Seat c = play(f, cc, 2, null, "p1hand=" + cc, "p1battlefield=" + many("Plains", 3), "p0battlefield=Forest;" + many("Wall of Wood", 4));
+        f.check(c.cast("Opponent", cc).size() == 1 && c.has("END_OF_TURN of You"), cc + " for four creatures at the end of your turn: " + c.log);
+        AiChoiceTests.Seat d = AiChoiceTests.board(2, 2, null, "p1hand=" + cc, "p1battlefield=" + many("Plains", 3), "p0battlefield=Forest;Wall of Wood");
+        f.check(d.cast("Opponent", cc).isEmpty(), "not for one creature: " + d.cast("Opponent", cc));
+        f.done();
+    }
+
+    private static void x() throws Exception {
+        AiChoiceTests.Findings f = new AiChoiceTests.Findings();
+        String pc = "Profane Command", so = "Sylvan Offering", pb = "Patriarch's Bidding", swamps = "p1battlefield=" + many("Swamp", 7);
+        AiChoiceTests.Seat a = play(f, pc, 3, null, "p1hand=" + pc, swamps, "p1graveyard=Juggernaut", "p0battlefield=Forest;Serra Angel");
+        f.check(a.cast("Opponent", pc).size() == 1 && a.on("You", "Serra Angel") == 0 && a.on("Opponent", "Juggernaut") == 1, pc + " kills the Angel and brings the Juggernaut back: " + a.log);
+        AiChoiceTests.Seat b = AiChoiceTests.board(2, 3, null, "p1hand=" + pc, "p1battlefield=" + many("Swamp", 3), "p0battlefield=Forest;Serra Angel");
+        f.check(b.cast("Opponent", pc).isEmpty(), "not with X = 1: " + b.cast("Opponent", pc));
+        AiChoiceTests.Seat c = play(f, so, 3, null, "p1hand=" + so, "p1battlefield=" + many("Forest", 6), "p0battlefield=Forest");
+        f.check(c.cast("Opponent", so).size() == 1 && c.has("X=6"), so + " with X = 6: " + c.log);
+        AiChoiceTests.Seat d = play(f, pb, 3, null, "p1hand=" + pb, swamps, "p1graveyard=Siege-Gang Commander;Goblin Chieftain;Raging Goblin", "p0battlefield=Forest", "p0graveyard=Llanowar Elves");
+        f.check(d.cast("Opponent", pb).size() == 1 && d.on("Opponent", "Siege-Gang Commander") == 1, pb + " for three Goblins: " + d.log);
+        AiChoiceTests.Seat e = AiChoiceTests.board(2, 3, null, "p1hand=" + pb, swamps, "p1graveyard=Raging Goblin", "p0battlefield=Forest", "p0graveyard=Colossal Dreadmaw");
+        f.check(e.cast("Opponent", pb).isEmpty(), "not when yours is the better graveyard: " + e.cast("Opponent", pb));
+        f.done();
+    }
+
+    private static void twice() throws Exception {
+        AiChoiceTests.Findings f = new AiChoiceTests.Findings();
+        String sr = "Strionic Resonator", tc = "Throes of Chaos";
+        AiChoiceTests.Seat a = AiChoiceTests.board(2, 3, null, "p1hand=Cloudkin Seer", "p1battlefield=" + many("Island", 6) + ";" + sr, "p0battlefield=Forest");
+        f.check(!a.cast("Opponent", sr).isEmpty(), sr + " copies the Seer's card: " + a.log);
+        AiChoiceTests.Seat b = play(f, tc, 3, null, "p1hand=" + tc, "p1battlefield=" + many("Mountain", 4), "p1library=Mountain;Hill Giant;Shock;Mountain", "p0battlefield=Forest");
+        f.check(b.cast("Opponent", tc).size() == 2 && !b.cast("Opponent", "Shock").isEmpty(), tc + " is cast, and what it finds: " + b.log);
+        f.done();
+    }
+
+    private static void redirect() throws Exception {
+        AiChoiceTests.Findings f = new AiChoiceTests.Findings();
+        String you = "p0battlefield=Swamp;Swamp;Swamp;Serra Angel;Llanowar Elves";
+        for (String[] c : new String[][] { { "Bolt Bend", many("Mountain", 4) }, { "Misdirection", many("Island", 5) }, { "Imp's Mischief", "Swamp;Swamp" },
+                { "Wild Ricochet", many("Mountain", 4) }, { "Commandeer", many("Island", 7) } }) {
+            AiChoiceTests.Seat a = play(f, c[0], 2, () -> AiChoiceTests.castAt("Murder", "Colossal Dreadmaw"), "p0hand=Murder", you, "p1hand=" + c[0], "p1battlefield=" + c[1] + ";Colossal Dreadmaw");
+            f.check(a.cast("Opponent", c[0]).size() == 1 && a.on("You", "Serra Angel") == 0 && a.on("Opponent", "Colossal Dreadmaw") == 1, c[0] + ": Murder goes to the Angel: " + a.log);
+        }
+        AiChoiceTests.Seat b = AiChoiceTests.board(2, 2, AiChoiceTests.castAt("Murder", "Llanowar Elves"), "p0hand=Murder", "p0battlefield=Swamp;Swamp;Swamp", "p1hand=Misdirection", "p1battlefield=" + many("Island", 5) + ";Llanowar Elves");
+        f.check(b.cast("Opponent", "Misdirection").isEmpty(), "not without another creature to hit: " + b.log);
         f.done();
     }
 

@@ -480,6 +480,8 @@ public class PlayerControllerAi extends PlayerController {
         // Proliferate R33 rules: an exiled commander that is set to come back on its own (Norin the Wary, "return it at the
         // next end step", "until ~ leaves the battlefield") stays in exile: the command zone would only cost commander tax
         if (mode == PlayerActionConfirmMode.ChangeZoneToAltDestination && sa != null && commanderComesBack(sa.getHostCard())) return false;
+        // 0.3.6: "you may choose new targets": yes, and SmartRedirect.choose leaves them when there is nothing better
+        if (sa != null && sa.getApi() == ApiType.ChangeTargets && !sa.isTrigger() && SmartCasts.ignoresMark(player, sa)) return true;
         return getAi().confirmAction(sa, mode, message, params);
     }
 
@@ -1807,8 +1809,8 @@ public class PlayerControllerAi extends PlayerController {
 
     @Override
     public TargetChoices chooseNewTargetsFor(SpellAbility ability, Predicate<GameObject> filter, boolean optional) {
-        // AI currently can't do this. But when it can it will need to be based on Ability API
-        return null;
+        // Forge's AI can't do this; Proliferate (0.3.6): only for the redirect spells it may cast now
+        return SmartRedirect.choose(player, ability, filter);
     }
 
     @Override
