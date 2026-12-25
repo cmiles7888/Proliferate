@@ -57,6 +57,8 @@ final class ValuePack {
     ValuePack(File myDecks, Path appDir) {
         this.myDecks = myDecks;
         this.collection = new CollectionApi(myDecks, null, CollectionCards::forge);
+        collection.same.bracket = this::analyzeRequest;   // My Collection shows the bracket and the plan the library and the Deck Lab show
+        collection.same.study = q -> LiveGame.forgeReady() ? Optimizer.optimize(OptimizerApi.readDeck(q, myDecks).deck(), data()) : null;
         this.bundledData = appDir.resolve("data").resolve("commander-brackets.json");
         CurveStats.appDir = appDir;   // R10 real curve: data/real-curve-baseline.json
         File parent = myDecks.getAbsoluteFile().getParentFile();
@@ -102,7 +104,11 @@ final class ValuePack {
             }
             default: break;
         }
-        if (path.startsWith("/api/collection")) return collection.api(ex, path, method);
+        if (path.startsWith("/api/collection")) {
+            OptimizerPrices.setDir(dataDir);   // the saved prices, as the Deck Lab and the Deck Builder read them (no network here)
+            ScryfallBulk.setDir(dataDir);
+            return collection.api(ex, path, method);
+        }
         if (path.equals("/api/bracket") && method.equals("POST")) return analyzeRequest(body(ex));
         if (path.equals("/api/bracket/refresh") && method.equals("POST")) { IoCompat.readAll(ex.getRequestBody()); return refreshList(); }   // R21 android: IoCompat (Android 8-12)
         if (path.startsWith("/api/builder/")) return BuilderApi.api(ex, path, method, data(), dataDir, collection::now);   // Deck Builder: a deck from zero

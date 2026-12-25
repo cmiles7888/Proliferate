@@ -79,6 +79,9 @@ final class CollectionState {
     final List<JsonObject> problems = new ArrayList<>();   // lines not recognised, kept until fixed or dismissed
     final Map<String, String> ids = new HashMap<>();       // Scryfall ID -> "name|SET|number", learned from files that had all of it
 
+    /** Card name -> when a copy of it last came in (seconds); a card from before this was kept has none. Only for "newest first". */
+    final Map<String, Long> added = new HashMap<>();
+
     CollectionState copy() {
         CollectionState s = new CollectionState();
         s.rev = rev;
@@ -88,7 +91,14 @@ final class CollectionState {
         s.imports.addAll(imports);     // their objects are never changed after they are added
         s.problems.addAll(problems);
         s.ids.putAll(ids);
+        s.added.putAll(added);
         return s;
+    }
+
+    /** Every card the player has more copies of than before came in now. */
+    void noteAdded(CollectionState before, long at) {
+        for (String n : cards.keySet()) if (owned(n) > before.owned(n)) added.put(n, at);
+        added.keySet().retainAll(cards.keySet());
     }
 
     // ------------------------------------------------------------------ changing places
@@ -277,6 +287,11 @@ final class CollectionState {
         JsonObject i = new JsonObject();
         ids.forEach(i::addProperty);
         o.add("ids", i);
+        java.util.TreeMap<Long, JsonArray> when = new java.util.TreeMap<>();   // {time: [names]}: an import is one time
+        added.forEach((n, t) -> when.computeIfAbsent(t, k -> new JsonArray()).add(n));
+        JsonObject a = new JsonObject();
+        when.forEach((t, n) -> a.add("" + t, n));
+        o.add("added", a);
         return o;
     }
 
@@ -334,6 +349,9 @@ final class CollectionState {
         for (JsonElement e : o.getAsJsonArray("imports")) s.imports.add(e.getAsJsonObject());
         for (JsonElement e : o.getAsJsonArray("problems")) s.problems.add(e.getAsJsonObject());
         for (var e : o.getAsJsonObject("ids").entrySet()) s.ids.put(e.getKey(), e.getValue().getAsString());
+        // a file from before this was kept, or one an older version wrote since, has none: that is no reason to refuse it
+        if (o.has("added") && o.get("added").isJsonObject()) for (var e : o.getAsJsonObject("added").entrySet())
+            if (e.getKey().matches("\\d{1,12}") && e.getValue().isJsonArray()) for (JsonElement n : e.getValue().getAsJsonArray()) if (s.cards.containsKey(n.getAsString())) s.added.put(n.getAsString(), Long.parseLong(e.getKey()));
         s.check();
         return s;
     }

@@ -103,7 +103,7 @@ export async function render(view, params) {
   };
   if (/^(bracket|winrate)$/.test($('#sort').value)) ensureExtras().then(() => { if (alive && view.isConnected) draw(); });
   const newTile = () => newDeckTile('Import a list', 'Paste any export', () => importFlow());
-  const tile = f => deckTile(f, { onOpen: d => openInLab({ file: d.file, name: d.name }) });
+  const tile = f => deckTile(f, { own: true, onOpen: d => openInLab({ file: d.file, name: d.name }) });
   $('#q').oninput = draw;
   draw();
 

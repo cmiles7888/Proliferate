@@ -29,6 +29,7 @@ final class CollectionForgeTests {
     }
 
     static void cards() {
+        facts();
         long t = System.currentTimeMillis();
         CollectionCards c = CollectionCards.forge();
         System.out.println("  " + c.size() + " cards in " + (System.currentTimeMillis() - t) + " ms");
@@ -47,6 +48,22 @@ final class CollectionForgeTests {
         check(c.staple("Sol Ring") > 50 && c.staple("Sol Ring") > c.staple("Atraxa, Praetors' Voice"), "staples from the precons: " + c.staple("Sol Ring"));
     }
 
+    /** What the filters know of real cards: who may lead a deck, colors, types, what a card does. */
+    private static void facts() {
+        String[][] want = {   // name, lead, identity, types, role
+            {"Krenko, Mob Boss", "commander", "R", "[Creature]", null}, {"Tymna the Weaver", "partner", "WB", "[Creature]", null},
+            {"Raised by Giants", "partner", "G", "[Enchantment]", null}, {"Freyalise, Llanowar's Fury", "commander", "G", "[Planeswalker]", null},
+            {"Jace, the Mind Sculptor", "", "U", "[Planeswalker]", null}, {"Llanowar Elves", "", "G", "[Creature]", "[ramp]"},
+            {"Sol Ring", "", "", "[Artifact]", "[ramp]"}, {"Divination", "", "U", "[Sorcery]", "[draw]"}, {"Swords to Plowshares", "", "W", "[Instant]", "[removal]"},
+            {"Wrath of God", "", "W", "[Sorcery]", "[wipes]"}, {"Dryad Arbor", "", "G", "[Creature, Land]", null}, {"Crypt Ghast", "", "B", "[Creature]", null}};
+        for (String[] w : want) {
+            CollectionFind.Facts f = CollectionFind.forge(w[0]);
+            check(f != null && f.lead().equals(w[1]) && CollectionFind.letters(f.identity()).equals(w[2]) && f.types().toString().equals(w[3]) && (w[4] == null || f.roles().toString().equals(w[4])), w[0] + ": " + f);
+        }
+        check(CollectionFind.forge("Llanowar Elves").subtypes().containsAll(java.util.List.of("Elf", "Druid")) && CollectionFind.forge("Llanowar Elves").mv() == 1, "" + CollectionFind.forge("Llanowar Elves"));
+        check(CollectionFind.forge("No Such Card") == null, "no rules: found by its name only");
+    }
+
     static void server() throws Exception {
         Srv s = new Srv();
         String precon = LiveGame.preconNames().get(40);
@@ -63,6 +80,12 @@ final class CollectionForgeTests {
         JsonObject d = s.get("/api/collection/deck?deck=" + id);
         check(d.get("list").getAsString().contains("Sol Ring (CMR) 472") && !d.get("list").getAsString().contains("Rhystic"), "its list: " + d.get("list"));
         check(!d.get("listChanged").getAsBoolean() && !d.get("fileGone").getAsBoolean(), "" + d);
+        // one deck, one answer: the bracket is the library's, asked by the owned deck or by its file
+        JsonObject about = s.get("/api/collection/about?deck=" + id), brackets = s.get("/api/bracket/decks").getAsJsonObject("decks");
+        check(about.get("file").getAsString().equals("Mine.txt") && about.get("have").getAsInt() == 100 && about.getAsJsonObject("bracket").get("bracket").equals(brackets.getAsJsonObject("Mine.txt").get("bracket")), "about: " + about);
+        check(!about.getAsJsonObject("plays").get("about").getAsString().isEmpty() && s.get("/api/collection/about?file=Mine.txt").equals(about), "the same by its file");
+        o = s.get("/api/collection/cards?group=type&facets=1&f=%7B%22lead%22%3Atrue%7D");
+        check(o.toString().contains("Atraxa, Praetors' Voice") && !o.toString().contains("\"Forest\""), "commanders over HTTP: " + o);
         o = s.get("/api/collection/card?name=naturalize");
         check(o.get("owned").getAsInt() >= 1 && o.get("text").getAsString().contains("Mine 1"), "where it is: " + o);
         // the file's new name, its name taken by a new deck after a delete, and back
