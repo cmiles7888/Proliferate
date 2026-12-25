@@ -81,7 +81,7 @@ final class AiChoiceTests {
     private AiChoiceTests() {}
 
     static final String[][] TESTS = {
-        { "aiVoteOwn", "always" }, { "aiWipeAnyRival", "always" }, { "aiExileWipeAhead", "always" }, { "aiAttackWhom", "always" }, { "aiSpreadSetting", "always" }, { "aiCounterWhat", "always" }, { "aiPactAndHaste", "always" }, { "aiBlink", "always" }, { "aiOverload", "always" }, { "aiFetchTaxSteal", "always" }, { "aiBlinkMore", "always" }, { "aiRampFirst", "always" }, { "aiTapAttacker", "always" }, { "aiComboFirst", "always" }, { "aiOpeningHands", "always" }, { "aiKeepsAttackTax", "always" }, { "aiReanimatorStart", "named" }, { "aiBlockEverywhere", "always" }, { "aiBlockTogether", "always" }, { "aiBlockTrade40", "always" }, { "aiMustPickRival", "always" }, { "aiKeepOne", "always" },
+        { "aiVoteOwn", "always" }, { "aiSaveItself", "always" }, { "aiWipeAnyRival", "always" }, { "aiExileWipeAhead", "always" }, { "aiAttackWhom", "always" }, { "aiSpreadSetting", "always" }, { "aiCounterWhat", "always" }, { "aiPactAndHaste", "always" }, { "aiBlink", "always" }, { "aiOverload", "always" }, { "aiFetchTaxSteal", "always" }, { "aiBlinkMore", "always" }, { "aiRampFirst", "always" }, { "aiTapAttacker", "always" }, { "aiComboFirst", "always" }, { "aiOpeningHands", "always" }, { "aiKeepsAttackTax", "always" }, { "aiReanimatorStart", "named" }, { "aiBlockEverywhere", "always" }, { "aiBlockTogether", "always" }, { "aiBlockTrade40", "always" }, { "aiMustPickRival", "always" }, { "aiKeepOne", "always" },
         { "aiKeepOneTeam", "always" },
         { "aiWipeAtX", "always" },
         { "aiIndestructible", "always" },
@@ -120,6 +120,7 @@ final class AiChoiceTests {
             }
             case "aiReanimatorStart" -> reanimatorStart();
             case "aiBlockTogether" -> blockTogether();
+            case "aiSaveItself" -> saveItself();
             case "aiBlockTrade40" -> {   // off in the app too
                 forge.ai.SmartAi.test = (p, piece) -> true;
                 try { blockTrade40(); } finally { forge.ai.SmartAi.test = null; }
@@ -699,6 +700,45 @@ final class AiChoiceTests {
         // two Bears could kill the Fire Elemental, but both would die: no. Three of them kill the Mastodon and lose one.
         Seat b = board(2, 2, attackAll(), "p1life=20", "p1battlefield=" + many("Grizzly Bears", 3), "p0battlefield=Fire Elemental;Siege Mastodon");
         f.check(b.on("You", "Siege Mastodon") == 0 && b.on("Opponent", "Grizzly Bears") >= 2, "three Bears block the Siege Mastodon beside a Fire Elemental not worth blocking");
+        f.done();
+    }
+
+    /** From RageOfAbyss's work on the AI (Dec 24, 2026): what it does when its life is at stake. */
+    private static void saveItself() throws Exception {
+        Findings f = new Findings();
+        final String isles = "p1battlefield=Island;Island", bolt = "Lightning Bolt";
+        for (String level : new String[] { null, "Cautious", "Hard", "Hardest" })
+            f.check(counters(level, 2, castAt(bolt, "Opponent"), bolt, "Mountain", isles, "p1life=3"), (level == null ? "Default" : level) + ": a Lightning Bolt that kills it is countered");
+        f.check(!counters("Hardest", 2, castAt(bolt, "Opponent"), bolt, "Mountain", isles), "Hardest: at 30 life the Bolt goes by");
+        Seat trample = board(2, 2, attackAll(), "p1life=8", "p1battlefield=Llanowar Elves;Horned Turtle", "p0battlefield=Colossal Dreadmaw");
+        f.check(trample.life("Opponent") == 6 && trample.on("Opponent", "Llanowar Elves") == 1, "the Turtle alone stops enough of a Dreadmaw, the Elves live (life " + trample.life("Opponent") + ", Elves " + trample.on("Opponent", "Llanowar Elves") + ", Turtle " + trample.on("Opponent", "Horned Turtle") + ")");
+        Seat cheap = board(2, 2, attackAll(), "p1life=9", "p1battlefield=Horned Turtle;Giant Spider;Serra Angel", "p0battlefield=Colossal Dreadmaw;Colossal Dreadmaw");
+        f.check(cheap.life("Opponent") > 0, "two Dreadmaws at 9 life: it lives");
+        Seat menace = board(2, 2, attackAll(), "p1life=9", "p1battlefield=Llanowar Elves", "p0battlefield=Colossal Dreadmaw;Boggart Brute");
+        f.check(menace.life("Opponent") == 1, "one creature can't stop menace: the Elves take a point of the Dreadmaw and it lives");
+        final String behemoths = "p0battlefield=Morkrut Behemoth;Morkrut Behemoth", elves = "p1battlefield=" + many("Llanowar Elves", 4);
+        Seat one = board(2, 2, attackAll(), "p1life=13", behemoths, elves);
+        f.check(one.life("Opponent") == 6 && one.on("Opponent", "Llanowar Elves") == 2, "one pair in front of one Behemoth is enough at 13 life");
+        Seat both = board(2, 2, attackAll(), "p1life=7", behemoths, elves);
+        f.check(both.life("Opponent") == 7 && both.on("Opponent", "Llanowar Elves") == 0, "both have to be stopped at 7 life");
+        Seat value = board(2, 2, attackAll(), "p1life=7", "p0battlefield=Morkrut Behemoth", "p1battlefield=Birds of Paradise;Llanowar Elves;Baneslayer Angel");
+        f.check(value.life("Opponent") == 7 && value.on("Opponent", "Baneslayer Angel") == 1, "the small ones go in front of a Behemoth, not the Baneslayer");
+        Seat exile = board(2, 2, castOnce("Final Judgment"), "p0hand=Final Judgment", "p0battlefield=" + many("Plains", 6), "p1hand=Unsummon", "p1battlefield=Island;Colossal Dreadmaw");
+        f.check(!exile.cast("Opponent", "Unsummon").isEmpty(), "Final Judgment: it takes its Dreadmaw back");
+        String[] dealt = { "" };
+        ask = g -> {
+            Player me = g.getPlayers().get(0), it = g.getPlayers().get(1);
+            forge.game.card.Card maw = it.getCardsIn(forge.game.zone.ZoneType.Battlefield).get(0), colossus = me.getCardsIn(forge.game.zone.ZoneType.Battlefield).get(0);
+            forge.game.combat.Combat c = new forge.game.combat.Combat(it), was = g.getPhaseHandler().getCombat();
+            maw.addIntrinsicKeyword("Deathtouch");
+            c.addAttacker(maw, me);
+            c.addBlocker(maw, colossus);
+            g.getPhaseHandler().setCombat(c);
+            try { dealt[0] = String.valueOf(forge.ai.ComputerUtilCombat.distributeAIDamage(it, maw, new forge.game.card.CardCollection(colossus), null, 6, me, false).get(null)); }
+            finally { g.getPhaseHandler().setCombat(was); }
+        };
+        board(2, 2, null, "p0battlefield=Darksteel Colossus", "p1battlefield=Colossal Dreadmaw");
+        f.check(dealt[0].equals("5"), "deathtouch and trample against a Darksteel Colossus: 5 of 6 go through (" + dealt[0] + ")");
         f.done();
     }
 
