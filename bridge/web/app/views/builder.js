@@ -535,7 +535,12 @@ function step2() {
   return `<div class="s2g"><aside class="panel who"><div class="wp" data-c="${esc(S.cmd)}">${pic(S.cmd, true)}</div><div class="wt"><h2>${esc(S.cmd)}</h2><p>${esc(c.why)}</p>${line('', o)}${S.second ? line(short(S.second), ownOf(card(S.second))) : ''}${pair}<button type="button" class="btn sm" data-k="another" ${act('step', 1)}>Another commander</button></div></aside>
    <section class="panel how" id="res">${right}<div class="go" data-k="go"><span class="gs">${S.say ? `<b class="sayb" role="alert">${esc(S.say)}</b>` : esc(goText())}</span>${goBtn('btn primary lg')}</div></section></div>`;
 }
-const goText = () => `${leads(null).map(short).join(' and ')}: ${wishText()}, ${S.src === '0' ? 'only your cards' : S.src === 'few' ? 'up to $' + S.amt + ' for new cards' : 'any card'}${fineSum()}.`;
+/** A dear commander eats a small budget: said before the build, not after it. */
+const dearLead = () => {
+  const l = S.src === 'few' ? leads(null).filter(n => ownOf(card(n)).k === 'get') : [], p = l.reduce((x, n) => x + (priceOf(n) || 0), 0);
+  return p > S.amt / 2 ? `${l.map(short).join(' and ')} alone cost${l.length > 1 ? '' : 's'} about $${Math.round(p)}, ${p > S.amt ? 'more than you chose' : 'so little is left for the other cards'}. ` : '';
+};
+const goText = () => `${dearLead()}${leads(null).map(short).join(' and ')}: ${wishText()}, ${S.src === '0' ? 'only your cards' : S.src === 'few' ? 'up to $' + S.amt + ' for new cards' : 'any card'}${fineSum()}.`;
 const goBtn = cls => { const ok = fits(), busy = S.busy === 'build'; return `${ok || S.fine || phone() ? '' : `<span class="gbad">${over(nums())}</span><button type="button" class="btn" ${act('balance')}>Balance it for me</button>`}<button type="button" class="${cls}" data-k="build" ${act('build')} ${ok && !busy ? '' : `disabled ${ok ? '' : 'title="The deck must have exactly 100 cards"'}`}>${busy ? '<span class="spinner"></span> Building your deck' : `${ic('bolt')} ${ok ? now() ? 'Build my deck again' : 'Build my deck' : over(nums()) + ': not 100 yet'}`}</button>`; };
 const fineN = () => Object.keys(slotsNow()).length + S.must.length + S.never.length + (S.cap != null) + !S.gc;
 const fineSum = () => { const n = fineN(); return n ? `, ${n} advanced choice${n > 1 ? 's' : ''}` : ''; };
@@ -669,7 +674,7 @@ function side() {
   if (i == null) {
     const c = v.cmd[0], fin = v.fin.filter(x => v.m[x]);
     e.className = 'panel side cmdr' + (v.cmd[1] ? ' duo' : '');
-    morph(e, `<div class="big" data-k="cmdr" data-c="${esc(c)}">${pic(c, true)}</div>${v.cmd[1] ? `<div class="big b2" data-k="cmdr2" data-c="${esc(v.cmd[1])}">${pic(v.cmd[1], true)}</div>` : ''}<div class="inf" data-k="cinf"><p class="at">${atLine(card(c))}</p>${v.cmd[1] ? `<p class="at">${atLine(card(v.cmd[1]))}</p>` : ''}<h3>How it wins</h3><p>${esc(v.wins)}</p>${fin.length ? `<p class="fin">Finishers: ${fin.map((x, k) => `<span><button type="button" class="lnk" ${act('card', x)} data-c="${esc(x)}">${esc(x.split(',')[0])}</button>${k < fin.length - 1 ? ',' : ''}</span>`).join(' ')}</p>` : ''}<h3>Keep this opening hand</h3><p>${esc(v.hand)}</p><button type="button" class="btn sm" ${act('hand')}>${ic('hand')} Show me a hand</button><p class="tip">Point at a card to see it here. Click it to open it on TCGplayer. ${ic('shuffle')} keeps or swaps it.</p></div>`);
+    morph(e, `<div class="big" data-k="cmdr" data-c="${esc(c)}">${pic(c, true)}</div>${v.cmd[1] ? `<div class="big b2" data-k="cmdr2" data-c="${esc(v.cmd[1])}">${pic(v.cmd[1], true)}</div>` : ''}<div class="inf" data-k="cinf"><p class="at">${v.cmd[1] ? `${esc(short(c))}. ` : ""}${atLine(card(c))}</p>${v.cmd[1] ? `<p class="at">${esc(short(v.cmd[1]))}. ${atLine(card(v.cmd[1]))}</p>` : ''}<h3>How it wins</h3><p>${esc(v.wins)}</p>${fin.length ? `<p class="fin">Finishers: ${fin.map((x, k) => `<span><button type="button" class="lnk" ${act('card', x)} data-c="${esc(x)}">${esc(x.split(',')[0])}</button>${k < fin.length - 1 ? ',' : ''}</span>`).join(' ')}</p>` : ''}<h3>Keep this opening hand</h3><p>${esc(v.hand)}</p><button type="button" class="btn sm" ${act('hand')}>${ic('hand')} Show me a hand</button><p class="tip">Point at a card to see it here. Click it to open it on TCGplayer. ${ic('shuffle')} keeps or swaps it.</p></div>`);
     wantPics(v.cmd);
     return;
   }

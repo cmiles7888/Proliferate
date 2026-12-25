@@ -194,6 +194,7 @@ cases.two = async () => {   // two commanders, a Background
   await t.home(); await t.pick('Tymna the Weaver'); await p.click('[data-a=open][data-v=pair]'); await p.fill('#pq', 'thrasios'); await p.click('.pairg .ct >> nth=0');
   await p.waitForSelector('.dir:not(.ghostd)'); await t.build();
   is('both lead, 100 cards', [await t.peek('p => p.now().cmd'), (await t.sum()).n], [['Tymna the Weaver', 'Thrasios, Triton Hero'], 100]);
+  is('each price says whose it is', await p.evaluate(() => [...document.querySelectorAll('#side [data-k=cinf] .at')].map(e => e.textContent.split('.')[0])), ['Tymna', 'Thrasios']);
   is('the list names both', (await t.peek('p => p.theText()')).startsWith('// Commander\n1 Tymna the Weaver\n1 Thrasios, Triton Hero\n\n'));
   await p.click('.steps [data-v="1"]'); await t.pick('Wilson, Refined Grizzly'); await p.waitForSelector('[data-k=pairb]'); is('a Background', (await t.text('[data-k=pairb]')).trim(), 'Add a Background');
   await p.click('[data-a=open][data-v=pair]'); await p.click('.pairg .ct >> nth=1'); await p.waitForSelector('.dir:not(.ghostd)'); await t.build(); is('100 with a Background', [(await t.sum()).n, await t.peek('p => p.now().cmd.length')], [100, 2]);
@@ -229,6 +230,8 @@ cases.cold = async () => {   // what a first visit stumbled on (Dec 25, 2026)
   const r = await p.$eval('#cols .r', e => { const b = e.getBoundingClientRect(); return [b.x + 90, b.y + 9]; }); await p.mouse.move(...r, { steps: 3 }); await p.waitForTimeout(300); is('then the card', /one/.test(await p.evaluate(() => document.querySelector('#side').className)));
   is('Sol Ring stays in another version', await p.evaluate(async () => { const o = []; for (const version of [1, 2, 3, 4]) { const d = await (await fetch('/api/builder/build', { method: 'POST', body: JSON.stringify({ commander: 'Krenko, Mob Boss', bracket: 2, version }) })).json(); o.push(d.cards.some(c => c.name === 'Sol Ring')); } return o; }), [true, true, true, true]);
   is('the money is used', await p.evaluate(async () => { const o = []; for (const [commander, budget] of [['Heliod, Sun-Crowned', 60], ['Syr Gwyn, Hero of Ashvale', 25], ['Krenko, Mob Boss', 30]]) { const d = await (await fetch('/api/builder/build', { method: 'POST', body: JSON.stringify({ commander, bracket: 2, budget }) })).json(); o.push(d.money.cost > budget * .75 && d.money.cost <= budget + .001 ? 'ok' : commander + ' ' + d.money.cost); } return o; }), ['ok', 'ok', 'ok']);
+  await p.click('.steps [data-v="1"]'); await t.pick('The Ur-Dragon'); await p.waitForSelector('.dir:not(.ghostd)'); await p.click('[data-a=src][data-v=few]'); await p.fill('#amtn', '30'); await p.waitForTimeout(500);
+  is('a commander dearer than the budget is said before the build', /^The Ur-Dragon alone costs about \$\d+, more than you chose\./.test((await t.text('.gs')).trim()));
   is('no errors', t.errs, []); await t.end();
 };
 cases.keys = async () => {   // everything without a mouse
