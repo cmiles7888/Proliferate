@@ -21,12 +21,14 @@
   </div></div>
   <section class="panel">
     <div class="panel-title"><h2>Room <span class="ol-code sm" id="code"></span></h2><span class="small dim" id="status"></span></div>
+    <div class="row" id="backRow" style="margin-bottom:14px" hidden></div>
     <div class="row" id="nameRow"><label class="field" style="flex:1">Your name<input type="text" id="name" maxlength="24" placeholder="Friend"></label>
       <button type="button" class="btn primary" id="go" style="align-self:flex-end">Join</button></div>
-    <div class="row" id="backRow" hidden></div>
     <div class="row" id="codeRow" hidden><label class="field" style="flex:1">Return code (your host sees it at your seat)<input type="text" id="backCode" maxlength="8" placeholder="K7QP4M" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
       <button type="button" class="btn primary" id="goCode" style="align-self:flex-end">Take my seat back</button></div>
+    <div id="finding" class="notice" role="status" hidden><span class="spinner"></span><div id="findingWhat"></div><button type="button" class="btn sm" id="findingNo">Stop</button></div>
     <div id="lobby" hidden>
+      <div id="gameOn"></div><!-- a game that began without them -->
       <!-- the deck and "I'm ready" first; everybody gets a ready-made deck on the way in, so there is nothing to choose before they can play -->
       <h3 class="ol-join-h">Your deck</h3>
       <div id="deckNote"></div>
@@ -106,7 +108,7 @@ if (/^[A-Z2-9]{6}$/.test(code) && !/Android|iPhone|iPad|Mobile/i.test(navigator.
 }
 $('#name').value = localStorage.getItem('join.name') || '';
 let room = null, lobby = null, me = null, wasPlaying = false, closeTable = null;   // (closeTable: the table is up; the host can bring everybody back to this page after a game)
-let dealt = false, deckBad = false;   // (a ready-made deck was asked for by itself; the last deck was refused)
+let dealt = false, deckBad = false;   // (a ready-made deck was asked for by itself; the last deck was refused: true, or 'ask': which card is the commander?)
 let askedPrecons = false, sentForAi = false;
 const note = (el, kind, text) => { $(el).innerHTML = text ? `<div class="notice ${kind}"><div>${esc(text)}</div></div>` : ''; };
 $('#quick').innerHTML = QUICK_CHAT.map(q => `<button type="button" class="btn sm" data-q="${esc(q)}">${esc(q)}</button>`).join('');
@@ -121,20 +123,22 @@ function paint(m) {
   $('#seats').innerHTML = m.seats.map(s => { const { who, deck } = seatLine(s);
     return `<div class="ol-row ${s.kind === 'open' ? 'ol-open' : ''} ${s.you ? 'ol-you' : ''}"><span class="ol-num">${s.seat}</span><div class="ol-main"><div class="ol-who">${esc(who)}${s.you ? ' (you)' : ''}</div><div class="dim small">${esc(deck || (s.kind === 'friend' ? 'Choosing a deck…' : ''))}</div></div>${s.kind === 'host' || s.kind === 'friend' && !s.you ? muteButton(s.name) : ''}<div class="ol-badges">${s.kind === 'friend' ? (s.ready ? '<span class="chip ol-good">Ready</span>' : '<span class="chip ol-wait">Not ready</span>') : `<span class="chip">${s.kind === 'host' ? 'Host' : s.kind === 'ai' ? 'AI' : 'Open'}</span>`}</div></div>`; }).join('');
   $('#seats').querySelectorAll('[data-mute]').forEach(b => b.onclick = () => { muted.set(b.dataset.mute, !muted.has(b.dataset.mute)); paint(room); });
-  $('#ready').disabled = !me || !me.deck;
+  $('#ready').disabled = !me || !me.deck || deckBad;   // (a refused list: nothing is played that they didn't choose just now)
   // nobody has to choose: a ready-made deck comes by itself, once, and another one or an own list is right below
   if (me && !me.deck && !me.inGame && !m.started && !dealt) { dealt = true; lobby.deck({ random: true }); }
   if (me && me.deck && !$('#deckNote').innerHTML) note('#deckNote', '', me.deck + (me.commander ? ' · ' + me.commander : ''));
   // the gold button is the next step: first a deck, then "I'm ready"
-  $('#randomDeck').classList.toggle('primary', (!me || !me.deck) && deckBad);
-  $('#randomDeck').textContent = me && me.deck ? 'Another ready-made deck' : 'Give me a ready-made deck';
+  $('#randomDeck').classList.toggle('primary', deckBad === true);
+  $('#randomDeck').textContent = deckBad ? 'Play a ready-made deck instead' : me && me.deck ? 'Another ready-made deck' : 'Give me a ready-made deck';
   if (m.precons && !askedPrecons) { askedPrecons = true; lobby.send({ type: 'precons' }); }
   $('#offerDeck').hidden = !m.offers || !m.seats.some(s => s.kind === 'ai');
+  const missed = m.started && me && !me.inGame;
+  note('#gameOn', '', missed ? `The game started without you. You can play in the next one: press "I'm ready". ${m.host} starts it when this game is over.` : '');
   const others = m.seats.filter(s => s.kind === 'friend' && !s.you && !s.ready).length;
-  $('#readyNote').textContent = !me || !me.deck ? (deckBad ? 'Pick another deck.' : 'Getting a deck for you…') : !me.ready ? '' : others ? 'You are ready. Waiting for the others.' : `You are ready. ${m.host} starts the game.`;
+  $('#readyNote').textContent = deckBad === 'ask' ? 'Choose your commander above.' : deckBad ? 'You have no deck for this game yet.' : !me || !me.deck ? 'Getting a deck for you…' : missed && me.ready ? 'You are ready for the next game.' : !me.ready ? '' : others ? 'You are ready. Waiting for the others.' : `You are ready. ${m.host} starts the game.`;
   note('#house', 'warn', m.houseRules ? "House rules: banned cards allowed. The host allows cards from the banned list in everyone's own deck for this game. Ready up only if that is fine with you." : '');   // 2026-12-17
   $('#ready').textContent = me && me.ready ? 'Wait, not ready' : "I'm ready";
-  $('#ready').classList.toggle('primary', !!(me && me.deck && !me.ready));   // (done: the next step is the host's)
+  $('#ready').classList.toggle('primary', !!(me && me.deck && !me.ready && !deckBad));   // (done: the next step is the host's)
   $('#chat').innerHTML = (m.chat || []).filter(c => !muted.has(c.from)).map(c => `<div><b>${esc(c.from)}</b> ${esc(c.text)}</div>`).join('') || '<div class="dim small">No messages yet.</div>';
 }
 // 0.3.6: this tab's own key, else (a tab that was closed) the one the browser kept: then the page asks, a second friend may use this browser
@@ -153,14 +157,16 @@ try { const p = JSON.parse(sessionStorage.getItem('join.pass') || 'null'); if (!
 $('#go').onclick = () => { const name = $('#name').value.trim() || 'Friend'; localStorage.setItem('join.name', name); go(name, tabKey()); };
 function go(name, key, back = '') {
   note('#err', '', '');
-  $('#nameRow').hidden = $('#backRow').hidden = $('#codeRow').hidden = true; $('#lobby').hidden = false;
+  $('#nameRow').hidden = $('#backRow').hidden = $('#codeRow').hidden = true;
+  room = null; deckBad = false;   // the room is shown when it answers: a wrong code never looked like one
+  $('#findingWhat').textContent = 'Looking for the room…'; $('#finding').hidden = false;
   lobby = connectLobby(url, { room: code, name, key, back, pass,
-    onStatus: (st, t) => { $('#status').textContent = st === 'waiting' || st === 'closed' ? '' : st === 'open' ? 'Connected' : t || (st === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'); },
-    onWaiting: t => { if (t) $('#doorWhat').textContent = t; if (/^An AI/.test(t || '')) $('#door .small').textContent = 'Keep this page open. If they say yes you come in by yourself.'; $('#lobby').hidden = true; $('#door').hidden = false; },
-    onLobby: m => { $('#door').hidden = true; $('#lobby').hidden = false; if (wasPlaying && !m.started && closeTable) { closeTable(); note('#deckNote', '', 'Back in the room. Keep your deck or pick another one, then press I\'m ready.'); } wasPlaying = !!m.started; sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); if (!atHost) checkVersion(m.app); },
-    onDeckOk: m => { deckBad = false; $('#ownList').hidden = true; $('#ownDeck').setAttribute('aria-expanded', 'false'); note('#deckNote', 'good', `${m.name}${m.commander ? ' · ' + m.commander : ''} · ${m.cards} cards${m.legality ? ' (not format-legal: ' + m.legality + ')' : ''}${m.banned ? '. ' + m.banned : ''}`); },
-    onDeckError: (t, maybe = []) => {
-      deckBad = true; if (room) paint(room);
+    onStatus: (st, t) => { if (!room) { if (st === 'reconnecting') $('#findingWhat').textContent = /^You are offline/.test(t || '') ? t : "The room doesn't answer yet. Trying again…"; return; } $('#status').textContent = st === 'waiting' || st === 'closed' ? '' : st === 'open' ? 'Connected' : t || (st === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'); },
+    onWaiting: t => { if (t) $('#doorWhat').textContent = t; if (/^An AI/.test(t || '')) $('#door .small').textContent = 'Keep this page open. If they say yes you come in by yourself.'; $('#lobby').hidden = $('#finding').hidden = true; $('#door').hidden = false; },
+    onLobby: m => { $('#door').hidden = $('#finding').hidden = true; if (!room) $('#status').textContent = 'Connected'; $('#lobby').hidden = false; if (wasPlaying && !m.started && closeTable) { closeTable(); note('#deckNote', '', 'Back in the room. Keep your deck or pick another one, then press I\'m ready.'); } wasPlaying = !!m.started; sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); if (!atHost) checkVersion(m.app); },
+    onDeckOk: m => { deckBad = false; if (room) paint(room); $('#ownList').hidden = true; $('#ownDeck').setAttribute('aria-expanded', 'false'); note('#deckNote', 'good', `${m.name}${m.commander ? ' · ' + m.commander : ''} · ${m.cards} cards${m.legality ? ' (not format-legal: ' + m.legality + ')' : ''}${m.banned ? '. ' + m.banned : ''}`); },
+    onDeckError: (t, maybe = [], keeps = false) => {
+      if (!sentForAi && !keeps) deckBad = maybe.length ? 'ask' : true;   // (a list for an AI, or "too fast": their own deck stays) if (room) paint(room);
       const problems = t.split(/\.?; (?=unknown card|no commander|no cards)/);   // (each on a line of its own)
       $('#deckNote').innerHTML = `<div class="notice ${maybe.length ? '' : 'bad'}"><div>${problems.map(esc).join('<br>')}${maybe.length ? `<div class="row" style="margin-top:10px">${maybe.map(n => `<button type="button" class="btn sm" data-cmd="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}</div></div>`;
       $('#deckNote').querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => { if (!lobby) return; note('#deckNote', '', 'The host is checking your deck…'); (sentForAi ? lobby.offer : lobby.deck)({ name: sentForAi ? 'A second deck' : 'My deck', text: $('#deckText').value, commanders: [b.dataset.cmd] }); });
@@ -168,12 +174,12 @@ function go(name, key, back = '') {
     onPrecons: names => { $('#preconF').hidden = !names.length; $('#precon').replaceChildren(new Option('Choose…', ''), ...names.map(n => new Option(n.replace(/ \[([^\]]*)\] \[(\d{4})\]$/, ' ($1, $2)'), n))); },
     onOffered: () => note('#deckNote', 'good', 'Your host can now let an AI play that deck. Your own deck is still the one you picked before.'),
     onChat: m => { if (muted.has(m.from)) return; if (room) (room.chat ||= []).push(m); if ($('#chat').querySelector('.dim')) $('#chat').textContent = ''; const d = document.createElement('div'); d.innerHTML = `<b>${esc(m.from)}</b> ${esc(m.text)}`; $('#chat').append(d); },
-    onNotice: t => note('#err', '', t),
+    onNotice: t => { if (!/^The game started without you/.test(t)) note('#err', '', t); },   // (that one stands on top: paint)
     onGone: (t, why) => {   // R15 live-friends: can try again
       if (seatGone(why)) { sessionStorage.removeItem('join.key.' + code); forgetRoom(url, (lobby && lobby.key) || 'none'); }
       // (the words of the app, and of the host's, say "update Proliferate": here is none, only this page)
       if (!atHost && (why === 'version' || /can't play together/.test(t))) t = "Your host's Proliferate and this page are too far apart to play together. Ask your host to update Proliferate, then reload this page.";
-      $('#status').textContent = ''; $('#door').hidden = true;
+      $('#status').textContent = ''; $('#door').hidden = $('#finding').hidden = true;
       $('#page').classList.remove('ol-in');
       note('#err', 'bad', t); $('#lobby').hidden = true; $('#nameRow').hidden = false; $('#codeRow').hidden = why !== 'back'; lobby = null; offerBack();
     },
@@ -203,8 +209,8 @@ $('#ownDeck').onclick = () => { const w = $('#ownList'); w.hidden = !w.hidden; $
 $('#deckText').addEventListener('paste', () => setTimeout(() => { if (lobby && $('#offerDeck').hidden && /\n/.test($('#deckText').value.trim())) $('#sendDeck').click(); }, 0));
 $('#sendDeck').onclick = () => { const text = $('#deckText').value; if (!text.trim()) { note('#deckNote', 'bad', 'Paste a deck list first.'); return; } sentForAi = false; note('#deckNote', '', 'The host is checking your deck…'); lobby.deck({ name: 'My deck', text }); };
 $('#offerDeck').onclick = () => { const text = $('#deckText').value; if (!text.trim()) { note('#deckNote', 'bad', 'Paste a deck list first.'); return; } sentForAi = true; note('#deckNote', '', 'The host is checking that deck…'); lobby.offer({ name: 'A second deck', text }); };
-$('#randomDeck').onclick = () => { $('#precon').value = ''; note('#deckNote', '', 'Getting a deck for you…'); lobby.deck({ random: true }); };
-$('#precon').onchange = () => { const precon = $('#precon').value; if (!precon || !lobby) return; note('#deckNote', '', 'Getting that deck…'); lobby.deck({ precon }); };
+$('#randomDeck').onclick = () => { sentForAi = false; $('#precon').value = ''; note('#deckNote', '', 'Getting a deck for you…'); lobby.deck({ random: true }); };
+$('#precon').onchange = () => { const precon = $('#precon').value; if (!precon || !lobby) return; sentForAi = false; note('#deckNote', '', 'Getting that deck…'); lobby.deck({ precon }); };
 $('#ready').onclick = () => lobby && lobby.ready(!(me && me.ready));
 // two clicks, no question in a window of its own; the host reads it at once and can let an AI play
 $('#leave').onclick = () => {
@@ -215,7 +221,7 @@ $('#leave').onclick = () => {
   $('#lobby').hidden = true; $('#nameRow').hidden = false; $('#status').textContent = ''; $('#page').classList.remove('ol-in'); offerBack();
   note('#err', '', 'You left the table. Changed your mind? Press Join: the seat is yours again if nobody has it yet.');
 };
-$('#doorNo').onclick = () => { if (lobby) lobby.leave(); lobby = null; $('#door').hidden = true; $('#nameRow').hidden = false; $('#status').textContent = ''; $('#page').classList.remove('ol-in'); };
+$('#doorNo').onclick = $('#findingNo').onclick = () => { if (lobby) lobby.leave(); lobby = null; $('#door').hidden = $('#finding').hidden = true; $('#nameRow').hidden = false; $('#status').textContent = ''; $('#page').classList.remove('ol-in'); };
 $('#name').addEventListener('keydown', e => { if (e.key === 'Enter') $('#go').click(); });
 </script>
 </body>

@@ -120,7 +120,7 @@ export function createFriends(o) {
     const on = F && (F.friends.some(p => p.state !== 'offline') || F.invites.length || F.asks.length);
     return mineIs() || `<div class="fr-pick">${sizes()}${opts.format === 'constructed' ? '<span class="chip">Constructed</span>' : ''}</div>
       <div class="row">${btn('openMine', `${icon('external', 'sm')} Make a link for a friend`, '', on ? '' : 'primary')}${btn('custom', 'Set up the table', '', 'ghost')}</div>
-      ${hint('link', 'Send it to your friend. It opens in any web browser, nothing to install.')}`;
+      ${hint('link', `Send it to your friend${people() > 2 ? 's' : ''}. It opens in any web browser, nothing to install.`)}`;
   }
 
   // ------------------------------------------------------------------ Friends

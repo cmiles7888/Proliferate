@@ -46,7 +46,7 @@
 .chip.ol-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
 
 .ol-chat-h { margin-bottom: 6px; }
-.ol-chat-log { max-height: 160px; min-height: 48px; overflow-y: auto; padding: 8px 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.22); border: 1px solid var(--line); font-size: 14px; line-height: 1.5; }
+.ol-chat-log { max-height: 160px; min-height: 48px; overflow-y: auto; padding: 8px 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.22); border: 1px solid var(--line); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .ol-talk { margin: 6px 0; }
 .ol-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .ol-chat-form input { flex: 1; min-width: 160px; }
