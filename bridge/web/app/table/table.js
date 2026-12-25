@@ -2659,6 +2659,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // Widths are computed, never read back from the DOM, so card width transitions cannot fool the maths.
   const CH = 1.396;                       // card height / width
   const SMALL = 0.64;                     // back band / front band
+  const SMALL_D = 0.7;                    // the same on a desktop (0.3.6: two players: lands too small)
   const unitsOf = (row, paying) => {
     let u = 0;
     for (const k of row.children) u += (k.classList.contains('tw-tapped') && !(paying && (row.dataset.row === 'land' || row.dataset.row === 'oth'))) ? CH : 1;   // R14 table: rocks live in 'oth' now
@@ -2670,22 +2671,21 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
    * depends on the board's own size only. Every card on a board has one width, set by the board's height (front band:
    * creatures + planeswalkers; back band: artifacts / enchantments left, lands centred, both at SMALL). Every zone is
    * always there, empty or not, at a fixed place and width: a planeswalker zone one card wide at the right end of the
-   * creatures, the lands' column a fixed 46% of the back band, the other permanents left of it. A crowded row overlaps
+   * creatures, the lands' column a fixed 38% of the back band, the other permanents left of it. A crowded row overlaps
    * its cards (fitRows' --ov) and never shrinks them, and the creatures never wrap onto a second line.
    */
   function fixedField(field, max, min, W, H, dims, z) {
     const { cre, pw, oth, land, back, uc, up, uo, ul, nc, np } = z;
     const nl = land.children.length, no = oth.children.length, pad = 12;
-    let cw = Math.min(max, (H - 2 * pad - 6) / (CH * (1 + SMALL)));
+    let cw = Math.min(max, (H - 2 * pad) / (CH * (1 + SMALL_D)));
     cw = Math.max(min, Math.floor(cw / 2) * 2);
-    const cwB = Math.max(Math.round(min * 0.7), Math.floor(cw * SMALL / 2) * 2);
+    const cwB = Math.max(Math.round(min * 0.7), Math.floor(cw * SMALL_D / 2) * 2);
     for (const [k, on] of [['tw-nooth', false], ['tw-noland', false], ['tw-nopw', false], ['tw-nocre', !nc], ['tw-noback', false], ['tw-line1', false]]) {
       if (field.classList.contains(k) !== on) field.classList.toggle(k, on);
     }
     if (cre.classList.contains('tw-wrap2')) cre.classList.remove('tw-wrap2');
-    const Wb = W - 2 * (dims?.padB || 0);
-    const landW = Math.max(cwB * 3, Math.floor((Wb - pad) * 0.46));
-    const side = Math.max(30, (Wb - pad - landW - 20) / 2);
+    const landW = Math.max(cwB * 3, Math.floor((W - pad) * 0.38));
+    const side = Math.max(30, (W - pad - landW - 20) / 2);
     const cols = `minmax(0, 1fr) ${landW}px minmax(0, 1fr)`;
     if (back && back.style.gridTemplateColumns !== cols) back.style.gridTemplateColumns = cols;
     if (land.style.maxWidth) land.style.maxWidth = '';
@@ -2696,15 +2696,18 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     // two or more planeswalkers overlap too (each still shows 45% of itself)
     const short = np > 1 ? uc * cw + 6 * Math.max(0, nc - 1) - (W - pad - 22 - pwW - 20) : 0;
     if (short > 0) pwW = Math.max(Math.round(cw * (1 + 0.45 * (np - 1))), Math.round(pwW - short));
+    // 0.3.6 (owner: sizes looked wrong in Focus, Split and All): a crowded zone first takes the empty room beside it, exactly as
+    // much as it needs, so its first card stays where it was: creatures the planeswalkers' empty place, lands the empty
+    // third right of them. Only what still does not fit overlaps
+    const lend = np ? 0 : Math.round(clamp(uc * cw + 6 * Math.max(0, nc - 1) - (W - pad - 22 - pwW - 20), 0, pwW));
+    pwW -= lend;
     const pmw = (pwW + 20) + 'px';   // + the zone's own padding (14 left of the divider, 6 right): the same width empty or not
     if (pw.style.minWidth !== pmw) pw.style.minWidth = pmw;
     const creAvail = W - pad - 22 - pwW - 20;
-    // 0.3.3 (hunt): artifacts and enchantments in 14 px slices with empty table left of them: a crowded zone also takes that room
-    // (your board, where the row ends above your life box). It grows to the left only: the lands and the sizes stay put
-    const more = dims?.padB && dims.clear && uo * cwB + 6 * Math.max(0, no - 1) > side - 12 ? Math.max(0, dims.padB - 14) : 0;
-    const ml = more ? -more + 'px' : '';
-    if (oth.style.marginLeft !== ml) oth.style.marginLeft = ml;
-    return [[cre, uc * cw, nc, creAvail], [pw, up * cw, np, pwW], [oth, uo * cwB, no, side - 12 + more], [land, ul * cwB, nl, landW - 12]];
+    const grow = Math.round(clamp(ul * cwB + 6 * Math.max(0, nl - 1) - (landW - 12), 0, side));
+    const mr = grow ? -grow + 'px' : '';
+    if (land.style.marginRight !== mr) land.style.marginRight = mr;
+    return [[cre, uc * cw, nc, creAvail], [pw, up * cw, np, pwW], [oth, uo * cwB, no, side - 12], [land, ul * cwB, nl, landW - 12 + grow]];
   }
   function sizeField(field, max, min, paying, dims) {
     const W = dims ? dims.W : field.clientWidth, H = dims ? dims.H : field.clientHeight;   // R14 table perf: measured up front by fitRows
@@ -2838,9 +2841,13 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const tabs = box.classList.contains('tw-hastabs');
     if (tabs) f += myU < 6 ? 9 : 5;                            // Round 6: the tab strip takes ~50 px of it (R6 QA: and Focus shows one board big)
     f = Math.round(clamp(f, 28, tabs ? 50 : 46));              // your own board never shrinks below its old minimum
-    // R33 layout: on a desktop the split follows the number of boards shown only, never what is on them
-    if (!root.classList.contains('tw-m')) f = (n === 1 ? 34 : n === 2 ? 36 : 38) + (tabs ? 4 : 0);
-    if (oppShare && Math.abs(f - oppShare) < 3) return;
+    // R33 layout: on a desktop the split never follows what is on the boards. 0.3.6: nor the view: your board keeps its size
+    // in Focus, Split and All (it used to depend on which view you came from)
+    if (!root.classList.contains('tw-m')) {
+      const alive = s.players.filter(p => p.name !== ctx.me && !p.eliminated).length;
+      f = (alive < 2 ? 36 : 38) - (s.variant?.teams && s.variant.sharedLife ? 4 : 0);   // a team game's box takes height from your board
+      if (f === oppShare) return;
+    } else if (oppShare && Math.abs(f - oppShare) < 3) return;
     oppShare = f;
     $('.tw-stage').style.setProperty('--opp-h', f + '%');
   }
@@ -2881,7 +2888,8 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const dims = new Map([myF, ...oppFs].filter(Boolean).map(f => [f, { W: f.clientWidth, H: f.clientHeight }]));
     // R19 layout (owner: the lands / artifacts row must never reach under your life / commander box or the decision
     // panel; "it narrows instead"): your back band sits between them, centred under your creatures (equal margins)
-    if (myF && dims.get(myF).W && !root.classList.contains('tw-m-port') && !root.classList.contains('tw-m-land')) {   // R23 table: one line on a phone on its side   // R21 mtable: upright, your life row and the panel are below the board
+    // 0.3.6: on a desktop the row always ends above those boxes (placeBack), so it has the board's whole width
+    if (myF && dims.get(myF).W && root.classList.contains('tw-m') && !root.classList.contains('tw-m-port') && !root.classList.contains('tw-m-land')) {   // R23 table: one line on a phone on its side   // R21 mtable: upright, your life row and the panel are below the board
       const fr = myF.getBoundingClientRect(), me = $('.tw-me'), act = $('.tw-actions');
       const l = me && me.offsetWidth ? me.getBoundingClientRect().right + 10 - fr.left : 0;
       const r = act && act.offsetWidth ? fr.right - (act.getBoundingClientRect().left - 10) : 0;
@@ -2902,12 +2910,14 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const handM = measureHand();
     const small = root.classList.contains('tw-m');   // R21 mtable: a phone's board may take smaller cards than a desktop's minimum
     const pmin = ctx.phone?.active ? 44 : null;   // R31 (3): on the phone no board card under 44 px wide (a row scrolls instead)
-    const jobs = [...sizeField(myF, 130, pmin ?? (small ? 30 : 54), paying, dims.get(myF))];
+    // 0.3.6: the biggest card follows the board's width (it stopped at 130 px, small on a big screen)
+    const myMax = small ? 130 : Math.round(clamp(Math.max((dims.get(myF)?.W || 0) / 11.6, Math.min(130, innerWidth / 14.7)), 80, 200));   // (130: a plane's box beside your board takes width)
+    const jobs = [...sizeField(myF, myMax, pmin ?? (small ? 30 : 54), paying, dims.get(myF))];
     // #13 / R2-1: shown live opponents only (eliminated seats are slim strips or tabs); bigger cards when fewer show
     // R33 layout (owner: "look at my battlefield compared to the other people's: my cards are so super small"): on a desktop
     // an opponent's cards are never bigger than your own
     const myCw = !small && myF ? myF.querySelector('[data-row="cre"]')?._cw : 0;
-    const oppMax = Math.min(n === 1 ? 150 : n === 2 ? 126 : 110, myCw || Infinity);
+    const oppMax = small ? Math.min(n === 1 ? 150 : n === 2 ? 126 : 110, myCw || Infinity) : (myCw || myMax) * (n === 1 ? 1 : n === 2 ? 0.9 : 0.8);
     const oppJobs = [];
     for (const f of oppFs) { const j = sizeField(f, oppMax, pmin ?? (small ? 26 : 40), false, dims.get(f)); if (j.length) oppJobs.push(j); }
     // consistent sizes: every opponent's front band (and back band) uses the same width, the smallest that fits
@@ -2933,7 +2943,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     }
     const slim = (r, strip) => { const on = !small && strip < 26; if (r.classList.contains('tw-slim') !== on) r.classList.toggle('tw-slim', on); };   // fb-0303: little of each card in sight
     for (const [r, total, count, avail] of jobs) {
-      const gap = 6;
+      const gap = small || !r.closest('.tw-oppfield') ? 6 : 4;   // table.css: an opponent's row 4 px
       // 2026-12-18 (QA: crowded opponents' rows spilled past their panel, over the next player's commander box): on a
       // desktop an opponent's row that does not fit even at the most overlap (82%, below) is "tight": every card shows
       // the same strip (a tapped card's extra width goes under the next card, table.css .tw-tight) and, only if that is
@@ -2962,7 +2972,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       const over = count > 1 ? (total + gap * (count - 1) - avail) / (count - 1) : 0;
       // R31 (3): on the phone at least 44 px of each card shows; what still does not fit scrolls the row sideways
       const vmax = pmin && r._cw ? Math.max(0, r._cw - pmin) : Infinity;
-      const v = (over > 0 ? Math.min(over + gap, total / count * 0.82, vmax) : 0).toFixed(1) + 'px';
+      const v = (over > 0 ? Math.min(over + (small ? gap : 0.1), Math.max(total / count * 0.82, small || !r._cw ? 0 : r._cw + gap - 12), vmax) : 0)   /* (0.3.6: + gap overlapped each card 6 px too much and left the row short; 60 different creatures of yours ran off both edges: 12 px of each is the least) */.toFixed(1) + 'px';
       if (pmin) r.classList.toggle('tw-p2-rscroll', over > 0 && over + gap > vmax);
       if (r._ov !== v) { r._ov = v; r.style.setProperty('--ov', v); }   // R14 table perf: write only what changed
       r.classList.toggle('tw-squeezed', over > 0);
@@ -2997,6 +3007,8 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     if (back && back._mx !== mx) { back._mx = mx; back.style.marginLeft = back.style.marginRight = mx; }
     // R21 mtable: upright on a phone / tablet the decision panel, your life row and the hand are all below the board
     if (root.classList.contains('tw-m-port') || root.classList.contains('tw-m-land')) { if (f._handDy !== '0px') { f._handDy = '0px'; f.style.setProperty('--hand-dy', '0px'); } return; }
+    // 0.3.6: on a desktop both bands stay inside your board, above the boxes beside your hand, with equal gaps
+    if (!root.classList.contains('tw-m')) { if (f._handDy !== '0px') { f._handDy = '0px'; f.style.setProperty('--hand-dy', '0px'); } return; }
     const fr = f.getBoundingClientRect();
     if (!fr.height || !back || !front) return;
     // the boxes beside the hand that the row's cards would reach down beside (only those the cards overlap sideways)
@@ -3259,7 +3271,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const W = m.cw - (pad || 60) - 4, H = m.ch;
     // R6 QA (audit gap 5): Settings → Card size (app.settings cardSize) scales your hand: Small .85, Medium 1, Large 1.2
     const k = handScale();
-    let cw = Math.max(70 * k, Math.min(136 * k, m.rw * 0.074 * k, (H - 6) / CH * 1.02 * k));
+    let cw = Math.max(70 * k, Math.min(190 * k, m.rw * 0.074 * k, (H - 6) / CH * 1.02 * k));
     const step = n > 1 ? Math.min(5, 28 / n) : 0;
     const maxAng = step * mid * Math.PI / 180;
     // the outer cards swing out around a point below the hand: keep that swing inside too
