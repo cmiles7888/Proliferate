@@ -10,13 +10,14 @@ import com.google.gson.JsonObject;
 final class NightBugTests {
     private NightBugTests() {}
 
-    static final String[][] TESTS = { { "nightAtreus", "always" }, { "nightGathering", "always" }, { "nightSquirrels", "named" } };
+    static final String[][] TESTS = { { "nightAtreus", "always" }, { "nightGathering", "always" }, { "nightSquirrels", "named" }, { "nightRulebreaker", "always" } };
 
     static void run(String name) throws Exception {
         switch (name) {
             case "nightAtreus" -> atreus();
             case "nightGathering" -> gathering();
             case "nightSquirrels" -> squirrels();
+            case "nightRulebreaker" -> rulebreaker();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
     }
@@ -94,5 +95,23 @@ final class NightBugTests {
         });
         HuntStopsTests.go(HuntStopsTests.board(2, "p0battlefield=The Unbeatable Squirrel Girl;" + BoardsQaTests.many("Forest", 40)),
                 null, forge.game.GameType.Constructed, 1, you, HuntStopsTests.bot());
+    }
+
+    /** fb-0330: Maular lets creatures of mana value 7 or more and any basic land in, whatever their colour. */
+    static void rulebreaker() throws Exception {
+        forge.card.CardRules maular = forge.StaticData.instance().getCommonCards().getCard("Maular, the Next Evolution").getRules();
+        List<String> in = new ArrayList<>(), out = new ArrayList<>();
+        for (String name : new String[] { "Zacama, Primal Calamity", "Avacyn, Angel of Hope", "Island", "Mountain", "Serra Angel", "Counterspell" }) {
+            forge.card.CardRules card = forge.StaticData.instance().getCommonCards().getCard(name).getRules();
+            (DeckCheck.inIdentity(card, maular.getColorIdentity().getColor(), List.of(maular)) ? in : out).add(name);
+        }
+        LiveTests.check(in.equals(List.of("Zacama, Primal Calamity", "Avacyn, Angel of Hope", "Island", "Mountain")) && out.equals(List.of("Serra Angel", "Counterspell")),
+                "Maular: in " + in + ", out " + out);
+        // and the Deck Lab's own check says the same
+        String list = "Commander\n1 Maular, the Next Evolution\n\nDeck\n1 Zacama, Primal Calamity\n1 Island\n1 Serra Angel\n96 Forest\n";
+        JsonObject r = FormatCheckTests.check("commander", null, list);
+        String identity = "";
+        for (var e : r.getAsJsonArray("issues")) if ("identity".equals(e.getAsJsonObject().get("kind").getAsString())) identity = e.getAsJsonObject().get("text").getAsString();
+        LiveTests.check("Outside the commander's colour identity: Serra Angel.".equals(identity), "the deck check names only Serra Angel: " + r.getAsJsonArray("issues"));
     }
 }
