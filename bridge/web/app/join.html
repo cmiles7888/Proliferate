@@ -18,7 +18,8 @@
   <div class="page-head"><div><div class="eyebrow">Proliferate</div><h1>Join the game</h1>
     <p>Your friend hosts this game of Magic. No download, no account: pick a deck and play right here.</p>
     <p id="appLink" hidden><a class="btn" id="appLinkA" href="#">Open in the Proliferate app</a> <span class="small dim">if it is on this phone: your own decks, no pasting.</span></p>
-    <p id="ownApp" class="small" hidden>Do you have Proliferate on this computer? Then play with your own saved decks: <button type="button" class="btn sm" id="ownAppCopy">Copy this link</button> and paste it in the app under <b>Play with friends › Join a game</b>.</p></div></div>
+    <p id="ownApp" class="small" hidden>Do you have Proliferate on this computer? Then play with your own saved decks: <span id="ownAppGo" hidden><button type="button" class="btn sm" id="ownAppOpen">Open in Proliferate</button> or </span><button type="button" class="btn sm" id="ownAppCopy">Copy this link</button> and paste it in the app under <b>Play with friends › Join a game</b>.</p>
+    <p id="ownAppNo" class="small dim" role="status" hidden>Nothing opened? No problem: type your name and play right here. Not every Proliferate opens from a link yet, but the copied link works there too.</p></div></div>
   <section class="panel">
     <div class="panel-title"><h2>Room <span class="ol-code sm" id="code"></span></h2><span class="small dim" id="status"></span></div>
     <div class="row" id="nameRow"><label class="field" style="flex:1">Your name<input type="text" id="name" maxlength="24" placeholder="Friend"></label>
@@ -45,6 +46,7 @@
       <div class="ol-chat-log" id="chat"></div>
       <div class="ol-quick" id="quick"></div>
     </div>
+    <div id="door" class="notice" role="status" hidden><span class="spinner"></span><div><b>The host is asked whether you may join.</b><br><span class="small">This table is open to anyone, so the host says yes to each new player. Keep this page open.</span></div><button type="button" class="btn sm" id="doorNo">Stop waiting</button></div>
     <div id="err" style="margin-top:12px"></div>
   </section>
 </main>
@@ -81,6 +83,18 @@ if (/^[A-Z2-9]{6}$/.test(code) && !/Android|iPhone|iPad|Mobile/i.test(navigator.
     try { await navigator.clipboard.writeText(link); b.textContent = 'Copied'; }
     catch { b.replaceWith(Object.assign(document.createElement('b'), { textContent: link })); }   // (a home game: http has no clipboard)
     setTimeout(() => { b.textContent = 'Copy this link'; }, 4000);
+  };
+  // proliferate://join/<CODE> (JoinLink.java) carries only the code, so it is for online rooms. It goes through a frame nobody sees: a
+  // browser that knows no such app stays on this page (Firefox and Safari would show an error page), and no browser says so to us.
+  $('#ownAppGo').hidden = atHost;
+  $('#ownAppOpen').onclick = () => {
+    let left = false;
+    const gone = () => { left = true; };   // (the browser's own question, or the app, is in front now)
+    addEventListener('blur', gone, { once: true });
+    let f = $('#ownAppFrame');
+    if (!f) { f = Object.assign(document.createElement('iframe'), { id: 'ownAppFrame', hidden: true, title: '' }); document.body.append(f); }
+    f.src = 'proliferate://join/' + code;
+    setTimeout(() => { removeEventListener('blur', gone); $('#ownAppNo').hidden = left; }, 2500);
   };
 }
 $('#name').value = localStorage.getItem('join.name') || '';
@@ -122,8 +136,9 @@ function go(name, key, back = '') {
   note('#err', '', '');
   $('#nameRow').hidden = $('#backRow').hidden = $('#codeRow').hidden = true; $('#lobby').hidden = false;
   lobby = connectLobby(url, { room: code, name, key, back,
-    onStatus: (st, t) => { $('#status').textContent = st === 'open' ? 'Connected' : t || (st === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'); },
-    onLobby: m => { if (wasPlaying && !m.started && closeTable) { closeTable(); note('#deckNote', '', 'Back in the room. Keep your deck or pick another one, then press I\'m ready.'); } wasPlaying = !!m.started; sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); if (!atHost) checkVersion(m.app); },
+    onStatus: (st, t) => { $('#status').textContent = st === 'waiting' ? '' : st === 'open' ? 'Connected' : t || (st === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'); },
+    onWaiting: () => { $('#lobby').hidden = true; $('#door').hidden = false; },
+    onLobby: m => { $('#door').hidden = true; $('#lobby').hidden = false; if (wasPlaying && !m.started && closeTable) { closeTable(); note('#deckNote', '', 'Back in the room. Keep your deck or pick another one, then press I\'m ready.'); } wasPlaying = !!m.started; sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); if (!atHost) checkVersion(m.app); },
     onDeckOk: m => note('#deckNote', 'good', `${m.name}${m.commander ? ' · ' + m.commander : ''} · ${m.cards} cards${m.legality ? ' (not format-legal: ' + m.legality + ')' : ''}${m.banned ? '. ' + m.banned : ''}`),
     onDeckError: t => note('#deckNote', 'bad', t),
     onOffered: () => note('#deckNote', 'good', 'Your host can now let an AI play that deck. Your own deck is still the one you picked before.'),
@@ -133,7 +148,7 @@ function go(name, key, back = '') {
       if (seatGone(why)) { sessionStorage.removeItem('join.key.' + code); forgetRoom(url, (lobby && lobby.key) || 'none'); }
       // (the words of the app, and of the host's, say "update Proliferate": here is none, only this page)
       if (!atHost && (why === 'version' || /can't play together/.test(t))) t = "Your host's Proliferate and this page are too far apart to play together. Ask your host to update Proliferate, then reload this page.";
-      $('#status').textContent = '';
+      $('#status').textContent = ''; $('#door').hidden = true;
       $('#page').classList.remove('ol-in');
       note('#err', 'bad', t); $('#lobby').hidden = true; $('#nameRow').hidden = false; $('#codeRow').hidden = why !== 'back'; lobby = null; offerBack();
     },
@@ -163,6 +178,7 @@ $('#sendDeck').onclick = () => { const text = $('#deckText').value; if (!text.tr
 $('#offerDeck').onclick = () => { const text = $('#deckText').value; if (!text.trim()) { note('#deckNote', 'bad', 'Paste a deck list first.'); return; } note('#deckNote', '', 'The host is checking that deck…'); lobby.offer({ name: 'A second deck', text }); };
 $('#randomDeck').onclick = () => { note('#deckNote', '', 'Picking a deck for you…'); lobby.deck({ random: true }); };
 $('#ready').onclick = () => lobby && lobby.ready(!(me && me.ready));
+$('#doorNo').onclick = () => { if (lobby) lobby.leave(); lobby = null; $('#door').hidden = true; $('#nameRow').hidden = false; $('#status').textContent = ''; $('#page').classList.remove('ol-in'); };
 $('#name').addEventListener('keydown', e => { if (e.key === 'Enter') $('#go').click(); });
 </script>
 </body>

@@ -73,8 +73,10 @@ export function cleanRelay(url) {
  * 'open'|'reconnecting'|'closed', text), onGone(text) (refused / kicked / room closed: no more reconnects).
  * Reconnects by itself (1, 2, 4 ... 10 s) with the lobby key, so a dropped Wi-Fi or a relay blip keeps the seat.
  * back = the host's return code (0.3.6): your seat from another device. onGone's second word 'back': the host would take one.
+ * prove(room, ask) -> who we are, signed for this one join (the app only: /api/online/friends/proof); pass = the host let us in from the open list.
+ * onWaiting(text): anybody may ask to join this table, and the host is being asked about us.
  */
-export function connectLobby(url, { room, name, key = '', app = '', back = '', ...on }) {
+export function connectLobby(url, { room, name, key = '', app = '', back = '', pass = '', prove = null, ...on }) {
   const began = Date.now(), ask = joinNumber(url);
   let left = false;   // the person went away meanwhile
   let deckWish = null;   // 0.3.6: a deck picked while the line wasn't there: sent as soon as the room answers (it was lost, and the page said "Picking a deck for you…" for ever)
@@ -83,6 +85,8 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
   const packs = canUnpack();
   const pulse = createPulse({ answer: text => { if (ws && ws.readyState === 1) ws.send(text); }, limit: 90000 });   // (the host asks here every 20 s)
   const watch = setInterval(() => { if (closed) clearInterval(watch); else pulse.check(); }, 2000);
+  // (made before the line is there, so the hello is not late; without an answer in 4 seconds we go in as anybody)
+  const proof = prove && !key ? Promise.race([Promise.resolve().then(() => prove(room, ask)).catch(() => ''), new Promise(r => setTimeout(r, 4000, ''))]) : null;
   function open(quiet) {
     if (closed) return;
     if (quiet !== true) call('onStatus', opened ? 'reconnecting' : 'connecting');
@@ -90,7 +94,10 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
     try { ws = new WebSocket(url); } catch (e) { schedule(); return; }
     const my = ws;
     pulse.start(() => { my.close(); my.onclose?.({ code: 1006 }); my.onclose = null; });
-    my.onopen = () => { send({ type: 'hello', room, name, key: lobbyKey, v: PROTOCOL, hb: 1, ...(packs ? { pack: 1 } : {}), app: app || '', ...(lobbyKey ? {} : { ask }), ...(backCode && !lobbyKey ? { back: backCode } : {}) }); };
+    my.onopen = async () => {
+      const friend = proof && !lobbyKey ? await proof : '';
+      if (my === ws) send({ type: 'hello', room, name, key: lobbyKey, v: PROTOCOL, hb: 1, ...(packs ? { pack: 1 } : {}), app: app || '', ...(lobbyKey ? {} : { ask, ...(friend ? { friend } : {}), ...(pass ? { pass } : {}), ...(backCode ? { back: backCode } : {}) }) });
+    };
     const take = text => {
       if (my !== ws || pulse.heard(text)) return;
       let m; try { m = JSON.parse(text); } catch { return; }
@@ -102,6 +109,7 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
           if (app && m.app && m.app !== app && !warned) { warned = true; call('onNotice', `Your host has Proliferate ${m.app}, you have ${app}. You can play together; if anything looks odd, both update.`); }
           opened = true; lastOk = Date.now(); okAt ||= lastOk; retry = 0; if (m.key) { lobbyKey = m.key; joined(url); } talk.link = m.talk; call('onStatus', 'open'); call('onLobby', m); if (deckWish && send({ type: 'deck', ...deckWish })) deckWish = null; break;
         }
+        case 'waiting': retry = 0; okAt ||= Date.now(); call('onStatus', 'waiting', m.text || ''); call('onWaiting', m.text || ''); break;
         case 'start': call('onStart', m); break;
         case 'deckOk': call('onDeckOk', m); break;
         case 'deckOffered': call('onOffered', m.text || 'that deck'); break;   // 0.3.6

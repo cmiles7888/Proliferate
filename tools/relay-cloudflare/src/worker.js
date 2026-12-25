@@ -5,6 +5,7 @@
 //
 //   GET /host        WebSocket of a host          GET /health   "ok"
 //   GET /g/<CODE>    WebSocket of a friend        GET /<CODE>   the join page for a friend's browser (a static file, see scripts/)
+//   GET /friends     WebSocket of an app: friends and open tables (friends.js); without a WebSocket 400 (an older relay: 404)
 //   GET /talk/<CODE>  "Talk on Discord": on to the voice room this table has (TALK_LINKS: one Discord invite for each voice room)
 import { address } from './address.js';
 export { Relay } from './relay.js';
@@ -22,7 +23,7 @@ export default {
     const path = new URL(request.url).pathname;
     if (path === '/health') return text(200, 'ok');
     if (path === '/') return text(200, 'Proliferate relay');
-    if (path === '/host' || /^\/g\/[A-Za-z0-9]{6}$/.test(path)) {
+    if (path === '/host' || path === '/friends' || /^\/g\/[A-Za-z0-9]{6}$/.test(path)) {
       if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return text(400, 'WebSocket only');   // (refused here: costs no Durable Object request)
       const to = new Request(request);
       to.headers.set('x-relay-ip', address(request.headers, env.CLIENT_IP_HEADER));   // (always written here: a client can't choose it)

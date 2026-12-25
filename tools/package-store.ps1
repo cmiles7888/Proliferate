@@ -37,8 +37,9 @@ $manifest = @"
 <?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-         IgnorableNamespaces="uap rescap">
+         IgnorableNamespaces="uap uap3 rescap">
   <Identity Name="$identityName" Publisher="$publisher" Version="$msixVersion" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>Proliferate</DisplayName>
@@ -57,6 +58,14 @@ $manifest = @"
                           BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png">
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
       </uap:VisualElements>
+      <!-- 0.3.6: "Open in Proliferate" on a friend's page (JoinLink.java): the address is the one argument Proliferate.exe gets -->
+      <Extensions>
+        <uap3:Extension Category="windows.protocol">
+          <uap3:Protocol Name="proliferate" Parameters="&quot;%1&quot;">
+            <uap:DisplayName>Proliferate</uap:DisplayName>
+          </uap3:Protocol>
+        </uap3:Extension>
+      </Extensions>
     </Application>
   </Applications>
   <Capabilities>
