@@ -3654,7 +3654,13 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const hd = e.target.closest?.('.tw-hand.tw-hand-scroll, .tw-pz-scroll');   // 0.3.3 (hunt): + "Playable now"
     if (hd && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { hd.scrollLeft += e.deltaY; e.preventDefault(); }
   }, { signal, passive: false });
-  root.addEventListener('pointerleave', () => { if (hoverSids.length || combatHover) { hoverSids = []; combatHover = ''; arrows.redraw(); } }, { signal });
+  // a finger has no hover: the creature you tapped keeps its lines in front until you tap somewhere else
+  root.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch') return;
+    const ch = combatHoverKey(e.target);
+    if (ch !== combatHover) { combatHover = ch; arrows.redraw(); }
+  }, { signal });
+  root.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch' && (hoverSids.length || combatHover)) { hoverSids = []; combatHover = ''; arrows.redraw(); } }, { signal });
   // R14 final (owner: combat was "clunky"): the attacker's badge already names its defender, so combat draws no line per
   // attacker by default: one calm bundled arrow per defender ("5 attacking"). Hovering an attacker, a blocker or a
   // defender (avatar, tab, planeswalker) draws that one's lines. Nothing points at a player who is out of the game.
@@ -3685,6 +3691,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   const combatKey = s => `${s?.turn}|${s?.activePlayer}`;
   function combatArrows(s, out) {
     if (combatDone && combatDone === combatKey(s)) return;
+    if (s.phase === 'COMBAT_END') return;   // (a reload after the damage)
     const live = (s.combat || []).filter(c => !defOut(c) && !(c.attackingId != null && !ctx.visibleEl(c.attackingId) && !ctx.findCard(c.attackingId)));
     if (!live.length) return;
     const defKey = c => c.attackingId != null ? '#' + c.attackingId : (c.attacking === 'You' ? ctx.me : c.attacking);
@@ -3697,11 +3704,16 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     // defender under ONE head, with the "N attacking" pill near it. Past COMBAT_LINES origins the rest share one line
     // from their middle ("+N"), and many lines draw lighter (tw-amany). Attackers on a board that is not shown get one
     // line from their controller's tab / portrait naming them (pickFocus shows the attacker's board while they attack you).
-    const hovering = live.some(hit);
     const shown = e => !!e && e.getClientRects().length > 0;
     const nm = c => c.name || ctx.findCard(c.id)?.name || 'a creature';
+    // 0.3.6 (owner: "how do I know which creature is blocking which creature through the whole evolution?"): once it is
+    // blocked, an attacker's long line to its defender gives way to the lines of who blocks it, until the damage is done.
+    // One that is hovered or tapped, or whose damage reaches the defender anyway (trample), keeps its own line too.
+    const held = c => (c.blockedBy || []).length > 0 || !!c.blocked;
+    const onward = c => !held(c) || hit(c) && (k === 'a' || k === 'b') || !!c.asUnblocked || (c.keywords || []).some(x => /^trample/i.test(x));
+    blockArrows(live, hit, out);
     const groups = new Map();
-    for (const c of live) { const g = defKey(c); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); }
+    for (const c of live.filter(onward)) { const g = defKey(c); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); }
     for (const [g, cs] of groups) {
       const to = defEl(cs[0]);
       const byEl = new Map(), away = new Map();
@@ -3719,7 +3731,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         extra = lines.filter(l => !keep.has(l)); lines = lines.filter(l => keep.has(l));
       }
       const many = lines.length + (extra.length ? 1 : 0) > 5;
-      const clsOf = lead => (hovering ? (lead ? 'tw-alead' : 'tw-asec') : 'tw-aconv') + (many && !lead ? ' tw-amany' : '');
+      const clsOf = lead => (lead ? 'tw-alead' : 'tw-aconv') + (many && !lead ? ' tw-amany' : '');   // 0.3.6: the others stay as they are (nothing fades to mark one)
       // R19 combat (owner #2): every line has its own head, arriving spread a little along the defender in nested lanes
       // (arrows.js lanes()). The floating "N attacking" pill is gone: it sat mid-air on the bundle; the caption says who
       // attacks whom with how many, a stack shows its ×N, and the sword's tooltip names the defender.
@@ -3734,11 +3746,35 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         const names = ac.map(nm), label = names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
         out.push({ from: ctx.playerAnchor(w), to, kind: 'attack', calm: true, key: `ca:${g}:@${w}`, cls: clsOf(ac.some(hit)) + ' tw-aaway', count: label, countAt: .42, countMin: 220 });
       }
-      for (const c of cs) if (hit(c)) {
-        const a = ctx.visibleEl(c.id);
-        for (const b of c.blockedBy || []) out.push({ from: ctx.visibleEl(b.id ?? b), to: a, kind: 'block', calm: true, cls: 'tw-alead' });
+    }
+  }
+  /** Who blocks whom, one dashed line per blocker (or pile of them) to its attacker (or pile), as while you declare it, only calmer. */
+  function blockArrows(live, hit, out) {
+    const to = new Map();   // attacker's element -> blocker's element -> {n, lead, id}
+    let n = 0;
+    for (const c of live) {
+      const a = ctx.visibleEl(c.id);
+      for (const b of a ? c.blockedBy || [] : []) {
+        const e = ctx.visibleEl(b.id ?? b); if (!e || e === a) continue;
+        if (!to.has(a)) to.set(a, new Map());
+        const m = to.get(a), own = combatHover !== 'b:' + (b.id ?? b) && combatHover.startsWith('b:') ? false : hit(c);   // a hovered blocker: its own line
+        if (!m.has(e)) { m.set(e, { id: `${b.id ?? b}:${c.id}`, lead: false }); n++; }
+        m.get(e).lead ||= own;
       }
     }
+    const x = e => { const r = e.getBoundingClientRect(); return r.left + r.width / 2; }, last = [];
+    for (const [a, m] of to) {
+      let l = [...m].map(([e, o]) => ({ e, x: x(e), ...o })).sort((p, q) => p.x - q.x), rest = [];
+      if (l.length > COMBAT_LINES) {
+        const keep = new Set(l.filter(o => o.lead));
+        for (let i = 0; keep.size < COMBAT_LINES && i < COMBAT_LINES; i++) keep.add(l[Math.round(i * (l.length - 1) / (COMBAT_LINES - 1))]);
+        rest = l.filter(o => !keep.has(o)); l = l.filter(o => keep.has(o));
+      }
+      const cls = lead => 'tw-aheld' + (lead ? ' tw-alead' : n > 5 ? ' tw-amany' : '');
+      for (const o of l) (o.lead ? last : out).push({ from: o.e, to: a, kind: 'block', calm: true, key: `cb:${o.id}`, cls: cls(o.lead) });
+      if (rest.length) out.push({ from: rest.map(o => o.e), to: a, kind: 'block', calm: true, key: `cb:${l[0].id}:more`, cls: cls(false), more: rest.length });
+    }
+    out.push(...last);   // the one you point at is drawn on top
   }
   function zoneOf(id) {
     for (const p of ctx.state?.players || []) for (const z of ['battlefield', 'graveyard', 'exile', 'hand', 'command', 'library']) if ((p[z] || []).some(c => c.id === id)) return { player: p.name, zone: z };
@@ -3793,7 +3829,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       // R12: a stack target on a board that is not shown points at that player's tab, saying so
       const from = Array.isArray(a.from) ? [...new Set(a.from.map(onBoard))] : onBoard(a.from);   // R14 final: bundles
       return { ...a, from, to, alt: a.alt && onBoard(a.alt), tag: a.kind === 'stack' && to !== a.to ? boardTag(a.to) : a.tag };
-    }).filter(a => !a.from || a.from !== a.to);
+    }).filter((a, i, all) => (!a.from || a.from !== a.to) && !(a.kind === 'block' && all.findIndex(b => b.kind === 'block' && b.from === a.from && b.to === a.to) < i));   // (blockers on a board that is not shown: one line from its tab)
   });
   const boardTag = e => { const n = e?.closest?.('.tw-opp')?.dataset.name; return n ? `on ${n}’s board` : 'on battlefield'; };   // 0.3.3: whose
   function onBoard(e) {

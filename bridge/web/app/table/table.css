@@ -674,9 +674,16 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-arrow-attack.tw-amany .tw-aflow { stroke-width: 2.4; stroke-opacity: .55; }
 .tw-arrow-attack.tw-aaway .tw-aline { stroke-dasharray: 6 5; }
 .tw-amore text { font-weight: 800; }
+/* 0.3.6: declared blocks stay until the damage is done: dashed blue as while you choose them, thinner, moving slowly */
+.tw-arrow-block.tw-aheld:not(.tw-pending) .tw-aline { stroke-width: 2.4; stroke-dasharray: 5 7; opacity: .9; animation: tw-flow-held 2.2s linear infinite; }
+.tw-arrow-block.tw-aheld .tw-aflow { display: none; }
+.tw-arrow-block.tw-aheld.tw-amany:not(.tw-pending) .tw-aline { stroke-width: 1.7; opacity: .75; filter: none; }
+.tw-arrow-block.tw-aheld.tw-amany:not(.tw-pending) .tw-ashadow { stroke-width: 3.6; }
+.tw-arrow-block.tw-aheld.tw-alead:not(.tw-pending) .tw-aline { stroke-width: 3.4; opacity: 1; }
+@keyframes tw-flow-held { to { stroke-dashoffset: -24; } }
 /* R20 arrows: the one head that several lines to the same target merge into (arrows.js lanes()) carries a slightly bolder stem */
 .tw-arrow-attack.tw-amerge:not(.tw-pending) .tw-aline, .tw-arrow-block.tw-amerge:not(.tw-pending) .tw-aline, .tw-arrow-stack.tw-amerge:not(.tw-asec) .tw-aline { stroke-width: 3.2; }
-@media (prefers-reduced-motion: reduce) { .tw-aflow { display: none; } }
+@media (prefers-reduced-motion: reduce) { .tw-aflow { display: none; } .tw-arrow-block.tw-aheld .tw-aline { animation: none !important; } }
 .tw-aiming, .tw-aiming * { cursor: not-allowed !important; }
 .tw-aiming .tw-choosable, .tw-aiming .tw-choosable *, .tw-aiming .tw-targetable, .tw-aiming .tw-targetable *, .tw-aiming .tw-actions, .tw-aiming .tw-actions *, .tw-aiming .tw-top *, .tw-aiming .tw-modal * { cursor: crosshair !important; }
 .tw-aiming .tw-actions button, .tw-aiming .tw-top button { cursor: pointer !important; }
