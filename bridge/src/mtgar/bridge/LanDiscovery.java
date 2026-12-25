@@ -92,7 +92,7 @@ final class LanDiscovery {
         volatile int answered;
 
         Responder(Supplier<JsonObject> announce) throws IOException {
-            if (!Release.onlineEnabled()) throw new IOException("online play is off in this build");   // 2026-12-17 public build
+            if (!Release.onlineEnabled()) throw new IOException("online play is off in this build");   // a build without online play
             this.announce = announce;
             MulticastSocket s = new MulticastSocket(null);
             try {
@@ -198,7 +198,7 @@ final class LanDiscovery {
      * "address" (who answered, unless the answer names its own), "invite" (address:port/CODE) and "link".
      */
     static synchronized List<JsonObject> browse(int waitMs) {
-        if (!Release.onlineEnabled()) return List.of();   // 2026-12-17 public build: never asks the network
+        if (!Release.onlineEnabled()) return List.of();   // a build without online play: never asks the network
         long now = System.currentTimeMillis();
         if (now - lastAt < 1000) return lastFound;
         Map<String, JsonObject> found = new LinkedHashMap<>();

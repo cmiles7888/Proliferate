@@ -77,7 +77,7 @@ More: [docs/MAC.md](docs/MAC.md).
   against Forge's AI, with undo, auto-pay, smart stops and a full game log.
 - **Deck Lab**: import a list (Moxfield, Archidekt, MTGO, Arena or plain names), check it, estimate its bracket, see a
   "real" mana curve, run hundreds of AI games and read the results.
-- **Not in the public download yet:** playing with friends (the code is here, see [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)).
+- **Play with friends** online, free: one link or room code, and friends without the app join in a browser. See [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
   Phone, web and Linux versions are on the list too. No dates.
 - Automatic updates (signed) and new card scripts from Forge.
 - Player guide: [docs/PROLIFERATE-GUIDE.md](docs/PROLIFERATE-GUIDE.md).
@@ -86,8 +86,8 @@ More: [docs/MAC.md](docs/MAC.md).
 
 No account, no analytics, no tracking. Details: [PRIVACY.md](PRIVACY.md). In short, the app connects to:
 Scryfall (card images and, in the Deck Lab, prices), GitHub (checking for app and card updates), Commander Spellbook
-and Scryfall data (only when you switch on online deck insights), and a relay or your friends' computers (only when you
-host or join an online room). Everything else stays on your computer.
+and Scryfall data (only when you switch on online deck insights), and our relay or your friends' computers (only when you
+open Play with friends, and at the start once somebody is in your friends list). Everything else stays on your computer.
 
 ## Reporting bugs
 

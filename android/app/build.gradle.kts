@@ -8,7 +8,7 @@
 //                            translations), web.zip (bridge/web minus the table's test fixtures), decks-seed/, content.properties
 // Signing: a release build is signed when %USERPROFILE%\.proliferate-release\android-signing.properties exists
 // (storeFile, storePassword, keyAlias, keyPassword; outside the repository). Otherwise assembleRelease is unsigned.
-// Build flavour (2026-12-17): gradlew assembleRelease = the public build (release.properties online=off in bridge.jar:
+// Build flavour (2026-12-17): gradlew assembleRelease = without online play (release.properties online=off in bridge.jar, not as on the PC:
 // Play with friends says "Coming soon", no online networking, invite links not registered). gradlew assembleRelease
 // -Pfriends=true = the friends build: online=on in bridge.jar's release.properties, BuildConfig.ONLINE = true, the invite
 // links registered, and the APK named Proliferate-<version>-android-friends.apk. Same application id and the same

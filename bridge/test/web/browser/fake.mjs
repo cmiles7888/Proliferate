@@ -36,7 +36,7 @@ export function fakeServer({ decks = {}, prefs = null, slow = {} } = {}) {
       problems: commanders.length ? [] : ['no commander'], issues: [], banned: [] };
   };
   const API = {
-    '/api/status': () => ({ ready: true, status: 'idle', done: 0, total: 0, platform: 'desktop', os: 'windows', online: false, flavour: 'public' }),
+    '/api/status': () => ({ ready: true, status: 'idle', done: 0, total: 0, platform: 'desktop', os: 'windows', online: true, flavour: 'public' }),
     '/api/decks': () => ({ ready: true, mine: Object.keys(s.decks), precons: [{ name: 'Mutant Menace', colors: 'UBG' }, { name: 'Gold Rush', colors: 'WR' }], mtimes: {} }),
     '/api/deckfile': q => { const n = q.get('name'); return n in s.decks ? { name: n.replace(/\.txt$/, ''), text: s.decks[n] } : /^precon:/.test(n) ? { name: n.slice(7), text: 'Commander\n1 Precon, the Leader\nDeck\n99 Island' } : { error: 'no such deck' }; },
     '/api/deck/save': (q, b) => { const f = /\.txt$/i.test(b.name) ? b.name : b.name + '.txt'; if (f in s.decks && !b.overwrite) return { ok: false, exists: true, file: f, error: 'exists' }; s.decks[f] = b.text; return { ok: true, file: f }; },

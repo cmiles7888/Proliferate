@@ -1,6 +1,6 @@
 // Proliferate: what this build has (2026-12-17). Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
-// GET /api/status says "online": false in the public build (release.properties online=off): Play with friends shows
-// "Coming soon" and no Host / Join controls appear anywhere. The friends build (online=on) answers true. An older server
+// GET /api/status says "online": false in a build without online play (release.properties online=off: before 0.3.6, and
+// Android): Play with friends shows "Coming soon" and no Host / Join controls appear anywhere. Otherwise true. An older server
 // without the field counts as on (it had online play). The shell marks <html class="online-off"> once the server has
 // answered (pollServer), so CSS can hide online-only bits (.online-only) before any script asks.
 import { api } from './api.js';
@@ -26,7 +26,7 @@ export function onlineEnabled() {
 /** Synchronous best guess (false only once the server said so). */
 export const onlineKnownOff = () => document.documentElement.classList.contains('online-off');
 
-/** The "Coming soon" page of Play with friends (same words as the join page the server sends in the public build). */
+/** The "Coming soon" page of Play with friends (same words as the join page the server sends in a build without online play). */
 export function comingSoonHtml() {
   return `
     <div class="page-head">

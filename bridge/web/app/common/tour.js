@@ -45,7 +45,7 @@ function labTab(tab) {
   };
 }
 
-// 2026-12-17: <html class="online-off"> = the public build (common/features.js): Play with friends is "Coming soon"
+// 2026-12-17: <html class="online-off"> = a build without online play (common/features.js): Play with friends is "Coming soon"
 const onlineOff = () => document.documentElement.classList.contains('online-off');
 const SOON = 'Coming soon: playing with friends online is being tested and will come in a free update. Until then, every seat but yours is Forge\'s AI.';
 const STEPS = [
