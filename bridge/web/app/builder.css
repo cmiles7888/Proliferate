@@ -85,6 +85,10 @@
 .dbk .tal button.hi, .dbk .tal button:hover { background: rgba(255, 255, 255, .09); }
 .dbk .tal i { margin-left: auto; font-style: normal; font-size: 13px; color: var(--ink-dim); }
 .dbk.prev { position: fixed; z-index: 90; width: 420px; pointer-events: none; filter: drop-shadow(0 18px 40px rgba(0, 0, 0, .8)); }
+/* the price list: asked once, on its way, or not to be had */
+.dbk .dbpr { flex: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: rgba(255, 255, 255, .035); font-size: 14px; }
+.dbk .dbpr p { margin: 0; flex: 1 1 260px; min-width: 0; }
+.dbk .dbpr p span { color: var(--ink-dim); }
 /* step 1 */
 
 .dbk .doors { flex: none; margin: 0; gap: 4px; }
@@ -96,6 +100,11 @@
 .dbk .opt { font-weight: 400; font-size: 13px; color: var(--ink-dim); }
 .dbk .manas { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
 .dbk .mana { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 7px 2px 5px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, .03); color: var(--ink); font-size: 13px; cursor: pointer; }
+/* one of two colors: half and half (the words are in the title of the cost) */
+.dbk.db .pip.hy { position: relative; background: none; overflow: hidden; }
+.dbk.db .pip.hy .pip { position: absolute; inset: 0; width: auto; height: auto; margin: 0; border-radius: 0; box-shadow: none; }
+.dbk.db .pip.hy .pip:first-child { clip-path: polygon(0 0, 100% 0, 0 100%); }
+.dbk.db .pip.hy .pip:last-child { clip-path: polygon(100% 0, 100% 100%, 0 100%); }
 .dbk.db .mana .pip { width: 26px; height: 26px; font-size: 13px; }
 .dbk .mana:hover { background: rgba(255, 255, 255, .08); }
 .dbk .mana[aria-pressed="true"] { border-color: var(--gold); background: rgba(244, 184, 96, .16); }

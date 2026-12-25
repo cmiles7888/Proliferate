@@ -5,6 +5,7 @@ import { imageUrls, printingFacts } from '../common/images.js';
 import { openPrintings } from '../common/printings.js';
 import { saveDeckFlow } from '../common/decksave.js';
 import { loadLobby, saveLobby } from '../common/store.js';
+import { insightsOn, insightsAsked, setInsights } from '../common/insights.js';
 import { COLOUR, COLOUR_IS, SLOTS, SIX, ONE_OF, STRENGTH, strengthName, JOB, JOB_NAME, STOPS, stopOf, money, front, short, total, countsOf, numbers, stepped, balanced, slotsFor, place, diff, pairsOf,
   deckText, soldAs, tcgCard, tcgList, shopText, CARD_KINGDOM, ckFields, fileName, wordHits, pressed } from '../common/builder.js';
 
@@ -54,11 +55,36 @@ async function ask(route, body) {
     await sleep(1000);
   }
 }
+let coming = false, noPrices = false;   // the price list is on its way / couldn't be fetched
 let ready = false, styles = [], types = [], KIND = {}, prices = 0, priced = true, sum = null, ownDecks = [], hasCards = false, starting = null, startedAt = 0;
 function learnStyles(o) {
-  styles = o.styles; types = o.types || types; priced = o.prices !== false; prices = o.pricesFrom || 0;
+  styles = o.styles; types = o.types || types; priced = o.prices !== false; prices = o.pricesFrom || 0; coming = !!o.pricesComing; noPrices = !!o.pricesFailed;
   KIND = Object.fromEntries(styles.map(k => [k.id, { id: k.id, n: k.name, j: k.known || '', b: k.says, g: k.group, s: `${k.name} ${k.known || ''} ${k.words || ''}`.toLowerCase() }]));
 }
+const options = asked => insightsOn() ? post('/api/builder/options', { online: true, ...(asked ? { asked: true } : {}) }) : get('/api/builder/options');
+let pricing = false;
+/** Prices and popularity (a list from Scryfall, once a day, only with "Online deck insights" on). When a newer list is there, all that is shown is asked again. */
+async function getPrices(asked) {
+  if (pricing || !insightsOn()) return;
+  pricing = true;
+  const had = prices;
+  try {
+    for (let n = 0; n < 90; n++) {
+      const o = await options(asked && !n);
+      if (!o.styles) { await sleep(1000); continue; }
+      learnStyles(o);
+      if (!priced) draw();
+      if (!coming) break;
+      await sleep(1500);
+    }
+    if (!priced && !coming) noPrices = true;   // nothing came and nothing said why: never leave a yes without an answer
+  } catch { noPrices = true; coming = false; } finally { pricing = false; }
+  if (prices !== had) { BUILT.clear(); seen.clear(); G.key = ''; W.key = ''; if (now()) { now().stale = true; if (ready) refresh(now()); } if (S.step === 2 && ready && view && view.isConnected) { ways(); prepare(); } }
+  draw();
+}
+const priceline = () => priced ? '' : coming || pricing ? `<div class="dbpr" data-k="prices" role="status"><span class="spinner"></span><p>Getting today's card prices. You can go on; they appear by themselves.</p></div>`
+  : noPrices && insightsOn() ? `<div class="dbpr" data-k="prices" role="status"><p><b>No card prices right now.</b> The price list couldn't be fetched. Everything else works.</p><button type="button" class="btn sm" ${act('prices', 1)}>Try again</button></div>`
+  : insightsAsked() ? '' : `<div class="dbpr" data-k="prices" role="region" aria-label="Card prices"><p><b>Show card prices?</b> <span>They come from Scryfall, once a day, and help the builder pick good cards. The Deck Lab then looks up combos too. Only card names are sent. You can change this in Settings.</span></p><button type="button" class="btn sm primary" ${act('prices', 1)}>Yes, get prices</button><button type="button" class="btn sm ghost" ${act('prices', 0)}>No thanks</button></div>`;
 /** The kinds of deck at once; everything else when the builder has read its cards (10 to 15 seconds the first time after a start). */
 function start(each) {
   if (ready) return Promise.resolve();
@@ -66,7 +92,7 @@ function start(each) {
   return starting ||= (async () => {
     try {
       for (;;) {
-        const o = await get('/api/builder/options');
+        const o = await options();
         if (o.styles) { const first = !styles.length; learnStyles(o); if (first) each(); }
         if (o.ready) { ready = true; return; }
         await sleep(o.loading ? 1000 : 500);
@@ -176,7 +202,7 @@ const ic = (n, c = '') => n === 'sliders' ? `<svg class="ico ${c}" viewBox="0 0 
   : n === 'cart' ? `<svg class="ico ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2.5l2.2 11h10l2-8H6.4"/><circle cx="9" cy="19.5" r="1.3"/><circle cx="16.5" cy="19.5" r="1.3"/></svg>` : icon(n, c);
 const act = (a, v = '') => `data-a="${a}" data-v="${esc(v)}"`;
 const phone = () => innerWidth <= 760;
-const symb = x => `<span class="pip ${/^[WUBRG]$/.test(x) ? x : /^[WUBRG]\/[WUBRGP]/.test(x) ? x[0] : 'C'}">${esc(x.replace('/P', ''))}</span>`;
+const symb = x => /^[WUBRG2C]\/[WUBRG]/.test(x) ? `<span class="pip hy"><span class="pip ${x[0] === '2' ? 'C' : x[0]}"></span><span class="pip ${x[2]}"></span></span>` : `<span class="pip ${/^[WUBRG]$/.test(x) ? x : /^[WUBRG]\/[WUBRGP]/.test(x) ? x[0] : 'C'}">${esc(x.replace('/P', ''))}</span>`;
 const cost = c => c.m && c.m.length ? `<span class="pips ${c.m.length > 4 ? 't' : ''}" title="Costs ${esc(c.m.join(' '))}">${c.m.map(symb).join('')}</span>` : '<span class="pips"></span>';
 const dots = ci => `<span class="pips ${(ci || '').length > 4 ? 't' : ''}">${(ci || 'C').split('').map(x => `<span class="pip ${x}" title="${COLOUR[x]}">${x}</span>`).join('')}</span>`;
 
@@ -282,6 +308,7 @@ export async function render(el, params) {
   Object.assign(S, { open: '', hover: null, cmp: null, say: '', busy: '', add: null });
   mark(S.step);
   wire(on);
+  on(window, 'insights-changed', () => { if (insightsOn()) getPrices(true); else draw(); });
   if (!Object.keys(KIND).length) view.innerHTML = '<div class="dbwait dim"><span class="spinner"></span> Opening the Deck Builder…</div>'; else draw();
   soldNames();
   boot(alive);
@@ -298,6 +325,7 @@ async function boot(alive) {
     if (!alive()) return;
     G.key = '';
     draw();
+    if (coming || !prices) getPrices();
     if (S.step === 2) { ways(); prepare(); }
     if (now() && (now().stale || now().had !== hadKey())) { now().had = hadKey(); refresh(now()); }
   } catch (e) {
@@ -351,7 +379,7 @@ function drawAll() {
   if (!Object.keys(KIND).length) return;
   const a = document.activeElement, f = a && a.dataset && a.dataset.a && view.contains(a) ? [a.dataset.a, a.dataset.v] : null;
   view.className = `view db dbk s${S.step} ${S.fine ? 'fine' : ''} ${view.classList.contains('long') && S.step === 3 ? 'long' : ''}`;
-  morph(view, `<header class="top"><div class="ttl"><h1 class="eyebrow">Deck Builder</h1></div>${stepline()}${strip()}</header>${back()}<div class="body" id="body" data-k="body">${S.step === 1 ? step1() : S.step === 2 ? step2() : step3()}</div>`);
+  morph(view, `<header class="top"><div class="ttl"><h1 class="eyebrow">Deck Builder</h1></div>${stepline()}${strip()}</header>${priceline()}${back()}<div class="body" id="body" data-k="body">${S.step === 1 ? step1() : S.step === 2 ? step2() : step3()}</div>`);
   if (S.step === 1) fillGrid();
   if (S.step === 3) { layDeck(); side(); }
   dock();
@@ -947,6 +975,7 @@ const A = {
   open: v => { S.open = S.open === v ? '' : v; S.kg = 0; if (v === 'adv') { S.cmp = null; S.hover = null; } draw(); if (v && !phone()) ($('.kg[aria-selected=true]') || $('#tq, #pq') || $('.res button, #deck .stp button:not(:disabled)'))?.focus({ preventScroll: true }); if (phone() && v && v !== 'more') $('#res, #deck')?.scrollIntoView(); },
   col: v => { S.cols = pressed(S.cols, v); S.page = 0; draw(); }, easy: v => { S.easy = v === '1'; S.page = 0; draw(); },
   nameonly: () => { Object.assign(S, { kinds: [], cols: [], easy: false, page: 0 }); draw(); },
+  prices: v => { if (+v) { noPrices = false; if (!insightsOn()) setInsights(true); else getPrices(true); } else setInsights(false); draw(); },
   clear: () => { Object.assign(S, { kinds: [], cols: [], easy: false, q: '', kq: '', own: false, page: 0 }); draw(); },
   page: v => { S.page = Math.max(0, S.page + +v); fillGrid(); if (phone()) $('#res').scrollIntoView(); },
   surprise: async () => { let r; try { r = await ask('commanders', { ...listReq(), page: 0, size: 60 }); } catch { return; } const l = r.commanders || []; if (!l.length) return; l.forEach(learn); chooseCmd(l[Math.floor(Math.random() * l.length)].name); },

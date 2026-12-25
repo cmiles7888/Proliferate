@@ -278,6 +278,27 @@ cases.one = async () => {   // picture, price and link of a line are the same pr
   is('and the picture asked for is that one', await p.$$eval('#cols .cd', e => e.filter(x => !/\|\w+\|/.test(x.dataset.p)).length), 0);
   await t.end();
 };
+cases.prices = async () => {   // somebody who never had a price list: asked once, "no" is kept, a failed try says so and can be repeated, then they appear by themselves
+  const t = await open(), { p } = t, bar = () => p.$eval('.dbpr', e => e.textContent.replace(/\s+/g, ' ').trim()).catch(() => '');
+  let mode = 'none', asks = [];
+  await p.route('**/api/builder/options', async r => {
+    const o = await (await r.fetch()).json(), q = r.request().postDataJSON?.() || {};
+    if (r.request().method() === 'POST') asks.push(q);
+    delete o.pricesComing; delete o.pricesFailed;
+    if (mode !== 'there') { o.prices = false; delete o.pricesFrom; }
+    if (mode === 'coming') o.pricesComing = true; if (mode === 'failed') o.pricesFailed = true;
+    await r.fulfill({ json: o });
+  });
+  await t.home(); is('asks', /^Show card prices\?/.test(await bar())); is('and fetches nothing before the yes', asks, []);
+  await p.click('.dbpr [data-v="0"]'); is('no: the line is gone', await bar(), ''); is('and nothing was fetched', asks, []);
+  await p.reload(); await p.waitForSelector('.dbk .ct:not(.ghostt)', { timeout: 60000 }); is('not asked again', await bar(), '');
+  await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('app.settings') || '{}'); delete s.onlineInsights; localStorage.setItem('app.settings', JSON.stringify(s)); });
+  await p.reload(); await p.waitForSelector('.dbpr'); mode = 'failed'; await p.click('.dbpr [data-v="1"]');
+  await p.waitForFunction(() => /No card prices right now/.test(document.querySelector('.dbpr')?.textContent)); is('asked the server once', asks.length, 1); is('online', asks[0].online);
+  mode = 'coming'; await p.click('.dbpr [data-v="1"]'); await p.waitForFunction(() => /Getting today/.test(document.querySelector('.dbpr')?.textContent)); is('the button says it was asked for', asks[1].asked);
+  mode = 'there'; await p.waitForFunction(() => !document.querySelector('.dbpr')); is('the first page is still there', await t.count('.dbk .ct:not(.ghostt)') > 5);
+  is('no errors', t.errs, []); await t.end();
+};
 
 for (const [n, f] of Object.entries(cases)) {
   if (only.length && !only.includes(n)) continue;
