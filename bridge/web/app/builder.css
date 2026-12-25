@@ -233,6 +233,7 @@
 .dbk .fp .tick { padding: 1px 0; }
 .dbk .fp > .chs { min-height: 30px; }
 .dbk .ow .np { font-style: normal; font-weight: 400; opacity: .85; }
+@media (min-width: 761px) and (max-width: 1500px) { .dbk .bnm { display: none; } }   /* the strip stays one line; pointing at it says the name */
 .dbk .ow button:disabled { opacity: 1; cursor: default; background: none; }
 .dbk .sum { border: 1px solid rgba(226, 195, 138, .4); border-radius: 10px; padding: 9px 14px; display: flex; flex-direction: column; gap: 6px; }
 .dbk .sums { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; font-size: 14px; color: var(--ink-dim); }

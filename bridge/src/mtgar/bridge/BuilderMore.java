@@ -154,6 +154,7 @@ final class BuilderMore {
         l.forEach((w, s) -> {
             JsonObject x = tally(s).json();
             x.add("cards", samples(s, List.copyOf(l.values())));
+            BuilderAnswer.thin(x, s);
             a.add(w, x);
         });
         o.addProperty("ok", true);
