@@ -42,8 +42,8 @@ public class LiveTests {
             });
             OUT.flush();
         }, "suite-exit-guard"));
-        // 2026-12-17: the project's release.properties says online=off (the public build). The online / network tests run
-        // with online play forced on (Release.onlineEnabled); HouseRulesTests.onlineOff sets "off" for its own duration.
+        // The project's release.properties says online=on since 0.3.6. The online / network tests run with online play forced on
+        // whatever it says (Release.onlineEnabled); HouseRulesTests.onlineOff sets "off" for its own duration.
         if (System.getProperty("proliferate.online") == null) System.setProperty("proliferate.online", "on");
         LiveGame.initForge();
         if (only.contains("e8Probe")) run("e8Probe", only, E8Probe::run);
@@ -400,6 +400,7 @@ public class LiveTests {
         run("rematchRivalFile", only, RematchDeckTests::rivalFile);   // 0.3.3: Rematch reads a rival's saved deck again
         run("rivalCopyOfPrecon", only, RematchDeckTests::copyOfPrecon);
         run("onlineOffPublicBuild", only, HouseRulesTests::onlineOff);
+        run("onlineOnQuietAtStart", only, HouseRulesTests::onlineOnQuietAtStart);   // 0.3.6: online play for everybody
         run("updaterKeepsFlavour", only, HouseRulesTests::updaterFlavour);
         run("lutriNotCompanionInCommander", only, HouseRulesTests::lutriNotCompanion);
         // R10 formats (FormatTests.java): Brawl, Oathbreaker, Planechase, Archenemy, Team battle
@@ -1356,6 +1357,10 @@ public class LiveTests {
         JsonObject decks = JsonParser.parseString(get.apply("/api/decks")).getAsJsonObject();
         check(decks.get("ready").getAsBoolean() && decks.getAsJsonArray("mine").toString().contains("example-mutant-menace.txt")
                 && decks.getAsJsonArray("precons").size() > 100, "/api/decks: my decks + precons");
+        JsonObject abzan = java.util.stream.StreamSupport.stream(decks.getAsJsonArray("precons").spliterator(), false).map(com.google.gson.JsonElement::getAsJsonObject)
+                .filter(p -> p.get("name").getAsString().equals("Abzan Armor [TDC] [2025]")).findFirst().orElseThrow();
+        check(abzan.has("commanders") && abzan.getAsJsonArray("commanders").toString().equals("[\"Felothar the Steadfast\"]") && abzan.get("set").getAsString().equals("Tarkir: Dragonstorm Commander"),
+                "/api/decks: a precon with its commander and its set");
         // the paste-box check: a typo comes back with did-you-mean; picking a commander moves it out of the deck
         java.util.function.BiFunction<String, String, JsonObject> postJson = (path, json) -> {
             try {

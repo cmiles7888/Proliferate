@@ -2,12 +2,14 @@
 // Test vs AI tabs on the right. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import { loadDraft, saveDraft, saveLobby, loadLobby, pushRecent, recentEditSaved, recentCopySaved, goOn, newLine, keepList, sameList, startsOver } from '../common/store.js';
 import { h, esc, icon, glyph, debounce, throttle, pips, deckTitle, cardName, manaText, timeAgo, toast } from '../common/ui.js';
+import { preconTitle } from '../common/precons.js';
 import { makeDeckEditor, deckCards, deckCount, markCommanders, textWithCommanders, pickLost } from '../common/deckeditor.js';
 import { lookupMany, primaryType, isLand, typeLine, peekCard } from '../common/cards.js';
 import { cardImage } from '../common/images.js';
 import { barChart, hBars } from '../common/charts.js';
 import { saveDeckFlow, constructed, setDeckMeta, picsOf, fileHolds, keepPlayBox } from '../common/decksave.js';
 import { renderTest, renderTestChooser, unseenResults } from './labtest.js';   // R14 final: + the deck choice for Test vs AI; R18 lab: + unseenResults
+import { bracketFull } from '../common/bracket.js';
 import { renderCards } from './labcards.js';   // fb-0136: the "Cards" tab
 import { renderCurve } from './labcurve.js';   // R10 real curve: the "Real curve" tab
 import { renderOptimize } from './laboptimize.js';   // R11 optimizer: the "Optimize" tab
@@ -372,7 +374,7 @@ export async function render(view, params) {
       // R14 final: no deck yet (the focused page without &deck=, or the Lab with an empty list): choose one first
       const labName = () => $('#deckName').value.trim() || 'My deck';
       const pick = d => { location.hash = '#/lab?tab=test&pick=1&deck=' + encodeURIComponent(d.spec); };
-      const deck = testOnly && params.deck ? { spec: params.deck, label: params.deck === 'lab' ? labName() : deckTitle(params.deck.replace(/^precon:/, '')) } : null;
+      const deck = testOnly && params.deck ? { spec: params.deck, label: params.deck === 'lab' ? labName() : params.deck.startsWith('precon:') ? preconTitle(params.deck.slice(7)) : deckTitle(params.deck.replace(/^precon:/, '')) } : null;
       const test = () => {
         const c = renderTest(body, { editor: ed, name: labName, format: () => state.format, deck,
           onChangeDeck: () => location.replace('#/lab?tab=test&pick=1'),
@@ -652,7 +654,7 @@ export async function render(view, params) {
     box.innerHTML = `
       <div class="bk-head">
         ${illegal ? `<span class="bk-num bk-illegal" aria-hidden="true">!</span>` : `<span class="bk-num b${b.bracket}" aria-hidden="true">${b.bracket}</span>`}
-        <div><h3 class="bk-title">${illegal ? 'Not Commander-legal (house rules)' : `Bracket ${b.bracket} · ${esc(b.name)} <span class="dim">(estimated)</span>`}</h3>
+        <div><h3 class="bk-title">${illegal ? 'Not Commander-legal (house rules)' : `${esc(bracketFull(b.bracket, b.name))} <span class="dim">(estimated)</span>`}</h3>
           <div class="tiny dim">Wizards' Commander Brackets (beta) · Game Changers list as of ${esc(date)}${list.origin === 'downloaded' ? ' (downloaded)' : ''}${next ? `; next review ${esc(next)}` : ''}</div></div>
       </div>
       ${illegal ? `<p class="small bk-banned">${banned.length} card${banned.length === 1 ? ' is' : 's are'} on the Commander banned list: ${banned.map(n => cardName(n)).join(', ')}. This deck plays only with <b>House rules › Allow banned cards</b> (Play setup), and has no bracket while ${banned.length === 1 ? 'it stays' : 'they stay'} in. The checklist below still shows the other limits.</p>` : ''}
@@ -707,7 +709,7 @@ export async function render(view, params) {
       + ((b.banned || []).length ? `<tr class="bk-banned-row"><th scope="row">Banned cards <span class="dim">(house rules only)</span><div class="tiny dim">${b.banned.map(c => cardName(c)).join(', ')}</div></th>${rows.map(() => `<td class="bad" title="Not allowed in any bracket">${b.banned.length} <span class="dim">/ 0</span> <span class="bk-x">banned</span></td>`).join('')}</tr>` : '');
     return `<details class="bk-check" open><summary class="small">Bracket checklist <span class="dim">(estimated)</span></summary>
       <div class="bk-table-wrap"><table class="bk-table">
-        <thead><tr><th scope="col">Limit</th>${rows.map(r => `<th scope="col" class="${r.bracket === b.bracket && !(b.banned || []).length ? 'here' : ''}" title="Bracket ${r.bracket} · ${esc(r.name)}: ${esc(r.turnsText || '')}">B${r.bracket}<div class="tiny dim">${esc(r.name)}</div></th>`).join('')}</tr></thead>
+        <thead><tr><th scope="col">Limit</th>${rows.map(r => `<th scope="col" class="${r.bracket === b.bracket && !(b.banned || []).length ? 'here' : ''}" title="${esc(bracketFull(r.bracket, r.name))}: ${esc(r.turnsText || '')}">B${r.bracket}<div class="tiny dim">${esc(r.name)}</div></th>`).join('')}</tr></thead>
         <tbody>${body}
           <tr class="bk-fit"><th scope="row">Fits the limits</th>${rows.map(r => { const fits = r.pass && !(b.banned || []).length;   /* 2026-12-18 QA F20: banned cards fit no bracket */
             return `<td class="${fits ? 'ok' : 'bad'}">${fits ? 'Yes' : 'No'}${r.bracket === 1 && fits ? '<span class="tiny dim"> (and theme)</span>' : ''}</td>`; }).join('')}</tr>

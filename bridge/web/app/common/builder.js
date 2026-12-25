@@ -1,4 +1,5 @@
 // Proliferate: Deck Builder, the parts without a screen: words, numbers that add up to 100, the columns of a deck, shopping lists. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
+import { bracketPlain } from './bracket.js';
 
 export const COLOUR = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green', C: 'No color' };
 export const COLOUR_IS = { W: 'order, armies, healing', U: 'cards, tricks, saying no', B: 'power at a price, death', R: 'fire, speed, chaos', G: 'big creatures, lots of mana', C: 'machines and ancient things' };
@@ -7,8 +8,9 @@ export const SLOTS = [['lands', 'Lands', 'Where your mana comes from', 26, 45], 
   ['removal', 'Removal', 'Gets rid of one of their cards', 0, 16], ['wipes', 'Board wipes', 'Gets rid of all creatures at once', 0, 8], ['protection', 'Protection', 'Keeps your best cards safe', 0, 10]];
 export const SIX = SLOTS.map(x => x[0]);
 export const ONE_OF = { lands: 'land', ramp: 'ramp card', draw: 'card draw card', removal: 'removal card', wipes: 'board wipe', protection: 'protection card' };
-export const STRENGTH = { 2: ['Like a precon', 'Like a deck you buy ready to play. Relaxed games.'], 3: ['Stronger', 'Better cards, quicker wins. A few famous strong ones.'], 4: ['High power', 'Very strong cards and fast wins. For a table that wants it.'] };
-export const strengthName = b => b <= 1 ? 'Just for fun' : STRENGTH[b] ? STRENGTH[b][0] : 'No limits';
+const says = b => bracketPlain(b).replace(/^./, c => c.toUpperCase());
+export const STRENGTH = { 2: [says(2), 'Like a deck you buy ready to play. Relaxed games.'], 3: [says(3), 'Better cards, quicker wins. A few famous strong ones.'], 4: [says(4), 'Very strong cards and fast wins. For a table that wants it.'] };
+export const strengthName = b => says(Math.min(5, Math.max(1, b || 1)));   // the same words as on every other screen (common/bracket.js)
 /** "How easy should it be?": short word, and what it means at the table. The server's CommanderLevel gives the number. */
 export const LEVEL = { 1: ['Very easy', 'Play your creatures and attack. Hardly anything to remember.'], 2: ['Easy', 'One simple plan with a small twist.'], 3: ['Medium', 'A few choices every turn that matter.'],
   4: ['Hard', 'Many choices in a turn, and a lot to keep track of.'], 5: ['Expert', 'Combos, tricks with the timing, long turns.'] };

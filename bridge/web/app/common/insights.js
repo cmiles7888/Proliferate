@@ -8,6 +8,7 @@
 // Data: POST /api/curve/optimize/insights (OptimizerOnline.java; docs/APP-API.md "R13 insights").
 import { loadAppSettings, saveAppSettings } from './store.js';
 import { esc, icon } from './ui.js';
+import { bracketWord } from './bracket.js';
 import { post } from './api.js';
 
 export const insightsOn = () => loadAppSettings().onlineInsights === true;
@@ -71,7 +72,7 @@ export function overviewLine(r, ourBracket) {
   const v = r && r.value, sb = r && r.spellbook;
   if (v && v.priced) parts.push(`Value <b>${valueText(v)}</b>${v.unknown ? ` <span class="dim">(+${v.unknown} unpriced)</span>` : ''}`);
   const b = ourBracket || (r && r.ours && r.ours.bracket);
-  if (b) parts.push(`Bracket <b>${b}</b>${spellbookTag(sb) ? ` <span class="dim">(${esc(spellbookTag(sb))})</span>` : ''}`);
+  if (b) parts.push(`Bracket <b>${esc(bracketWord(b))}</b>${spellbookTag(sb) ? ` <span class="dim">(${esc(spellbookTag(sb))})</span>` : ''}`);
   if (sb && sb.ok) parts.push(`${sb.comboCount || 0} combo${sb.comboCount === 1 ? '' : 's'}`);
   if (on && v && v.error) parts.push(`<span class="dim">today's prices could not be loaded</span>`);   // 0.3.3 (lab audit)
   if (on && sb && !sb.ok && sb.error) parts.push('<span class="dim">combos could not be loaded</span>');

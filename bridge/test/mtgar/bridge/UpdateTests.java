@@ -34,6 +34,7 @@ public class UpdateTests {
     static int failures, passed;
 
     public static void main(String[] args) throws Exception {
+        if (args.length > 0 && args[0].equals("--as-app")) { asApp(); return; }
         Path tmp = Files.createTempDirectory("proliferate-update-tests");
         System.setProperty("proliferate.data", tmp.resolve("data").toString());
         Updater.retryMillis = 1000;
@@ -59,6 +60,9 @@ public class UpdateTests {
         run("recoverNoteDuringInstall", () -> recoverNoteDuringInstall(tmp.resolve("note")));   // R15 release (D18)
         run("relaunchFollowsMovedPort", () -> relaunchFollowsMovedPort(tmp.resolve("port")));   // R15 release (D19)
         run("macReadsMacEntry", UpdateTests::macReadsMacEntry);   // 2026-12-20 Mac app
+        run("publicBuildsKeepUpdating", () -> publicBuildsKeepUpdating(tmp.resolve("chain")));   // 0.3.6: online play and the flavour are two things
+        run("testVersionStaysPut", () -> testVersionStaysPut(tmp.resolve("beta")));
+        run("storeNeverUpdatesItself", () -> storeNeverUpdatesItself(tmp.resolve("store")));
         Updater.deleteTree(tmp);
         System.out.println(failures == 0 ? "ALL UPDATE TESTS PASSED (" + passed + ")" : failures + " UPDATE TEST(S) FAILED");
         System.exit(failures == 0 ? 0 : 1);
@@ -661,6 +665,175 @@ public class UpdateTests {
                 + "{\"file\":\"cardsfolder/b/b.txt\",\"newerEngine\":false}]}}").getAsJsonObject();
         check(AppUpdate.needsNewerEngine(m).equals(java.util.Set.of("cardsfolder/a/a.txt", "cardsfolder/b/b.txt")), "failed scripts are not offered again");
         check(AppUpdate.needsNewerEngine(new JsonObject()).isEmpty(), "no manifest: nothing skipped");
+    }
+
+    // ------------------------------------------------------------------ 0.3.6: which build takes which release
+
+    /** A program of its own for each installed app: its version and switches are read once, from its own app/bridge.jar. */
+    static void asApp() throws Exception {
+        AppUpdate.loadState();
+        String atStart = AppUpdate.state;
+        boolean due = AppUpdate.dueForCheck();
+        AppUpdate.check(false);
+        try {
+            AppUpdate.startDownload();
+            for (int i = 0; i < 600 && AppUpdate.state.equals("downloading"); i++) Thread.sleep(100);
+        } catch (IllegalStateException nothingToGet) {
+            // the state says why
+        }
+        JsonObject o = AppUpdate.status();
+        o.addProperty("onlineWorks", Release.onlineEnabled());
+        o.addProperty("atStart", atStart + (due ? ", looks" : ""));
+        System.out.println("APP " + o.toString());
+        System.exit(0);
+    }
+
+    /** The released files: app/bridge.jar is a real jar with a version and release.properties; the rest is made up. */
+    static byte[] appZip(String version, String switches, String publicKey) throws IOException {
+        java.io.ByteArrayOutputStream jar = new java.io.ByteArrayOutputStream(), zip = new java.io.ByteArrayOutputStream();
+        try (ZipOutputStream z = new ZipOutputStream(jar)) {
+            for (String[] f : new String[][] {{"mtgar/bridge/version.txt", version}, {"mtgar/bridge/release.properties", "repo=a/b\npublicKey=" + publicKey + "\n" + switches}}) {
+                z.putNextEntry(new ZipEntry(f[0]));
+                z.write(f[1].getBytes(StandardCharsets.UTF_8));
+                z.closeEntry();
+            }
+        }
+        try (ZipOutputStream z = new ZipOutputStream(zip)) {
+            for (String n : List.of("Proliferate.exe", "app/Proliferate.cfg", "runtime/bin/java.exe", "home/web/app/index.html", "home/forge-run/res/cardsfolder/cardsfolder.zip", "README.txt")) {
+                z.putNextEntry(new ZipEntry("Proliferate/" + n));
+                z.write((n + " " + version).getBytes(StandardCharsets.UTF_8));
+                z.closeEntry();
+            }
+            z.putNextEntry(new ZipEntry("Proliferate/app/bridge.jar"));
+            z.write(jar.toByteArray());
+            z.closeEntry();
+        }
+        return zip.toByteArray();
+    }
+
+    /** A made-up release page on this computer, signed with a made-up key. */
+    static final class Feed implements AutoCloseable {
+        final KeyPair key = keys();
+        final Map<String, byte[]> files = new ConcurrentHashMap<>();
+        final List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        final String base = "http://127.0.0.1:" + server.getAddress().getPort();
+
+        Feed() throws Exception {
+            server.createContext("/", ex -> {
+                asked.add(ex.getRequestURI().getPath());
+                byte[] b = files.get(ex.getRequestURI().getPath());
+                ex.sendResponseHeaders(b == null ? 404 : 200, b == null ? -1 : b.length);
+                try (OutputStream o = ex.getResponseBody()) { if (b != null) o.write(b); }
+            });
+            server.start();
+        }
+
+        /** The entry as tools/release/ReleaseTool.java writes it; friends = one more zip, for the test versions. */
+        void release(String version, String switches, String friends) throws Exception {
+            JsonObject o = com.google.gson.JsonParser.parseString(entry(version, switches, "/p-" + version + ".zip")).getAsJsonObject();
+            if (friends != null) o.add("friends", com.google.gson.JsonParser.parseString(entry(version, friends, "/f-" + version + ".zip")));
+            files.put("/latest.json", o.toString().getBytes(StandardCharsets.UTF_8));
+        }
+
+        private String entry(String version, String switches, String at) throws Exception {
+            byte[] zip = appZip(version, switches, pub(key));
+            files.put(at, zip);
+            String sha = Release.hex(java.security.MessageDigest.getInstance("SHA-256").digest(zip));
+            return manifestJson(version, base + at, zip.length, sha, Release.sign(key.getPrivate(), version, sha));
+        }
+
+        @Override public void close() { server.stop(0); }
+    }
+
+    /** Unzipped by hand, as a player does it the first time (or over a test version). */
+    static Path unzip(byte[] zip, Path dir) throws IOException {
+        try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
+            for (ZipEntry e; (e = in.getNextEntry()) != null; ) {
+                Path f = dir.resolve(e.getName());
+                Files.createDirectories(f.getParent());
+                Files.write(f, in.readAllBytes());
+            }
+        }
+        return dir.resolve("Proliferate");
+    }
+
+    /** Starts the installed app's updater: looks for a new version and gets it. Its /api/update/status. */
+    static JsonObject app(Path root, Path data, Feed feed) throws Exception {
+        String sep = System.getProperty("path.separator");
+        ProcessBuilder pb = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx128m", "-Dproliferate.updatePlatform=zip", "-Dproliferate.root=" + root,
+                "-Dproliferate.data=" + data, "-cp", root.resolve("app/bridge.jar") + sep + System.getProperty("java.class.path"), "mtgar.bridge.UpdateTests", "--as-app").redirectErrorStream(true);
+        pb.environment().put("PROLIFERATE_UPDATE_URL", feed.base + "/latest.json");
+        pb.environment().remove("PROLIFERATE_UPDATE_KEY");
+        Process p = pb.start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        p.waitFor();
+        String line = out.lines().filter(l -> l.startsWith("APP ")).findFirst().orElseThrow(() -> new AssertionError("the app said: " + out));
+        return com.google.gson.JsonParser.parseString(line.substring(4)).getAsJsonObject();
+    }
+
+    static String state(JsonObject app) { return app.getAsJsonObject("app").get("state").getAsString(); }
+
+    static final String BEFORE_036 = "online=off\nstore=off\n", PUBLIC = "online=on\nflavour=public\nstore=off\n", TEST = "online=on\nflavour=friends\nstore=off\n", BETA1 = "online=on\nstore=off\n";
+
+    /** 0.3.4 (no online play, no flavour line) takes 0.3.6 with online play, and that takes 0.3.7, and so on. */
+    static void publicBuildsKeepUpdating(Path dir) throws Exception {
+        for (String from : List.of("0.3.4", "0.3.5")) try (Feed feed = new Feed()) {
+            Path root = unzip(appZip(from, BEFORE_036, pub(feed.key)), dir.resolve(from)), data = dir.resolve("data-" + from);
+            String was = from;
+            for (String next : List.of("0.3.6", "0.3.7", "0.3.8")) {
+                // (0.3.7: with an entry for test versions beside it, which is not ours)
+                feed.release(next, PUBLIC, next.equals("0.3.7") ? TEST : null);
+                JsonObject a = app(root, data, feed);
+                check(a.get("version").getAsString().equals(was) && a.get("onlineWorks").getAsBoolean() == !was.equals(from) && a.get("flavour").getAsString().equals("public"), "it runs as " + was + ": " + a);
+                check(state(a).equals("ready") && a.getAsJsonObject("app").getAsJsonObject("latest").get("version").getAsString().equals(next), was + " gets " + next + " ready: " + a);
+                check(!feed.asked.contains("/f-" + next + ".zip"), "never the test version's zip");
+                Updater.install(root, LOG::add);
+                was = next;
+            }
+            JsonObject a = app(root, data, feed);
+            check(a.get("version").getAsString().equals("0.3.8") && state(a).equals("upToDate"), "nothing newer: " + a);
+        }
+    }
+
+    /** A private test version is told how to go on, and nothing of it is touched; the public zip over it is the way out. */
+    static void testVersionStaysPut(Path dir) throws Exception {
+        try (Feed feed = new Feed()) {
+            feed.release("0.3.6", PUBLIC, null);
+            Path root = unzip(appZip("0.3.6-beta2", TEST, pub(feed.key)), dir.resolve("b2")), data = dir.resolve("data");
+            JsonObject a = app(root, data, feed);
+            check(state(a).equals("friendsManual") && a.get("flavour").getAsString().equals("friends") && a.get("onlineWorks").getAsBoolean(), "it keeps working and stays what it is: " + a);
+            check(a.getAsJsonObject("app").get("message").getAsString().contains("proliferatemtg.com/download"), "and says where the newest version is: " + a);
+            check(!feed.asked.contains("/p-0.3.6.zip") && !Files.exists(root.resolve(Updater.NEW_DIR)), "nothing was downloaded");
+            // the public zip unzipped over it, with the same data folder: an ordinary public app from then on
+            unzip(appZip("0.3.6", PUBLIC, pub(feed.key)), dir.resolve("b2"));
+            check(state(a = app(root, data, feed)).equals("upToDate"), "public now: " + a);
+            check(a.get("atStart").getAsString().equals("idle, looks"), "it does not show the test version's words, and looks at once: " + a.get("atStart"));
+            feed.release("0.3.7", PUBLIC, null);
+            check(state(a = app(root, data, feed)).equals("ready"), "and takes the next release: " + a);
+
+            // a test version for the test versions, should there ever be one
+            feed.release("0.3.8", PUBLIC, TEST);
+            Path b = unzip(appZip("0.3.6-beta2", TEST, pub(feed.key)), dir.resolve("b2b"));
+            check(state(a = app(b, dir.resolve("data-b"), feed)).equals("ready") && feed.asked.contains("/f-0.3.8.zip") && !feed.asked.contains("/p-0.3.8.zip"), "the test version's own zip: " + a);
+
+            // switches as in 0.3.6-beta1 (online=on, no flavour line) in a build with this code: public, and never without online play afterwards
+            feed.release("0.3.6", PUBLIC, null);
+            Path c = unzip(appZip("0.3.6-beta1", BETA1, pub(feed.key)), dir.resolve("b1"));
+            check(state(a = app(c, dir.resolve("data-c"), feed)).equals("ready") && a.get("onlineWorks").getAsBoolean(), "no flavour line = public: " + a);
+            Updater.install(c, LOG::add);
+            check((a = app(c, dir.resolve("data-c"), feed)).get("onlineWorks").getAsBoolean() && a.get("version").getAsString().equals("0.3.6"), "0.3.6, online play still there: " + a);
+        }
+    }
+
+    /** The Store's copy asks nobody and downloads nothing, whatever the other lines say. */
+    static void storeNeverUpdatesItself(Path dir) throws Exception {
+        for (String more : List.of("online=on\nflavour=public\n", "online=on\nflavour=friends\n", "online=off\n", "online=on\n")) try (Feed feed = new Feed()) {
+            feed.release("0.3.7", PUBLIC, TEST);
+            Path d = dir.resolve("s" + Math.abs(more.hashCode())), root = unzip(appZip("0.3.6", more + "store=on\n", pub(feed.key)), d);
+            JsonObject a = app(root, d.resolve("data"), feed);
+            check(state(a).equals("store") && feed.asked.isEmpty() && !Files.exists(root.resolve(Updater.NEW_DIR)), "the Store installs its updates: " + a + " " + feed.asked);
+        }
     }
 
     static void deleteQuietly(Path p) {

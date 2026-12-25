@@ -175,12 +175,12 @@ public final class Release {
         return new Config(repo, channel.isEmpty() ? "stable" : channel, key, url == null || url.isBlank() ? null : url.trim());
     }
 
-    // ------------------------------------------------------------------ build flavour: online play (2026-12-17)
+    // ------------------------------------------------------------------ online play, and which updates a build takes
 
     /**
-     * The build's own release.properties "online=" (bridge.jar's copy, else the project's): true = the friends build
-     * (Play with friends works), false = the public build ("Coming soon", no online networking). Missing = off.
-     * tools/package-app.ps1 -Friends and the Android build with -Pfriends=true write online=on into their copy only.
+     * The build's own release.properties "online=" (bridge.jar's copy, else the project's): true = Play with friends works,
+     * false = "Coming soon", no online networking. Missing = off. On in every build since 0.3.6, but Android's (only with
+     * -Pfriends=true). It says nothing about updates: that is flavour().
      */
     static boolean onlineInBuild() {
         return on(property("online", "off"));
@@ -194,7 +194,7 @@ public final class Release {
      */
     static boolean onlineEnabled() {
         // R35 review: only the test JVM's system property may override the build (no environment variable: a public build
-        // must not be switched to the untested online play by anyone who sets one)
+        // without online play must not be switched to it by anyone who sets one)
         String p = System.getProperty("proliferate.online");
         if (p != null && !p.isBlank()) return on(p);
         return onlineInBuild();
@@ -210,8 +210,12 @@ public final class Release {
         return on(property("store", "off"));
     }
 
-    /** "friends" (online=on in this build's release.properties) or "public": the updater keeps it (AppUpdate). */
-    static String flavour() { return onlineInBuild() ? "friends" : "public"; }
+    /**
+     * Which updates this build takes (AppUpdate): "friends" = a private test version (release.properties flavour=friends,
+     * tools/package-app.ps1 -Friends), anything else or no line = "public". 0.3.6: its own line; before, online=on meant
+     * "friends", and a public build with online play would never have been offered an update again.
+     */
+    static String flavour() { return property("flavour", "public").equalsIgnoreCase("friends") ? "friends" : "public"; }
 
     private static boolean on(String v) {
         String s = v == null ? "" : v.trim().toLowerCase(Locale.ROOT);
