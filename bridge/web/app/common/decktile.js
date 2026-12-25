@@ -374,7 +374,9 @@ function paintBadges(el) {
   const key = el.dataset.key;
   const b = tileBracket(key), r = tileRecord(key);
   let html = '';
-  if (b && b.banned) {   // 2026-12-17 review: a deck with banned cards has no bracket: it plays only with house rules
+  const meta = key && key.startsWith('file:') ? deckMeta(key.slice(5)) : null;
+  if (meta && meta.sixty && !meta.commander) { /* 0.3.6 (fb-0299): a 60-card Constructed deck has no Commander bracket, and Commander's banned list isn't its own */ }
+  else if (b && b.banned) {   // 2026-12-17 review: a deck with banned cards has no bracket: it plays only with house rules
     html += `<span class="dbadge br bx" title="Not Commander-legal: ${b.banned} banned card${b.banned === 1 ? '' : 's'}. It plays only with House rules > Allow banned cards.">Banned</span>`;
   } else if (b && b.applies !== false && b.bracket) {
     // Brackets 2026-12: an answer without "rules" was worked out under the old brackets (names Core / Upgraded /
