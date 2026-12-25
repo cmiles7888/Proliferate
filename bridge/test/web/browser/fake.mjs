@@ -73,22 +73,23 @@ export function fakeServer({ decks = {}, prefs = null, slow = {} } = {}) {
   return s;
 }
 
-/** Pages of the test Chrome crash ("Target crashed") when several run at once and the PC is out of memory (seen with about 2.5 GB free,
- *  Dec 25, 2026; not once in 544 pages one after the other). So wait up to 90 s for 3.5 GB, then go on anyway; a crash says how much was free. */
+/** Pages of the test Chrome crash ("Target crashed") when several run at once and the PC is out of memory (seen at 0.9 and about 2.5 GB free,
+ *  Dec 25, 2026; not once in 544 pages one after the other). So wait up to 90 s for 4 GB, then go on anyway; a crash says how much was free. */
 const freeGB = () => os.freemem() / 2 ** 30;
-export async function enoughMemory(want = +(process.env.FREE_GB || 3.5)) {
+export async function enoughMemory(want = +(process.env.FREE_GB || 4)) {
   if (freeGB() >= want) return;
   console.log(`(waiting for memory: ${freeGB().toFixed(1)} GB free, ${want} wanted)`);
   for (let i = 0; i < 90 && freeGB() < want; i++) await sleep(1000);
 }
-export const tellCrash = p => p.on('crash', () => console.log(`PAGE CRASHED with ${freeGB().toFixed(1)} GB memory free on this PC`));
+let crashes = 0;
+export const tellCrash = p => p.on('crash', () => console.log(`PAGE CRASHED (${++crashes}. in this run) with ${freeGB().toFixed(1)} GB memory free on this PC`));
 
 /** One browser. open(server, {web, phone, state}) = a fresh profile with a page (state = its saved settings, before the first start). */
 export async function browser() {
   await enoughMemory();
   const b = await chromium.launch({ channel: process.env.CHANNEL || 'msedge', headless: true, args: ['--mute-audio'] });
   const errors = [];
-  return { errors, close: () => b.close(), async open(server, { web = path.join(root, 'bridge/web'), phone = false, state = {}, hash = '#/home' } = {}) {
+  const start = async (server, { web = path.join(root, 'bridge/web'), phone = false, state = {}, hash = '#/home' } = {}) => {
     await enoughMemory();
     const ctx = await b.newContext({ viewport: phone ? { width: 390, height: 800 } : { width: 1400, height: 900 }, hasTouch: phone, isMobile: phone, serviceWorkers: 'block' });
     ctx.web = web; ctx.on('page', tellCrash);
@@ -114,6 +115,11 @@ export async function browser() {
     };
     const page = await add(); await p0.close();
     return { ctx, page, add, close: () => ctx.close() };
+  };
+  // a page that crashes while it opens is opened once more; the line "PAGE CRASHED" stays, and a second crash, or one later on, fails the case
+  return { errors, close: () => b.close(), async open(...a) {
+    const was = crashes;
+    try { return await start(...a); } catch (e) { if (crashes === was) throw e; console.log('(opened once more after the crash)'); await enoughMemory(); return start(...a); }
   } };
 }
 

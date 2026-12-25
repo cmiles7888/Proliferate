@@ -314,7 +314,7 @@ cases['recent-forty'] = async (b, eq) => {
     if (await btn.count()) await btn.click(); await sleep(900);
     eq(`${size}: every list has its tile, nothing sticks out`, await seen(), [40, true]);
     const y = l => l.evaluate(e => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; });
-    eq(`${size}: the button and "Open library" on one line`, Math.abs(await y(btn) - await y(p.locator('.section-title', { has: btn }).locator('a'))) < 12, true);
+    eq(`${size}: the button and "Open library" on one line`, Math.abs(await y(btn) - await y(p.locator('.section-title', { has: btn }).locator('a', { hasText: 'Open library' }))) < 12, true);
     if (process.env.SHOTS) { await p.screenshot({ path: `${process.env.SHOTS}/recent-${size}-all.png` }); await p.locator('#recent .dtile.new').scrollIntoViewIfNeeded(); await sleep(300); await p.screenshot({ path: `${process.env.SHOTS}/recent-${size}-end.png` }); }
     if (await btn.count()) await btn.click(); await sleep(300); eq(`${size}: Show fewer`, await seen(), few);
     await fill(p); await p.evaluate(async text => { const m = await import('/app/common/store.js'); m.pushRecent({ name: 'One more', text, shown: ['One more'] }); }, big(99)); await sleep(500);
