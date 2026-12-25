@@ -170,7 +170,7 @@ final class InstallTests {
                 }
                 add(jar, "mtgar/bridge/TesterServer.class", Files.readAllBytes(out.resolve("mtgar/bridge/TesterServer.class")));
                 add(jar, "mtgar/bridge/version.txt", "0.3.3".getBytes());
-                add(jar, "mtgar/bridge/release.properties", ("store=" + (store ? "on" : "off") + "\nonline=off\n").getBytes());
+                add(jar, "mtgar/bridge/release.properties", ("store=" + (store ? "on" : "off") + "\nonline=on\nflavour=public\n").getBytes());
             }
             Files.writeString(root.resolve("app/forge.jar"), "");
             Files.createDirectories(root.resolve("home/forge-run/res"));
