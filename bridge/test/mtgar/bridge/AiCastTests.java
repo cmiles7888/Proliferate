@@ -27,7 +27,8 @@ final class AiCastTests {
     static final String[][] TESTS = { { "aiCastOutlet", "always" }, { "aiCastWelder", "always" },
             { "aiCastGift", "always" }, { "aiCastWipe", "always" }, { "aiCastCharm", "always" }, { "aiCastRecruiter", "always" },
             { "aiCastAttack", "always" }, { "aiCastDefence", "always" }, { "aiCastX", "always" }, { "aiCastTwice", "always" }, { "aiCastRedirect", "always" },
-            { "aiCastMana", "always" }, { "aiCastRisk", "always" }, { "aiCastCreatures", "always" } };
+            { "aiCastMana", "always" }, { "aiCastRisk", "always" }, { "aiCastCreatures", "always" },
+            { "aiCastAbilities", "always" }, { "aiCastPrecons", "always" } };
 
     static void run(String name) throws Exception {
         try {
@@ -46,6 +47,8 @@ final class AiCastTests {
                 case "aiCastMana" -> mana();
                 case "aiCastRisk" -> risk();
                 case "aiCastCreatures" -> creatures();
+                case "aiCastAbilities" -> abilities();
+                case "aiCastPrecons" -> precons();
                 default -> throw new IllegalArgumentException("no such test " + name);
             }
         } finally { SmartAi.test = null; }
@@ -237,6 +240,43 @@ final class AiCastTests {
         f.check(h.cast("Opponent", ws).size() == 1 && h.on("You", "Colossal Dreadmaw") == 0, ws + " on the Dreadmaw: " + h.log);
         AiChoiceTests.Seat i = AiChoiceTests.board(2, 3, null, "p1hand=" + ws, "p1battlefield=Mountain;Mountain", "p0battlefield=Forest;Llanowar Elves", "p0library=" + many("Llanowar Elves", 12));
         f.check(i.cast("Opponent", ws).isEmpty(), "not on an Elf: " + i.log);
+        f.done();
+    }
+
+    /** Cards that were cast and then only lay there. */
+    private static void abilities() throws Exception {
+        AiChoiceTests.Findings f = new AiChoiceTests.Findings();
+        String sr = "Scroll Rack", is = "Isochron Scepter", le = "Lady Evangela", va = "Vanishing", me = "Mirror Entity", gg = "Ghoulcaller Gisa", lib = "p1library=" + many("Hill Giant", 20);
+        AiChoiceTests.Seat a = AiChoiceTests.board(2, 3, null, "p1hand=" + many("Forest", 4), "p1battlefield=" + many("Forest", 6) + ";" + sr, lib, "p0battlefield=Forest");
+        f.check(a.cast("Opponent", sr).size() == 1 && !a.cast("Opponent", "Hill Giant").isEmpty() | a.has(sr), sr + " changes spare lands for new cards: " + a.log);
+        AiChoiceTests.Seat b = play(f, is, 5, null, "p1hand=" + is + ";Terminate", "p1battlefield=" + many("Mountain", 4), "p1library=" + many("Mountain", 20), "p0battlefield=Forest;Serra Angel;Hill Giant");
+        f.check(!b.cast("Opponent", "Terminate").isEmpty(), is + " casts the Terminate it has no black mana for: " + b.log);
+        AiChoiceTests.Seat c = AiChoiceTests.board(2, 2, AiChoiceTests.attackAll(), "p1life=20", "p1battlefield=Plains;Island;Swamp;" + le, lib, "p0battlefield=Forest;Colossal Dreadmaw");
+        f.check(c.cast("Opponent", le).size() == 1 && c.life("Opponent") == 20, le + " stops the Dreadmaw: " + c.life("Opponent") + " " + c.log);
+        AiChoiceTests.Seat d = play(f, va, 4, null, "p1hand=" + va, "p1battlefield=" + many("Island", 5), "p1library=" + many("Island", 20), "p0battlefield=Forest;Colossal Dreadmaw");
+        f.check(d.cast("Opponent", va).size() >= 2, va + " sits on the Dreadmaw and takes it away before it attacks: " + d.log);
+        AiChoiceTests.Seat e = AiChoiceTests.board(2, 3, null, "p0life=12", "p1battlefield=" + many("Plains", 6) + ";" + me + ";Raging Goblin;Raging Goblin", "p1library=" + many("Plains", 20), "p0battlefield=Forest");
+        f.check(!e.has("ATTACK Opponent") || !e.cast("Opponent", me).isEmpty(), me + " makes what got through big: " + e.log);
+        AiChoiceTests.Seat g = AiChoiceTests.board(2, 3, null, "p1battlefield=" + many("Swamp", 3) + ";" + gg + ";Ball Lightning;Colossal Dreadmaw", "p1library=" + many("Swamp", 20), "p0battlefield=Forest;Wall of Wood");
+        f.check(!g.cast("Opponent", gg).isEmpty(), gg + " makes Zombies of a big one: " + g.log);
+        f.done();
+    }
+
+    private static void precons() throws Exception {
+        AiChoiceTests.Findings f = new AiChoiceTests.Findings();
+        String ll = "Life's Legacy", fc = "Fire Covenant", ps = "Pact of the Serpent", so = "Selective Obliteration", tf = "Turn to Frog", br = "Barter in Blood", lib = "p1library=" + many("Hill Giant", 25);
+        AiChoiceTests.Seat a = play(f, ll, 3, null, "p1hand=" + ll, "p1battlefield=" + many("Forest", 2) + ";Phyrexian Dreadnought;Llanowar Elves", lib, "p0battlefield=Forest;Wall of Wood");
+        f.check(a.cast("Opponent", ll).size() == 1 && a.on("Opponent", "Phyrexian Dreadnought") == 0, ll + " with the 12/12: " + a.log);
+        AiChoiceTests.Seat b = play(f, fc, 3, null, "p1life=30", "p1hand=" + fc, "p1battlefield=Swamp;Mountain;Swamp", lib, "p0battlefield=Forest;Serra Angel;Air Elemental;Hill Giant");
+        f.check(b.cast("Opponent", fc).size() == 1 && b.on("You", "Serra Angel") + b.on("You", "Air Elemental") == 0 && b.life("Opponent") >= 12, fc + " kills the two best: life " + b.life("Opponent") + " " + b.log);
+        AiChoiceTests.Seat c = play(f, ps, 3, null, "p1hand=" + ps, "p1battlefield=" + many("Swamp", 3) + ";" + many("Raging Goblin", 3), lib, "p0battlefield=Forest;Wall of Wood");
+        f.check(c.cast("Opponent", ps).size() == 1 && c.life("Opponent") == 27, ps + " for three Goblins: life " + c.life("Opponent") + " " + c.log);
+        AiChoiceTests.Seat d = play(f, tf, 2, AiChoiceTests::attackAll, "p1hand=" + tf, "p1battlefield=Island;Island", lib, "p0battlefield=Forest;" + many("Colossal Dreadmaw", 1));
+        f.check(d.cast("Opponent", tf).size() <= 1, tf + ": " + d.life("Opponent") + " " + d.log);
+        AiChoiceTests.Seat e = play(f, br, 3, null, "p1hand=" + br, "p1battlefield=" + many("Swamp", 4), lib, "p0battlefield=Forest;Serra Angel;Air Elemental");
+        f.check(e.cast("Opponent", br).size() == 1 && e.on("You", "Serra Angel") == 0, br + " (the general rule): " + e.log);
+        AiChoiceTests.Seat g = AiChoiceTests.board(2, 3, null, "p1hand=" + br, "p1battlefield=" + many("Swamp", 4) + ";Juggernaut;Juggernaut", lib, "p0battlefield=Forest;Llanowar Elves");
+        f.check(g.cast("Opponent", br).isEmpty(), "not when it costs more itself: " + g.log);
         f.done();
     }
 

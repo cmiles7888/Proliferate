@@ -886,6 +886,10 @@ public class PlayerControllerAi extends PlayerController {
 
     @Override
     public String chooseSomeType(String kindOfType, SpellAbility sa, Collection<String> validTypes, boolean isOptional) {
+        final String own = "Creature".equals(kindOfType) ? SmartMore.type(player, sa) : null; // 0.3.6
+        if (own != null && validTypes.contains(own)) {
+            return own;
+        }
         String chosen = ComputerUtil.chooseSomeType(player, kindOfType, sa, validTypes);
         if (StringUtils.isBlank(chosen) && !validTypes.isEmpty()) {
             chosen = validTypes.iterator().next();
@@ -1804,6 +1808,9 @@ public class PlayerControllerAi extends PlayerController {
             if (brains.canPlayFromEffectAI(spell, !optional || lastSuspendCast, noManaCost) == AiPlayDecision.WillPlay || !optional) {
                 return ComputerUtil.playStack(tgtSA, player, getGame());
             }
+            if (noManaCost && SmartAbilities.fromScepter(player, spell)) {
+                return ComputerUtil.playStack(tgtSA, player, getGame()); // 0.3.6: it used the Scepter for exactly this
+            }
             return false; // didn't play spell
         }
         return true;
@@ -2186,6 +2193,10 @@ public class PlayerControllerAi extends PlayerController {
             String selectPrompt, boolean isOptional, Player decider) {
         if (delayedReveal != null) {
             reveal(delayedReveal);
+        }
+        final CardCollection rack = SmartAbilities.puts(player, sa, fetchList); // 0.3.6: Scroll Rack
+        if (rack != null) {
+            return rack.isEmpty() ? null : rack.getFirst();
         }
         return brains.chooseCardToHiddenOriginChangeZone(destination, origin, sa, fetchList, player, decider);
     }

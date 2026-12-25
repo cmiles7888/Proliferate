@@ -26,7 +26,7 @@ final class SmartOutlet {
 
     /** null = not such an ability; else whether to use it now, with its target chosen. */
     static Boolean decide(final Player ai, final SpellAbility sa) {
-        if (!sa.isActivatedAbility() || sa.isManaAbility() || !SmartCasts.ignoresMark(ai, sa)) {
+        if (!sa.isActivatedAbility() || sa.isManaAbility() || "Ghoulcaller Gisa".equals(sa.getHostCard().getName()) || !SmartCasts.ignoresMark(ai, sa)) {
             return null;
         }
         final CostSacrifice cost = creatureCost(sa);
@@ -73,6 +73,14 @@ final class SmartOutlet {
 
     /** For the payment: the creature {@link #decide} had in mind, or null = as usual. */
     static Card pays(final Player ai, final SpellAbility sa, final CardCollection choices) {
+        final Card given = SmartMore.sacrifices(ai, sa);
+        if (given != null && choices.contains(given)) {
+            return given;
+        }
+        final Card food = SmartAbilities.zombieFood(ai, sa);
+        if (food != null && choices.contains(food)) {
+            return food;
+        }
         return sa == null || !sa.isActivatedAbility() || sa.isManaAbility() || choices.isEmpty() || !SmartCasts.ignoresMark(ai, sa) || creatureCost(sa) == null
                 ? null : lost(ai, sa, CardLists.filter(choices, CardPredicates.CREATURES));
     }

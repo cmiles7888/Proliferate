@@ -134,6 +134,193 @@ public final class SmartCasts {
             Treacherous Terrain
             Viscera Seer
             Wild Ricochet
+            Abyssal Persecutor
+            Acorn Catapult
+            Act of Authority
+            Aeon Chronicler
+            Aeon Engine
+            Aethermage's Touch
+            Alliance of Arms
+            Angel of Salvation
+            Archon of Valor's Reach
+            Ashling the Pilgrim
+            Aven Mimeomancer
+            Barter in Blood
+            Bathe in Light
+            Benevolent Offering
+            Blood Rites
+            Bloodthirsty Adversary
+            Boltbender
+            Brass Squire
+            Brave the Elements
+            Breath of Fury
+            Carnage Altar
+            Cauldron of Souls
+            Chromeshell Crab
+            Cleansing Beam
+            Collective Voyage
+            Commune with Lava
+            Confiscation Coup
+            Cream of the Crop
+            Creeping Renaissance
+            Crown of Doom
+            Dance of the Manse
+            Dauntless Escort
+            Divine Reckoning
+            Djinn Illuminatus
+            Djinn of Infinite Deceits
+            Djinn of Wishes
+            Dominate
+            Domineering Will
+            Doomsday Confluence
+            Drawn from Dreams
+            Dregs of Sorrow
+            Dulcet Sirens
+            Eight-and-a-Half-Tails
+            Elsewhere Flask
+            Entrancing Melody
+            Esix, Fractal Bloom
+            Evolution Charm
+            Evolutionary Leap
+            Eye of Doom
+            Fiery Gambit
+            Firespout
+            Flickerform
+            Flickering Ward
+            Footbottom Feast
+            Frenetic Sliver
+            Ghoulcaller Gisa
+            Gideon Jura
+            Gideon, Champion of Justice
+            Gift of Doom
+            Goblin Archaeologist
+            Goblin Cadets
+            God-Eternal Bontu
+            Grab the Reins
+            Grell Philosopher
+            Grimoire of the Dead
+            Grixis Charm
+            Harsh Mercy
+            Havengul Lich
+            Hua Tuo, Honored Physician
+            Immoral Bargain
+            Immovable Rod
+            Improbable Alliance
+            Incandescent Soulstoke
+            Incite Rebellion
+            Infernal Offering
+            Inkfathom Witch
+            Intellectual Offering
+            Ion Storm
+            Jar of Eyeballs
+            Jund Charm
+            Kami of Ancient Law
+            Karplusan Minotaur
+            Kheru Spellsnatcher
+            Knollspine Dragon
+            Lady Evangela
+            Lavabrink Floodgates
+            Long-Term Plans
+            Magma Giant
+            Magmatic Insight
+            Magus of the Candelabra
+            Manascape Refractor
+            Marauding Raptor
+            Marsh Flitter
+            Masterful Replication
+            Mirror of the Forebears
+            Mission Briefing
+            Moonlight Bargain
+            Nahiri, the Lithomancer
+            Nantuko Cultivator
+            Netherborn Altar
+            Night Soil
+            Nightshade Assassin
+            Nullmage Shepherd
+            Ob Nixilis of the Black Oath
+            Obscuring Aether
+            Odric, Master Tactician
+            Overcharged Amalgam
+            Patron of the Nezumi
+            Pavel Chekov, First Posting
+            Peel from Reality
+            Perpetual Timepiece
+            Phyrexian Plaguelord
+            Phyrexian Processor
+            Plague Boiler
+            Polymorphist's Jest
+            Portal Mage
+            Predict
+            Primordial Mist
+            Prismatic Strands
+            Promise of Power
+            Proteus Staff
+            Psionic Ritual
+            Quagmire Druid
+            Read the Runes
+            Recurring Insight
+            Reshape
+            Sacred Mesa
+            Scrap Mastery
+            Selesnya Eulogist
+            Serene Master
+            Shaper Parasite
+            Shared Fate
+            Shared Trauma
+            Shielded by Faith
+            Single Combat
+            Skeletal Scrying
+            Skyscribing
+            Skyship Plunderer
+            Slate of Ancestry
+            Slaughter the Strong
+            Slobad, Goblin Tinkerer
+            Snakeform
+            Soothsaying
+            Space Beleren
+            Spelltwine
+            Squallmonger
+            Squee's Revenge
+            Strategic Planning
+            Stronghold Assassin
+            Sudden Demise
+            Suffer the Past
+            Surveyor's Scope
+            Sword of the Paruns
+            Syr Elenora, the Discerning
+            Tahngarth, First Mate
+            Taigam, Sidisi's Hand
+            Tergrid's Shadow
+            Titan's Presence
+            Trench Gorger
+            Turn to Frog
+            Vanishing
+            Vault 21: House Gambit
+            Vedalken Plotter
+            Vish Kal, Blood Arbiter
+            Wake the Dead
+            Wall of Limbs
+            Willbender
+            Winding Way
+            Winter, Cynical Opportunist
+            Xenagos, the Reveler
+            Zedruu the Greathearted
+            Zombie Infestation
+            Zur's Weirding
+            Pact of the Serpent
+            Selective Obliteration
+            Fire Covenant
+            Profane Transfusion
+            Call for Aid
+            Cruel Entertainment
+            Hellish Rebuke
+            Memory Plunder
+            Life's Legacy
+            Momentous Fall
+            Summary Dismissal
+            Time Stop
+            Armed and Armored
+            Marath, Will of the Wild
             """.strip().split("\n"));
 
     private SmartCasts() { }

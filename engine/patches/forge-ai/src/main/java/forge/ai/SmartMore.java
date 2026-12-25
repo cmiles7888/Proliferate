@@ -33,7 +33,11 @@ final class SmartMore {
     static Boolean decide(final Player ai, final SpellAbility sa) {
         final String name = sa.getHostCard().getName();
         if (!sa.isSpell()) {
-            return "Tortured Existence".equals(name) ? swapCreatures(ai, sa) : null;
+            return switch (name) {
+                case "Tortured Existence" -> swapCreatures(ai, sa);
+                case "Marath, Will of the Wild" -> marath(ai, sa);
+                default -> sa.isManaAbility() ? null : SmartAbilities.decide(ai, sa);
+            };
         }
         return switch (name) {
             case "High Tide" -> doubler(ai, "Island", MagicColor.BLUE);
@@ -48,8 +52,236 @@ final class SmartMore {
             case "Synthetic Destiny", "Mass Polymorph" -> newCreatures(ai);
             case "Disaster Radius" -> disaster(ai, sa);
             case "Wave of Reckoning" -> kills(ai, c -> c.getNetPower() >= c.getLethalDamage()) >= 250;
+            case "Isochron Scepter" -> ai.getCardsIn(ZoneType.Hand).anyMatch(c -> c.isInstant() && c.getCMC() <= 2 && c.getFirstSpellAbility() != null
+                    && c.getFirstSpellAbility().getApi() != ApiType.Counter) || ai.getCardsIn(ZoneType.Hand).size() <= 2 ? null : Boolean.FALSE;
+            case "Pact of the Serpent" -> pact(ai, sa);
+            case "Life's Legacy", "Momentous Fall" -> !gives(ai, sa).isEmpty() && (quietMain(ai) || ownEndOrBefore(ai));
+            case "Selective Obliteration" -> quietMain(ai) && obliteration(ai) >= 200;
+            case "Fire Covenant" -> covenant(ai, sa);
+            case "Profane Transfusion" -> transfusion(ai, sa);
+            case "Call for Aid" -> callForAid(ai, sa);
+            case "Cruel Entertainment" -> twoOthers(ai, sa);
+            case "Hellish Rebuke" -> ai.getGame().getStack().isEmpty() && ai.getGame().getPhaseHandler().is(PhaseType.COMBAT_DECLARE_BLOCKERS)
+                    && ai.getGame().getPhaseHandler().getPlayerTurn().isOpponentOf(ai)
+                    && ai.getGame().getCombat().getAttackersOf(ai).stream().filter(ai.getGame().getCombat()::isUnblocked).count() >= 2;
+            case "Memory Plunder" -> plunder(ai, sa);
+            case "Summary Dismissal", "Time Stop", "Discontinuity" -> answers(ai);
+            case "Armed and Armored" -> ai.getGame().getStack().isEmpty() && ai.getGame().getPhaseHandler().is(PhaseType.MAIN1, ai)
+                    && (CardLists.count(ai.getCardsIn(ZoneType.Battlefield), c -> c.getType().hasSubtype("Vehicle") && !c.isCreature() && c.isUntapped()) >= 2
+                    || CardLists.count(ai.getCardsIn(ZoneType.Battlefield), Card::isEquipment) >= 2 && ai.getCreaturesInPlay().anyMatch(c -> c.getType().hasCreatureType("Dwarf")));
             default -> null;
         };
+    }
+
+    // ------------------------------------------------------------------ spells of the precons
+
+    /** Pact of the Serpent: a card and a life for each creature of its most common type. */
+    private static boolean pact(final Player ai, final SpellAbility sa) {
+        final SpellAbility draw = sa.getSubAbility();
+        final Map<String, Integer> types = new HashMap<>();
+        ai.getCreaturesInPlay().forEach(c -> c.getType().getCreatureTypes().forEach(t -> types.merge(t, 1, Integer::sum)));
+        final int n = types.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+        if (!quietMain(ai) || draw == null || n < 2 || ai.getLife() < n + 8 || ai.getCardsIn(ZoneType.Library).size() < n + 10) {
+            return false;
+        }
+        draw.setActivatingPlayer(ai);
+        draw.resetTargets();
+        return draw.canTarget(ai) && draw.getTargets().add(ai);
+    }
+
+    /** The creature type for a marked spell whose script says nothing about the choice: what it has the most of in play; null = as usual. */
+    static String type(final Player ai, final SpellAbility sa) {
+        if (sa == null || sa.getHostCard() == null || sa.hasParam("AILogic") || !SmartCasts.ignoresMark(ai, sa)) {
+            return null;
+        }
+        final Map<String, Integer> types = new HashMap<>();
+        ai.getCreaturesInPlay().forEach(c -> c.getType().getCreatureTypes().forEach(t -> types.merge(t, 1, Integer::sum)));
+        return types.entrySet().stream().filter(e -> e.getValue() >= 2)
+                .max(Map.Entry.<String, Integer>comparingByValue().thenComparing(Map.Entry.comparingByKey())).map(Map.Entry::getKey).orElse(null);
+    }
+
+    /** "Sacrifice a creature: draw cards equal to its power": the creature that is worth the least for what it draws; empty = none is. */
+    static CardCollection gives(final Player ai, final SpellAbility sa) {
+        final Card best = CardLists.filter(ai.getCreaturesInPlay(), CardPredicates.canBeSacrificedBy(sa, false)).stream()
+                .max(Comparator.comparingInt((Card c) -> 60 * Math.min(7, c.getNetPower()) - ComputerUtilCard.evaluateCreature(c) * (c.isCommander() ? 2 : 1))).orElse(null);
+        final boolean good = best != null && best.getNetPower() >= 3 && ai.getCardsIn(ZoneType.Library).size() > best.getNetPower() + 10
+                && 60 * Math.min(7, best.getNetPower()) - ComputerUtilCard.evaluateCreature(best) * 3 / 4 >= 0;
+        return good ? new CardCollection(best) : new CardCollection();
+    }
+
+    /** The creature a marked spell of this kind gives up; null = as usual. */
+    static Card sacrifices(final Player ai, final SpellAbility sa) {
+        return sa == null || sa.getHostCard() == null || !sa.isSpell() || !SmartCasts.ignoresMark(ai, sa)
+                || !("Life's Legacy".equals(sa.getHostCard().getName()) || "Momentous Fall".equals(sa.getHostCard().getName())) ? null
+                : gives(ai, sa).isEmpty() ? null : gives(ai, sa).getFirst();
+    }
+
+    /** Selective Obliteration: each player keeps what is of one colour only (or of none), its best one. */
+    private static int obliteration(final Player ai) {
+        int sum = 0;
+        for (final Player p : ai.getGame().getPlayers()) {
+            int all = 0, best = 0;
+            for (int i = 0; i < 5; i++) {
+                final byte color = MagicColor.WUBRG[i];
+                int one = 0;
+                for (final Card c : p.getCardsIn(ZoneType.Battlefield)) {
+                    one += c.getColor().isMonoColor() && c.getColor().hasAnyColor(color) ? value(c) : 0;
+                }
+                best = Math.max(best, one);
+            }
+            for (final Card c : p.getCardsIn(ZoneType.Battlefield)) {
+                all += c.getColor().isColorless() ? 0 : value(c);
+            }
+            sum += p.isOpponentOf(ai) ? all - best : best - all;
+        }
+        return sum;
+    }
+
+    private static int value(final Card c) {
+        return c.isCreature() ? ComputerUtilCard.evaluateCreature(c) : c.isLand() ? 90 : 60 + 25 * c.getCMC();
+    }
+
+    /** Fire Covenant: a life for each damage, for creatures worth it, down to a dozen life. */
+    private static boolean covenant(final Player ai, final SpellAbility sa) {
+        if (!ai.getGame().getStack().isEmpty()) {
+            return false;
+        }
+        sa.resetTargets();
+        int budget = Math.min(15, ai.getLife() - 12), x = 0, sum = 0;
+        final CardCollection list = CardLists.filter(CardLists.getTargetableCards(ai.getOpponents().getCreaturesInPlay(), sa),
+                c -> !c.hasKeyword(forge.game.keyword.Keyword.INDESTRUCTIBLE) && c.getLethalDamage() > 0 && ComputerUtilCard.evaluateCreature(c) >= 40 * c.getLethalDamage());
+        list.sort(Comparator.comparingInt((Card c) -> ComputerUtilCard.evaluateCreature(c) / c.getLethalDamage()).reversed());
+        final Map<Card, Integer> hit = new java.util.LinkedHashMap<>();
+        for (final Card c : list) {
+            if (c.getLethalDamage() <= budget) {
+                budget -= c.getLethalDamage();
+                x += c.getLethalDamage();
+                sum += ComputerUtilCard.evaluateCreature(c);
+                hit.put(c, c.getLethalDamage());
+            }
+        }
+        if (sum < 250) {
+            return false;
+        }
+        sa.setXManaCostPaid(x);
+        hit.forEach((c, n) -> {
+            sa.getTargets().add(c);
+            sa.addDividedAllocation(c, n);
+        });
+        return sa.isTargetNumberValid() && ai.canPayLife(x, false, sa);
+    }
+
+    /** Profane Transfusion: its own low life for a high one, else the two opponents furthest apart; the difference becomes a Horror. */
+    private static boolean transfusion(final Player ai, final SpellAbility sa) {
+        if (!quietMain(ai)) {
+            return false;
+        }
+        Player a = null, b = null;
+        int best = 4;
+        for (final Player p : ai.getOpponents()) {
+            for (final Player q : ai.getGame().getPlayers()) {
+                final int apart = p.getLife() - q.getLife();
+                if (p != q && sa.canTarget(p) && sa.canTarget(q) && (q == ai ? 2 * apart : apart) > best) {
+                    best = q == ai ? 2 * apart : apart;
+                    a = p;
+                    b = q;
+                }
+            }
+        }
+        sa.resetTargets();
+        return a != null && sa.getTargets().add(a) && sa.getTargets().add(b);
+    }
+
+    /** Call for Aid: all of one opponent's creatures attack another one. */
+    private static boolean callForAid(final Player ai, final SpellAbility sa) {
+        if (!ai.getGame().getStack().isEmpty() || !ai.getGame().getPhaseHandler().is(PhaseType.MAIN1, ai) || ai.getOpponents().size() < 2) {
+            return false;
+        }
+        sa.resetTargets();
+        final Player from = ai.getOpponents().filter(sa::canTarget).stream().max(Comparator.comparingInt(SmartMore::power)).orElse(null);
+        return from != null && power(from) >= 8 && sa.getTargets().add(from);
+    }
+
+    private static int power(final Player p) {
+        return p.getCreaturesInPlay().stream().mapToInt(Card::getNetCombatDamage).sum();
+    }
+
+    /** Cruel Entertainment: two opponents play each other's next turn. */
+    private static boolean twoOthers(final Player ai, final SpellAbility sa) {
+        final SpellAbility second = sa.getSubAbility();
+        if (!quietMain(ai) || second == null || ai.getOpponents().size() < 2) {
+            return false;
+        }
+        final List<Player> two = ai.getOpponents().stream().sorted(Comparator.comparingInt(SmartMore::power).reversed()).limit(2).toList();
+        second.setActivatingPlayer(ai);
+        sa.resetTargets();
+        second.resetTargets();
+        return sa.canTarget(two.get(0)) && sa.getTargets().add(two.get(0)) && second.canTarget(two.get(1)) && second.getTargets().add(two.get(1));
+    }
+
+    private static final java.util.Set<ApiType> FOR_ITSELF = java.util.EnumSet.of(ApiType.Draw, ApiType.Token, ApiType.Destroy, ApiType.DestroyAll, ApiType.DealDamage,
+            ApiType.DamageAll, ApiType.ChangeZone, ApiType.GainControl, ApiType.CopyPermanent, ApiType.AddTurn, ApiType.Dig);
+
+    /** Memory Plunder: the biggest spell in an opponent's graveyard that the AI itself would cast now. */
+    private static boolean plunder(final Player ai, final SpellAbility sa) {
+        if (!quietMain(ai) && !ownEndOrBefore(ai)) {
+            return false;
+        }
+        sa.resetTargets();
+        final CardCollection list = CardLists.filter(CardLists.getTargetableCards(ai.getOpponents().getCardsIn(ZoneType.Graveyard), sa), c -> {
+            final SpellAbility spell = c.getFirstSpellAbility();
+            if (c.getCMC() < 3 || spell == null || !FOR_ITSELF.contains(spell.getApi()) || spell.costHasManaX() || !usable(ai, c)) {
+                return false;
+            }
+            final SpellAbility own = spell.copy(ai);
+            own.setActivatingPlayer(ai);
+            return ((PlayerControllerAi) ai.getController()).getAi().canPlaySa(own) == AiPlayDecision.WillPlay;
+        });
+        final Card best = list.stream().max(Comparator.comparingInt(Card::getCMC)).orElse(null);
+        return best != null && sa.getTargets().add(best);
+    }
+
+    /** What ends or exiles everything on the stack: against a big spell or a wipe, or an attack that hurts. */
+    private static boolean answers(final Player ai) {
+        final PhaseHandler ph = ai.getGame().getPhaseHandler();
+        final SpellAbility top = ai.getGame().getStack().isEmpty() ? null : ai.getGame().getStack().peekAbility();
+        if (top != null) {
+            return top.isSpell() && top.getActivatingPlayer() != null && top.getActivatingPlayer().isOpponentOf(ai) && top.getHostCard() != null
+                    && (top.getHostCard().getCMC() >= 5 || top.getApi() == ApiType.DestroyAll);
+        }
+        return ph.is(PhaseType.COMBAT_DECLARE_BLOCKERS) && ph.getPlayerTurn().isOpponentOf(ai) && SmartAny.hurts(ai, ai.getGame().getCombat())
+                && ai.getCardsIn(ZoneType.Hand).anyMatch(c -> "Time Stop".equals(c.getName()) || "Discontinuity".equals(c.getName()));
+    }
+
+    /** Marath: its counters as damage when that kills something good and it lives on; else it stays the size it is. */
+    private static boolean marath(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.Charm || !ai.getGame().getStack().isEmpty()) {
+            return false;
+        }
+        final Card host = sa.getHostCard();
+        final int most = Math.min(host.getCounters(forge.game.card.CounterEnumType.P1P1) - 1, ComputerUtilMana.determineLeftoverMana(sa, ai, false));
+        sa.setChosenList(null);
+        sa.setSubAbility(null);
+        for (final forge.game.spellability.AbilitySub mode : forge.game.ability.effects.CharmEffect.makePossibleOptions(sa)) {
+            mode.setActivatingPlayer(ai);
+            if (mode.getApi() != ApiType.DealDamage || most < 1) {
+                continue;
+            }
+            mode.resetTargets();
+            final Card kill = ComputerUtilCard.getBestCreatureAI(CardLists.filter(CardLists.getTargetableCards(ai.getOpponents().getCreaturesInPlay(), mode),
+                    c -> c.getLethalDamage() <= most && !c.hasKeyword(forge.game.keyword.Keyword.INDESTRUCTIBLE) && !ComputerUtil.predictCreatureWillDieThisTurn(ai, c, null)
+                    && ComputerUtilCard.evaluateCreature(c) >= 130 + 10 * c.getLethalDamage()));
+            if (kill == null) {
+                continue;
+            }
+            sa.setXManaCostPaid(kill.getLethalDamage());
+            mode.getTargets().add(kill);
+            final List<forge.game.spellability.AbilitySub> chosen = com.google.common.collect.Lists.newArrayList(mode);
+            sa.setChosenList(chosen);
+            forge.game.ability.effects.CharmEffect.chainAbilities(sa, chosen);
+            return true;
+        }
+        return false;
     }
 
     private static boolean quietMain(final Player ai) {

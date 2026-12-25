@@ -1236,7 +1236,7 @@ public class AiController {
             final Boolean redirect = spell != null ? spell : SmartRedirect.decide(player, sa);
             final Boolean smart = redirect != null ? redirect : SmartPlan.decide(player, sa);
             final AiAbilityDecision apiDecision = smart != null ? null : SpellApiToAi.Converter.get(sa).canPlayWithSubs(player, sa);
-            boolean canPlay = smart != null ? smart : apiDecision.willingToPlay();
+            boolean canPlay = smart != null ? smart : apiDecision.willingToPlay() || SmartAny.decide(player, sa);
 
             // remove added extra
             Sentry.removeExtra("Card");
@@ -1345,7 +1345,7 @@ public class AiController {
             if (!sa.isLandAbility() && sa.isSpell() && LegalityGuard.etbWithoutTarget(player, card)) {
                 return AiPlayDecision.BadEtbEffects; // Journey to Nowhere, Oblivion Ring, Necromancy ... with nothing to aim at
             }
-            if (!sa.isLandAbility() && !checkETBEffects(card, sa, null)) {
+            if (!sa.isLandAbility() && !checkETBEffects(card, sa, null) && !SmartAny.comesDown(player, sa, card)) {
                 return AiPlayDecision.BadEtbEffects;
             }
         }
