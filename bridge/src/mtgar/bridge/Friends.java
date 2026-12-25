@@ -53,13 +53,14 @@ final class Friends {
     static long PING_MS = 60_000;
     /** Who knocks waits this long for the host's answer. */
     static long KNOCK_MS = 3 * 60_000;
-    private static final String CODE = "[A-HJ-NP-Z2-9]{12}", ID = "[A-Za-z0-9_-]{22}";
+    private static final String LINK = "[A-HJ-NP-Z2-9]{16}", CODE = "[A-HJ-NP-Z2-9]{12}", ID = "[A-Za-z0-9_-]{22}";
 
     /** A person: id (128 bits of the key's fingerprint; "" while only the code is known), code (12 letters), name as last heard. */
     private static final class Person {
         final String id, code;
         String name, state = "";       // "" = not there, "online", "game"
         String asked = "";             // our invite: "" | sent | no | away | slow
+        boolean web;                   // at our door from a web browser: a key for this visit only, so nobody to add or to block
         long at = System.currentTimeMillis();
         Person(String id, String code, String name) { this.id = id; this.code = code; this.name = name; }
     }
@@ -90,6 +91,11 @@ final class Friends {
     private JsonObject myKnock;                                           // {table, state: waiting|in|no|full|gone|slow, code?, pass?}
     private JsonObject table;                                             // our open table as the relay should have it; null = none
     private String tableSays = "";
+    /** "Look for players on Discord" (the relay's seek.js). Null = this relay has no such channel: nothing of it is shown. */
+    private JsonObject seekOffer;
+    private JsonObject seek = new JsonObject();                           // {on, until, up, why, again}: as the relay said it last
+    private JsonObject seekWish;                                          // asked for, but the table is not on the list yet
+    private JsonObject link;                                              // the table of a link from Discord: {table, known, open, name, ...}
     private String note = "";
     private long noteAt, knockAt;
     private boolean playing, looking;
@@ -243,7 +249,7 @@ final class Friends {
         for (Person p : all) {
             JsonObject o = new JsonObject();
             if (!p.id.isEmpty()) o.addProperty("id", p.id);
-            o.addProperty("code", p.code);
+            if (p.web) o.addProperty("web", true); else o.addProperty("code", p.code);
             o.addProperty("name", p.name);
             a.add(o);
         }
@@ -341,7 +347,8 @@ final class Friends {
                 case "answer" -> { if (invites.remove(who) != null) { JsonObject m = msg("answer"); m.addProperty("to", who); m.addProperty("ok", bool(b, "ok")); send(m); } }
                 case "look" -> { looking = bool(b, "on"); JsonObject m = msg("find"); m.addProperty("on", looking); send(m); if (!looking) tables = new JsonArray(); }
                 case "knock" -> no = knock(str(b, "table"));
-                case "unknock" -> { if (myKnock != null && java.util.List.of("waiting", "in").contains(str(myKnock, "state"))) send(msg("unknock")); myKnock = null; }
+                case "peek" -> { String t = str(b, "table"); link = null; if (t.matches(LINK)) { link = new JsonObject(); link.addProperty("table", t); send("peek", "table", t); } }
+                case "unknock" -> { if (myKnock != null && java.util.List.of("waiting", "in").contains(str(myKnock, "state"))) send(msg("unknock")); myKnock = null; if (link != null) send("peek", "table", str(link, "table")); }
                 case "seen" -> note = "";
                 default -> { return null; }
             }
@@ -433,6 +440,7 @@ final class Friends {
         myKnock.addProperty("table", t);
         myKnock.addProperty("state", "waiting");
         knockAt = System.currentTimeMillis();
+        if (link != null && t.equals(str(link, "table"))) myKnock.addProperty("name", str(link, "name"));
         for (JsonElement e : tables) if (t.equals(str(e.getAsJsonObject(), "id"))) myKnock.addProperty("name", str(e.getAsJsonObject(), "name"));
         return null;
     }
@@ -466,6 +474,8 @@ final class Friends {
         o.add("tables", tables);
         o.add("knocks", people(knocks.values()));
         if (myKnock != null) o.add("knock", myKnock);
+        if (link != null) o.add("link", link);
+        if (seekOffer != null) o.add("seek", seekJson());
         if (!tableSays.isEmpty()) o.addProperty("tableSays", tableSays);
         if (!note.isEmpty() && System.currentTimeMillis() - noteAt < 60_000) o.addProperty("note", note);
         return o;
@@ -514,10 +524,47 @@ final class Friends {
         if (t == null ? table == null : t.equals(table)) return;
         boolean gone = t == null;
         table = t;
-        if (gone) { knocks.clear(); tableSays = ""; }                      // (the relay tells them that the table is gone: nobody said no)
+        if (gone) { knocks.clear(); tableSays = ""; seek = new JsonObject(); seekWish = null; }                      // (the relay tells them that the table is gone: nobody said no)
         sendTable();
         if (!gone) tick();
     }
+
+    /** "Look for players on Discord" for so many minutes, or no more. The table may still be on its way to the list: then it goes out right after. */
+    synchronized void seek(boolean on, int minutes, boolean talk) {
+        JsonObject m = msg("seek");
+        m.addProperty("on", on);
+        m.addProperty("minutes", minutes);
+        m.addProperty("talk", talk);
+        seekWish = null;
+        seek = new JsonObject();
+        if (!on || tableSays.equals("listed")) send(m); else seekWish = m;
+    }
+
+    private JsonObject seekJson() {
+        long now = System.currentTimeMillis();
+        JsonObject o = seekOffer.deepCopy();                              // {where, talk}
+        boolean on = bool(seek, "on");
+        o.addProperty("on", on || seekWish != null);
+        if (on) { o.addProperty("left", Math.max(0, seek.get("until").getAsLong() - now)); o.addProperty("up", bool(seek, "up")); }
+        else if (seekWish == null && !str(seek, "why").isEmpty()) { o.addProperty("why", str(seek, "why")); o.addProperty("wait", seek.has("again") ? Math.max(0, seek.get("again").getAsLong() - now) : 0); }
+        return o;
+    }
+
+    /** The relay about our search. */
+    private void seekSays(JsonObject m) {
+        boolean on = bool(m, "on"), was = bool(seek, "on");
+        String why = str(m, "why");
+        long now = System.currentTimeMillis();
+        seek = new JsonObject();
+        seek.addProperty("on", on);
+        if (on) { seek.addProperty("until", now + num(m, "left")); seek.addProperty("up", bool(m, "up")); return; }
+        if (table == null) return;                                        // (closed, or the game began: nothing to say)
+        if (why.isEmpty() && was) why = "gone";                           // (we were away too long)
+        seek.addProperty("why", why);
+        seek.addProperty("again", now + num(m, "wait"));
+    }
+
+    private static long num(JsonObject o, String k) { try { return Math.max(0, Math.min(24 * 3600_000L, o.get(k).getAsLong())); } catch (RuntimeException e) { return 0; } }
 
     private void sendTable() {
         JsonObject m = table == null ? msg("table") : table.deepCopy();
@@ -555,7 +602,7 @@ final class Friends {
         Person p = knocks.remove(who);
         if (p == null) return null;
         let(who, ok, pass);
-        return new String[] {p.id, p.code, p.name};
+        return new String[] {p.id, p.web ? "" : p.code, p.name};
     }
 
     private void let(String who, boolean ok, String pass) {
@@ -722,6 +769,9 @@ final class Friends {
                 ready = true;
                 status = "ready";
                 backoff = 2;
+                seekOffer = m.has("seek") && m.get("seek").isJsonObject() ? m.getAsJsonObject("seek") : null;
+                if (seekOffer == null) { seek = new JsonObject(); seekWish = null; }
+                if (link != null) send("peek", "table", str(link, "table"));
                 if (table != null) sendTable();
                 if (looking) { JsonObject f = msg("find"); f.addProperty("on", true); send(f); }
             }
@@ -766,11 +816,23 @@ final class Friends {
                 invites.put(from, new Invite(from, called, c, Math.max(1, Math.min(5, m.get("free").getAsInt())), "constructed".equals(str(m, "format")) ? "constructed" : "commander", System.currentTimeMillis()));
             }
             case "uninvite" -> invites.remove(from);
-            case "table" -> tableSays = bool(m, "ok") ? "listed" : tableNo(str(m, "why"));
+            case "table" -> {
+                tableSays = bool(m, "ok") ? "listed" : tableNo(str(m, "why"));
+                if (seekWish != null && tableSays.equals("listed")) { send(seekWish); seekWish = null; seek.addProperty("on", true); seek.addProperty("until", System.currentTimeMillis()); }
+                else if (seekWish != null && !tableSays.isEmpty()) { seekWish = null; seek.addProperty("why", "table"); }
+            }
+            case "seek" -> seekSays(m);
+            case "peek" -> {
+                if (link == null || !str(m, "table").equals(str(link, "table"))) return;
+                m.remove("t");
+                if (m.has("name")) m.addProperty("name", called);
+                m.addProperty("known", true);
+                link = m;
+            }
             case "tables" -> tables = looking && m.get("list").isJsonArray() ? m.getAsJsonArray("list") : new JsonArray();
             case "knock" -> {
                 if (table == null || !c.matches(CODE) || !from.matches(ID)) return;
-                if (knocks.size() < AT_THE_DOOR || knocks.containsKey(from)) { knocks.put(from, new Person(from, c, called)); return; }
+                if (knocks.size() < AT_THE_DOOR || knocks.containsKey(from)) { Person p = new Person(from, c, called); p.web = bool(m, "web"); knocks.put(from, p); return; }
                 JsonObject n = msg("let");                                // (a full door says so)
                 n.addProperty("to", from);
                 n.addProperty("ok", false);
@@ -782,7 +844,7 @@ final class Friends {
                 if (myKnock == null || !"waiting".equals(str(myKnock, "state"))) return;   // (we never asked: nobody pulls us into a room)
                 boolean in = bool(m, "ok") && c.matches("[A-HJ-NP-Z2-9]{6}");
                 myKnock.addProperty("state", in ? "in" : str(m, "why").isEmpty() ? "gone" : str(m, "why"));
-                if (in) { myKnock.addProperty("code", c); myKnock.addProperty("pass", str(m, "pass")); if (clean(str(m, "host")).matches(CODE)) myKnock.addProperty("host", str(m, "host")); }
+                if (in) { link = null; myKnock.addProperty("code", c); myKnock.addProperty("pass", str(m, "pass")); if (clean(str(m, "host")).matches(CODE)) myKnock.addProperty("host", str(m, "host")); }
             }
             default -> { /* a newer relay */ }
         }

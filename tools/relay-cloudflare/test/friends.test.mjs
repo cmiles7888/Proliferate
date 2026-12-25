@@ -3,42 +3,18 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
-import { person, question } from '../src/friends.js';
 import { cleanName } from '../src/names.js';
 import { KEY, Link, host, open, sleep } from './client.mjs';
+import { apps, b64 } from './app.mjs';
 import { ready, start } from './serve.mjs';
 
 const PORT = 27901, HOST = '127.0.0.1:' + PORT, HTTP = 'http://' + HOST, WS = 'ws://' + HOST;
-let mf, ip = 0;
+let mf;
 const state = async () => (await fetch(HTTP + '/test/state')).json();
 before(async () => { mf = start({ port: PORT, header: 'X-Forwarded-For', probe: true }); await ready(mf, PORT); });
 after(() => mf.dispose());
 
-const b64 = b => Buffer.from(b).toString('base64url'), EC = { name: 'ECDSA', namedCurve: 'P-256' };
-/** One installed Proliferate: its key, its lists, and a line to the relay. */
-class App {
-  constructor(name) { Object.assign(this, { name, friends: [], wants: [], blocked: [], ip: '10.1.' + (ip >> 8) + '.' + (ip++ & 255) }); }
-  async keys() {
-    if (!this.pair) { this.pair = await crypto.subtle.generateKey(EC, true, ['sign', 'verify']); this.pub = new Uint8Array(await crypto.subtle.exportKey('raw', this.pair.publicKey)); Object.assign(this, await person(this.pub)); }
-    return this;
-  }
-  get lists() { return { friends: this.friends, wants: this.wants, blocked: this.blocked }; }
-  async line() { await this.keys(); this.link = await open(WS, '/friends', this.ip); return this.link && JSON.parse(await this.link.next()).n; }
-  async sign(nonce, at = HOST) { return b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, this.pair.privateKey, new TextEncoder().encode(question(at, nonce)))); }
-  async on(more = {}) {
-    const n = await this.line();
-    this.say({ t: 'hi', v: 1, key: b64(this.pub), sig: await this.sign(n), name: this.name, ...this.lists, ...more });
-    const r = await this.get('ready');
-    assert.equal(r.id, this.id); assert.equal(r.code, this.code);
-    return this;
-  }
-  say(m) { this.link.send(JSON.stringify(m)); }
-  list(more) { Object.assign(this, more); this.say({ t: 'list', ...this.lists }); }
-  /** The next message; it must be of this kind. */
-  async get(t, ms) { const m = await this.link.next(ms); assert.ok(m, `${this.name} waits for "${t}"`); const j = JSON.parse(m); assert.equal(j.t, t, m); return j; }
-  async nothing(ms = 400) { await sleep(ms); assert.deepEqual(this.link.in, [], this.name + ' hears nothing'); }
-  off() { this.link.ws.close(1000, 'closed'); }
-}
+const App = apps(HOST);
 /** Two who have each other, both there. */
 async function friends(a = 'Ann', b = 'Ben') {
   const x = await new App(a).keys(), y = await new App(b).keys();

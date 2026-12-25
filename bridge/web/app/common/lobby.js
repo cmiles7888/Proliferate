@@ -2,6 +2,7 @@
 // network (ws://<host>:7780/r/<CODE>) or the relay (wss://<relay>/g/<CODE>). Used by views/online.js and join.html
 // (a plain browser on the home network). No app server calls here, so a plain browser can use it too. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 
+import { isPhone } from './phonenote.js';
 import { createPulse } from './pulse.js';
 import { canUnpack, readPacked } from './packed.js';
 
@@ -55,7 +56,7 @@ export function guestTarget(input, relay) {
   const path = slash < 0 ? '' : s.slice(slash);
   if (!code) { const m = path.match(/^\/(?:r\/)?([A-Za-z0-9]{6})\/?$/); if (m) code = m[1]; }
   code = code.toUpperCase();
-  if (!CODE_RE.test(code)) throw new Error('That address has no room code. It looks like 192.168.1.20:7780/K7QP4M.');
+  if (!CODE_RE.test(code)) throw new Error('This is not a link or a room code. Paste the whole link your friend sent you, or type the 6 letters and numbers of the code, like K7QP4M.');
   if (!/^[A-Za-z0-9.\-]+(:\d{1,5})?$|^\[[0-9a-fA-F:]+\](:\d{1,5})?$/.test(hostPart)) throw new Error("That doesn't look like an address. It looks like 192.168.1.20:7780/K7QP4M.");
   if (!/:\d+$/.test(hostPart)) hostPart += ':' + DEFAULT_PORT;
   return { url: `ws://${hostPart}/r/${code}`, code, via: 'home' };
@@ -96,7 +97,7 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', p
     pulse.start(() => { my.close(); my.onclose?.({ code: 1006 }); my.onclose = null; });
     my.onopen = async () => {
       const friend = proof && !lobbyKey ? await proof : '';
-      if (my === ws) send({ type: 'hello', room, name, key: lobbyKey, v: PROTOCOL, hb: 1, ...(packs ? { pack: 1 } : {}), app: app || '', ...(lobbyKey ? {} : { ask, ...(friend ? { friend } : {}), ...(pass ? { pass } : {}), ...(backCode ? { back: backCode } : {}) }) });
+      if (my === ws) send({ type: 'hello', room, name, key: lobbyKey, v: PROTOCOL, hb: 1, ...(isPhone() ? { phone: true } : {}), ...(packs ? { pack: 1 } : {}), app: app || '', ...(lobbyKey ? {} : { ask, ...(friend ? { friend } : {}), ...(pass ? { pass } : {}), ...(backCode ? { back: backCode } : {}) }) });
     };
     const take = text => {
       if (my !== ws || pulse.heard(text)) return;
@@ -250,8 +251,12 @@ export function rememberSeat(url, token) {
 }
 
 /** One seat row's text: "Gus · Elves (Lathril)". */
+/** How an AI plays, in a word a newcomer knows (the server's names: AiStyles). */
+export const styleWord = id => ({ Default: 'Balanced', Cautious: 'Careful', Reckless: 'Aggressive' }[id] || id);
 export function seatLine(s) {
   const who = s.kind === 'open' ? 'Open seat' : s.name || '';
   const deck = s.deck ? `${s.deck}${s.commander ? ` (${s.commander})` : ''}` : '';
+  if (s.kind === 'open') return { who, deck: s.left ? `${s.left} left. The seat is free` : 'Waiting for a friend' };
+  if (s.kind === 'ai' && s.style) return { who, deck: `${deck} · plays: ${styleWord(s.style).toLowerCase()}` };
   return { who, deck: s.offers ? `${deck}${deck ? ' · ' : ''}offers ${s.offers} for an AI` : deck };
 }

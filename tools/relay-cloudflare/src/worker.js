@@ -7,6 +7,7 @@
 //   GET /g/<CODE>    WebSocket of a friend        GET /<CODE>   the join page for a friend's browser (a static file, see scripts/)
 //   GET /friends     WebSocket of an app: friends and open tables (friends.js); without a WebSocket 400 (an older relay: 404)
 //   GET /talk/<CODE>  "Talk on Discord": on to the voice room this table has (TALK_LINKS: one Discord invite for each voice room)
+//   GET /t/<LINK>    the link of a message on Discord (seek.js): a static page; /t/<LINK>/info what it shows, /t/<LINK>/talk its voice room
 import { address } from './address.js';
 export { Relay } from './relay.js';
 
@@ -29,13 +30,21 @@ export default {
       to.headers.set('x-relay-ip', address(request.headers, env.CLIENT_IP_HEADER));   // (always written here: a client can't choose it)
       return env.RELAY.getByName('relay', { locationHint: env.LOCATION || undefined }).fetch(to);
     }
-    if (/^\/talk\/[A-Za-z0-9]{6}$/.test(path)) {
+    const table = /^\/t\/[A-Za-z0-9]{16}(\/info|\/talk)?\/?$/.exec(path);
+    if (table && !table[1]) return env.ASSETS.fetch(new Request(new URL('/app/seek.html', request.url)));
+    if (table && table[1] === '/info') {
+      const to = new Request(request);
+      to.headers.set('x-relay-ip', address(request.headers, env.CLIENT_IP_HEADER));
+      return env.RELAY.getByName('relay', { locationHint: env.LOCATION || undefined }).fetch(to);
+    }
+    if (table || /^\/talk\/[A-Za-z0-9]{6}$/.test(path)) {
       const links = (env.TALK_LINKS || '').split(',').map(s => s.trim()).filter(s => /^[A-Za-z0-9-]{2,40}$/.test(s));
       if (!links.length) return page(503, 'No voice rooms yet', 'The voice rooms on Discord are not open yet. Your game goes on as before.');
       const to = new Request(request);
       to.headers.set('x-relay-ip', address(request.headers, env.CLIENT_IP_HEADER));
       to.headers.set('x-relay-tables', String(links.length));
       const r = await env.RELAY.getByName('relay', { locationHint: env.LOCATION || undefined }).fetch(to);
+      if (r.status === 404 && table) return page(404, 'This table is not looking for players any more', 'Look in the channel on Discord for another one.');
       if (r.status === 404) return page(404, 'This game room is closed', 'Ask your host for a new link.');
       if (r.status === 503) return page(503, 'Every voice room is taken', 'Try again in a few minutes, or start a call of your own. Your game goes on as before.');
       if (!r.ok) return page(r.status, 'Too many tries', 'Wait a few minutes, then press the button again.');

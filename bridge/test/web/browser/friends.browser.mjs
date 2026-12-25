@@ -2,7 +2,7 @@
 //   node bridge/test/web/browser/friends.browser.mjs [case ...]      WEB=<another copy's bridge/web> runs it on that copy; SHOTS=<folder> keeps pictures
 // exit code 0 = every case passed. Not part of run.mjs: it needs Playwright and an Edge or Chrome.
 import fs from 'node:fs'; import path from 'node:path';
-import { browser, fakeServer, sleep, go, read, root, ORIGIN } from './fake.mjs';
+import { browser, fakeServer, seatChange, sleep, go, read, root, ORIGIN } from './fake.mjs';
 const WEB = process.env.WEB || path.join(root, 'bridge/web'), only = process.argv.slice(2), SHOTS = process.env.SHOTS;
 let passed = 0, failed = 0;
 const eq = (name, got, want) => { if (JSON.stringify(got) === JSON.stringify(want)) { passed++; return; } failed++; console.log(`FAIL ${name}\n     got:  ${JSON.stringify(got)}\n     want: ${JSON.stringify(want)}`); };
@@ -56,7 +56,7 @@ for (const [name, w, h, phone] of [['360x740', 360, 740, true], ['390x844', 390,
   const { p, host, close } = await joinPage(b, { phone, w, h }), at = async what => { eq(`${name}, ${what}: everything fits and can be tapped`, await misfits(p, phone), []); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${name} ${what}.png`) }); };
   await at('join');
   await join(p); await p.waitForSelector('#seats .ol-row'); await at('room');
-  eq(`${name}: no deck, not ready`, await p.locator('#ready').isDisabled(), true);
+  eq(`${name}: a ready-made deck came by itself, once`, [await p.locator('#ready').isDisabled(), host.got.filter(m => m.type === 'deck')], [false, [{ type: 'deck', random: true }]]);
   await p.click('#ownDeck'); await at('own list'); await p.click('#ownDeck');
   await p.click('#randomDeck'); await p.waitForSelector('#deckNote .notice.good'); await p.click('#ready'); await sleep(200); await at('ready');
   if (h < 1000) eq(`${name}: "I'm ready" is on the screen without scrolling`, await p.evaluate(() => { scrollTo(0, 0); const r = document.querySelector('#ready').getBoundingClientRect(); return r.bottom <= innerHeight; }), true);
@@ -80,7 +80,7 @@ for (const [w, h] of [[1280, 600], [1440, 900], [390, 844]]) cases[`scroll ${w}x
 cases['a deck, step by step'] = async b => {
   const { p, host, close } = await joinPage(b, { phone: true, w: 390, h: 844 }), gold = () => p.evaluate(() => [...document.querySelectorAll('#lobby .btn.primary')].filter(e => e.offsetParent).map(e => e.id)), sent = t => host.got.filter(m => m.type === t);
   await join(p); await p.waitForSelector('#seats .ol-row');
-  eq('one gold button: a deck', [await gold(), await p.locator('#preconF').isVisible(), sent('precons').length], [['randomDeck'], false, 0]);   // (an older host has no list, and is not asked)
+  eq('one gold button, with the deck that came by itself', [await gold(), await p.locator('#preconF').isVisible(), sent('precons').length], [['ready'], false, 0]);   // (an older host has no list, and is not asked)
   host.lobby({ precons: true }); await sleep(150); host.lobby({ precons: true }); host.say({ type: 'precons', names: ['Elven Empire [KHC] [2021]', 'Mutant Menace [PIP] [2024]'] }); await sleep(150);
   eq('asked once; the ready-made decks by name', [sent('precons').length, await p.locator('#precon option').allTextContents()], [1, ['Choose…', 'Elven Empire (KHC, 2021)', 'Mutant Menace (PIP, 2024)']]);
   eq('it fits', await misfits(p, true), []);
@@ -140,7 +140,7 @@ cases['app: back to the room'] = async b => {
   const s = fakeServer(), orig = s.answer;
   s.answer = r => { const at = new URL(r.request().url()).pathname, j = { '/api/status': { ready: true, status: 'idle', done: 0, total: 0, platform: 'desktop', os: 'windows', online: true }, '/api/online/info': { ok: true, relayDefault: '', lanPort: 7780, addresses: [], ready: true, hosting: false, appVersion: '0.3.6' }, '/api/online/discover': { ok: true, games: [] } }[at]; return j ? r.fulfill({ json: j }) : orig(r); };
   const { ctx, page: p, close } = await b.open(s, { web: WEB }), host = await hostOf(ctx);
-  await go(p, '#/online'); await p.click('[data-tab="join"]'); await p.fill('#olJName', 'Gus'); await p.fill('#olJCode', URL_.replace('ws://', '').replace('/r/', '/')); await p.click('#olJoin');
+  await go(p, '#/online'); await p.evaluate(() => document.querySelector('[data-tab="join"]').click()); await p.fill('#olJName', 'Gus'); await p.fill('#olJCode', URL_.replace('ws://', '').replace('/r/', '/')); await p.click('#olJoin');
   await p.waitForSelector('#olGList .ol-row');
   const lobby = host.sockets.at(-1), tell = m => lobby.send(JSON.stringify(m)), play = async () => { host.sockets.push(lobby); host.started = true; host.lobby(); tell({ type: 'start', seat: 2, name: 'Gus', token: 'T1' }); await p.waitForSelector('.tw-table', { timeout: 10000 }); await sleep(400); };
   await play();
@@ -163,17 +163,18 @@ cases['app: back to the room'] = async b => {
 for (const phone of [false, true]) cases[phone ? 'phone: AI decks' : 'AI decks'] = async b => {
   const s = fakeServer({ decks: { 'Goblins at home.txt': 'Commander\n1 Krenko, Mob Boss\n\nDeck\n99 Mountain' } }), orig = s.answer, sent = [], at = phone ? 'phone: ' : '';
   let room = null;
-  const view = () => { const seats = [{ seat: 1, kind: 'host', name: 'Hana', deck: 'Goblins at home', ready: true }]; room.seats.forEach((x, i) => seats.push(x.kind === 'ai' ? { seat: i + 2, kind: 'ai', name: 'Aria', deck: x.deck.offered ? 'Olivia for the AI' : x.deck.file ? 'Goblins at home' : 'Random precon' } : { seat: i + 2, kind: 'friend', id: 'g9', name: 'Gus', connected: true, ready: true, deck: 'Elven Empire', offers: 'Olivia for the AI', via: 'online' }));
+  const view = () => { const seats = [{ seat: 1, kind: 'host', name: 'Hana', deck: 'Goblins at home', ready: true }]; room.seats.forEach((x, i) => seats.push(x.kind === 'ai' ? { seat: i + 2, sid: x.sid, spec: x.deck, kind: 'ai', name: 'Aria', deck: x.deck.offered ? 'Olivia for the AI' : x.deck.file ? 'Goblins at home' : 'Random precon' } : { seat: i + 2, kind: 'friend', id: 'g9', name: 'Gus', connected: true, ready: true, deck: 'Elven Empire', offers: 'Olivia for the AI', via: 'online' }));
     return { ok: true, hosting: true, code: CODE, format: 'commander', seats, chat: [], started: false, lan: { enabled: false }, online: { enabled: true, status: 'ready', relay: 'wss://relay.example' }, internet: { enabled: false } }; };
   s.answer = r => { const u = new URL(r.request().url()).pathname, body = () => JSON.parse(r.request().postData() || '{}');
-    if (u === '/api/online/host') { room = body(); sent.push(room.seats); return r.fulfill({ json: view() }); }
+    if (u === '/api/online/host') { room = body(); room.seats.forEach((x, i) => { x.sid = 's' + i; }); sent.push(room.seats.map(({ sid, ...x }) => x)); return r.fulfill({ json: view() }); }
+    if (u === '/api/online/seat') { const q = body(); seatChange(room, q); sent.push([q]); return r.fulfill({ json: view() }); }
     if (u === '/api/online/lobby') return r.fulfill({ json: room ? view() : { ok: true, hosting: false } });
     const j = { '/api/status': { ready: true, status: 'idle', done: 0, total: 0, platform: 'desktop', os: 'windows', online: true }, '/api/online/info': { ok: true, ready: true, relayDefault: 'wss://relay.example', lanPort: 7780, addresses: [], graceSeconds: 180, appVersion: '0.3.6' } }[u];
     return j ? r.fulfill({ json: j }) : orig(r); };
   const { page: p, close } = await b.open(s, { web: WEB, phone }), vol = () => p.evaluate(async () => { const a = (await import('/app/common/audio.js')).getAudio(); return [a.master, a.withFriends]; });
-  await go(p, '#/online'); await p.click('[data-tab="host"]'); await p.waitForSelector('#olSeats .ol-seat');
+  await go(p, '#/online'); await p.evaluate(() => document.querySelector('[data-tab="host"]').click()); await p.waitForSelector('#olSeats .ol-row');
   eq(at + 'before a room: the usual volume', await vol(), [0.5, false]);
-  await p.selectOption('#olDeck', 'file:Goblins at home.txt'); await p.selectOption('[data-aideck]', 'file:Goblins at home.txt');
+  await p.selectOption('#olDeck', 'file:Goblins at home.txt'); await p.locator('#olSeats [data-do="ai"]').last().click(); await p.selectOption('#olSeats .ol-aideck', 'file:Goblins at home.txt');
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `ai decks setup${phone ? ' phone' : ''}.png`), fullPage: true });
   if (phone) eq(at + 'setup fits', (await misfits(p, false)).filter(x => /sideways|outside/.test(x)), []);
   await p.click('#olOpen'); await p.waitForSelector('#olList .ol-aideck');
@@ -181,11 +182,11 @@ for (const phone of [false, true]) cases[phone ? 'phone: AI decks' : 'AI decks']
   eq(at + 'in the room: quiet, so the friends can be heard', await vol(), [0.05, true]);
   eq(at + 'what a friend offers can be chosen', await p.locator('#olList .ol-aideck option[value="offer:g9"]').first().textContent(), 'Olivia for the AI (Gus)');
   await p.selectOption('#olList .ol-aideck', 'offer:g9'); await sleep(300);
-  eq(at + 'and goes to the server', sent.at(-1).at(-1), { kind: 'ai', deck: { offered: 'g9' } });
+  eq(at + 'and goes to the server', sent.at(-1), [{ sid: 's2', deck: { offered: 'g9' } }]);
   eq(at + 'the menu keeps it', await p.locator('#olList .ol-aideck').inputValue(), 'offer:g9');
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `ai decks room${phone ? ' phone' : ''}.png`), fullPage: true });
   if (phone) eq(at + 'the room fits', (await misfits(p, false)).filter(x => /sideways|outside/.test(x)), []);
-  await p.selectOption('#olList .ol-aideck', ''); await sleep(300); eq(at + 'back to a random precon', sent.at(-1).at(-1), { kind: 'ai', deck: { random: true } });
+  await p.selectOption('#olList .ol-aideck', ''); await sleep(300); eq(at + 'back to a random precon', sent.at(-1), [{ sid: 's2', deck: { random: true } }]);
   await close();
 };
 /** At the table: the speaker, only with friends; its slider is the volume with friends, the other one stays. */

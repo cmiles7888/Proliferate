@@ -9,8 +9,10 @@
 //   attachments    on each WebSocket: who it is (host/friend, room, number, address), and on the host's its room's counters. Survives sleep, not a lost link.
 //   storage        one small row per open room (code, the host's key, times, bytes) and per closed code. Survives a restart or a move of the object, where
 //                  all links drop: the host takes its room back with its key, friends who are quicker are told to wait. No addresses, names or messages.
+//                  And one for each host who looks for players on Discord (seek.js).
 import { DurableObject } from 'cloudflare:workers';
 import { FRAME as FRIEND_FRAME, People } from './friends.js';
+import { Seeking } from './seek.js';
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR, MB = 1024 * 1024;
 const GUEST_FRAME = 64 * 1024, HOST_FRAME = 2 * MB, MAX_GUESTS = 24, MAX_ROOMS = 500;
@@ -48,6 +50,7 @@ export class Relay extends DurableObject {
     this.news = new Map(); this.unknown = new Map();       // address -> times
     this.blocked = new Map();                              // address -> until
     this.people = new People(this, { rate, same, lines: Number(env.FRIEND_LINES) });        // friends' lines and open tables
+    this.seeking = new Seeking(this, env);                 // "Look for players on Discord"
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('P', 'P'));   // the host's "are you there?" is answered without waking us
     this.wake();
   }
@@ -64,6 +67,7 @@ export class Relay extends DurableObject {
     for (const ws of this.ctx.getWebSockets()) this.adopt(ws);
     this.people.relink();
     for (const r of this.rooms.values()) if (!r.host && !r.gone) { r.seen = now; this.hostLeft(r); }
+    if (this.seeking.rows.size) this.seeking.check(now);
   }
 
   /** A link from before we slept: who it is stands on its attachment. */
@@ -109,6 +113,7 @@ export class Relay extends DurableObject {
     if (this.blocked.get(ip) > now) return refuse(429, 'slow down');
     if (!rate(this.news, ip, MAX_NEW_PER_MIN, MIN, now)) return refuse(429, 'slow down');
     if (path.startsWith('/talk/')) return this.talk(path.slice(6).toUpperCase(), Number(request.headers.get('x-relay-tables')) || 0, ip, now);
+    if (path.startsWith('/t/')) return this.table(path.slice(3, 19).toUpperCase(), path.slice(20), Number(request.headers.get('x-relay-tables')) || 0, ip, now);
     if (path === '/friends') {
       const no = this.people.refuses(ip, now);
       if (no) return refuse(429, no);
@@ -149,6 +154,13 @@ export class Relay extends DurableObject {
     this.keep(c, now, true);
     await this.lookAgain(SWEEP);
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** The link of a message on Discord (seek.js): what it says ("info"), or its table's voice room ("talk"). Its number can't be guessed. */
+  table(ticket, what, tables, ip, now) {
+    if (what === 'info') return Response.json(this.seeking.info(ticket), { headers: { 'Cache-Control': 'no-store' } });
+    const code = this.seeking.room(ticket);
+    return code ? this.talk(code, tables, ip, now) : refuse(404, 'over');
   }
 
   /** The next sweep, in this time at the latest. */
@@ -438,6 +450,7 @@ export class Relay extends DurableObject {
     let codes = 0;
     for (const [k, v] of [...this.kv.list({ prefix: 'code:' })]) if (v.until <= now) this.kv.delete(k); else codes = Math.min(codes || Infinity, v.until);
     this.people.sweep(now);
+    this.seeking.check(now);
     for (const c of [...this.conns.values()]) {
       if (c.kind === 'friend') continue;
       if (c.kind === 'host') {
@@ -458,8 +471,8 @@ export class Relay extends DurableObject {
       else if (r.bytes - r.stored > 64 * MB) this.store(r);   // (so a restart doesn't hand out a new budget)
     }
     const games = this.rooms.size || [...this.conns.values()].some(c => c.kind !== 'friend');
-    if (this.conns.size || games) await this.ctx.storage.setAlarm(now + (games ? SWEEP : CALM));
-    else if (codes) await this.ctx.storage.setAlarm(codes);
+    const next = Math.min(this.conns.size || games ? now + (games ? SWEEP : CALM) : codes || Infinity, this.seeking.due(now));
+    if (next < Infinity) await this.ctx.storage.setAlarm(next);
   }
 }
 
