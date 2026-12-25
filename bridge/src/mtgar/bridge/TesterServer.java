@@ -550,8 +550,8 @@ public final class TesterServer {
             if (quiet) st.addProperty("quiet", true);   // --quiet: test servers; the page plays no sound at all
             st.addProperty("platform", Platform.name());   // R21 android: the web app hides desktop-only items on "android"
             st.addProperty("os", Platform.os());   // 2026-12-20 Mac app: a few hints are worded for Windows or the Mac
-            st.addProperty("online", Release.onlineEnabled());   // 2026-12-17: false = public build, Play with friends says "Coming soon"
-            st.addProperty("flavour", Release.flavour());        // "public" | "friends" (release.properties online=)
+            st.addProperty("online", Release.onlineEnabled());   // false = a build without online play: "Coming soon"
+            st.addProperty("flavour", Release.flavour());        // "public" | "friends" = which updates it takes (release.properties flavour=)
             st.addProperty("pageLoads", AppServer.pageLoads.get());
             JsonObject people = app == null ? null : app.friendsNews();
             if (people != null) st.add("people", people);   // 0.3.6: invites and friend requests, said on every page (common/friendnews.js)

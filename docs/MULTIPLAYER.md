@@ -91,6 +91,23 @@ Where things are:
 - Nobody else gets the seat: without the key or a return code a running game takes nobody in. The token the game itself
   knows never leaves the host's PC.
 
+## What goes online, and when (0.3.6: in every download)
+
+`release.properties` has two switches: `online=on|off` = online play works, `flavour=public|friends` = which updates the build takes (friends = a private
+test version, `tools/package-app.ps1 -Friends`). Every PC and Mac build has `online=on`. Android has it only with `-Pfriends=true`.
+
+| When | What opens |
+|---|---|
+| The app starts, any page but this one | nothing of Play with friends (test: `onlineOnQuietAtStart`) |
+| ... and somebody is in your friends list (or you asked somebody) | the friends line to the relay, so that friends see you and can invite you. Empty list = no line |
+| Play with friends is opened | the friends line, for as long as the page is open and 90 seconds more; the link that opens the app is registered (the Windows zip) |
+| The tab Join a game | a question to the home network every 3 seconds: "Games on your Wi-Fi" |
+| You open a table | Online: a line to the relay. Home network (on unless you switch it off): port 7780 for friends, UDP 7781 for the Wi-Fi list. Both close with the table |
+| "Let friends join over the internet" (off unless you switch it on) | a question to your router for one port |
+
+**Windows Firewall** can ask when something listens for other computers: that is the first table with Home network or "over the internet" on. The app's own ports
+listen on this PC only (127.0.0.1). Playing online needs no permission there: "Cancel" costs only the friends in the same house and the way through the router.
+
 ## Friends list and open tables (0.3.6)
 
 **Play with friends** has four tabs: **Friends** (the first one), **Find a game**, **Host a game**, **Join a game**. Without online rooms (no relay) Host is first.

@@ -5,7 +5,7 @@ import { LEGAL_HTML } from '../common/legal.js';
 import { TURN_HTML, BUTTONS_HTML, TABLE_KEYS_HTML } from '../common/howto.js';   // R15 newcomer: the same text as the table's "?" panel
 import { androidApp } from '../common/platform.js';   // R21 android
 import { onlineKnownOff } from '../common/features.js';
-import { WALKTHROUGH_URL, YOUTUBE_CHANNEL_URL } from '../common/store.js';   // 2026-12-20 owner: video guides   // 2026-12-17: public build (Play with friends: Coming soon)
+import { WALKTHROUGH_URL, YOUTUBE_CHANNEL_URL } from '../common/store.js';   // 2026-12-20 owner: video guides   
 
 export function render(view) {
   const droid = androidApp || document.documentElement.classList.contains('android');   // R29 screens (m05): no PC words in the phone app

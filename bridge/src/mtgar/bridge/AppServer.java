@@ -196,7 +196,7 @@ public final class AppServer {
             if (out == null) return false;
             json(ex, out);
         } else if (path.startsWith("/api/online/") && !Release.onlineEnabled()) {
-            // 2026-12-17 public build (release.properties online=off): no online play at all. 404 + "disabled", and no
+            // a build without online play (release.properties online=off): none at all. 404 + "disabled", and no
             // OnlineHost is ever made, so no friends' port, relay link, Wi-Fi discovery or router forward can start.
             JsonObject out = onlineDisabled();
             send(ex, 404, "application/json; charset=utf-8", DeckTester.GSON.toJson(out).getBytes(StandardCharsets.UTF_8), "no-store");
@@ -323,7 +323,7 @@ public final class AppServer {
             return;
         }
         if (!Release.onlineEnabled() && (rel.equals("join.html") || rel.startsWith("join.html?"))) {
-            // 2026-12-17 public build: the friends' join page (invite links) shows "Coming soon" instead of a Join form
+            // a build without online play: the friends' join page (invite links) shows "Coming soon" instead of a Join form
             send(ex, 200, "text/html; charset=utf-8", COMING_SOON_PAGE.getBytes(StandardCharsets.UTF_8), "no-store");
             return;
         }
@@ -340,7 +340,7 @@ public final class AppServer {
         send(ex, 200, t, Files.readAllBytes(f), audio ? "max-age=3600" : "no-store");
     }
 
-    /** 2026-12-17: join.html in the public build (online=off): the same words as the app's Play with friends screen. */
+    /** join.html in a build without online play (online=off): the same words as the app's Play with friends screen. */
     static final String COMING_SOON_PAGE = """
             <!doctype html>
             <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1468,7 +1468,7 @@ public final class AppServer {
         onlineRelay = relay;
     }
 
-    /** 2026-12-17: the answer of every /api/online/ route in the public build (online=off). */
+    /** 2026-12-17: the answer of every /api/online/ route in a build without online play (online=off). */
     static JsonObject onlineDisabled() {
         JsonObject o = error("Play with friends is not in this version of Proliferate yet: it is being tested and will come in a free update.");
         o.addProperty("disabled", true);
@@ -1477,7 +1477,7 @@ public final class AppServer {
     }
 
     synchronized OnlineHost online() {
-        // 2026-12-17: never in the public build (the route above answers "disabled"; this guards any other caller)
+        // never in a build without online play (the route above answers "disabled"; this guards any other caller)
         if (!Release.onlineEnabled()) throw new IllegalStateException("online play is off in this build");
         if (online == null) online = new OnlineHost(this, onlinePort > 0 ? onlinePort : wsPort + 1, onlineBind, onlineRelay);
         return online;

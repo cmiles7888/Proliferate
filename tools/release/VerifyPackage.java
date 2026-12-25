@@ -6,13 +6,14 @@
 //     java tools/release/VerifyPackage.java dist/Proliferate-0.3.3-windows.zip
 //     java tools/release/VerifyPackage.java dist/Proliferate.msix
 // tools/package-app.ps1 -Zip, package-store.ps1, package-mac.sh and release/make-release.ps1 run it themselves and stop when it fails.
-// --friends / --store: the build this package should be (a .msix is always the Store's; default: the public one).
+// --friends / --store: the build this package should be: a private test version / the Store's (a .msix always is); default: the public one.
 // Checks:
 //   1. every class compiled from engine/patches/**/*.java, inner classes included, is in the packaged forge.jar with the same
 //      bytecode (compared with `javap -c -p`, constant-pool numbers ignored, so debug info and compiler details don't matter) and texts;
 //   2. every card script in engine/patches/forge-gui/res/cardsfolder is in the packaged cardsfolder.zip with the same text,
 //      and engine/patches/forge-gui/res/formats/** is in the package's res/formats with the same text.
-//   3. app/bridge.jar: version.txt and the release notes are this checkout's, online=off (on with --friends), store=on only for the Store.
+//   3. app/bridge.jar: version.txt and the release notes are this checkout's, online=on, flavour=public (friends only with
+//      --friends: such a package never takes a public update, so it must not be published), store=on only for the Store.
 // Prints one line per item and "PACKAGE OK" / "PACKAGE NOT OK"; exit code 0 / 1.
 
 import java.io.*;
@@ -156,7 +157,8 @@ public class VerifyPackage {
             Properties p = new Properties();
             String rel = entry(z, "release.properties");
             if (rel != null) p.load(new StringReader(rel));
-            bad += same("bridge.jar online=", friends ? "on" : "off", p.getProperty("online", "(none)").trim());
+            bad += same("bridge.jar online=", "on", p.getProperty("online", "(none)").trim());
+            bad += same("bridge.jar flavour=", friends ? "friends" : "public", p.getProperty("flavour", "(none)").trim());
             bad += same("bridge.jar store=", store ? "on" : "off", p.getProperty("store", "(none)").trim());
             Properties mine = new Properties();
             mine.load(new StringReader(Files.readString(root.resolve("release.properties"))));

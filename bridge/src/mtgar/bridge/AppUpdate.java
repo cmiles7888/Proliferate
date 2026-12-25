@@ -142,7 +142,7 @@ final class AppUpdate {
         NoMacBuild(String version) { super("latest.json for " + version + " has no Mac build"); }
     }
 
-    /** This app's flavour: true = the friends build (release.properties online=on in bridge.jar). */
+    /** This app's flavour: true = the friends build (release.properties flavour=friends in bridge.jar). */
     static boolean friendsBuild() { return "friends".equals(Release.flavour()); }
 
     /**
@@ -265,7 +265,7 @@ final class AppUpdate {
         return switch (st) {
             case "notConfigured" -> "Updates not set up yet.";
             case "notAvailable" -> "Updates not available yet.";
-            case "friendsManual" -> "This is the friends build (online play on). A new version is installed by hand: get the new friends build from whoever shared it with you. Automatic updates install only a friends build.";
+            case "friendsManual" -> "This is a private test version, so it doesn't update by itself. For the newest version, get Proliferate from proliferatemtg.com/download and unzip it over this one. Your decks and settings stay. Or ask whoever gave you this version for the next test version.";
             case "offline" -> "Could not reach the update server; Proliferate tries again at the next start.";
             case "untrusted" -> "The update information did not pass the signature check, so it was ignored.";
             case "upToDate" -> "You have the latest version.";

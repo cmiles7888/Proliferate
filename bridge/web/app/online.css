@@ -87,7 +87,7 @@ body:has(> .ol-join-page:not([hidden])) { overflow-x: hidden; overflow-y: auto; 
   .ol-join-page #sendDeck, .ol-join-page #randomDeck { flex: 1 1 100%; }
 }
 
-/* 2026-12-17: the public build (release.properties online=off): Play with friends is "Coming soon" (common/features.js
+/* a build without online play (release.properties online=off): Play with friends is "Coming soon" (common/features.js
    comingSoonHtml, and the server's join page). No Host / Join anywhere; .online-only bits hide once the server said so. */
 html.online-off .online-only { display: none !important; }
 .coming-soon { max-width: 640px; }

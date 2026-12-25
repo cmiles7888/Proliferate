@@ -127,7 +127,7 @@ final class Upnp {
 
     /** Ask the router to forward internalPort to this PC. Takes 0.1 to ~6 s; call it off the UI/HTTP thread. */
     Result open(int internalPort) {
-        if (!Release.onlineEnabled()) return Result.of("refused", "online play is off in this build");   // 2026-12-17 public build: no router requests
+        if (!Release.onlineEnabled()) return Result.of("refused", "online play is off in this build");   // a build without online play: no router requests
         List<InetAddress> ssdpPeers = new ArrayList<>();
         Gateway gw = null;
         String why = "";

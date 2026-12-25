@@ -10,7 +10,7 @@ import { returnCode } from '../common/backcode.js';
 import { qrSvg } from '../common/qr.js';            // R21 connect: the invite as a QR code (made here, no outside service)
 import { androidApp } from '../common/platform.js';   // R21 connect: "this phone" wording when the phone app hosts
 import { createFriends, powerSeg, POWER } from './friends.js';   // 0.3.6: Friends, Find a game
-import { onlineEnabled, comingSoonHtml } from '../common/features.js';   // 2026-12-17: the public build shows "Coming soon"
+import { onlineEnabled, comingSoonHtml } from '../common/features.js';   // a build without online play shows "Coming soon"
 const DEV = androidApp ? 'phone' : document.documentElement.classList.contains('mac') ? 'Mac' : 'PC';   // 2026-12-20 Mac app: "Mac"   // R23 shell: the app on a phone says "phone" where the PC build says "PC"
 // R29 screens (m05): the phone app is also known from the server (/api/status platform, html.android), not only the UA
 const onAndroid = () => androidApp || document.documentElement.classList.contains('android');
@@ -23,7 +23,7 @@ function loadOpts() { try { return JSON.parse(localStorage.getItem(KEY) || '{}')
 function saveOpts(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* private mode */ } }
 
 export async function render(view, params = {}) {
-  // 2026-12-17: the public build (release.properties online=off) has no online play: no Host / Join, no requests to
+  // a build with release.properties online=off has no online play: no Host / Join, no requests to
   // /api/online (the server answers them with 404 "disabled" anyway); an invite deep link (#/online?join=...) lands here too
   if (!(await onlineEnabled())) {
     if (!view.isConnected) return () => {};
