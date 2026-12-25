@@ -343,7 +343,12 @@ export function createInspector(ctx) {
     pin._key = key;
     const pic = pin.querySelector('.tw-pin-img');
     pin.innerHTML = html;
-    if (same && pic) { const now = pin.querySelector('.tw-pin-img'); if (now.innerHTML === pic.innerHTML) now.replaceWith(pic); }
+    const now = pin.querySelector('.tw-pin-img'), img = now.querySelector('img'), small = cachedUrl(c); now._html = now.innerHTML;
+    if (same && pic && now._html === pic._html) now.replaceWith(pic);
+    else if (img && small && root.classList.contains('tw-m') && largeUrl(small) !== small && !img.complete) {   // a phone's slow line: the picture the table has already, until the big one is there
+      const big = new Image(), src = largeUrl(small); img.src = small; big.src = src;
+      big.decode().then(() => { if (img.isConnected) img.src = src; }, () => {});
+    }
     ctx.holdUp?.bindDetails(pin, c);   // R26 mana: "Keep mana open for <card>" (a card in your hand)
     const relBox = pin.querySelector('.tw-pin-rel');
     for (const t of related) relBox.append(ctx.cards.copy(t));

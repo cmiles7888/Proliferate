@@ -10,9 +10,11 @@ const eq = (name, got, exp) => { if (JSON.stringify(got) === JSON.stringify(exp)
 const fixture = f => [].concat(JSON.parse(fs.readFileSync(path.join(root, 'bridge/web/app/table/fixtures', f + '.json'), 'utf8')));
 const b = await browser();
 
-async function open(f, w = 390, h = 700) {
+const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+async function open(f, w = 390, h = 700, big) {   // big = card pictures too (a grey dot each); the large ones wait for this promise
   const msgs = typeof f === 'string' ? fixture(f) : f, { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB, phone: true });
-  await ctx.route('**/fixtures/made-up.json', r => r.fulfill({ json: msgs })); await p.setViewportSize({ width: w, height: h });
+  await ctx.route('**/fixtures/made-up.json', r => r.fulfill({ json: msgs })); if (big) await ctx.route(/scryfall/, async r => { if (/large/.test(r.request().url())) await big; await r.fulfill({ ...(/^https:..api/.test(r.request().url()) ? { json: { lang: 'en', image_uris: { normal: 'https://cards.scryfall.io/normal/front/a.jpg' } } } : { contentType: 'image/png', body: DOT }), headers: { 'access-control-allow-origin': '*' } }).catch(() => {}); });
+  await p.setViewportSize({ width: w, height: h });
   await p.goto(`${ORIGIN}/app/table/standalone.html?fixture=made-up`); await p.waitForSelector('.tw-table'); await sleep(1200);
   const cdp = await ctx.newCDPSession(p), q = msgs.find(m => m.type === 'decision') || msgs.find(m => m.state);
   const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
@@ -87,6 +89,11 @@ if (want('tap')) {
     const o = await open('target'), c = await o.at('.tw-opp:not([hidden]) .tw-choosable.tw-card');
     if (!c) eq('a target is on the screen', c, 'a place'); else { await o.touch('touchStart', c.x, c.y); await sleep(60); await o.update(); await sleep(60); await o.touch('touchEnd'); await sleep(350); const s = await o.look(); eq('one tap on a target chooses it, once', [s.details, s.answers], [false, 1]); }
     await o.close();
+  }
+  { // a slow line: the details show the picture the table has already until the big one is there
+    let go; const o = await open('priority', 390, 700, new Promise(r => { go = r; })), c = await o.at('.tw-hand > .tw-card'); await o.hold(c.x, c.y);
+    const pic = () => o.p.evaluate(() => { const i = document.querySelector('.tw-pin-img img'); return i && [/large/.test(i.src), i.complete && i.naturalWidth > 0]; });
+    eq('a slow line: the small picture is there at once', await pic(), [false, true]); go(); await sleep(500); eq('... then the big one', await pic(), [true, true]); await o.close();
   }
   { // the open details keep their picture and buttons while messages come in
     const o = await open('priority'), c = await o.at('.tw-hand > .tw-card'); await o.hold(c.x, c.y);
