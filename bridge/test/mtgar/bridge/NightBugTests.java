@@ -78,23 +78,24 @@ final class NightBugTests {
 
     /** fb-0331: how long making many Squirrels takes. */
     static void squirrels() throws Exception {
+        int want = Integer.parseInt(System.getenv().getOrDefault("SQ_N", "7"));
+        String extra = System.getenv().getOrDefault("SQ_CARDS", "Parallel Lives");
         int[] n = { 0 };
-        long[] last = { System.currentTimeMillis() };
-        HuntStopsTests.Seat you = new HuntStopsTests.Seat("{'autoEndTurn':true}", d -> {
-            if (BoardsQaTests.is(d, "priority") && d.getAsJsonObject("state").getAsJsonArray("stack").size() == 0 && n[0] < 10) {
-                int o = BoardsQaTests.opt(d, "Squirrel Girl");
-                if (o >= 0) {
-                    System.out.println("  activation " + n[0] + " after " + (System.currentTimeMillis() - last[0]) + " ms");
-                    last[0] = System.currentTimeMillis();
-                    n[0]++;
-                    return BoardsQaTests.pick(d, o);
-                }
+        long[] last = { 0 };
+        BoardsQaTests.Bot you = new BoardsQaTests.Bot(d -> {
+            if (!BoardsQaTests.is(d, "priority") || !BoardsQaTests.stackEmpty(d)) return null;
+            if (last[0] != 0) {
+                int have = BoardsQaTests.count(d.getAsJsonObject("state"), "You", "battlefield", "Squirrel");
+                System.out.println("  activation " + n[0] + " took " + (System.currentTimeMillis() - last[0]) + " ms, " + have + " tokens, view " + d.toString().length() / 1000 + " KB");
+                last[0] = 0;
             }
-            if (n[0] >= 10) System.out.println("  end " + (System.currentTimeMillis() - last[0]) + " ms " + d.toString().length() + " bytes");
-            return n[0] >= 10 ? BoardsQaTests.j("{'concede':true}") : null;
+            int o = BoardsQaTests.opt(d, "Squirrel Girl");
+            if (o >= 0 && n[0] < want) { n[0]++; last[0] = System.currentTimeMillis(); return BoardsQaTests.pick(d, o); }
+            return BoardsQaTests.concede();
         });
-        HuntStopsTests.go(HuntStopsTests.board(2, "p0battlefield=The Unbeatable Squirrel Girl;" + BoardsQaTests.many("Forest", 40)),
-                null, forge.game.GameType.Constructed, 1, you, HuntStopsTests.bot());
+        you.smartStops = true;
+        BoardsQaTests.play(BigNumberTests.board(new String[] { "p2library=" + BoardsQaTests.many("Mountain", 20), "p3library=" + BoardsQaTests.many("Swamp", 20), "p0life=40", "p1life=40", "p2life=40", "p3life=40", "p1battlefield=Island", "p2battlefield=Mountain", "p3battlefield=Swamp", "p0battlefield=The Unbeatable Squirrel Girl;" + extra + ";" + BoardsQaTests.many("Forest", 40) }), 90,
+                new BoardsQaTests.S("You", you), new BoardsQaTests.S("Ann", null), new BoardsQaTests.S("Ben", null), new BoardsQaTests.S("Cat", null));
     }
 
     /** fb-0330: Maular lets creatures of mana value 7 or more and any basic land in, whatever their colour. */
