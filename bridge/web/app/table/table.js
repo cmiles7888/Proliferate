@@ -1447,12 +1447,12 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // ---------------------------------------------------------------- what happened (QA #27, R2-2)
   // A compact feed of what matters to you, computed by diffing states: permanents you lost (and where they
   // went), life changes, spells opponents cast, players knocked out, and the server's "notice" lines (a
-  // targeted spell you could not answer). "While you were away" sums it up when you get control back after
+  // targeted spell you could not answer). "What just happened" sums it up when you get control back after
   // End turn or a long AI turn (more than 6 s since your last answer).
   const feed = [];                       // {n, turn, text, kind: 'bad'|'good'|'info'|'cast', at}
   let feedN = 0;                         // running number of feed items (survives trimming the list)
   let feedUnread = 0;
-  // QA3 N8: the snapshot "While you were away" compares against: taken at your last own answer (never at an
+  // QA3 N8: the snapshot "What just happened" compares against: taken at your last own answer (never at an
   // answer the table gave for you, e.g. auto-pay or a remembered answer: those reset it before and hid a Fumigate)
   const veiled = new Set();              // 0.3.3: card numbers seen face down or hidden since awayBase was taken: the notes don't name them (sameCard)
   let awayBase = null;                   // {at, fromN, life, bf: [{id,name,token}], hand, turn}
@@ -1619,9 +1619,13 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     }
     for (const t of outs) lines.push(`<li class="tw-feed-info">${esc(t)}</li>`);
     if (!lines.length) return;
+    // 0.3.6 (owner: "it says While you were away even after I press one button"): asked again within a few seconds, or a wait in
+    // which nobody's turn ended, is no news by itself: then only what matters to you is told (a loss, less life, a warning, a player out)
+    const passed = (ctx.state.turn || 0) > base.turn, matters = lostN || myD < 0 || notices.length || outs.length || passed && handNow < base.hand;
+    if (!matters && !(long && (et || passed))) return;
     const box = $('.tw-away');
-    const turns = (ctx.state.turn || 0) > base.turn ? ` <span class="tw-dim">· since turn ${base.turn}</span>` : '';
-    box.innerHTML = `<header><b>While you were away</b>${turns}<button class="tw-x" title="Close" aria-label="Close">${icon('close')}</button></header><ul>${lines.slice(0, 12).join('')}</ul><button class="tw-linkbtn tw-away-more">Open the log${root.classList.contains('tw-touch') ? '' : ' (W)'}</button>`;   // R23 table: no W key on a phone
+    const turns = passed ? ` <span class="tw-dim">· since turn ${base.turn}</span>` : '';
+    box.innerHTML = `<header><b>What just happened</b>${turns}<button class="tw-x" title="Close" aria-label="Close">${icon('close')}</button></header><ul>${lines.slice(0, 12).join('')}</ul><button class="tw-linkbtn tw-away-more">Open the log${root.classList.contains('tw-touch') ? '' : ' (W)'}</button>`;   // R23 table: no W key on a phone
     box.hidden = false;
     box.dataset.open = '';
     box._turn = ctx.state.turn;
@@ -1632,7 +1636,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     box.classList.remove('tw-chipped');
     updateDock();
     if (!box.classList.contains('tw-chipped')) box._t = setTimeout(() => { box.hidden = true; }, box._ms);
-    say('While you were away: ' + box.querySelector('ul').textContent);
+    say('What just happened: ' + box.querySelector('ul').textContent);
   }
   /** Server "notice": an opponent's spell targets you or your things and the table is not stopping (Dec 10). */
   function showNotice(m) {
@@ -1662,7 +1666,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
    */
   function updateDock() {
     const s = ctx.state, d = ctx.decision;
-    // R23 table2: on a phone the two boxes (a "While you were away" summary and an opponent's reveal) covered most of
+    // R23 table2: on a phone the two boxes (a "What just happened" summary and an opponent's reveal) covered most of
     // your battlefield for 12-20 s at a time (3 opponents reveal often; on its side the summary was cut off): there they
     // always start as one-line chips (a tap opens one), and their timers keep running
     const port = root.classList.contains('tw-m');
@@ -1731,8 +1735,8 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     if (!r) { box.hidden = true; box.innerHTML = ''; if (lookPaused) { lookPaused = false; pace.release(); } refocus(); return; }
     const n = r.cards.length;
     box.innerHTML = `<div class="tw-look-box" role="dialog" aria-modal="true" aria-label="${esc(r.text)}">
-      <header><div class="tw-look-src"></div><div><span class="tw-why">${icon('eye')} You're looking at ${n === 1 ? 'a card' : n + ' cards'}</span><p>${esc(r.text)}</p></div></header>
-      <div class="tw-tiles tw-look-grid" data-n="${Math.min(n, 9)}"></div>
+      <header><div><span class="tw-why">${icon('eye')} You're looking at ${n === 1 ? 'a card' : n + ' cards'}</span><p>${esc(r.text)}</p></div></header>
+      <div class="tw-look-row"><div class="tw-look-src"></div><div class="tw-tiles tw-look-grid" data-n="${Math.min(n, 9)}"></div></div>
       <footer><span class="tw-dim">${lookQueue.length ? `${lookQueue.length} more to look at` : 'Take your time: this stays open until you close it.'}</span><button type="button" class="tw-btn tw-look-ok">${lookQueue.length ? 'Next' : 'Done looking'}</button></footer></div>`;
     if (r.source) { const t = el('div', 'tw-src-tile'); t.append(cards.copy(r.source)); box.querySelector('.tw-look-src').append(t); }
     for (const c of r.cards) { const t = el('div', 'tw-tile'); t.append(cards.copy(c)); box.querySelector('.tw-look-grid').append(t); }
@@ -4982,7 +4986,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         const v = want + 'px';
         if (root.style.getPropertyValue('--dock-row') !== v) root.style.setProperty('--dock-row', v);
         if (!grown) root.classList.add('tw-dock-grow');
-        // 2026-12-18 (QA: the "While you were away" chip covered the grown dock's "Declare blockers" heading): the
+        // 2026-12-18 (QA: the "What just happened" chip covered the grown dock's "Declare blockers" heading): the
         // notices column (.tw-dock) ends above the grown dock
         const mid = $('.tw-mid'), lift = mid ? Math.max(0, Math.round(mid.getBoundingClientRect().bottom - acts.getBoundingClientRect().top + 6)) + 'px' : '0px';
         if (root.style.getPropertyValue('--dock-lift') !== lift) root.style.setProperty('--dock-lift', lift);

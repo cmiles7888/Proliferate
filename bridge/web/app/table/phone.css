@@ -13,7 +13,7 @@
    5  the action corner: the main button, "..." (Hold, End turn, Resolve all, Undo), the prompt banner, extra choices
    6  the stack pill
    7  player sheets
-   8  overlays: turn banner, While you were away, toasts
+   8  overlays: turn banner, What just happened, toasts
    9  dialogs
    10 upright (portrait) */
 
@@ -57,7 +57,7 @@
 .tw-table.tw-p2 .tw-topbtns { flex: none; gap: 4px; margin-left: auto; }
 .tw-table.tw-p2 .tw-playgrp, .tw-table.tw-p2 .tw-b-more { height: 30px; }
 .tw-table.tw-p2 .tw-playgrp .tw-pp, .tw-table.tw-p2 .tw-b-more { min-width: 40px; }
-/* While you were away is a dot on More (its list is in the log: More > Log) */
+/* What just happened is a dot on More (its list is in the log: More > Log) */
 .tw-table.tw-p2 .tw-top:has(~ .tw-mid .tw-away:not([hidden])) .tw-b-more::after,
 .tw-table.tw-p2 .tw-stage:has(.tw-away:not([hidden])) .tw-b-more::after { content: ""; position: absolute; top: 4px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--t-bad); box-shadow: 0 0 0 2px var(--t-bg1); }
 
