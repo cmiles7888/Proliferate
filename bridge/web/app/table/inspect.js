@@ -158,7 +158,9 @@ export function createInspector(ctx) {
   // 0.3.6 (owner, on an Android phone: "it flashes for a second and then goes away"): Android sends its own contextmenu a moment
   // after LONG_MS. By then the details lie under the finger, so it was taken for a right-click beside a card, which closes them.
   // A finger's contextmenu now never reaches the table: it only opens the details if they are not open yet.
-  let finger = null, liftAt = 0;   // the finger on the screen {id, x, y, e, t, timer, done}; when a finger that had opened something lifted
+  // A slow phone is often still busy drawing when the finger comes down: how long it was held is read from the events' own
+  // times, not from when the page got round to them (a hold of a second counted as a tap).
+  let finger = null, last = null, liftAt = 0;   // the finger on the screen {id, x, y, e, at, timer, done}; the one before; when a finger that had opened something lifted
   const touchy = ev => ev.pointerType === 'touch' || ev.pointerType === 'pen';
   const on = (t, fn) => addEventListener(t, fn, { capture: true, signal: ctx.signal });
   function heldOn(t) {
@@ -171,26 +173,27 @@ export function createInspector(ctx) {
     if (!touchy(ev)) { finger = null; return; }
     if (!ev.isPrimary) { if (finger) clearTimeout(finger.timer); return; }   // a second finger: pinching, not holding
     if (finger) clearTimeout(finger.timer);
-    finger = null; liftAt = 0;
+    finger = last = null; liftAt = 0;
     if (!root.contains(ev.target)) return;
-    const f = finger = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, e: heldOn(ev.target), t: Date.now(), done: false, timer: 0 };
-    if (f.e) f.timer = setTimeout(() => holdNow(f), LONG_MS);
+    const f = finger = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, e: heldOn(ev.target), at: ev.timeStamp, done: false, timer: 0 };
+    if (f.e) f.timer = setTimeout(() => holdNow(f), Math.max(120, LONG_MS - Math.max(0, performance.now() - ev.timeStamp)));
   });
   on('pointermove', ev => { if (finger && ev.pointerId === finger.id && !finger.done && Math.hypot(ev.clientX - finger.x, ev.clientY - finger.y) > 10) { clearTimeout(finger.timer); finger.e = null; } });
-  on('pointerup', ev => { if (finger && ev.pointerId === finger.id) { clearTimeout(finger.timer); if (finger.done) liftAt = Date.now(); finger = null; } });
+  on('pointerup', ev => { if (finger && ev.pointerId === finger.id) { clearTimeout(finger.timer); if (!finger.done && ev.timeStamp - finger.at >= LONG_MS) holdNow(finger); if (finger.done) liftAt = Date.now(); last = finger; finger = null; } });
   on('pointercancel', ev => { if (finger && ev.pointerId === finger.id) { clearTimeout(finger.timer); finger = null; } });
   on('contextmenu', ev => {
     if (!root.contains(ev.target) || ev.target.closest?.('input, textarea')) return;
     if (!touchy(ev) && !finger && Date.now() - liftAt > 700) return;   // the mouse
     ev.preventDefault(); ev.stopImmediatePropagation();
-    if (finger && finger.e && !finger.done) { clearTimeout(finger.timer); holdNow(finger); }   // (a phone set to a shorter hold)
+    const f = finger || last;   // (a phone set to a shorter hold; or it comes after the finger has lifted)
+    if (f?.e && !f.done) { clearTimeout(f.timer); holdNow(f); if (f.done && !finger) liftAt = Date.now(); }
   });
   // the click of the finger that was held does nothing (a phone may still send one)
   on('click', ev => { if (liftAt && Date.now() - liftAt < 450) { liftAt = 0; ev.stopImmediatePropagation(); ev.preventDefault(); } });
 
   function holdNow(f) {
     let e = f.e;
-    if (!e || f !== finger || f.done || ctx.dragging) return;
+    if (!e || f !== finger && f !== last || f.done || ctx.dragging) return;
     // the game went on while the finger was down and the card was drawn anew: the one that stands for it now
     if (!e.isConnected && e._card) e = ctx.visibleEl?.(e._card.id) || e;
     if (!e.isConnected || quiet(e)) return;

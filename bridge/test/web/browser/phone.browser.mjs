@@ -1,5 +1,5 @@
 // The table on a phone's browser: holding a card, tapping, the rows upright, turning the phone. No Java.  Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
-//   node bridge/test/web/browser/phone.browser.mjs [hold tap rows turn]      WEB=<another copy's bridge/web> runs it on that copy
+//   node bridge/test/web/browser/phone.browser.mjs [hold tap rows turn smooth]      WEB=<another copy's bridge/web> runs it on that copy
 // Owner, in a game from an Android phone's browser: "If I hold a card down to see what it looks like, it flashes for a second and
 // then goes away." Android sends a contextmenu ~0.5 s into a hold, to whatever is under the finger by then: hold() does the same.
 import fs from 'node:fs'; import path from 'node:path';
@@ -33,7 +33,7 @@ async function open(f, w = 390, h = 700) {
   /** A free point of the first such card on the screen. */
   const at = sel => p.evaluate(sel => { for (const e of document.querySelectorAll(sel)) { const r = e.getBoundingClientRect(); for (const fy of [.5, .3, .7]) for (const fx of [.5, .25, .75]) { const x = r.left + r.width * fx, y = r.top + r.height * fy, u = r.width && document.elementFromPoint(x, y); if (u && e.contains(u) && (!e.matches('.tw-card') || u.closest('.tw-card') === e)) return { x, y, id: Number(e.dataset.cid) || null }; } } return null; }, sel);
   const look = () => p.evaluate(() => { const s = q => { const e = document.querySelector(q); return !!e && !e.hidden; }; return { details: s('.tw-pin'), lifted: s('.tw-lift'), answers: (window.__replies || []).length, aiming: document.querySelector('.tw-table').classList.contains('tw-aiming'), picked: document.querySelectorAll('.tw-field .tw-chosen, .tw-field .tw-attacking, .tw-dlg .tw-sel').length }; });
-  return { p, q, hold, tap, at, look, touch, emit, update, close };
+  return { p, q, cdp, hold, tap, at, look, touch, emit, update, close };
 }
 
 const PLACES = [['a card in hand', 'priority', '.tw-hand > .tw-card'], ['my creature', 'qa6-board4', '.tw-myfield [data-row=cre] > .tw-card'], ['my tapped creature', 'target', '.tw-myfield [data-row=cre] > .tw-card.tw-tapped'], ['my folded lands', 'qa6-board4', '.tw-myfield [data-row=land] > .tw-card'],
@@ -76,12 +76,24 @@ if (want('tap')) {
     await o.tap(c.x, c.y); eq('the next tap chooses it', (await o.look()).answers, 1);
     await o.close();
   }
+  for (const [what, down, details] of [['a second', 1000, true], ['a tap', 60, false]]) {   // a slow phone: the page hears of the press only when the finger is almost, or long, gone
+    const o = await open('priority'), c = await o.at('.tw-hand > .tw-card');
+    const busy = o.p.evaluate(() => { const t = performance.now(); while (performance.now() - t < 1300); }); await sleep(80);
+    const sent = [o.touch('touchStart', c.x, c.y)]; await sleep(down); sent.push(o.touch('touchEnd')); await Promise.all([busy, ...sent]); await sleep(150);
+    if (details) await o.p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.dispatchEvent(new PointerEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerType: 'touch' })), [c.x, c.y]); await sleep(300);
+    const s = await o.look(); eq(`a busy page, held ${what}: ${details ? 'the details open' : 'lifts the card'}, nothing is played`, [s.details, s.lifted, s.answers], [details, !details, 0]); await o.close();
+  }
+  { // a target on the phone itself: one tap, one answer, also when the table is drawn anew under the finger
+    const o = await open('target'), c = await o.at('.tw-opp:not([hidden]) .tw-choosable.tw-card');
+    if (!c) eq('a target is on the screen', c, 'a place'); else { await o.touch('touchStart', c.x, c.y); await sleep(60); await o.update(); await sleep(60); await o.touch('touchEnd'); await sleep(350); const s = await o.look(); eq('one tap on a target chooses it, once', [s.details, s.answers], [false, 1]); }
+    await o.close();
+  }
   { // the open details keep their picture and buttons while messages come in
     const o = await open('priority'), c = await o.at('.tw-hand > .tw-card'); await o.hold(c.x, c.y);
     await o.p.evaluate(() => { window.__was = [document.querySelector('.tw-pin-img'), document.querySelector('.tw-pin .tw-x')]; });
     await o.emit({ ...o.q, seq: (o.q.seq || 0) + 1 }); await sleep(250);
     eq('nothing new about the card: the panel is not built anew', await o.p.evaluate(() => [document.querySelector('.tw-pin-img') === window.__was[0], document.querySelector('.tw-pin .tw-x') === window.__was[1]]), [true, true]);
-    const x = await o.at('.tw-pin .tw-x'); await o.tap(x.x, x.y); eq('its X closes it', (await o.look()).details, false);
+    const x = await o.at('.tw-pin .tw-x'); if (x) await o.tap(x.x, x.y); eq('its X closes it', (await o.look()).details, false);
     await o.close();
   }
 }
@@ -125,6 +137,15 @@ if (want('turn')) for (const f of ['qa6-board4', 'target']) {
   const x = await o.at('.tw-pin .tw-x'); if (x) await o.tap(x.x, x.y); await sleep(300);
   const m = await overlap(o.p); eq(`${f}: upright again: the rows are as before`, [m.worst <= 6, m.wide <= 0], [true, true]);
   await o.close();
+}
+if (want('smooth')) for (const f of ['attack', 'bigboard', 'target']) {   // one question: how often the style of the whole table is worked out anew (0.3.5: about 20 times)
+  const o = await open(f); let ev = []; o.cdp.on('Tracing.dataCollected', e => ev.push(...e.value));
+  await o.cdp.send('Tracing.start', { categories: 'devtools.timeline', transferMode: 'ReportEvents' });
+  await o.emit({ ...o.q, seq: (o.q.seq || 0) + 1 }); await sleep(1200);
+  const done = new Promise(r => o.cdp.once('Tracing.tracingComplete', r)); await o.cdp.send('Tracing.end'); await done;
+  const shown = await o.p.evaluate(() => [...document.querySelectorAll('.tw-table *')].filter(e => e.checkVisibility()).length);
+  const times = ev.filter(e => e.name === 'UpdateLayoutTree').reduce((n, e) => n + (e.args.elementCount || 0), 0) / shown; if (process.env.SAY) console.log(f, times.toFixed(1), shown);
+  eq(`${f}: a question arrives: styles worked out for the whole table at most 9 times over (${times.toFixed(1)})`, times > 0 && times <= 9, true); await o.close();
 }
 eq('no errors in the page', b.errors.slice(0, 3), []);
 await b.close();
