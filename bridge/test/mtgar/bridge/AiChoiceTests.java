@@ -331,15 +331,15 @@ final class AiChoiceTests {
     private static final String WRATH = "p1hand=Wrath of God", PLAINS = "p1battlefield=" + many("Plains", 4);
     private static String maws(int n) { return many("Colossal Dreadmaw", n); }
 
-    /** 0.3.4: "the AI never casts these cards" doesn't name cards it plays now (Flicker, a spell; Conjurer's Closet, a trigger; Vampiric Tutor; 0.3.6 Beast Within, lands, counterspells). */
+    /** 0.3.4: the list of cards the AI never casts (our own reports; no page shows it since 0.3.6) doesn't name cards it plays now (Flicker, a spell; Conjurer's Closet, a trigger; Vampiric Tutor; 0.3.6 Beast Within, lands, counterspells). */
     private static void skipsNote() {
         forge.deck.Deck d = new forge.deck.Deck("skips");
         for (String n : List.of("Flicker", "Displace", "Conjurer's Closet", "Vampiric Tutor", "Beast Within", "Toxic Deluge", "Goblin Bombardment", "Swan Song", "Cabal Coffers",
-                "Final Fortune", "Demonic Consultation", "Sol Ring"))
+                "Final Fortune", "Demonic Consultation", "Sol Ring", "Doomsday", "Demonic Pact"))
             d.getMain().add(forge.model.FModel.getMagicDb().getCommonCards().getCard(n));
         String got = TesterServer.aiSkips(d).toString();
         System.out.println("  never cast: " + got);
-        LiveTests.check(got.equals("[\"Demonic Consultation\",\"Final Fortune\"]"), "only what it really never casts: " + got);
+        LiveTests.check(got.equals("[\"Demonic Pact\",\"Doomsday\"]"), "only what it really never casts: " + got);
     }
 
     /** Whom an AI attacks: what the attack does there counts, not only who has the biggest board. */
