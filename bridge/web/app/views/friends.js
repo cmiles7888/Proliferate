@@ -5,8 +5,9 @@ import { esc, icon, glyph, toast, confirmDialog } from '../common/ui.js';
 
 /** What the open list says about how strong a table is (the number goes to the relay). */
 export const POWER = ['Any strength', 'Casual decks', 'Strong decks', 'No limits'];
+const POWER_SHORT = ['Any strength', 'Casual', 'Strong', 'No limits'];
 const POWER_TIP = ['', 'Ready-made decks and home brews', 'Tuned decks with good cards', 'The strongest decks there are'];
-export const powerSeg = (now, attr = 'data-power') => `<div class="seg fr-seg" role="group" aria-label="How strong">${POWER.map((p, i) => `<button type="button" ${attr}="${i}" aria-pressed="${i === now}" ${POWER_TIP[i] ? `title="${POWER_TIP[i]}"` : ''}>${p}</button>`).join('')}</div>`;
+export const powerSeg = (now, attr = 'data-power') => `<div class="seg fr-seg" role="group" aria-label="How strong">${POWER.map((_, i) => `<button type="button" ${attr}="${i}" aria-pressed="${i === now}" ${POWER_TIP[i] ? `title="${POWER_TIP[i]}"` : ''}>${POWER_SHORT[i]}</button>`).join('')}</div>`;
 /** "K7QP-4MXA-W2TB" */
 export const showCode = c => String(c || '').replace(/(.{4})(?=.)/g, '$1-');
 const seats = n => `${n} seat${n === 1 ? '' : 's'} free`;

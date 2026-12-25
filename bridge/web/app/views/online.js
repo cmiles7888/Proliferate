@@ -829,7 +829,7 @@ export async function render(view, params = {}) {
           <div class="panel-title"><h2><span class="step-num">2</span>Ready?</h2></div>
           <div class="row"><button type="button" class="btn primary" id="olGReady">I'm ready</button><button type="button" class="btn" id="olGBack" hidden>${icon('swords', 'sm')} Back to the game</button>
             <span class="spacer"></span><button type="button" class="btn danger" id="olGLeave">Leave</button></div>
-          <p class="small dim" style="margin-top:12px">Your deck list is sent to the host's Proliferate when you press <b>Use this deck</b>; nothing else from your ${onAndroid() ? 'phone' : DEV} is shared.</p>
+          <p class="small dim" style="margin-top:12px">The host's Proliferate gets the list of the deck you play; nothing else from your ${onAndroid() ? 'phone' : DEV} is shared.</p>
         </section>
       </div>`;
     gState.chatBox = chatBox(body.querySelector('#olGChat'), text => lobby && lobby.chat(text));

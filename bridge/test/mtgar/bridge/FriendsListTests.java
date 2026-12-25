@@ -137,7 +137,7 @@ public class FriendsListTests {
             JsonObject inv = ben.gets("invites", "Ann");
             check(str(inv, "code").equals(str(room, "code")) && inv.get("free").getAsInt() == 1 && "commander".equals(str(inv, "format")), "Ann invites Ben, one seat free: " + inv);
             check("sent".equals(str(ann.in("friends", "Ben"), "invited")), "Ann sees that it is on its way");
-            check(ben.app.status().getAsJsonObject("people").getAsJsonArray("invites").size() == 1, "every page of Ben's window hears of it (/api/status)");
+            check(ben.app.friendsNews().getAsJsonArray("invites").size() == 1, "every page of Ben's window hears of it (/api/status)");
             ben.does("answer", "{'id':'" + bensAnn + "','ok':false}");
             OnlineTests.waitFor(() -> "no".equals(str(ann.in("friends", "Ben"), "invited")), 5000, "Ben says no thanks");
             ann.does("invite", "{'id':'" + annsBen + "'}");
@@ -165,7 +165,7 @@ public class FriendsListTests {
             check(ben.no("invite", "{'id':'" + bensAnn + "'}").contains("Copy the link"), "not there: send the link");
             ben.on.stopHosting("closed");
             ann.start();
-            check(ann.app.status().has("people") || Friends.used(ann.on.friendsDir), "the list is there");
+            check(ann.app.friendsNews() != null || Friends.used(ann.on.friendsDir), "the list is there");
             ann.on.friendsNews();
             ann.sees("Ben", "online");
             check(id.equals(str(ann.view(), "code")), "still the same person");
@@ -437,6 +437,20 @@ public class FriendsListTests {
         }
     }
 
+    /** What every page of the window asks for (GET /api/status) says the request; until Dec 25 it was only in /api/game/status, which no page reads for it. */
+    static void pageHears(App a, String who) throws Exception {
+        TesterServer s = new TesterServer(a.tmp.resolve("my-decks").toFile(), a.tmp.resolve("results").toFile(), LiveTests.bridge.resolve("web/tester.html").toFile());
+        var f = TesterServer.class.getDeclaredField("app");
+        f.setAccessible(true);
+        f.set(s, a.app);
+        int port = OnlineTests.freePort();
+        s.start(port);
+        String said = java.net.http.HttpClient.newHttpClient().send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + "/api/status")).build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString()).body();
+        JsonObject people = com.google.gson.JsonParser.parseString(said).getAsJsonObject().getAsJsonObject("people");
+        check(people != null && people.getAsJsonArray("asks").toString().contains(who), "every page hears that " + who + " asks: " + people);
+    }
+
     static void friendsKey() throws Exception {
         JsonObject names = com.google.gson.JsonParser.parseString(Files.readString(LiveTests.bridge.resolveSibling("tools").resolve("relay-cloudflare/test/names.json"))).getAsJsonObject();
         for (var e : names.entrySet()) check(CleanNames.clean(e.getKey()).equals(e.getValue().getAsString()), "the name " + e.getKey() + " -> " + CleanNames.clean(e.getKey()));
@@ -451,6 +465,7 @@ public class FriendsListTests {
             // taken back: gone at the other one
             ann.does("add", "{'code':'" + bens + "'}");
             ben.gets("asks", "Ann");
+            pageHears(ben, "Ann");
             ann.does("forget", "{'code':'" + bens + "'}");
             ben.loses("asks", "Ann");
             friends(ann, ben);
