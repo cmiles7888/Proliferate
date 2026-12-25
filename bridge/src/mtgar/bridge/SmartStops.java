@@ -96,7 +96,11 @@ public final class SmartStops {
     // planner) and "holdUp": ids of hand cards the player pinned "keep mana open for this" (see SmartPay)
     private String payMode = "smart";
     private Set<Integer> holdUp = Set.of();
-    static final java.util.Map<String, Double> PACES = java.util.Map.of("off", 0.0, "fast", 0.5, "normal", 1.0, "relaxed", 1.6);
+    /** 0.3.6 (seven players: "so fast even in slow mode"): the top bar's Slow, was 1.6; Watch the AI's too. */
+    static final double SLOW = 2.5;
+    static final java.util.Map<String, Double> PACES = java.util.Map.of("off", 0.0, "fast", 0.5, "normal", 1.0, "relaxed", SLOW, "smart", 1.0);
+    /** 0.3.6: Smart and Slow weigh each action (PaceWeight); every other pace gives an action its own fixed time. */
+    synchronized boolean paceWeighted() { return enabled && ("smart".equals(oppPaceName) || "relaxed".equals(oppPaceName)); }
 
     /** Milliseconds to pause the game after an opponent casts a spell (0 = no pause). Round 8: only read through paceFactor. */
     public synchronized int aiPaceMs() { return enabled ? aiPaceMs : 0; }
@@ -177,7 +181,7 @@ public final class SmartStops {
         // the game runs on its own; Decider.askRaw reads it before the next question)
         if (s.has("loopStop") && s.get("loopStop").isJsonPrimitive() && s.get("loopStop").getAsBoolean()) loopStop = true;
         if (s.has("aiPaceMs")) aiPaceMs = Math.max(0, Math.min(3000, s.get("aiPaceMs").getAsInt()));
-        if (s.has("oppPace") && s.get("oppPace").isJsonPrimitive()) {   // "fast" | "normal" | "relaxed" | "off" | a number
+        if (s.has("oppPace") && s.get("oppPace").isJsonPrimitive()) {   // "smart" | "fast" | "normal" | "relaxed" | "off" | a number
             try {
                 String v = s.get("oppPace").getAsString().trim().toLowerCase();
                 if (PACES.containsKey(v)) { oppPace = PACES.get(v); oppPaceName = v; }

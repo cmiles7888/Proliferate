@@ -32,7 +32,7 @@ const write = (key, value) => {
 // ------------------------------------------------------------------ table preferences (play.settings)
 export const PLAY_DEFAULTS = {
   stops: { enabled: true, myStops: ['MAIN1', 'MAIN2'], theirStops: [], stopWhenTargeted: true, stopWhenAttacked: true,
-           stopOnMassEffects: true, stopBeforeMyTurn: true, stopOnEveryOpponentSpell: false, endTurnInterrupts: true, aiPaceMs: 600, oppPace: 'normal' },
+           stopOnMassEffects: true, stopBeforeMyTurn: true, stopOnEveryOpponentSpell: false, endTurnInterrupts: true, aiPaceMs: 600, oppPace: 'smart' },
   autoPay: true,
   commanderHome: false,   // fb-0244: asked by default (commanderAsked)
   remembered: {},

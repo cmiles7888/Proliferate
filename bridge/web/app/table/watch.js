@@ -1,7 +1,7 @@
 // R18 watch: "Watch the AI" on the game table. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 // A watch game is a normal game whose seat 1 is Forge's AI too (server: WatchMode). The table shows it from seat 1's
 // point of view: that seat's hand face up, a caption of what the AI decides (with a short reason), and controls in place
-// of the decision area: Show all hands, Leave. R19 pause: Pause / Play and the speed (Slow / Normal / Fast) moved to the
+// of the decision area: Show all hands, Leave. R19 pause: Pause / Play and the speed (Smart / Slow / Normal / Fast) moved to the
 // top bar (pace.js, one group beside Focus / Split / All); this module still owns their values and sends them. The server never sends this
 // seat a decision, so nothing on the table can change the game; hover and right-click previews still work.
 // Turned on by the first state that carries "watch" (so a reload or Resume finds it again). Controls travel as
@@ -10,12 +10,12 @@
 import { el, esc, icon, outHow, drawText, appDialogOpen } from './util.js';
 
 const PREFS = 'tw.watch';
-const SPEEDS = [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']];
+const SPEEDS = [['smart', 'Smart'], ['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']];
 const BACK_KEY = 'stackwise.watchBack';
 
 function loadPrefs() {
-  try { const p = JSON.parse(localStorage.getItem(PREFS) || '{}'); return { speed: SPEEDS.some(s => s[0] === p.speed) ? p.speed : 'normal', showHands: !!p.showHands }; }
-  catch { return { speed: 'normal', showHands: false }; }
+  try { const p = JSON.parse(localStorage.getItem(PREFS) || '{}'); return { speed: SPEEDS.some(s => s[0] === p.speed) ? p.speed : 'smart', showHands: !!p.showHands }; }
+  catch { return { speed: 'smart', showHands: false }; }
 }
 
 export function createWatch(ctx, { root, signal, send, exit, addLog }) {
@@ -59,6 +59,8 @@ export function createWatch(ctx, { root, signal, send, exit, addLog }) {
   function setPaused(p) {
     paused = p; push(); drawBar();
   }
+  /** 0.3.6 Next: one more thing happens, then the game holds again (server: OneStep). */
+  function step() { send({ type: 'settings', smartStops: { watch: { step: true } } }); }
   function setSpeed(v) {
     if (!SPEEDS.some(x => x[0] === v)) return;
     prefs.speed = v; savePrefs(); push(); drawBar();
@@ -225,7 +227,7 @@ export function createWatch(ctx, { root, signal, send, exit, addLog }) {
   return {
     onState, onMessage, gameOver, active: () => on,
     // R19 pause: the top bar's group (pace.js) reads and sets these
-    isPaused: () => paused, setPaused, speed: () => prefs.speed, setSpeed,
+    isPaused: () => paused, setPaused, step, drawHands, speed: () => prefs.speed, setSpeed,
     set onChange(f) { changed = typeof f === 'function' ? f : () => {}; },
   };
 }

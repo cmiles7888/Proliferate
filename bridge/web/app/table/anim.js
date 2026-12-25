@@ -11,7 +11,7 @@ export function createAnimator(root, fxLayer, signal) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let speed = readSpeed();
   const queue = [];
-  let pumping = false, pumpTimer = 0;
+  let pumping = false, pumpTimer = 0, frozen = false;
   let trauma = 0, shakeRaf = 0;
   const shakeTarget = root.querySelector('.tw-stage') || root;
 
@@ -54,6 +54,12 @@ export function createAnimator(root, fxLayer, signal) {
     try { len = item.fn() || 0; } catch (e) { console.warn(e); }
     // the next visual starts while this one is still settling (overlap keeps the table lively)
     pumpTimer = setTimeout(pump, Math.max(30, len * 0.55));
+  }
+  /** Draw something without any motion (an old board, lookback.js): what still plays ends first, nothing new starts. */
+  function still(fn) {
+    queue.length = 0; finishAll();
+    const was = speed; speed = 0; frozen = true;
+    try { fn(); } finally { speed = was; frozen = false; }
   }
   /** Skip to the end of everything currently playing (any click on the table does this). */
   function finishAll() {
@@ -201,6 +207,7 @@ export function createAnimator(root, fxLayer, signal) {
   function ticker(node, from, to) {
     if (!node) return;
     node._tickTo = to;
+    if (frozen) { node.textContent = fmtNum(to); return; }
     const delta = Math.abs(to - from);
     const d = speed === 0 || calm() ? 0 : Math.min(500, 300 + delta * 15) / Math.max(speed, .5);
     // R14 perf: the restart reflow only when a previous count's class is still on (it forced a whole-table layout per life change)
@@ -258,7 +265,7 @@ export function createAnimator(root, fxLayer, signal) {
   signal.addEventListener('abort', () => { clearTimeout(pumpTimer); cancelAnimationFrame(shakeRaf); queue.length = 0; });
 
   return {
-    get speed() { return speed; }, setSpeed, dur, instant, calm, enqueue, finishAll, snapshot, flip, ghost,
+    get speed() { return speed; }, setSpeed, dur, instant, calm, enqueue, still, finishAll, snapshot, flip, ghost,
     floatText, shake, flash, lunge, swoop, ticker, addTrauma, banner, rel,
   };
 }

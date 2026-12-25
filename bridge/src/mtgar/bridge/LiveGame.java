@@ -224,7 +224,7 @@ public class LiveGame {
                     // 0.3.3 (a Mac player "couldn't get back out of End turn"): stopping End turn needs no game thread, and no
                     // question comes while it runs, so {"endTurn":false} applies at once (starting it still waits for a question)
                     if (s.has("endTurn") && s.get("endTurn").isJsonPrimitive() && !s.get("endTurn").getAsBoolean()) decider.stops.stopPassing();
-                    JsonObject c = s.deepCopy(); c.remove("endTurn"); c.remove("pause"); decider.stops.apply(decider.realIds(c), null);
+                    JsonObject c = s.deepCopy(); c.remove("endTurn"); c.remove("pause"); c.remove("step"); decider.stops.apply(decider.realIds(c), null);
                 });
                 rp.setPlayer(new BridgeLobbyPlayer(seat.name(), decider));
             }

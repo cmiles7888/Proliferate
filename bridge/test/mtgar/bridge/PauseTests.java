@@ -145,6 +145,64 @@ final class PauseTests {
         }
     }
 
+    /**
+     * 0.3.6 Next in a normal game: paused, {"step":true} from the host lets one thing happen, by any player, and the game holds
+     * again (a "Paused" update each time); a friend's seat can't; Play goes on to the end.
+     */
+    static void pauseNext() throws Exception {
+        ScriptPolicy you = EngineQaTests.smart(false, "{'concede':true,'if':{'turn':9}}");
+        Channel ch = LiveTests.connect(you);
+        List<LiveGame.Seat> seats = new ArrayList<>();
+        seats.add(new LiveGame.Seat("You", "mono-green.dck", ch));
+        seats.add(new LiveGame.Seat("Opponent", "mono-red.dck", null));
+        JsonObject[] result = new JsonObject[1];
+        Throwable[] failed = new Throwable[1];
+        Thread game = new Thread(() -> {
+            try { result[0] = LiveGame.play(LiveTests.decksDir(), seats, 42, null, forge.game.GameType.Constructed, 0, 0); }
+            catch (Throwable t) { failed[0] = t; }
+        }, "pause-next-game");
+        game.setDaemon(true);
+        game.start();
+        long until = System.currentTimeMillis() + 120_000;
+        while (System.currentTimeMillis() < until && lastTurn(snap(you)) < 2) Thread.sleep(5);
+        GamePause p = GamePause.of(ch);
+        check(p != null, "a Pause");
+        if (p == null) return;
+        JsonObject next = JsonParser.parseString("{\"step\":true}").getAsJsonObject();
+        check(!p.step(p.host()), "Next does nothing while the game runs");
+        p.request(p.host(), true);
+        check(!p.step(null), "only the host's Next counts");
+        holds(you, 1, 30_000);
+        for (int i = 1; i <= 12 && result[0] == null; i++) {
+            int n = snap(you).size(), h = holds(you, 0, 0);
+            long t0 = System.currentTimeMillis();
+            p.apply(p.host(), next);
+            holds(you, h + 1, 30_000);
+            long took = System.currentTimeMillis() - t0;
+            Thread.sleep(200);
+            List<JsonObject> got = snap(you);
+            List<String> th = WatchTests.things(got.subList(n, got.size()));
+            System.out.println("  next " + i + ": " + th + " in " + took + " ms");
+            check(th.size() == 1 && holds(you, 0, 0) == h + 1, "Next " + i + ": one thing, then held: " + th);
+        }
+        JsonObject st = null;
+        for (JsonObject m : snap(you)) if (m.has("state")) st = m.getAsJsonObject("state");
+        check(st != null && st.has("pause") && st.getAsJsonObject("pause").get("steps").getAsInt() == 0, "state.pause.steps: this server knows step");
+        p.request(p.host(), false);
+        game.join(120_000);
+        check(failed[0] == null && result[0] != null && !result[0].has("stoppedBy"), "Play goes on to a normal end: " + failed[0]);
+    }
+
+    /** How many times the game has held ("Paused" updates), waiting for at least n. */
+    static int holds(ScriptPolicy you, int n, long ms) throws Exception {
+        long until = System.currentTimeMillis() + ms;
+        while (true) {
+            int k = (int) snap(you).stream().filter(m -> "Paused".equals(ScriptPolicy.str(m, "event"))).count();
+            if (k >= n || System.currentTimeMillis() >= until) return k;
+            Thread.sleep(5);
+        }
+    }
+
     /** Fix #3: in a game with friends only the host pauses; every seat is told who paused. No game needed. */
     static void pauseHostOnly() throws Exception {
         QueueChannel[] a = QueueChannel.pair(), b = QueueChannel.pair();
