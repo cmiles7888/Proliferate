@@ -127,6 +127,9 @@ Example (real, from a test):
  "combat":[{"id":132,"name":"Grizzly Bears","attacking":"Opponent","blockedBy":[]}]}
 ```
 
+While combat lasts (through the damage), each attacker in `combat` names its blockers in `blockedBy`; `"blocked":true` = it was
+blocked, also when its blocker has left since (0.3.6: the table draws its block lines from this, and no long arrow to the player).
+
 ## Replying to a decision
 ```json
 {"seq":7,"choose":[2]}          // option ids; a single number is fine too: {"choose":2}

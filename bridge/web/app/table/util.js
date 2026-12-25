@@ -176,7 +176,7 @@ export const DEFAULTS = {
   autoPay: true,
   autoPayPreview: true,   // R10: show which sources auto-pay will tap and wait for Space (off = pay at once)
   commanderHome: false,   // fb-0244: asked by default (store.js commanderAsked)
-  autoPickSingle: true,   // R2-24: a single legal target is picked for you after a short highlight
+  autoPickSingle: true,   // R2-24: a single legal target is picked for you (one that may hurt you or yours after a short highlight)
   autoOrderTriggers: true,   // QA3 N3: triggers whose order cannot matter are ordered for you (toast)
   autoOrderMine: false,      // QA4 A2 / 0.3.3: all your own triggers and none targets or chooses: ordered for you (toast). Off by
                              // default since 0.3.3 (the order of your own triggers can matter: Hero of Bladehold); was autoOrderNoChoice
