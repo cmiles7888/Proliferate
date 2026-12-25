@@ -1554,7 +1554,7 @@ public class AiAttackController {
                         GameEntity mustAttackDef = null;
                         if (attacker.getSVar("MustAttack").equals("True")) {
                             mustAttackDef = finalDefender;
-                        } else if (attacker.hasSVar("EndOfTurnLeavePlay")
+                        } else if (goesBackAtEndOfTurn(attacker)
                                 && isEffectiveAttacker(ai, attacker, combat, finalDefender)) {
                             mustAttackDef = finalDefender;
                         } else if (seasonOfTheWitch) {
@@ -2085,7 +2085,7 @@ public class AiAttackController {
             List<Card> free = null;
             for (final Card c : new ArrayList<>(attackers)) {
                 boolean attack = mustAttack(c, opp, combat)
-                        || (c.hasSVar("EndOfTurnLeavePlay") && isEffectiveAttacker(ai, c, combat, opp));
+                        || (goesBackAtEndOfTurn(c) && isEffectiveAttacker(ai, c, combat, opp));
                 if (!attack && isEffectiveAttacker(ai, c, combat, opp) && shouldAttack(c, blockers, combat, opp)) {
                     if (free == null) {
                         free = notNeededAsBlockers(combat.getAttackers(), new ArrayList<>(attackers));
@@ -2633,6 +2633,22 @@ public class AiAttackController {
                         // TODO Eventually The Ai will need to learn to predict if they have any use for the ability before next untap or not.
                         // TODO abilities that tap enemy creatures should probably only be saved if the enemy has nonzero creatures? Haste can be a threat though...
                     }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * It leaves the AI at end of turn whatever happens: it is sacrificed or exiled then, or it was only borrowed (Mass Mutiny, Act of
+     * Treason, Insurrection; the effect marks what it takes with SacMe 6). Such a creature is no blocker later and losing it costs
+     * the AI nothing, so it attacks whenever it can do damage (fb-0326).
+     */
+    static boolean goesBackAtEndOfTurn(final Card c) {
+        return c.hasSVar("EndOfTurnLeavePlay")
+                || (!c.getOwner().equals(c.getController()) && "6".equals(c.getSVar("SacMe")));
+    }
+
                 }
             }
         }

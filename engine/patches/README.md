@@ -561,3 +561,6 @@ run don't have the script patches, so those tests put the patched script in plac
 - `forge-game/.../staticability/StaticAbilityContinuous.java` (0.3.6, new copy; `mayLookAtThis`): "each player may look at the cards they
   exiled" (Shared Fate) is worked out card by card. Forge kept one list for all cards: whoever exiled the first one could look at every
   face-down card, and the others not at their own. Found by `FriendsSoak`. Test: `leakSharedFate`.
+- `forge-ai/.../AiAttackController.java` (`goesBackAtEndOfTurn`), `ability/UntapAllAi.java` (new copy, `borrowsEverything`; 0.3.6, fb-0326): a
+  creature the AI took until end of turn (Mass Mutiny, Act of Treason, Zealous Conscripts, Hijack) attacks; before, it stayed home. And
+  Insurrection is cast, before combat, when the power of all creatures decides something. Test: `nightBorrowed`.
