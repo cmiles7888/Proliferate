@@ -1,3 +1,4 @@
+// Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 // Splitting a stack of identical creatures between the players they attack, by number (fb-0152, fb-0161: "I made a bunch of
 // tokens and had to select them all separately"). Plain functions, no page: decide.js draws the row.
 

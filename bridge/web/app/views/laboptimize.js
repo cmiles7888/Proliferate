@@ -1,3 +1,4 @@
+// Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 // Proliferate: Deck Lab "Optimize" tab. R11 phase 1 (rings, cuts, needs, deck intro); R12 the full optimizer:
 // scores relative to a PLAY STYLE the user picks (default: the deck's own plan), goal chips (style, bracket, budget),
 // ONE plan for that goal (cards out / in, what each does, the ring it helps, synergy, price, why), the projected rings,

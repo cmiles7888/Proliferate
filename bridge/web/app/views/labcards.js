@@ -1,3 +1,4 @@
+// Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 // fb-0136 ("a view where you can see the cards of the chosen deck, like in a grid / gallery / stacks"): the Lab's "Cards"
 // tab. The deck as card pictures, by type, cheapest first. Grid shows whole cards; Stacks lays each type in one column
 // with only the names showing. Hovering (or a tap on a phone) shows a card big, as everywhere else in the Lab.

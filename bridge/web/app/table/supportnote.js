@@ -1,3 +1,4 @@
+// Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 // Proliferate: the quiet "support" line on the game-over card (R10, owner: "not intrusive, never during play, only
 // after they've played a while"). Every rule lives in common/supportnudge.js: after a win or a games milestone (25th,
 // 50th, 100th...), only for regular players, at most once a week, x = later / x twice = never, never for supporters,
