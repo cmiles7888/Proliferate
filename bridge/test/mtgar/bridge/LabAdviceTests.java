@@ -461,7 +461,7 @@ final class LabAdviceTests {
         WORDING.put("'card draw card'", java.util.regex.Pattern.compile("card draw cards?\\b"));
         WORDING.put("singular count with a plural noun", java.util.regex.Pattern.compile("(?<![\\d.])\\b1 (?:[a-z/-]+ ){0,3}(?:cards|wipes|lands|pieces|sources|decks|plays|spells|games|ways)\\b"));
         WORDING.put("plural count with a singular noun", java.util.regex.Pattern.compile("(?<![\\d.])\\b(?:0|[2-9]|\\d{2,}) (?:[a-z/-]+ ){0,2}(?:card|wipe|land|piece|source|deck|play|spell|game|way)(?=[;,.):]|$| to\\b| you\\b| in\\b)"));
-        WORDING.put("American 'color'", java.util.regex.Pattern.compile("(?i)\\bcolor"));
+        WORDING.put("British 'colour'", java.util.regex.Pattern.compile("(?i)colour"));
         WORDING.put("raw code or enum name", java.util.regex.Pattern.compile("\\b(?:goodstuff|grouphug|spellslinger|enchantress|voltron|reanimator|aristocrats|wincon|WINCON|PROACTIVE|REACTIVE|null|undefined|NaN|M1M1|YouCtrl|TriggeredCard)\\b|Card\\.|\\$|\\b(?!cEDH\\b)[a-z]+[A-Z]\\w*\\b|_"));
         WORDING.put("lower-case 'bracket N' / 'game changer'", java.util.regex.Pattern.compile("\\bbracket \\d|\\b[Gg]ame changers?\\b|\\bgame Changers?\\b|\\bscryfall\\b|\\bcommander spellbook\\b"));
         WORDING.put("doubled punctuation or spacing", java.util.regex.Pattern.compile("  |\\s[,;:)]|\\(\\s|\\.\\.(?!\\.)|;;|,,|\\(\\)"));
