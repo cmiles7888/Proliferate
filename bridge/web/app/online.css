@@ -308,3 +308,4 @@ html.phone .ol-sizes > span { display: none; }
 #door { flex-wrap: wrap; }
 #door > div { flex: 1 1 200px; }
 html:not(.phone) #olMyDeckF select { max-width: 270px; }   /* a long ready-made deck name pushed "Close the room" to a second line */
+#gameOn > * { margin-bottom: 14px; }

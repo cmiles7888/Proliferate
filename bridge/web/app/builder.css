@@ -852,3 +852,21 @@ dialog.dbk.modal .m-body, dialog.dbk.modal .m-body:focus-visible { outline: 0; b
 @media (min-width: 761px) { html[data-text-size="130"] .dbk .rh .srch { width: 150px; min-width: 0; } }
 @media (min-width: 761px) and (max-width: 1560px) { html[data-text-size="130"] .dbk .allt { grid-template-columns: 190px minmax(0, 1fr); } html[data-text-size="130"] .dbk .allt .tbs { grid-template-columns: repeat(2, minmax(0, 1fr)); } html[data-text-size="130"] .dbk .allt .tb .ka { height: 38px; } }
 @media (min-width: 761px) and (max-width: 1560px) { html[data-text-size="130"] .dbk .lvls { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* The limits at the end of "Advanced": every price button is whole, however wide the window and the letters are. */
+.dbk .ftin { container-type: inline-size; }
+.dbk .lim .seg button { white-space: nowrap; }
+.dbk .f3:has(.fp:nth-of-type(4)) .lim { flex-wrap: wrap; gap: 5px 10px; }
+.dbk .ftin .f3:has(.fp:nth-of-type(4)) .lim > b { flex: 1 1 100%; }
+@container (max-width: 1260px) {
+  .dbk .lim, .dbk .f3 .lim { flex-wrap: wrap; gap: 5px 10px; }
+  .dbk .ftin .lim > b, .dbk .lim > b { flex: 1 1 100%; }
+}
+@container (min-width: 520px) and (max-width: 1260px) {
+  .dbk .f3:has(.fp:nth-of-type(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 520px) and (max-width: 880px) {
+  .dbk .f3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dbk .f3:not(:has(.fp:nth-of-type(4))) .lims { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; gap: 9px 40px; }
+  .dbk .f3 .lim > b { flex: 1 1 100%; }
+}

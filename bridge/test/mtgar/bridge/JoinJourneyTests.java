@@ -126,7 +126,7 @@ final class JoinJourneyTests {
             Thread.sleep(5200);
             ben.lobby.send(OnlineTests.obj("{'type':'deck','random':true}"));
             check(ben.lobby.nextOfType("deckOk", 30000) != null, "a ready-made one instead");
-            ben.lobby.send(OnlineTests.obj("{'type':'deck','random':true}"));
+            for (int i = 0; i < 4; i++) ben.lobby.send(OnlineTests.obj("{'type':'deck','random':true}"));
             JsonObject soon = ben.lobby.nextOfType("deckError", 10000);
             check(soon != null && soon.has("keeps") && !str(friend(p), "deck").isEmpty(), "\"one at a time\" takes nothing away: " + soon);
         }
