@@ -81,7 +81,7 @@ final class AiChoiceTests {
     private AiChoiceTests() {}
 
     static final String[][] TESTS = {
-        { "aiVoteOwn", "always" }, { "aiSaveItself", "always" }, { "aiFinish", "always" }, { "aiUpkeepMana", "always" }, { "aiLantern", "always" }, { "aiTokenForCard", "always" }, { "aiCopyAfterMonarch", "always" }, { "aiWipeAnyRival", "always" }, { "aiExileWipeAhead", "always" }, { "aiAttackWhom", "always" }, { "aiSpreadSetting", "always" }, { "aiCounterWhat", "always" }, { "aiPactAndHaste", "always" }, { "aiBlink", "always" }, { "aiOverload", "always" }, { "aiFetchTaxSteal", "always" }, { "aiBlinkMore", "always" }, { "aiRampFirst", "always" }, { "aiTapAttacker", "always" }, { "aiComboFirst", "always" }, { "aiOpeningHands", "always" }, { "aiKeepsAttackTax", "always" }, { "aiReanimatorStart", "named" }, { "aiBlockEverywhere", "always" }, { "aiBlockTogether", "always" }, { "aiBlockTrade40", "always" }, { "aiMustPickRival", "always" }, { "aiKeepOne", "always" },
+        { "aiVoteOwn", "always" }, { "aiSaveItself", "always" }, { "aiFinish", "always" }, { "aiUpkeepMana", "always" }, { "aiLantern", "always" }, { "aiTokenForCard", "always" }, { "aiSlobad", "always" }, { "aiCopyAfterMonarch", "always" }, { "aiWipeAnyRival", "always" }, { "aiExileWipeAhead", "always" }, { "aiAttackWhom", "always" }, { "aiSpreadSetting", "always" }, { "aiCounterWhat", "always" }, { "aiPactAndHaste", "always" }, { "aiBlink", "always" }, { "aiOverload", "always" }, { "aiFetchTaxSteal", "always" }, { "aiBlinkMore", "always" }, { "aiRampFirst", "always" }, { "aiTapAttacker", "always" }, { "aiComboFirst", "always" }, { "aiOpeningHands", "always" }, { "aiKeepsAttackTax", "always" }, { "aiReanimatorStart", "named" }, { "aiBlockEverywhere", "always" }, { "aiBlockTogether", "always" }, { "aiBlockTrade40", "always" }, { "aiMustPickRival", "always" }, { "aiKeepOne", "always" },
         { "aiKeepOneTeam", "always" },
         { "aiWipeAtX", "always" },
         { "aiIndestructible", "always" },
@@ -125,6 +125,7 @@ final class AiChoiceTests {
             case "aiUpkeepMana" -> upkeepMana();
             case "aiLantern" -> lantern();
             case "aiTokenForCard" -> tokenForCard();
+            case "aiSlobad" -> slobad();
             case "aiCopyAfterMonarch" -> copyAfterMonarch();
             case "aiBlockTrade40" -> {   // off in the app too
                 forge.ai.SmartAi.test = (p, piece) -> true;
@@ -745,6 +746,18 @@ final class AiChoiceTests {
         f.check(many.on("Opponent", "Soul-Guide Lantern") == 0, "seven creatures: exiled");
         Seat raise = board(2, 2, castAt("Reanimate", "Serra Angel"), own, "p0hand=Reanimate", "p0battlefield=Swamp", "p0graveyard=Serra Angel");
         f.check(raise.cast("Opponent", "Soul-Guide Lantern").stream().anyMatch(l -> l.contains("turn 1 ")), "Reanimate on your Serra Angel is answered");
+        f.done();
+    }
+
+    /** Slobad, Goblin Tinkerer: twelve artifacts were sacrificed in one turn to make the same creature indestructible. */
+    private static void slobad() throws Exception {
+        Findings f = new Findings();
+        final String side = "p1battlefield=Slobad, Goblin Tinkerer;Metalwork Colossus;Sol Ring;Mind Stone;Mycosynth Wellspring;Servo Schematic;Rakdos Signet;Nihil Spellbomb";
+        Seat calm = board(2, 2, attackAll(), side, "p1life=5", "p0battlefield=Silklash Spider;Silklash Spider;Prossh, Skyraider of Kher");
+        f.check(calm.cast("Opponent", "Slobad").size() <= 1, "an attack: at most one artifact is given up " + calm.cast("Opponent", "Slobad"));
+        Seat hit = board(2, 2, castOnce("Shatter"), side, "p0hand=Shatter", "p0battlefield=Mountain;Mountain");
+        f.check(hit.cast("Opponent", "Slobad").size() <= 1, "at most one for an artifact that would be destroyed " + hit.cast("Opponent", "Slobad"));
+        f.check(hit.on("Opponent", "Metalwork Colossus") == 1, "the Colossus lives");
         f.done();
     }
 
