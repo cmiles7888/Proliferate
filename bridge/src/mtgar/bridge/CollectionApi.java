@@ -359,7 +359,7 @@ final class CollectionApi {
     private JsonObject undo(JsonObject q) throws IOException {
         JsonObject info = store.undoInfo(!q.has("last"));
         if (!info.get("ok").getAsBoolean()) return info;
-        return done(store.undo(!q.has("last")), "Undone: " + (info.has("what") ? info.get("what").getAsString() : "the last change") + ".");
+        return done(store.undo(!q.has("last")), CollectionStore.undone(info.has("what") ? info.get("what").getAsString() : "the last change").replaceFirst("^Took back", "Undone") + ".");
     }
 
     private JsonObject backups() throws IOException {

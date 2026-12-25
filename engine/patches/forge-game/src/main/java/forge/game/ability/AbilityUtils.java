@@ -1988,7 +1988,10 @@ public class AbilityUtils implements IHasForgeParams {
                     }
                 }
                 if (!usedLastState) {
-                    cardsInZones = game.getCardsIn(zones);
+                    cardsInZones = game.getStack().getMassTriggers().ofType(zones, lparts[1]); // Proliferate
+                    if (cardsInZones == null) {
+                        cardsInZones = game.getCardsIn(zones);
+                    }
                 }
             }
 

@@ -90,7 +90,7 @@ cases.numbers = async () => {   // every number on the way tiles follows the cho
   is('every choice moved it', new Set(Object.values(seen)).size, 4);
   const [yours, buy, cash, basic] = [/^(\d+) of 100 yours/, /(\d+) to buy/, /about \$(\d+)/, /(\d+) basic/].map(r => +(r.exec(seen['own cards']) || [0, 0])[1]);
   is('all 100 are told', yours + buy + basic, 100); is('the line beside the button says the same', (await t.text('.gn')).startsWith(yours + ' yours'));
-  await t.build(); is('and so does the deck', await p.$$eval('.ow [data-a=hi]', l => l.map(e => e.textContent.replace(/\s+/g, ' ').trim())), [...(yours ? [yours + ' Yours'] : []), ...(basic ? [basic + ' Basic lands to add'] : []), buy ? buy + ' to buy' + (cash ? ', about $' + cash : '') : 'Nothing to buy']);
+  await t.build(); is('and so does the deck', await p.$$eval('.ow [data-a=hi]', l => l.map(e => e.textContent.replace(/ \(\d+ ha(s|ve) no price\)/, '').replace(/\s+/g, ' ').trim())), [...(yours ? [yours + ' Yours'] : []), ...(basic ? [basic + ' Basic lands to add'] : []), buy ? buy + ' to buy' + (cash ? ', about $' + cash : '') : 'Nothing to buy']);
   await p.click('[data-a=step][data-v="2"]'); await settled(); await p.route('**/api/builder/counts', async r => { await new Promise(s => setTimeout(s, 600)); await r.continue().catch(() => {}); });
   const h = await p.$eval('.dir', e => e.offsetHeight); await p.click('[data-a=br][data-v="2"]'); await p.waitForTimeout(80);
   is('it says that it counts, and nothing jumps', [/Counting/.test(await t.text('.dn')) || (await t.count('.dn .mk')) > 0, await p.$eval('.dir', e => e.offsetHeight)], [true, h]);
@@ -327,6 +327,28 @@ cases.one = async () => {   // picture, price and link of a line are the same pr
   await p.click('[data-a=show][data-v=pics]'); await p.waitForTimeout(2500);
   is('and the picture asked for is that one', await p.$$eval('#cols .cd', e => e.filter(x => !/\|\w+\|/.test(x.dataset.p)).length), 0);
   await t.end();
+};
+cases.limits = async () => {   // Advanced: every button of "Most for one card" is whole and can be pressed, in every window and with large letters
+  for (const size of ['', '130']) for (const [w, h] of [[1366, 700], [1600, 900], [1920, 1080]]) {
+    const t = await open({ w, h }), { p } = t, what = `${w} wide${size && ', 130 %'}`;
+    if (size) await p.addInitScript(() => localStorage.setItem('app.settings', '{"textSize":"130"}'));
+    await t.home(); await t.pick('Krenko, Mob Boss'); await t.build(); await p.click('.btn.adv'); await p.waitForSelector('[data-a=cap]'); await p.locator('[data-a=cap] >> nth=0').scrollIntoViewIfNeeded();
+    is('every price button, ' + what, await p.$$eval('[data-a=cap]', l => l.map(b => { const q = b.getBoundingClientRect(), at = x => b.contains(document.elementFromPoint(x, q.top + q.height / 2)); return at(q.left + 4) && at(q.right - 4) && q.right <= b.closest('.f3').getBoundingClientRect().right + 1 ? '' : b.textContent; }).filter(Boolean)), []);
+    await p.click('[data-a=cap][data-v="50"]'); is('pressed', await t.peek('p => p.S.cap'), 50); await t.end();
+  }
+};
+cases.honest = async () => {   // before prices: one sentence and the way to them, no "$0"; the way only asks; and two decks side by side outlive the page's own reload
+  const t = await open({ w: 1366, h: 700 }), { p } = t;
+  await p.route('**/api/builder/options', async r => { const o = await (await r.fetch()).json(); o.prices = false; delete o.pricesFrom; delete o.pricesComing; await r.fulfill({ json: o }); });
+  for (const x of ['commanders', 'build', 'ways', 'counts', 'adjust', 'compare']) await p.route('**/api/builder/' + x, async r => { const bare = v => { if (Array.isArray(v)) v.forEach(bare); else if (v && typeof v === 'object') { delete v.price; delete v.worth; Object.values(v).forEach(bare); } return v; }; await r.fulfill({ json: bare(await (await r.fetch()).json()) }); });
+  await t.home(); await t.pick('Krenko, Mob Boss'); await p.click('.dbpr [data-v="0"]'); await t.build(); await p.waitForTimeout(500);
+  const strip = await t.text('.strp'); is('the strip', [/prices are off/.test(strip), /without a price|\$/.test(strip)], [true, false]);
+  await p.click('.shopb'); await p.waitForSelector('#dbdlg[open]'); const shop = await t.text('#dbdlg'); is('the shopping list', [/cards? to buy, prices are off/.test(shop), /without a price|\$0/.test(shop)], [true, false]);
+  await p.click('#dbdlg [data-a=askprices]'); await p.waitForSelector('.dbpr'); is('"Switch on" asks, and switches nothing on', await p.evaluate(() => JSON.parse(localStorage.getItem('app.settings') || '{}').onlineInsights === true), false);
+  await p.click('[data-a=another]'); await p.waitForSelector('[data-a=cmpno]'); const both = await t.peek('p => [p.S.cmp.a.m, p.S.cmp.b.m]');
+  await p.waitForTimeout(600); await p.reload(); await p.waitForSelector('[data-a=cmpno]', { timeout: 60000 }); is('the same two decks after a reload', await t.peek('p => [p.S.cmp.a.m, p.S.cmp.b.m]'), both);
+  await p.click('[data-a=cmpyes]'); await p.waitForFunction(() => !document.querySelector('[data-a=cmpno]')); is('and the new one can be taken', (await t.sum()).vers, 2); await p.unrouteAll({ behavior: 'ignoreErrors' });
+  is('no errors', t.errs, []); await t.end();
 };
 cases.prices = async () => {   // somebody who never had a price list: asked once, "no" is kept, a failed try says so and can be repeated, then they appear by themselves
   const t = await open(), { p } = t, bar = () => p.$eval('.dbpr', e => e.textContent.replace(/\s+/g, ' ').trim()).catch(() => '');

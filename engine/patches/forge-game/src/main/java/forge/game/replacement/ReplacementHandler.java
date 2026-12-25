@@ -179,6 +179,11 @@ public class ReplacementHandler {
         };
         if (preList == null && event != ReplacementType.Moved) {
             game.forEachReplacingCard(collect);
+        } else if (affectedCard != null && affectedCard.isToken() && game.getStack().getMassTriggers().isLight()) {
+            game.forEachReplacingCard(collect);
+            if (!game.getStack().getMassTriggers().getReplacing().contains(affectedCard)) {
+                collect.visit(affectedCard);
+            }
         } else {
             game.forEachCardInGame(collect, affectedCard != null && affectedCard.isInZone(ZoneType.Sideboard));
         }
@@ -721,7 +726,7 @@ public class ReplacementHandler {
         Map<ReplacementEffect, List<Map<AbilityKey, Object>>> executedDamageMap = new HashMap<>();
 
         // First, gather all possible replacement effects
-        getPossibleReplaceDamageList(players, isCombat, damageMap, cause);
+        game.whileNothingChanges(() -> getPossibleReplaceDamageList(players, isCombat, damageMap, cause)); // Proliferate: once per attacker
 
         // Next, handle replacement effects in APNAP order
         // Handle "Prevented this way" and abilities like "Phantom Nomad", by buffer the replaced SA

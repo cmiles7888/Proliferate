@@ -153,7 +153,7 @@ final class PlayerReportTests {
         boolean[] done = { false };
         int[] after = { 0 };
         Bot[] me = { null };
-        long before = saved();
+        long before = saved(), thought = counter("THOUGHT");
         Bot you = new Bot(d -> {
             if (!is(d, "priority")) return null;
             int land = opt(d, "Play Forest");
@@ -196,19 +196,19 @@ final class PlayerReportTests {
         ms[1] = after[0];
         System.out.println("  " + n + " " + card + " triggers: " + ms[0] + " ms, " + where + ", on the board after: " + after[0] + ", decisions saved: " + (saved() - before));
         ms[2] = saved() - before;
+        ms[3] = counter("THOUGHT") - thought;
         check(t[1] != 0, n + " triggers resolve");
         return where;
     }
 
-    static void sameTriggersBig() throws Exception { pile("Scute Swarm", 390, new long[3]); }
+    static void sameTriggersBig() throws Exception { pile("Scute Swarm", 390, new long[4]); }
 
     static void sameTriggers() throws Exception {
-        long[] r = { 0, 0, 0 };   // milliseconds, copies on the board after, decisions saved
+        long[] r = { 0, 0, 0, 0 };   // milliseconds, copies on the board after, decisions saved, decisions thought through in full
         pile("Scute Swarm", 40, r);
         check(r[1] >= 77 && r[1] <= 80, "every trigger still makes its token (each AI has one Murder it may use on a Swarm): " + r[1]);
-        // each of the three AIs thinks for number 1, 16 and the last: 37 of 40 saved, a few less when one of them acts,
-        // up to 38 on a busy computer (a slow thought isn't repeated)
-        check(r[2] >= 85 && r[2] <= 3 * 38, "the AIs don't think everything through again for each trigger: " + r[2] + " decisions saved");
+        // each of the three AIs thinks for number 1 and the last, a few more when one of them acts; after ten triggers they aren't even asked (MassTriggers)
+        check(r[3] >= 3 && r[3] <= 120 - 85, "the AIs don't think everything through again for each trigger: " + r[3] + " of 120 decisions thought through");
         pile("Tunneling Geopede", 10, r);   // each one costs them a life: they think every time
         check(r[2] == 0, "when life changes, no decision is skipped: " + r[2]);
     }

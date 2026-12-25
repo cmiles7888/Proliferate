@@ -1,3 +1,4 @@
+/* Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later. */
 /* R10 goldfish: Practice (goldfish) table tools (table/sandbox.js). Same tokens as table.css: navy panels, gold accent. */
 
 .tw-b-sandbox { color: var(--t-accent); border-color: color-mix(in srgb, var(--t-accent) 45%, var(--t-line)); }

@@ -599,3 +599,15 @@ run don't have the script patches, so those tests put the patched script in plac
   of counters asks once whether any card replaces them. `Game.java` (`countersAddedByCard`): this turn's counters by card id.
   `forge-core/.../card/CardType.java` (new copy, `hasCreatureType`): the card's own types are looked at first.
   `forge-ai/.../ComputerUtilAbility.java` (`getSpellAbilities`): one thought. Tests: `nightCoat`; `nightSquirrels` (named; SQ_N, SQ_CARDS, BB_PROF).
+- **Thousands of the same trigger (0.3.6: 2,762 Scute Swarms).** `forge-game/.../zone/MassTriggers.java` (new, ours): after ten of the same
+  trigger that nobody answered the rest resolves without giving priority (`PhaseHandler.resolvesWithPile`), one item after the other by the
+  usual rules. It ends when anything else comes onto the stack, a player leaves or could be finished by the next one, or a player's
+  controller says no (`MassTriggers.Voice`: Hold, Stop). "Light": between items that only make plain tokens, change life or put +1/+1 counters,
+  on a board whose static abilities can't care, the checks that look at every card are done once per hundred items. `Game.java`
+  (`addToLastState`, `freshenLastState`: the last known state grows by the new cards; `whileNothingChanges`: one look at the board for all taps,
+  combat damage and attack constraints), `GameAction.java`, `Zone.java` (new copy, `latestAdded`), `trigger/TriggerChangesZone.java` (new copy),
+  `trigger/TriggerHandler.java` (triggers by mode, ids in a set), `card/CardZoneTable.java` (new copy), `ability/AbilityUtils.java` (`ofType`),
+  `replacement/ReplacementHandler.java`, `zone/MagicStack.java` (many triggers put on the stack: checked once), `combat/Combat.java`,
+  `combat/AttackConstraints.java`. `MassTriggers.enabled = false` plays every item on its own: the tests compare the two. Tests: `mass*`.
+  `player/Player.java` (`updateZoneForView`). `forge-ai/.../ability/DamageDealAi.java` (new copy) and `ComputerUtil.java` (`predictNextCombat0`): the
+  AI with a Lightning Bolt looks at one of a kind and at as many attackers as could matter, instead of thinking 5 seconds at every priority.

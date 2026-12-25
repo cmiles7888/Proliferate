@@ -5,6 +5,8 @@ import { api, get } from './api.js';
 import { esc, icon, glyph, debounce, capFirst, toast } from './ui.js';
 import { legalInFor, legalInBody } from './legalin.js';   // fb-0024
 
+/** Said quietly wherever a list is pasted (2026-12-25 owner): what a plain name gets, and how to name one exact printing. */
+export const ART_HINT = 'Want exact card art? Add the set and number: <code>1 Sol Ring (LEA) 269</code>. A plain name gets its normal picture.';
 const PLACEHOLDER = `Paste a list, one card per line, e.g.
 Commander
 1 Atraxa, Praetors' Voice
@@ -117,7 +119,7 @@ export function makeDeckEditor(root, opts = {}) {
     drawLine();
     if (ed.checking) { statusEl.innerHTML = `<span class="spinner" aria-hidden="true"></span><span class="dim">Checking…</span>`; return; }
     if (ed.error) { statusEl.innerHTML = `<span class="chip bad">${icon('warn', 'sm')} ${esc(ed.error.message)}</span>`; return; }
-    if (!ta.value.trim()) { statusEl.innerHTML = `<span class="dim small">Paste or type a list to check it.</span>`; return; }
+    if (!ta.value.trim()) { statusEl.innerHTML = `<span class="dim small">Paste or type a list to check it. ${ART_HINT}</span>`; return; }
     if (!r) { statusEl.innerHTML = `<span class="dim small">Not checked yet.</span>`; return; }
     if (!ed.fresh()) { statusEl.innerHTML = `<span class="dim small">Edited — checking soon…</span>`; return; }
     const bad = r.lines.filter(l => !l.ok).length;

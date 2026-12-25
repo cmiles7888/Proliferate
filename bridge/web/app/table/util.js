@@ -135,16 +135,24 @@ export const richText = text => esc(text || '').replace(/\{CHAOS\}/gi, '<b>CHAOS
 /**
  * 0.3.3 (A-143): a big stack comes in short: an item that reads exactly like an earlier one is {id, same: that one's id}. Puts
  * the fields back, in place, so nothing else ever sees the short form; a full stack stays as it is.
+ * 0.3.6: the same for a battlefield ({id, same}), and {id, same, src} for the same trigger of another card.
  */
 export function unpackStack(state) {
-  if (!Array.isArray(state?.stack) || !state.stack.some(it => it?.same != null)) return state;
+  if (Array.isArray(state?.stack)) state.stack = unpackList(state.stack);
+  for (const p of state?.players || []) if (Array.isArray(p.battlefield)) p.battlefield = unpackList(p.battlefield);   // 0.3.6: thousands of tokens
+  return state;
+}
+function unpackList(list) {
+  if (!list.some(it => it?.same != null)) return list;
   const full = new Map();
-  state.stack = state.stack.map(it => {
+  return list.map(it => {
     if (it.same == null) { full.set(it.id, it); return it; }
     const first = full.get(it.same);
-    return first ? { ...structuredClone(first), id: it.id } : null;
+    if (!first) return null;
+    const own = { ...structuredClone(first), id: it.id };
+    if (it.src != null && own.source) own.source.id = it.src;   // 0.3.6: the same trigger of another card of that name
+    return own;
   }).filter(Boolean);
-  return state;
 }
 
 /**

@@ -139,15 +139,15 @@ final class RepeatsTests {
 
     /** fb-0183: every trigger still happens, and the AIs don't think in full about each one (they did, for minutes, as life changed each time). */
     static void squirrelTriggers() throws Exception {
-        long before = PlayerReportTests.saved();
+        long before = PlayerReportTests.counter("THOUGHT");
         Run r = mine(20, ";Impact Tremors;Soul Warden");
-        long saved = PlayerReportTests.saved() - before;
-        System.out.println("  decisions saved: " + saved);
+        long thought = PlayerReportTests.counter("THOUGHT") - before;
+        System.out.println("  decisions thought through: " + thought);
         check(r.squirrels == 40, "20 Squirrels become 40: " + r.squirrels);
         for (String foe : new String[] { "Ann", "Ben", "Cat" }) check(r.life.get(foe) == 9000 - 20, foe + " lost a life for each new one: " + r.life);
         check(r.life.get("You") >= 60, "Soul Warden saw each one: " + r.life);
         // 40 triggers, three AIs: each thinks for number 1 and 16 of both kinds, for the last, and when a life total reaches another band
-        check(saved >= 45, "the AIs don't think everything through again for each trigger: " + saved + " of 120 decisions saved");
+        check(thought <= 120 - 45, "the AIs don't think everything through again for each trigger: " + thought + " of 120 decisions thought through");
     }
 
     /** fb-0183: a measurement, only when named. */
@@ -219,7 +219,8 @@ final class RepeatsTests {
         check(r.orders >= 25, "your triggers are ordered often enough for the message to have come: " + r.orders);
         check(r.left == 0, "the loop runs until every opponent's library is empty: " + r.left);
         check(r.life.get("Ann") < 9000 - 70, "each creature milled cost each opponent a life: " + r.life);
-        check(r.saved > 3 * r.thought / 2, "the AIs don't think everything through again for each milled card: saved " + r.saved + ", thought " + r.thought);
+        // (322 of 1,008 when each AI was asked about every trigger; since MassTriggers most of them go by without asking)
+        check(r.thought < 1008 * 2 / 5, "the AIs don't think everything through again for each milled card: saved " + r.saved + ", thought " + r.thought);
     }
 
     /** fb-0321: with Henzie out, what may be cast from a graveyard is still offered, blitz too; and a full graveyard costs next to nothing. */
@@ -312,7 +313,7 @@ final class RepeatsTests {
         check(r.swarms >= 45 && r.swarms <= 48, "every trigger still makes its token (each AI has two cards it may use on a Swarm): " + r.swarms);
         check(r.life.get("You") >= 61, "Soul Warden saw each one: " + r.life);
         // 48 triggers, three AIs: each thinks for number 1 and 16 of both kinds, again after a card of its own, and for the last (0 saved before)
-        check(r.saved >= 75, "the AIs don't think everything through again for each trigger: " + r.saved + " of 144 decisions saved");
+        check(thought <= 144 - 75, "the AIs don't think everything through again for each trigger: " + thought + " of 144 decisions thought through");
     }
 
     /** The same pile, and halfway through it you cast a big creature with flash: an AI with a Counterspell still answers it. */

@@ -312,6 +312,19 @@ final class BuilderReasons {
         return null;
     }
     private static Set<String> types(DeckBuilder.State s) { Set<String> l = new LinkedHashSet<>(); if (s.tribe != null) l.add(s.tribe); l.addAll(s.wants.tribes); return l; }
+    /** Is there one of them in the deck at all, or a card that makes them? "Better with every one of your Dragons" is no reason in a deck without a Dragon. */
+    private static boolean there(DeckBuilder.State s, String t) {
+        if (s.picks.isEmpty()) return true;
+        String key = t + s.picks.hashCode();
+        Boolean known = s.there.get(key);
+        if (known == null) {
+            known = s.picks.stream().anyMatch(c -> changeling(c) || BuilderPool.both(t).stream().anyMatch(u -> c.rules.getType().getCreatureTypes().contains(u)));
+            if (!known) for (Say y : tribe(t)) if (y.words().startsWith("Makes more") || y.words().startsWith("Makes several"))
+                known |= s.commanders.stream().anyMatch(c -> y.fits(text(c))) || s.picks.stream().anyMatch(c -> y.fits(text(c)));
+            s.there.put(key, known);
+        }
+        return known;
+    }
     private static boolean changeling(BuilderPool.Card c) { return c.hay.contains("Changeling") || c.hay.contains("is every creature type"); }
 
     // ------------------------------------------------------------------ what the commander does with such a card
@@ -451,7 +464,7 @@ final class BuilderReasons {
         if (type != null) tail = article(type) + type;
         List<String> strong = new ArrayList<>(), later = new ArrayList<>();
         Set<String> types = types(s);
-        if (DeckBuilder.is(s, OptimizerStyles.TRIBAL)) for (String t : types) add(strong, tribe(t), text, 2);
+        if (DeckBuilder.is(s, OptimizerStyles.TRIBAL)) for (String t : types) if (there(s, t)) add(strong, tribe(t), text, 2);
         for (int g = 0; g < 2; g++) for (String x : g == 0 ? style : asked) {
             if (x.equals("untap")) { String u = untaps(s, text); if (u != null) (g == 0 ? strong : later).add(u); continue; }
             List<Say> l = PLANS.get(x);
@@ -462,7 +475,7 @@ final class BuilderReasons {
                 break;
             }
         }
-        if (!DeckBuilder.is(s, OptimizerStyles.TRIBAL)) for (String t : types) add(later, tribe(t), text, 1);
+        if (!DeckBuilder.is(s, OptimizerStyles.TRIBAL)) for (String t : types) if (there(s, t)) add(later, tribe(t), text, 1);
         List<String> narrow = new ArrayList<>(), broad = new ArrayList<>();
         for (Clause k : clauses(s)) if (k.who().test(c)) (k.narrow() ? narrow : broad).add(fill(k.words(), c));
         boolean body = c.rules.getType().isCreature() && general.startsWith("A solid"), plain = body || general.equals(BuilderWords.PLAIN);

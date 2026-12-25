@@ -639,7 +639,7 @@ public class WebSocketServer {
         // Remembered so a rejoining client can catch up:
         volatile JsonObject lastState;         // the newest "state" we sent
         /** 0.3.3 (A143): the page on THIS connection has said it reads a packed stack; a new connection starts at false. */
-        volatile boolean readsPacked;
+        volatile boolean readsPacked, readsCards;   // 0.3.6: also {id, same} for cards
         volatile JsonObject lastPause;         // R19 pause: the newest {"type":"pause"} (a rejoin's welcome repeats it)
         volatile JsonObject pendingDecision;   // the decision waiting for an answer (null = none)
         volatile JsonObject lastDecision;      // the newest decision sent (answered or not), for "noDecision"
@@ -703,7 +703,7 @@ public class WebSocketServer {
             // open decision. Before, a decision sent while a rejoin was half done went to the old (closing)
             // connection and was never seen by the new one: the table waited forever ("Ashling is thinking...").
             synchronized (this) {
-                if (!readsPacked) StackPack.unpackAny(message);
+                if (!readsPacked || !readsCards && StackPack.hasCards(message)) StackPack.unpackAny(message);
                 if (message.has("state")) {
                     lastState = message.getAsJsonObject("state");
                     if (outIn(lastState)) shownOut = true;
@@ -742,7 +742,7 @@ public class WebSocketServer {
         /** {"type":"resend"} (or a second join on the same connection): send the open decision again (same seq). */
         synchronized JsonObject resendTo(io.netty.channel.Channel ch) {
             JsonObject p = pendingDecision;
-            if (p != null && !readsPacked) StackPack.unpackAny(p);
+            if (p != null && (!readsPacked || !readsCards && StackPack.hasCards(p))) StackPack.unpackAny(p);
             if (p != null) ch.writeAndFlush(new TextWebSocketFrame(p.toString()));
             return p;
         }
@@ -904,6 +904,7 @@ public class WebSocketServer {
                 return;
             }
             if (mine != null && mine.connection == ctx.channel() && StackPack.asked(msg) != null) mine.readsPacked = StackPack.asked(msg);   // 0.3.3 (A143)
+            if (mine != null && mine.connection == ctx.channel() && StackPack.asked(msg, "packCards") != null) mine.readsCards = StackPack.asked(msg, "packCards");   // 0.3.6
             if ("settings".equals(type(msg))) {
                 // R15 table-polish (LO-14): a table setting changed while waiting applies now, not with the next answer.
                 // Never queued as a reply; ignored quietly from a connection that does not hold a seat.
@@ -1002,7 +1003,7 @@ public class WebSocketServer {
             synchronized (seat) {
                 seat.connection = ctx.channel();
                 seat.connectionNumber = number;
-                seat.readsPacked = false;   // 0.3.3 (A143): maybe an older page; it gets every stack in full until it says it reads "same"
+                seat.readsPacked = seat.readsCards = false;   // 0.3.3 (A143): maybe an older page; it gets every stack in full until it says it reads "same"
                 StackPack.unpackState(seat.lastState);
                 StackPack.unpackAny(seat.pendingDecision);
                 io.netty.channel.Channel ch = ctx.channel();

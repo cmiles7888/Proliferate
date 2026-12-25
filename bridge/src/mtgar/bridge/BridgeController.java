@@ -38,7 +38,7 @@ import forge.player.PlayerControllerHuman;
  *   - declare blockers                          options = (blocker, attacker) pairs CombatUtil allows
  * Forge validates the final attack/block (CombatUtil.validateAttackers / validateBlocks).
  */
-public class BridgeController extends PlayerControllerHuman {
+public class BridgeController extends PlayerControllerHuman implements forge.game.zone.MassTriggers.Voice {
 
     private final Decider decider;
     private int passUntilEndOfTurn = -1;   // turn number for which the player said "pass until end of turn"
@@ -1402,6 +1402,10 @@ public class BridgeController extends PlayerControllerHuman {
         return decider.standsIn() && decider.aiWanted() && SeatAi.instead(this, decider) ? player.getController().chooseSpellAbilityToPlay() : chosen;
     }
 
+    /** 0.3.6: hundreds of the same trigger that nobody answered go by without a question: unless this player holds or presses Stop. */
+    @Override
+    public boolean letsPileRun(int swept) { return decider.hasConceded() || !decider.stopsPile(swept); }
+
     private List<SpellAbility> ownPriority() {
         Game game = getGame();
         if (decider.hasConceded()) return null;   // out of the game (QA #7): never ask, just pass
@@ -1552,6 +1556,7 @@ public class BridgeController extends PlayerControllerHuman {
             askAfterUndo = false;
             if (!v.ask()) v = new SmartStops.Verdict(true, "Undone: it is your move again");
         }
+        if (decider.takePileStopped() && !v.ask()) v = new SmartStops.Verdict(true, "You stopped the pile");   // 0.3.6
         // 0.3.3 (undo audit #3): backing out of a cast (Cancel at the target or the payment) returns you to the same moment:
         // with your own spell on the stack it used to resolve at once, silently, though you held priority
         if (askAfterCancel) {

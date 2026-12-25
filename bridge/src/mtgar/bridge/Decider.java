@@ -1322,6 +1322,7 @@ public class Decider {
         } catch (RuntimeException e) {
             // only a convenience
         }
+        if (pileGoesBy(event)) return;   // 0.3.6: hundreds of the same trigger: a few updates for all of them
         if (event instanceof forge.game.event.GameEventCardModeChosen e && !e.log() && !e.random()) tellChoice(e);   // 0.3.3 (F-10)
         holdIfPaused(event);
         undoBarriers(event);   // Round 10: what makes an undo unfair from here on (UndoSupport)
@@ -1406,6 +1407,64 @@ public class Decider {
     }
 
     private final java.util.Set<String> eliminatedSent = new java.util.HashSet<>();
+
+    /** 0.3.6: the pile this seat was last told about ({name, how many went by}); null: none. */
+    private Object[] pileTold = null;
+    private boolean pileHeld = false;
+
+    /**
+     * 0.3.6 (2,762 Scute Swarm triggers): while a pile of the same trigger resolves without anybody being asked (the engine's MassTriggers),
+     * nothing is said or paced for each of them. The table gets the board a few times a second at most, and {"type":"loop","running":true,
+     * "source":name,"mode":"count","done":n,"limit":all,"pile":true}: the counter and the Stop button of a repeating loop.
+     */
+    private boolean pileGoesBy(GameEvent event) {
+        if (game == null) return false;
+        forge.game.zone.MassTriggers pile = game.getStack().getMassTriggers();
+        boolean over = !pile.isRunning() && !game.getStack().isAddingPile() || event instanceof GameEventGameOutcome || event instanceof GameEventTurnPhase || event instanceof GameEventTurnBegan;
+        if (!over) for (Player p : game.getRegisteredPlayers()) over |= p.hasLost() && !eliminatedSent.contains(p.getName());
+        if (over) {
+            if (pileTold != null) send(pileMessage(false));
+            pileTold = null;
+            if (pileHeld) { pileHeld = false; pushState("Pile"); }
+            return false;
+        }
+        holdIfPaused(event);
+        undoBarriers(event);
+        pileHeld = true;
+        long now = System.currentTimeMillis();
+        boolean show;
+        synchronized (out) { show = now - lastStateAt >= Math.max(LOOP_COALESCE_MS, Math.min(MAX_REST_MS, lastViewMs * VIEW_REST)); }
+        if (!show || !(event instanceof GameEventSpellResolved || game.getStack().isAddingPile() && event instanceof forge.game.event.GameEventSpellAbilityCast)) return true;
+        forge.game.spellability.SpellAbility top = game.getStack().peekAbility();
+        if (pile.isRunning() && top != null && top.getHostCard() != null) {
+            pileTold = new Object[] { top.getHostCard().getName(), pile.getSwept(), pile.getSwept() + game.getStack().size() };
+            sendLight(pileMessage(true));
+        }
+        pushState("Pile");
+        return true;
+    }
+
+    private JsonObject pileMessage(boolean running) {
+        JsonObject m = new JsonObject();
+        m.addProperty("type", "loop");
+        m.addProperty("running", running);
+        m.addProperty("source", String.valueOf(pileTold[0]));
+        m.addProperty("mode", "count");
+        m.addProperty("done", (Integer) pileTold[1]);
+        m.addProperty("limit", (Integer) pileTold[2]);
+        m.addProperty("pile", true);
+        return m;
+    }
+
+    /** 0.3.6: does this player want to be asked during a pile: Hold is on, or Stop was pressed? (Asked before every item.) */
+    boolean stopsPile(int swept) {
+        if (stops.holding()) return true;
+        if (!stops.takeLoopStop() || swept == 0) return false;   // (pressed before this pile: not meant for it)
+        pileStopped = true;
+        return true;
+    }
+    private boolean pileStopped = false;
+    boolean takePileStopped() { boolean s = pileStopped; pileStopped = false; return s; }
 
     /**
      * R14 engine safety net (owner: Reconstruct History "returned nothing"): this seat's targeted spells and abilities,
@@ -1502,7 +1561,7 @@ public class Decider {
         HouseRules.decorate(game, state);   // 2026-12-17: state.houseRules (the table's "House rules" chip)
         if (watch != null) watch.decorate(game, player, state);   // R18 watch: state.watch (+ every hand with Show all hands)
         if (pause != null) pause.decorate(state);   // R19 pause: state.pause while paused
-        if (packStack) StackPack.pack(state);   // 0.3.3 (A143)
+        if (packCards) StackPack.packCards(state); else if (packStack) StackPack.pack(state);   // 0.3.3 (A143)
         flushPendingLocked(state);
         msg.add("state", state);
         shownBoard = boardNow();
@@ -1564,7 +1623,7 @@ public class Decider {
             HouseRules.decorate(game, state);   // 2026-12-17
             if (watch != null) watch.decorate(game, player, state);   // R18 watch
             if (pause != null) pause.decorate(state);   // R19 pause
-            if (packStack) StackPack.pack(state);   // 0.3.3 (A143)
+            if (packCards) StackPack.packCards(state); else if (packStack) StackPack.pack(state);   // 0.3.3 (A143)
         }
         lastStateAt = System.currentTimeMillis();
         shownBoard = boardNow();
@@ -1751,10 +1810,11 @@ public class Decider {
     private volatile boolean instantAnimations = false;
 
     /** 0.3.3 (A143): this client reads a packed stack ("packStack":true in a reply or its smartStops; see StackPack). */
-    private volatile boolean packStack = false;
+    private volatile boolean packStack = false, packCards = false;
 
     private void readAnimSpeed(JsonObject o) {
         if (o != null && o.has("packStack") && o.get("packStack").isJsonPrimitive()) packStack = o.get("packStack").getAsBoolean();
+        if (o != null && o.has("packCards") && o.get("packCards").isJsonPrimitive()) packCards = o.get("packCards").getAsBoolean();   // 0.3.6
         if (o == null || !o.has("animSpeed") || !o.get("animSpeed").isJsonPrimitive()) return;
         try {
             instantAnimations = o.get("animSpeed").getAsDouble() <= 0;

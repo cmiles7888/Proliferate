@@ -41,6 +41,7 @@ import forge.game.replacement.ReplacementResult;
 import forge.game.replacement.ReplacementType;
 
 import forge.game.spellability.SpellAbility;
+import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.staticability.StaticAbilityNoCleanupDamage;
 import forge.game.trigger.Trigger;
 import forge.game.trigger.TriggerType;
@@ -604,7 +605,9 @@ public class PhaseHandler implements IHasForgeLog {
     }
 
     private void declareAttackersTurnBasedAction() {
-        if (getActivePlayers().anyMatch(CombatUtil::canAttack)) {
+        final boolean[] can = { false };
+        game.whileNothingChanges(() -> can[0] = getActivePlayers().anyMatch(CombatUtil::canAttack)); // Proliferate
+        if (can[0]) {
             boolean success = false;
             do {
                 if (game.isGameOver()) { // they just like to close window at any moment
@@ -613,18 +616,21 @@ public class PhaseHandler implements IHasForgeLog {
 
                 // each member of an attacking team adds their own creatures to the one attack (CR 805.10b)
                 for (final Player attacker : getActivePlayers()) {
-                    if (!CombatUtil.canAttack(attacker)) {
+                    game.whileNothingChanges(() -> can[0] = CombatUtil.canAttack(attacker));
+                    if (!can[0]) {
                         continue;
                     }
                     final Player declarer = Objects.requireNonNullElse(attacker.getDeclaresAttackers(), attacker);
                     if (!game.getUndoManager().isOwner(declarer)) {
                         game.getUndoManager().barrier("Opponent declared attackers");
                     }
-                    declarer.getController().declareAttackers(attacker, combat);
+                    game.whileNothingChanges(() -> declarer.getController().declareAttackers(attacker, combat)); // Proliferate
                 }
                 combat.removeAbsentCombatants();
 
-                success = CombatUtil.validateAttackers(combat);
+                final boolean[] valid = { false };
+                game.whileNothingChanges(() -> valid[0] = CombatUtil.validateAttackers(combat)); // Proliferate
+                success = valid[0];
                 if (!success) {
                     for (final Player attacker : getActivePlayers()) {
                         Objects.requireNonNullElse(attacker.getDeclaresAttackers(), attacker).getController().notifyOfValue(null, null, "Attack declaration invalid");
@@ -634,13 +640,15 @@ public class PhaseHandler implements IHasForgeLog {
 
                 final CardCollection untapFromCancel = new CardCollection();
                 // do a full loop first so attackers can't be used to pay for Propaganda
-                for (final Card attacker : combat.getAttackers()) {
-                    if (!attacker.attackVigilance()) {
-                        // set tapped to true without firing triggers because it may affect propaganda costs
-                        attacker.setTapped(true);
-                        untapFromCancel.add(attacker);
+                game.whileNothingChanges(() -> { // Proliferate
+                    for (final Card attacker : combat.getAttackers()) {
+                        if (!attacker.attackVigilance()) {
+                            // set tapped to true without firing triggers because it may affect propaganda costs
+                            attacker.setTapped(true);
+                            untapFromCancel.add(attacker);
+                        }
                     }
-                }
+                });
 
                 // CR 508.1g, where each attacking player of a team chooses for their own creatures
                 final List<Card> possibleExerters = new ArrayList<>();
@@ -658,7 +666,18 @@ public class PhaseHandler implements IHasForgeLog {
                     }
                 }
 
-                for (final Card attacker : combat.getAttackers()) {
+                // Proliferate: nobody asks a price for attacking: known from one look, not from one per attacker
+                final boolean[] free = { true };
+                if (combat.getAttackers().size() > 20) {
+                    game.whileNothingChanges(() -> {
+                        for (final Card attacker : combat.getAttackers()) {
+                            free[0] = free[0] && CombatUtil.getAttackCost(game, attacker, combat.getDefenderByAttacker(attacker), possibleExerters) == null;
+                        }
+                    });
+                } else {
+                    free[0] = false;
+                }
+                for (final Card attacker : free[0] ? List.<Card>of() : combat.getAttackers()) {
                     // TODO currently doesn't refund previous attackers (can really only happen if you cancel paying for a creature with an attack requirement that could be satisfied without a tax)
                     final boolean canAttack = CombatUtil.checkPropagandaEffects(game, attacker, combat, possibleExerters);
 
@@ -682,12 +701,14 @@ public class PhaseHandler implements IHasForgeLog {
             } while (!success);
 
             CardCollection tapped = new CardCollection();
-            for (final Card attacker : combat.getAttackers()) {
-                if (!attacker.attackVigilance()) {
-                    attacker.setTapped(false);
-                    if (attacker.tap(true, null, null)) tapped.add(attacker);
+            game.whileNothingChanges(() -> { // Proliferate: 2,762 attackers, each looked through the whole game for a replacement effect
+                for (final Card attacker : combat.getAttackers()) {
+                    if (!attacker.attackVigilance()) {
+                        attacker.setTapped(false);
+                        if (attacker.tap(true, null, null)) tapped.add(attacker);
+                    }
                 }
-            }
+            });
             if (!tapped.isEmpty()) {
                 final Map<AbilityKey, Object> runParams = AbilityKey.newMap();
                 runParams.put(AbilityKey.Cards, tapped);
@@ -767,7 +788,7 @@ public class PhaseHandler implements IHasForgeLog {
                     game.getUndoManager().barrier("Opponent declared blockers");
                 }
                 // If not replaced, run normal declare blockers
-                whoDeclaresBlockers.getController().declareBlockers(p, combat);
+                game.whileNothingChanges(() -> whoDeclaresBlockers.getController().declareBlockers(p, combat)); // Proliferate
             }
         }
     }
@@ -1170,6 +1191,9 @@ public class PhaseHandler implements IHasForgeLog {
     }
 
     public void mainLoopStep() {
+        if (givePriorityToPlayer && resolvesWithPile()) { // Proliferate
+            return;
+        }
         if (givePriorityToPlayer) {
             if (DEBUG_PHASES) {
                 sw.start();
@@ -1208,6 +1232,7 @@ public class PhaseHandler implements IHasForgeLog {
                     System.out.print("... " + pPlayerPriority + " plays " + chosenSa);
                 }
 
+                game.getStack().getMassTriggers().reset(); // Proliferate
                 boolean rollback = false;
                 boolean acted = false;
                 for (SpellAbility sa : chosenSa) {
@@ -1292,7 +1317,7 @@ public class PhaseHandler implements IHasForgeLog {
                 onPhaseBegin();
             }
             else if (!game.getStack().hasSimultaneousStackEntries()) {
-                game.getStack().resolveStack();
+                resolveTop();
             }
         } else {
             pPlayerPriority = nextPlayer;
@@ -1307,6 +1332,39 @@ public class PhaseHandler implements IHasForgeLog {
         }
 
         updatePriorityForView();
+    }
+
+    private void resolveTop() {
+        final SpellAbilityStackInstance top = game.getStack().peek();
+        game.getStack().getMassTriggers().resolving(top);
+        game.getStack().resolveStack();
+        game.getStack().getMassTriggers().resolved(top);
+    }
+
+    /** Proliferate: the next of a pile of identical triggers that everybody let through (see MassTriggers): nobody is asked again. */
+    private boolean resolvesWithPile() {
+        if (pPlayerPriority != pFirstPriority) {
+            return false;
+        }
+        if (game.getStack().getMassTriggers().isLight()) {
+            if (beforePriority != null) { beforePriority.run(); }
+            if (game.getStack().getMassTriggers().goesOnLight()) {
+                resolveTop();
+                return true;
+            }
+        }
+        if (game.getStack().isEmpty() || !game.getStack().getMassTriggers().mayGoOn()) {
+            return false;
+        }
+        if (beforePriority != null) { beforePriority.run(); }
+        if (checkStateBasedEffects()) {
+            return true; // the game is over
+        }
+        if (pPlayerPriority.hasLost() || !game.getStack().getMassTriggers().goesOn()) {
+            return false; // asked as always
+        }
+        resolveTop();
+        return true;
     }
 
     private void updatePriorityForView() {
@@ -1328,6 +1386,7 @@ public class PhaseHandler implements IHasForgeLog {
 
         if (game.getStack().isEmpty()) {
             game.getStack().clearTriggerRepeats();
+            game.getStack().getMassTriggers().reset(); // Proliferate
         }
 
         if (!allAffectedCards.isEmpty()) {

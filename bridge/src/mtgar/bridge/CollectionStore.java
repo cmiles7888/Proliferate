@@ -101,7 +101,7 @@ final class CollectionStore {
         if (before != state()) throw new IOException("the collection was changed meanwhile; try again");
         next.check();
         next.rev = before.rev + 1;
-        if (!what.startsWith("Took back") && !what.startsWith("Went back")) next.noteAdded(before, System.currentTimeMillis() / 1000);   // an undo brings nothing new
+        if (!what.startsWith("Took back") && !what.startsWith("Put back") && !what.startsWith("Went back")) next.noteAdded(before, System.currentTimeMillis() / 1000);   // an undo brings nothing new
         JsonObject old = wrap(before, log);
         JsonArray newLog = log.deepCopy();
         JsonObject l = new JsonObject();
@@ -176,12 +176,22 @@ final class CollectionStore {
         return b == null || b.getAsJsonObject("state").get("rev").getAsLong() >= s.rev ? null : b;
     }
 
+    /** What an undo of this change is called: an undo is itself undone by the next one, so the words go back and forth and never pile up. */
+    static String undone(String what) {
+        boolean gone = false;
+        for (;;) {
+            if (what.startsWith("Took back: ")) { gone = !gone; what = what.substring(11); }
+            else if (what.startsWith("Put back: ")) what = what.substring(10);
+            else return (gone ? "Put back: " : "Took back: ") + what;
+        }
+    }
+
     synchronized CollectionState undo(boolean isImport) throws IOException {
         JsonObject b = before(isImport);
         if (b == null) throw new IOException(isImport ? "There is no import to undo." : "There is nothing to undo.");
         JsonObject info = undoInfo(isImport);
         CollectionState s = CollectionState.read(b.getAsJsonObject("state"));
-        commit(state(), s, "Took back: " + (info.has("what") ? info.get("what").getAsString() : "the last change"), false);
+        commit(state(), s, undone(info.has("what") ? info.get("what").getAsString() : "the last change"), false);
         if (dir != null) { if (isImport) Files.deleteIfExists(dir.resolve("before-import.json.gz")); } else if (isImport) memImport = null;
         return s;
     }

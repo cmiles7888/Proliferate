@@ -414,6 +414,16 @@ only be turned down for all). Reply with one of those and `"same":true`: `{"seq"
 others itself and sends `{"type":"loop","same":true,"running":true,"source":...,"mode":"count","done":n,"limit":count}`, the last one
 with `"running":false` and a `reason` if it ended early. The table's Stop (as for a repeating loop) ends it. A client may ignore all of this.
 
+**Big piles of the same trigger** (0.3.6): when ten of the same trigger (same player, card name, text and targets) have resolved and
+nobody answered, the rest resolves without asking anybody. Meanwhile each client gets a state a few times a second at most, and
+`{"type":"loop","pile":true,"running":true,"source":"Scute Swarm","mode":"count","done":n,"limit":all}`, at the end one with
+`"running":false`. Stop (`{"type":"settings","smartStops":{"loopStop":true}}`) or `"hold":true` ends it: the player is asked at the next one.
+
+**Short states** (0.3.6): to a client that sends `"packCards":true` (beside `packStack`, in an answer or in `smartStops`) a stack item that
+reads like an earlier one but comes from another card of that name is `{"id":n,"same":<id of the earlier item>,"src":<id of its source card>}`,
+and a card on a battlefield that looks like an earlier one of the same player is `{"id":n,"same":<id of that card>}`. All else is as in the
+earlier one. Other clients get everything in full. (`packStack` alone: only items whose source is the very same card, without `src`.)
+
 **Since 2026-12-10 (QA round 3):**
 - **`{"type":"resend"}` (client -> bridge, WebSocket):** "I have seen nothing for a while; send my open decision
   again." The bridge re-sends the decision that is waiting for this seat's answer, unchanged (same `seq`, same

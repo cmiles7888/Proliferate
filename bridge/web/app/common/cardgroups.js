@@ -1,3 +1,4 @@
+// Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 // The groups of the Lab's Cards tab (views/labcards.js; fb-0136), apart from the page so they can be tested.
 import { primaryType } from './cards.js';
 

@@ -12,8 +12,10 @@ export const capFirst = s => { const t = String(s ?? ''); const i = t.search(/\S
 /** R15 table-prompts2 (coordinator, live-practice report): questions whose answer is never remembered nor replayed. A remembered
  *  answer is keyed with every number blanked (promptKey), so "Pay 3 life?" (Toxic Deluge) would later also answer "Pay 20
  *  life?": no remember for anything that pays (mana, life, a cost), carries a number, or that the server marks important,
- *  unless / optional (pay-or-else), an offer to cast a card, a commander move, or a reveal. */
+ *  unless / optional (pay-or-else), an offer to cast a card, a commander move, or a reveal. 0.3.6: nor for turning a card over
+ *  (Ajani, Nacatl Pariah): a kept No was silent in every later game, and he never became a planeswalker again. */
 export const noRemember = d => !!(d && (d.important || d.commanderMove || d.unless || d.optional || d.reveal || offerVerb(d)
+  || /\b(?:transform|convert)(?:s|ed)?\b/i.test(`${d.prompt} ${d.abilityTrigger || d.abilityText}`)
   || /\bpay|\blife\b|\{[^}]*\}|\d/i.test(String(d.prompt || '').replace(/\(\s*#?\d+\s*\)|#\d+/g, ''))));
 
 /**
@@ -415,7 +417,7 @@ export function createDecider(ctx) {
     pending = {};
     // R6 QA: the server skips its AI pace pause while the table's animation speed is Instant (0); any other value turns it back on
     if (ctx.anim && typeof ctx.anim.speed === 'number') msg.animSpeed = ctx.anim.speed;
-    msg.packStack = true;   // 0.3.3 (A-143): see unpackStack (a new game asks anew)
+    msg.packStack = msg.packCards = true;   // 0.3.3 (A-143): see unpackStack (a new game asks anew)
     showHold();
     if (user) ctx.metrics.actions++;
     cancelAutoPick();
@@ -852,7 +854,7 @@ export function createDecider(ctx) {
         dyn(`${icon('link')} Reconnect`, () => ctx.resync && ctx.resync(true)).title = 'Ask the server for the open question again (and reconnect if needed)';
       }
       if (loopRun && !ctx.gameIsOver) {   // R26 loops: a loop repeating for you on the server: a counter and Stop
-        setPrompt('Repeating', loopText(loopRun), 'tw-idle tw-thinking tw-loop-run');
+        setPrompt(loopRun.pile ? 'Resolving' : 'Repeating', loopText(loopRun), 'tw-idle tw-thinking tw-loop-run');
         dyn(`${icon('close')} Stop <kbd>Esc</kbd>`, stopLoop, 'tw-btn-cancel tw-loop-stop').title = 'Stop repeating: the next question is yours again';
       }
       primary(st?.stack?.length ? 'Resolve' : 'Pass', null);
@@ -1529,13 +1531,14 @@ export function createDecider(ctx) {
     const tgt = m.target ? `, targeting ${who(m.target)}` : '';
     const lim = m.mode === 'count' ? ` of ${m.limit}` : '';
     if (m.same) return `${firstWord(m.source)}: ${n} of ${m.limit} answered…`;
+    if (m.pile) return `${firstWord(m.source)}: ${n} of ${m.limit} resolved…`;   // 0.3.6: a big pile of the same trigger
     if (m.combo) return `${firstWord(m.source)} combo: round ${n}${lim}…`;
     return `${firstWord(m.source)}: ${n}${lim} time${n === 1 ? '' : 's'}${tgt}…`;
   }
   function stopLoop() {
     if (!loopRun) return;
     ctx.send({ type: 'settings', smartStops: { loopStop: true } });
-    ctx.toast('Stopping the loop…');
+    ctx.toast(loopRun.pile ? 'Stopping…' : 'Stopping the loop…');
   }
   function startLoop(d, mode, order, times = 10) {
     const lo = d.loopOffer;
@@ -1686,7 +1689,7 @@ export function createDecider(ctx) {
       if (m.switched) ctx.toast(m.switched);
     } else {
       loopRun = null;
-      loopAfter = m.source ? { source: m.source, done: Number(m.done) || 0 } : null;
+      loopAfter = m.source && !m.pile ? { source: m.source, done: Number(m.done) || 0 } : null;
       if (m.reason && m.reason !== 'The game is over') ctx.toast(`${firstWord(m.source)} repeated ${Number(m.done) || 0}×: ${m.reason}`, '', 10000);
     }
     if (!ctx.decision) render();

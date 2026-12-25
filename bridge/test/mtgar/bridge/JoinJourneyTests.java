@@ -107,6 +107,32 @@ final class JoinJourneyTests {
         }
     }
 
+    /** A refused deck: the seat has none until the friend chooses, nobody plays the one from before, and the words are for a guest. */
+    static void refusedDeckLeavesNone() throws Exception {
+        try (var p = new FriendsLinkTests.Party(1, 0, false)) {
+            var ben = new FriendsLinkTests.Friend("Ben", p.url(false));
+            ben.hello("");
+            ben.lobby.send(OnlineTests.obj("{'type':'deck','random':true}"));
+            check(ben.lobby.nextOfType("deckOk", 30000) != null, "a random deck first");
+            ben.lobby.send(OnlineTests.obj("{'type':'ready','ready':true}"));
+            OnlineTests.waitFor(() -> friend(p).get("ready").getAsBoolean(), 10000, "ready with it");
+            Thread.sleep(5200);   // (one deck check every 5 seconds)
+            ben.lobby.send(OnlineTests.obj("{'type':'deck','name':'Golos','text':'Commander\\n1 Golos, Tireless Pilgrim\\nDeck\\n99 Wastes'}"));
+            JsonObject no = ben.lobby.nextOfType("deckError", 30000);
+            check(no != null && str(no, "text").contains("Golos") && str(no, "text").contains("ask your host") && !str(no, "text").contains("House rules"), "what a guest can do about it: " + no);
+            check(!friend(p).get("ready").getAsBoolean() && str(friend(p), "deck").isEmpty(), "the host sees no deck, not ready: " + friend(p));
+            ben.lobby.send(OnlineTests.obj("{'type':'ready','ready':true}"));
+            check(ben.lobby.nextOfType("deckError", 10000) != null && !friend(p).get("ready").getAsBoolean(), "ready needs a deck: " + friend(p));
+            Thread.sleep(5200);
+            ben.lobby.send(OnlineTests.obj("{'type':'deck','random':true}"));
+            check(ben.lobby.nextOfType("deckOk", 30000) != null, "a ready-made one instead");
+            for (int i = 0; i < 4; i++) ben.lobby.send(OnlineTests.obj("{'type':'deck','random':true}"));
+            JsonObject soon = ben.lobby.nextOfType("deckError", 10000);
+            check(soon != null && soon.has("keeps") && !str(friend(p), "deck").isEmpty(), "\"one at a time\" takes nothing away: " + soon);
+        }
+    }
+    private static JsonObject friend(FriendsLinkTests.Party p) { for (var s : p.on.hostView().getAsJsonArray("seats")) if ("friend".equals(str(s.getAsJsonObject(), "kind"))) return s.getAsJsonObject(); return new JsonObject(); }
+
     /** The board is empty until somebody has chosen who begins: the others read what is going on, and with whom. */
     static void whoGoesFirstIsTold() throws Exception {
         for (int tries = 1; ; tries++) try (var p = new FriendsLinkTests.Party(2, 0, false)) {

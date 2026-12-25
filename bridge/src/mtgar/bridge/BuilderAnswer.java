@@ -143,8 +143,16 @@ final class BuilderAnswer {
         st.addProperty("blurb", s.style.blurb());
         st.addProperty("says", BuilderStyles.plain(s.style).says());
         if (s.style2 != null) st.addProperty("also", s.style2.id());
+        thin(st, s);
         if (s.tribe != null && DeckBuilder.is(s, OptimizerStyles.TRIBAL)) st.addProperty("tribe", s.tribe);
         return st;
+    }
+    /** thin = what the deck lacks for its plan, "no Dragons"; thinMain = it is the first of its two plans. Not there: the plan holds. */
+    static void thin(JsonObject o, DeckBuilder.State s) {
+        String t = DeckBuilder.thin(s);
+        if (t == null) return;
+        o.addProperty("thin", t);
+        o.addProperty("thinMain", DeckBuilder.thin(s, s.style) != null);
     }
     private static String lower(String n, OptimizerStyles.Style st) { return st.id().equals(OptimizerStyles.TRIBAL) || n.startsWith("+") || n.startsWith("Aura") ? n : Character.toLowerCase(n.charAt(0)) + n.substring(1); }
 
@@ -204,15 +212,15 @@ final class BuilderAnswer {
         return m;
     }
 
-    /** How it wins, with its own finishers by name, and what to keep in an opening hand. */
-    private static JsonObject plan(DeckBuilder.State s) {
+    /** How a deck of this plan wins; nothing about the plan when the cards for it aren't there. */
+    private static String how(DeckBuilder.State s) {
+        if (DeckBuilder.thin(s, s.style) == null) return how(s, s.style);
+        if (s.style2 != null && DeckBuilder.thin(s, s.style2) == null) return how(s, s.style2);
+        return (s.onlyMine() && !s.req.open ? "Your cards bring " : "This deck has ") + DeckBuilder.thin(s) + ", so it wins the plain way: play something every turn, stop their best cards, and finish with your biggest ones.";
+    }
+    private static String how(DeckBuilder.State s, OptimizerStyles.Style of) {
         String who = s.cmdName();
-        List<BuilderPool.Card> ends = new ArrayList<>();
-        for (DeckBuilder.Pack k : s.packs) if (k.id.equals("win")) for (BuilderPool.Card c : s.picks) if (k.cards.get(c.id)) ends.add(c);
-        ends.sort(Comparator.comparingInt((BuilderPool.Card c) -> -DeckBuilder.ends(c)).thenComparingDouble(c -> -s.score[c.id]));
-        List<String> best = new ArrayList<>();
-        for (BuilderPool.Card c : ends) if (best.size() < 3) best.add(c.name);
-        String how = switch (s.style.id()) {
+        return switch (of.id()) {
             case "spellslinger" -> "Cast many cheap spells and let the cards that reward each one pile up damage, creatures or cards.";
             case "burn" -> "Point damage at everybody, and make each point count double.";
             case "lifegain" -> "Gain a little life all the time; your payoffs turn every bit into damage, counters or cards.";
@@ -231,8 +239,19 @@ final class BuilderAnswer {
             case "stax" -> "Slow everybody down while your own cards keep working, and win while they can't move.";
             case "tempo" -> "Hit with creatures that are hard to block and keep the best blockers and threats out of the way.";
             case "tribal" -> "Play " + DeckBuilder.many(s.tribe) + " every turn; each one that helps the others makes the whole team hit harder.";
-            default -> BuilderStyles.extra(s.style.id()) != null ? BuilderStyles.extra(s.style.id()).how() : "Play strong cards on every turn, trade evenly, and win with the bigger ones at the end.";
+            default -> BuilderStyles.extra(of.id()) != null ? BuilderStyles.extra(of.id()).how() : "Play strong cards on every turn, trade evenly, and win with the bigger ones at the end.";
         };
+    }
+
+    /** How it wins, with its own finishers by name, and what to keep in an opening hand. */
+    private static JsonObject plan(DeckBuilder.State s) {
+        String who = s.cmdName();
+        List<BuilderPool.Card> ends = new ArrayList<>();
+        for (DeckBuilder.Pack k : s.packs) if (k.id.equals("win")) for (BuilderPool.Card c : s.picks) if (k.cards.get(c.id)) ends.add(c);
+        ends.sort(Comparator.comparingInt((BuilderPool.Card c) -> -DeckBuilder.ends(c)).thenComparingDouble(c -> -s.score[c.id]));
+        List<String> best = new ArrayList<>();
+        for (BuilderPool.Card c : ends) if (best.size() < 3) best.add(c.name);
+        String how = how(s);
         JsonObject o = new JsonObject();
         o.addProperty("wins", how);
         JsonArray f = new JsonArray();

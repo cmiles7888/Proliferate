@@ -80,8 +80,13 @@ button.nb-deck:focus-visible { outline: none; box-shadow: var(--focus); }
   .nb-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .nb-facts { grid-column: 1 / -1; }
 }
+@media (max-width: 1700px) {   /* larger text: the page is zoomed, the window isn't */
+  html[data-text-size]:not(.phone) .nb-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  html[data-text-size]:not(.phone) .nb-facts { grid-column: 1 / -1; }
+}
+@media (max-width: 1180px) { html[data-text-size] .nb-two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 820px) {
-  .nb-top, .nb-two { grid-template-columns: minmax(0, 1fr); }
+  .nb-top, html[data-text-size]:not(.phone) .nb-top, .nb-two { grid-template-columns: minmax(0, 1fr); }
   .nb .panel { padding: 18px; }
   .nb-form .nb-strip { min-height: 48px; }
   .nb-facts { gap: 12px; }

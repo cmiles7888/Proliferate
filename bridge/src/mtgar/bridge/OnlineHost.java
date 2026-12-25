@@ -1941,7 +1941,7 @@ final class OnlineHost {
             g.ask = null;   // (whoever writes here has read the answer, the key with it)
             switch (type) {
                 case "deck" -> {
-                    if (!decks.take()) { sendJson(simple("deckError", "One deck at a time, please; try again in a few seconds.")); return; }
+                    if (!decks.take()) { sendJson(keeps("One deck at a time, please; try again in a few seconds.")); return; }
                     deckCheck.execute(() -> deck(g, msg));   // not here: a list full of typos takes a minute, and every friend's clicks come through this thread
                 }
                 case "ready" -> {
@@ -2075,7 +2075,7 @@ final class OnlineHost {
     private static Map<String, Character> friendStopKinds() {
         Map<String, Character> m = new java.util.HashMap<>();
         for (String k : List.of("enabled", "stopWhenTargeted", "stopWhenAttacked", "stopOnMassEffects", "stopBeforeMyTurn", "stopOnEveryOpponentSpell",
-                "endTurnInterrupts", "hold", "resolveAll", "autoEndTurn", "loopStop", "endTurn", "packStack")) m.put(k, 'b');
+                "endTurnInterrupts", "hold", "resolveAll", "autoEndTurn", "loopStop", "endTurn", "packStack", "packCards")) m.put(k, 'b');
         for (String k : List.of("myStops", "theirStops", "yieldTo", "holdUp")) m.put(k, 'a');
         for (String k : List.of("aiPaceMs", "oppPace", "payMode", "animSpeed")) m.put(k, 'v');
         return m;
@@ -2107,7 +2107,7 @@ final class OnlineHost {
         JsonObject a = msg.deepCopy();
         for (String k : List.of("type", "gone", "pause", "watch", "standIn")) a.remove(k);
         if (a.has("concede") && !(a.get("concede").isJsonPrimitive() && a.getAsJsonPrimitive("concede").isBoolean())) a.remove("concede");
-        if (a.has("packStack") && !(a.get("packStack").isJsonPrimitive() && a.getAsJsonPrimitive("packStack").isBoolean())) a.remove("packStack");
+        for (String k : List.of("packStack", "packCards")) if (a.has(k) && !(a.get(k).isJsonPrimitive() && a.getAsJsonPrimitive(k).isBoolean())) a.remove(k);
         if (a.has("autoPass") && !plainList(a.get("autoPass"))) a.remove("autoPass");
         if (a.has("smartStops")) a.add("smartStops", friendStops(a.get("smartStops")));
         return a;
@@ -2126,7 +2126,7 @@ final class OnlineHost {
     private void deck(Guest g, JsonObject msg) {
         Room r = room;
         if (r == null || g == null || !r.guests.containsValue(g)) return;
-        if (!LiveGame.forgeReady()) { tell(g, simple("deckError", "The host's card database is still loading; try again in a few seconds.")); return; }
+        if (!LiveGame.forgeReady()) { tell(g, keeps("The host's card database is still loading; try again in a few seconds.")); return; }
         Deck d;
         String legality = null;
         List<String> banned = List.of();
@@ -2154,6 +2154,7 @@ final class OnlineHost {
                         JsonArray c = new JsonArray();
                         maybe.stream().limit(40).forEach(c::add);
                         e.add("commanders", c);
+                        noDeck(g, msg);
                         tell(g, e);
                         return;
                     }
@@ -2185,10 +2186,11 @@ final class OnlineHost {
             if (cards < 1 || cards > MAX_DECK_CARDS) throw new IllegalArgumentException("A deck needs 1 to " + MAX_DECK_CARDS + " cards (this one has " + cards + ").");
             // 2026-12-17 house rules: banned cards only when the host allows them; then legality leaves the banned list out
             banned = HouseRules.banned(r.commander ? "commander" : "constructed", d);
-            if (!banned.isEmpty() && !r.houseRules) throw new IllegalArgumentException(HouseRules.refusal("Your deck", banned));
+            if (!banned.isEmpty() && !r.houseRules) throw new IllegalArgumentException(HouseRules.guestRefusal(banned));
             if (legality == null && r.commander) legality = forge.deck.DeckFormat.Commander.getDeckConformanceProblem(d);
             if (r.strict && legality != null) throw new IllegalArgumentException("Not legal for this format: " + legality + " (the host only allows legal decks).");
         } catch (Exception e) {
+            noDeck(g, msg);
             tell(g, simple("deckError", e.getMessage() == null ? e.toString() : e.getMessage()));
             return;
         }
@@ -2219,6 +2221,17 @@ final class OnlineHost {
             broadcastLobby();
         }
     }
+
+    /** They sent another deck and it was refused: the seat has none until they choose, or it would play the old one, and the host saw "Ready" with it. */
+    private synchronized void noDeck(Guest g, JsonObject msg) {
+        if (bool(msg, "forAi", false) || g.inGame || g.deck == null) return;
+        g.deck = null; g.deckName = null; g.commander = null; g.legality = null; g.bannedNote = null;
+        g.ready = false;
+        broadcastLobby();
+    }
+
+    /** "Not now": nothing was looked at, the deck they have stays. */
+    private static JsonObject keeps(String text) { JsonObject o = simple("deckError", text); o.addProperty("keeps", true); return o; }
 
     /** Friends' decks are checked one after the other, away from the connections. */
     private final java.util.concurrent.ExecutorService deckCheck = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {

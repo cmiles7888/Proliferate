@@ -4,6 +4,7 @@ import { saveDraft, loadDraft, keepList, dropKept, newLine } from '../common/sto
 import { esc, icon, toast, deckTitle, isDeckFile, dialog, confirmDialog, errorNotice } from '../common/ui.js';   // R14 final: + confirmDialog
 import { saveDeckFlow, deckMeta, fillDeckMeta, cleanDeckName } from '../common/decksave.js';   // R15 screens-firstrun: + cleanDeckName
 import { onlyLink, LINK_HELP } from '../common/pastelist.js';
+import { ART_HINT } from '../common/deckeditor.js';
 import { deckTile, newDeckTile, keepTiles, tileBracket, tileRecord, ensureExtras } from '../common/decktile.js';   // 0.3.2: + sort keys
 import { colourFilter, kindFilter, wireDeckFilters } from '../common/deckfilters.js';
 import { openInLab, mayReplaceDraft } from './home.js';   // 2026-12-18 QA F19: + confirmReplaceDraft
@@ -161,12 +162,13 @@ async function importSteps(pre, opened) {
   const r = await dialog({
     title: 'Import a deck list',
     wide: true,
-    body: `${pre && pre.why ? errorNotice(pre.why) : ''}<p>Paste an export from Moxfield, Archidekt, Arena, MTGO, TappedOut or Deckstats, or a plain list with one card per line. Set codes, categories and foil markers are fine; anything unclear is pointed out in the Deck Lab.</p>
+    body: `${pre && pre.why ? errorNotice(pre.why) : ''}<p>Paste an export from Moxfield, Archidekt, Arena, MTGO, TappedOut or Deckstats, or a plain list with one card per line. Anything unclear is pointed out in the Deck Lab.</p>
       <div class="row" style="margin:6px 0 12px">
         <label class="field" style="flex:1">Deck name<input type="text" name="name" value="" placeholder="Leave empty to name it after its commander" autocomplete="off"></label>
         <label class="field">Format<select name="format"><option value="commander">Commander</option><option value="constructed">Constructed</option></select></label>
       </div>
       <textarea name="text" rows="14" style="max-height: calc(34vh / var(--a11y-zoom, 1))" spellcheck="false" aria-label="Deck list" placeholder="1 Sol Ring\n1 Command Tower\n..."></textarea>
+      <p class="small dim art-hint">${ART_HINT}</p>
       <div class="m-only m-file-row"><label class="btn sm">${icon('import', 'sm')} Open a deck file…<input type="file" name="file" accept=".txt,.dck,.dec,text/plain" hidden></label><span class="small dim">or paste the list above</span></div>`,
     buttons: [{ label: 'Cancel', value: null }, { label: 'Save to library', value: 'save' }, { label: 'Open in Deck Lab', value: 'lab', kind: 'primary' }],
     // R14 final: Esc used to close the dialog and throw a pasted list away: with a list in the box, ask first

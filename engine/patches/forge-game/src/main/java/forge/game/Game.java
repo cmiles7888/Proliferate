@@ -246,6 +246,11 @@ public class Game {
     }
 
     public void copyLastState() {
+        if (getStack().getMassTriggers().isQuiet()) {
+            addToLastState();
+            return;
+        }
+        lastStateChanges = -1;
         lastStateBattlefield.clear();
         lastStateGraveyard.clear();
         Map<Integer, Card> cachedMap = Maps.newHashMap();
@@ -255,7 +260,60 @@ public class Game {
         }
     }
 
+    /**
+     * Proliferate: a pile of identical triggers resolves (see MassTriggers) and this one takes nothing off the battlefield: the
+     * copies of all cards from before are still good for what looks back, only what is new since needs one. As soon as state-based
+     * actions take something away ({@link #freshenLastState}) or anybody can act again, everything is copied as always.
+     */
+    private final CardCollection[] lastStateCopy = new CardCollection[2];
+    private final int[] lastStateCopied = new int[2];
+    private int zoneChanges = 0, lastStateChanges = -1;
+
+    /** Proliferate: a card came to or left a battlefield or graveyard (Zone). */
+    public void zoneChanged() {
+        zoneChanges++;
+    }
+
+    private void addToLastState() {
+        if (lastStateChanges == zoneChanges) {
+            return;
+        }
+        lastStateChanges = zoneChanges;
+        for (final ZoneType type : new ZoneType[] { ZoneType.Battlefield, ZoneType.Graveyard }) {
+            final CardCollection last = type == ZoneType.Battlefield ? lastStateBattlefield : lastStateGraveyard;
+            int missing = -last.size();
+            for (final Player p : getPlayers()) {
+                missing += p.getZone(type).getCards().size();
+            }
+            for (final Player p : getPlayers()) {
+                final CardCollectionView cards = p.getZone(type).getCards();
+                for (int i = cards.size() - 1; i >= 0 && missing > 0; i--) {
+                    if (!last.contains(cards.get(i))) {
+                        last.add(CardCopyService.getLKICopy(cards.get(i)));
+                        missing--;
+                        getStack().getMassTriggers().entered(cards.get(i));
+                    }
+                }
+            }
+        }
+    }
+
+    /** Proliferate: before state-based actions take a card away: true if the last state was a short one and is complete now. */
+    public boolean freshenLastState() {
+        return getStack().getMassTriggers().freshen();
+    }
+
     public CardCollectionView copyLastState(ZoneType type) {
+        if (getStack().getMassTriggers().isQuiet()) {
+            addToLastState();
+            final int at = type == ZoneType.Battlefield ? 0 : 1;
+            final CardCollection last = at == 0 ? lastStateBattlefield : lastStateGraveyard;
+            if (lastStateCopy[at] == null || lastStateCopied[at] != last.version()) { // (nobody changes such a copy)
+                lastStateCopy[at] = new CardCollection(last);
+                lastStateCopied[at] = last.version();
+            }
+            return lastStateCopy[at];
+        }
         final CardCollection result = new CardCollection(0);
         final Map<Integer, Card> cachedMap = Maps.newHashMap();
         for (final Player p : getPlayers()) {
@@ -529,6 +587,9 @@ public class Game {
         return stack;
     }
     public final void updateStackForView() {
+        if (getStack().getMassTriggers().isLight() || getStack().isAddingPile()) {
+            return; // Proliferate: once, when it is over
+        }
         view.updateStack(stack);
     }
 
@@ -761,6 +822,26 @@ public class Game {
         return known.sources == null ? null : known;
     }
 
+    // Proliferate (2,762 attackers): the same for what the rules ask card by card while nothing changes: taps, combat damage assigned
+    private Thought still = null;
+
+    public void whileNothingChanges(final Runnable run) {
+        if (still != null || THOUGHT.get() != null || !beginThought()) {
+            run.run();
+            return;
+        }
+        try {
+            still = thought();
+        } finally {
+            endThought();
+        }
+        try {
+            run.run();
+        } finally {
+            still = null;
+        }
+    }
+
     /** The AI thinks, about a board so big that alike cards are worth looking at only once. */
     public boolean isBigThought() {
         return thought() != null;
@@ -768,8 +849,13 @@ public class Game {
 
     /** {@link #forEachCardInGame}, for a caller that only wants the cards with a replacement effect of their own. */
     public void forEachReplacingCard(final Visitor<Card> visitor) {
-        final Thought thought = thought();
+        Thought thought = thought();
         if (thought == null) {
+            thought = still;
+        }
+        if (thought == null && getStack().getMassTriggers().isLight()) {
+            visitor.visitAll(getStack().getMassTriggers().getReplacing());
+        } else if (thought == null) {
             forEachCardInGame(visitor);
         } else {
             visitor.visitAll(thought.replacing);
@@ -796,9 +882,15 @@ public class Game {
             return CardCollection.EMPTY;
         }
         if (zones == ZoneType.STATIC_ABILITIES_SOURCE_ZONES) {
-            final Thought thought = thought();
+            Thought thought = thought();
+            if (thought == null) {
+                thought = still;
+            }
             if (thought != null) {
                 return thought.sources;
+            }
+            if (getStack().getMassTriggers().isLight()) {
+                return getStack().getMassTriggers().getSources();
             }
         }
 

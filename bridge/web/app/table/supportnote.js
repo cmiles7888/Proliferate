@@ -1,3 +1,4 @@
+// Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 // Proliferate: the quiet "support" line on the game-over card (R10, owner: "not intrusive, never during play, only
 // after they've played a while"). Every rule lives in common/supportnudge.js: after a win or a games milestone (25th,
 // 50th, 100th...), only for regular players, at most once a week, x = later / x twice = never, never for supporters,
@@ -16,9 +17,9 @@ export function supportNote(m, me) {
     // 2026-12-17: a few honest wordings in turn, so a regular never reads the same line twice in a row
     const wins = ['Enjoyed that?', 'Good game!', 'Nice win.'];
     const lead = r.milestone ? `That was your ${ord(r.n)} game in Proliferate.` : wins[r.n % wins.length];
-    const ask = r.milestone ? 'It is free for everyone; tips keep it going.' : 'Proliferate is free; tips keep it going.';
-    return `<p class="tw-over-support">${lead} ${ask} <a href="${String(url).replace(/"/g, '%22')}" target="_blank" rel="noopener" data-support>♥ Support Proliferate</a>`
-      + ` <button type="button" class="tw-over-support-already" title="Tell Proliferate you've tipped: this won't come back">I already do</button>`
+    const ask = r.milestone ? 'It is free for everyone; players keep it going.' : 'Proliferate is free; players keep it going.';
+    return `<p class="tw-over-support">${lead} ${ask} <a href="${String(url).replace(/"/g, '%22')}" target="_blank" rel="noopener" data-support><span class="dollar" aria-hidden="true">$</span> Support Proliferate</a>`
+      + ` <button type="button" class="tw-over-support-already" title="You already support it: this won't come back">I already do</button>`
       + ` <button type="button" class="tw-over-support-x" title="${nudge.dismissLabel()}" aria-label="${nudge.dismissLabel()}">×</button></p>`;
   } catch { return ''; }
 }
