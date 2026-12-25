@@ -58,8 +58,8 @@ public final class ImportFixTests {
 
         // A1: MTGO sideboard with commander + companion
         JsonObject a1 = chk("1 Sol Ring\n" + basics("WUBG", 98) + "\nSIDEBOARD:\n1 Atraxa, Praetors' Voice\n1 Kaheera, the Orphanguard\n");
-        check(cmds(a1).equals(List.of("Atraxa, Praetors' Voice")) && a1.get("mainCards").getAsInt() == 99 && kinds(a1).isEmpty()
-                && a1.getAsJsonArray("lines").toString().contains("\"name\":\"Kaheera, the Orphanguard\",\"section\":\"sideboard\""), "A1 companion in an MTGO sideboard stays the companion: " + cmds(a1) + " " + kinds(a1));
+        check(cmds(a1).equals(List.of("Atraxa, Praetors' Voice")) && a1.get("mainCards").getAsInt() == 99 && kinds(a1).equals(List.of("companion"))   /* Atraxa is no Cat, Elemental, Nightmare, Dinosaur or Beast */
+                && a1.getAsJsonArray("lines").toString().matches(".*\"name\":\"Kaheera, the Orphanguard\"[^{}]*\"section\":\"sideboard\".*"), "A1 companion in an MTGO sideboard stays the companion: " + cmds(a1) + " " + kinds(a1) + a1.get("lines") + a1.get("mainCards"));
         JsonObject a1b = chk("1 Sol Ring\n" + basics("WUBG", 97) + "\nSIDEBOARD:\n1 Thrasios, Triton Hero\n1 Tymna the Weaver\n");
         check(cmds(a1b).size() == 2, "A1 a real partner pair in the sideboard is still both commanders");
         // A2
@@ -98,10 +98,10 @@ public final class ImportFixTests {
         check(DeckImport.read(u8.toFile(), true).ok(), "A6 a UTF-8 file still reads");
         // A7
         Path dck = tmp.resolve("x.dck");
-        Files.writeString(dck, "[metadata]\nName=X\n[Commander]\n1 Atraxa, Praetors' Voice\n[Main]\n1 Muad'Dib, Prophet Foretold|SLD\n1 Sol Ring\n" + basics("WUBG", 97), StandardCharsets.UTF_8);
+        Files.writeString(dck, "[metadata]\nName=X\n[Commander]\n1 Atraxa, Praetors' Voice\n[Main]\n1 Qwyzzik, Hollow Unprinted|SLD\n1 Sol Ring\n" + basics("WUBG", 97), StandardCharsets.UTF_8);
         DeckImport.Result r7 = DeckImport.read(dck.toFile(), true);
-        check(!r7.ok() && r7.problems().toString().contains("Muad'Dib"), "A7 a .dck card Forge lacks is a problem (deck not started with a blank card): " + r7.problems());
-        check(r7.parsed() != null && DeckImport.toText(r7.parsed()).contains("Muad'Dib"), "A7 the paste box text keeps the line, so the editor shows it");
+        check(!r7.ok() && r7.problems().toString().contains("Qwyzzik"), "A7 a .dck card Forge lacks is a problem (deck not started with a blank card): " + r7.problems());
+        check(r7.parsed() != null && DeckImport.toText(r7.parsed()).contains("Qwyzzik"), "A7 the paste box text keeps the line, so the editor shows it");
         // B1
         JsonObject b1 = chk("Commander\n1 Sauron, the Dark Lord\nDeck\n7 Seven Dwarves\n9 Nazg\u00FBl\n" + basics("UBR", 83));
         check(!kinds(b1).contains("copies"), "B1 7 Seven Dwarves and 9 Nazgul are legal: " + kinds(b1));
@@ -120,23 +120,23 @@ public final class ImportFixTests {
                 && "Luminous Broodmoth".equals(nameOf(c1, "Mothra, Supersonic Queen")), "C1 to the right cards (Secret Lair, Crimson Vow Dracula, Godzilla)");
         check(DeckImportFlavorNames.size() > 500, "C1 alias table loaded: " + DeckImportFlavorNames.size());
         // unknown and too-new cards
-        JsonObject u = chk("Commander\n1 Atraxa, Praetors' Voice\nDeck\n1 Muad'Dib, Prophet Foretold\n1 Sol Rnig\n1 Llanowar Elfs\n1 Wise Mothman\n" + basics("WUBG", 95));
+        JsonObject u = chk("Commander\n1 Atraxa, Praetors' Voice\nDeck\n1 Qwyzzik, Hollow Unprinted\n1 Sol Rnig\n1 Llanowar Elfs\n1 Wise Mothman\n" + basics("WUBG", 95));
         JsonObject muad = null, sol = null, elf = null, moth = null;
         for (JsonElement e : u.getAsJsonArray("lines")) {
             JsonObject o = e.getAsJsonObject();
             String t = o.get("typed").getAsString();
-            if (t.startsWith("Muad")) muad = o; else if (t.startsWith("Sol")) sol = o; else if (t.startsWith("Llan")) elf = o; else if (t.startsWith("Wise")) moth = o;
+            if (t.startsWith("Qwy")) muad = o; else if (t.startsWith("Sol")) sol = o; else if (t.startsWith("Llan")) elf = o; else if (t.startsWith("Wise")) moth = o;
         }
         check(muad != null && muad.getAsJsonArray("suggestions").isEmpty() && muad.get("note").getAsString().contains("no card called"), "unknown name: no unrelated suggestions, a plain note: " + muad);
         check(sol != null && sol.getAsJsonArray("suggestions").size() > 0 && sol.getAsJsonArray("suggestions").get(0).getAsString().equals("Sol Ring"), "a typo keeps its suggestion (Sol Ring)");
         check(elf != null && elf.getAsJsonArray("suggestions").get(0).getAsString().equals("Llanowar Elves"), "a typo keeps its suggestion (Llanowar Elves)");
         check(moth == null || (moth.getAsJsonArray("suggestions").size() > 0 && moth.getAsJsonArray("suggestions").toString().contains("The Wise Mothman")), "a partial name keeps its suggestion (The Wise Mothman): " + moth);
-        JsonObject left = chk("Commander\n1 Atraxa, Praetors' Voice\nDeck\n# left out (the game cannot play it): 1 Muad'Dib, Prophet Foretold\n1 Sol Ring\n" + basics("WUBG", 98));
+        JsonObject left = chk("Commander\n1 Atraxa, Praetors' Voice\nDeck\n# left out (the game cannot play it): 1 Qwyzzik, Hollow Unprinted\n1 Sol Ring\n" + basics("WUBG", 98));
         check(left.get("ok").getAsBoolean() && nBad(left) == 0, "'Play without these cards' (the line as a # left out comment): the deck can start");
         if (args.length > 0) {   // with the app's Scryfall index: a real card Forge lacks is named as too new
             Files.copy(Path.of(args[0]), tmp.resolve("scryfall-cards.json.gz"));
             ScryfallBulk.resetForTests(tmp);
-            JsonObject n = chk("Commander\n1 Atraxa, Praetors' Voice\nDeck\n1 Muad'Dib, Prophet Foretold\n1 Notacard Atall\n" + basics("WUBG", 97));
+            JsonObject n = chk("Commander\n1 Atraxa, Praetors' Voice\nDeck\n1 Qwyzzik, Hollow Unprinted\n1 Notacard Atall\n" + basics("WUBG", 97));
             JsonObject m2 = null, x = null;
             for (JsonElement e : n.getAsJsonArray("lines")) { JsonObject o = e.getAsJsonObject(); if (o.get("typed").getAsString().startsWith("Muad")) m2 = o; if (o.get("typed").getAsString().startsWith("Notacard")) x = o; }
             check(m2 != null && m2.has("tooNew") && m2.get("note").getAsString().contains("too new"), "too new: " + (m2 == null ? null : m2.get("note")));

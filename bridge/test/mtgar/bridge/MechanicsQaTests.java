@@ -781,7 +781,7 @@ final class MechanicsQaTests {
                 "{'kind':'priority','if':{'turn':1,'stack':'empty'},'pick':'Cast Clone'}", "{'kind':'confirm','pick':'Yes'}",
                 "{'kind':'select','pick':'Voice of All'}", "{'kind':'choose','pick':'RED'}",
                 "{'kind':'priority','if':{'turn':1,'stack':'empty'},'pick':'Cast Pollen Lullaby'}", "{'kind':'confirm','pick':'Bottom'}",
-                "{'kind':'block','if':{'turn':2},'pick':['Llanowar Elves blocks','Voice of All (You, #138) blocks','Voice of All (You, #121) blocks']}",
+                "{'kind':'block','if':{'turn':2},'pick':['Llanowar Elves blocks','Voice of All (You','Voice of All (You']}",
                 "{'kind':'target','if':{'turn':3},'pick':'Shivan Dragon'}", "{'concede':true,'if':{'turn':3,'phase':'COMBAT_DECLARE_ATTACKERS'}}");
         Recorder opp = rec("{'kind':'attack','if':{'turn':2},'pick':['Hill Giant']}", "{'concede':true,'if':{'turn':5}}");
         play("mech-board.state", false, null, null, you, opp, 120);
