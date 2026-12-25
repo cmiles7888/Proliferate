@@ -220,6 +220,9 @@ run don't have the script patches, so those tests put the patched script in plac
   short library no longer cuts the number of cards down for the players after it.
 - `forge-ai/.../ability/EffectAi.java`: the AI never cast a permanent whose own enter trigger makes an effect without `AILogic`
   (Kardur, Doomscourge; Seismic Elemental; 27 scripts). It now sees such a trigger as no reason to hold the card.
+  It also pays "or your creatures can't attack this" (Jace, Multiverse Architect) only when the attack it is about to make goes there.
+- `forge-ai/.../ability/DrawAi.java`: no draws of its own while an opponent's Notion Thief or Hullbreacher takes them (a one-card rider is
+  still fine), and a planeswalker's draw that costs no loyalty is used with a full hand too.
 - `forge-ai/.../AiAttackController.java` (new method `attackOthersWithLeftOut`, called from `AiController.declareAttackers`): the AI
   sends its whole attack at one player; a creature that can't attack that player (Assault Suit, Rite of the Raging Storm) stayed
   home. Those creatures, and only those, now get a second look at the other players.

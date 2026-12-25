@@ -74,6 +74,57 @@ public class DrawAi extends SpellAbilityAi {
         return false;
     }
 
+    /**
+     * Whether the cards of this draw would go to an opponent instead: Notion Thief takes them, Hullbreacher makes Treasures
+     * of them. Only effects that name their controller's opponents count, not those that hit every player (Uba Mask).
+     * Counts the draws of every player when the AI is one of them (Wheel of Fortune).
+     */
+    private static boolean drawsForThief(final Player ai, final SpellAbility sa) {
+        final List<Player> drawing = new ArrayList<>();
+        if (sa.usesTargeting()) {
+            for (final Player p : sa.getTargets().getTargetPlayers()) {
+                drawing.add(p);
+            }
+        } else {
+            drawing.addAll(AbilityUtils.getDefinedPlayers(sa.getHostCard(), sa.getParamOrDefault("Defined", "You"), sa));
+        }
+        if (!drawing.contains(ai)) {
+            return false;
+        }
+        for (final Card c : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
+            if (!c.getController().isOpponentOf(ai)) {
+                continue;
+            }
+            for (final forge.game.replacement.ReplacementEffect re : c.getReplacementEffects()) {
+                if (re.getMode() == forge.game.replacement.ReplacementType.Draw && re.hasParam("ReplaceWith")
+                        && re.getParamOrDefault("ValidPlayer", "").contains("Opponent") && re.matchesValidParam("ValidPlayer", ai)
+                        && re.requirementsCheck(ai.getGame())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** A rider that hands a thief two or more cards spoils the spell; one card (a cantrip) or a rescue by life gain doesn't. */
+    private static boolean riderSpoiledByThief(final Player ai, final SpellAbility sa) {
+        if (!drawsForThief(ai, sa)) {
+            return false;
+        }
+        if (sa.getParent() == null || sa.getParent().getApi() == ApiType.Charm) {
+            return true; // drawing is all this one does
+        }
+        if (AbilityUtils.calculateAmount(sa.getHostCard(), sa.getParamOrDefault("NumCards", "1"), sa) < 2) {
+            return false;
+        }
+        return sa.getRootAbility().getApi() != ApiType.GainLife || !ComputerUtil.aiLifeInDanger(ai, true, 0);
+    }
+
+    /** A planeswalker's draw that costs no loyalty: with a full hand it is still a better hand and a safer planeswalker. */
+    private static boolean freeLoyaltyDraw(final SpellAbility sa) {
+        return sa.isPwAbility() && sa.getPayCosts() != null && !sa.getPayCosts().hasSpecificCostType(CostRemoveCounter.class);
+    }
+
     private static final String PEACE_IN_OUR_TIME = "PeaceInOurTime";
     // peace counters that win the game at the upkeep
     private static final int PEACE_WINNING_COUNTERS = 12;
@@ -121,7 +172,7 @@ public class DrawAi extends SpellAbilityAi {
             }
         }
 
-        if (drawsIntoExile(ai, sa)) {
+        if (drawsIntoExile(ai, sa) || drawsForThief(ai, sa)) {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
 
@@ -329,7 +380,11 @@ public class DrawAi extends SpellAbilityAi {
 
     @Override
     public AiAbilityDecision chkDrawback(Player ai, SpellAbility sa) {
-        if (targetAI(ai, sa, sa.isTrigger() && !sa.isOptionalTrigger())) {
+        final boolean mandatory = sa.isTrigger() && !sa.isOptionalTrigger();
+        if (targetAI(ai, sa, mandatory)) {
+            if (!mandatory && riderSpoiledByThief(ai, sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
         }
         return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
@@ -726,7 +781,7 @@ public class DrawAi extends SpellAbilityAi {
                 return false;
             }
 
-            if (computerHandSize + numCards > computerMaxHandSize
+            if (computerHandSize + numCards > computerMaxHandSize && !freeLoyaltyDraw(sa)
                     && !drawEngine(ai) && !AlurenPlan.digging(ai)) {
                 // Don't draw too many cards and then risk discarding cards at EOT
                  if (game.getPhaseHandler().isPlayerTurn(ai)
@@ -752,6 +807,9 @@ public class DrawAi extends SpellAbilityAi {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
         if (targetAI(ai, sa, mandatory)) {
+            if (!mandatory && drawsForThief(ai, sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
         }
         return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
@@ -765,6 +823,9 @@ public class DrawAi extends SpellAbilityAi {
         if ("AttackTaxDraw".equals(sa.getParam("AILogic"))
                 && !forge.ai.AttackRestrictionDeal.worthTaking(player, sa.getHostCard().getController())) {
             return false; // The Second Doctor: the card is not worth an attack it wants to make
+        }
+        if (drawsForThief(player, sa)) {
+            return false; // "you may draw" while an opponent's Notion Thief takes the card
         }
         int numCards = sa.hasParam("NumCards") ? AbilityUtils.calculateAmount(sa.getHostCard(), sa.getParam("NumCards"), sa) : 1;
         // AI shouldn't mill itself
