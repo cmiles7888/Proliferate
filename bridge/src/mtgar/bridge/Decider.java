@@ -2080,6 +2080,8 @@ public class Decider {
         long left = deadline - System.currentTimeMillis();
         synchronized (out) { flushPendingLocked(null); }
         if (left < 20) return;
+        // 0.3.6: the other people at the table too: this pause holds the game for them as well (their pages showed dead creatures for 3 s)
+        for (Decider d : otherSeats()) if (!d.batchHeld) d.flushPending();
         if (left > ms + beatMs) left = ms + beatMs;   // never more than the pause and beat themselves
         if (PACE_LOG) System.err.println("[pace " + player.getName() + "] t" + game.getPhaseHandler().getTurn() + " "
                 + owedWhat + (beatMs > 0 ? " +beat " + beatMs : "") + " " + left + "/" + ms + " ms");

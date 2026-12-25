@@ -60,11 +60,13 @@ final class FriendsTableTests {
         {"friendsGoadFree", "always"},
         {"friendsGoadersOnly", "always"},
         {"friendsGoadAi", "always"},
+        {"friendsSameMoment", "always"},
     };
 
     static void run(String name) throws Exception {
         switch (name) {
             case "friendsTriggers" -> triggers();
+            case "friendsSameMoment" -> sameMoment();
             case "friendsWipe" -> wipe();
             case "friendsCounterWar" -> counterWar();
             case "friendsCommanders" -> commanders();
@@ -152,6 +154,8 @@ final class FriendsTableTests {
         final Map<String, Channel> lines = new LinkedHashMap<>();
         final Set<String> mayShow = new LinkedHashSet<>();   // cards a rule lets others see (revealed, searched)
         int maxTurns = 4, starts;
+        String pace = "off";   // the speed every page asks for
+        final Map<String, Long> died = new java.util.concurrent.ConcurrentHashMap<>();   // who -> when the first "CreatureDied" came
         JsonObject result;
 
         /** lines: "Anna.battlefield=Forest;Forest" and the like; starts = the seat whose first main phase it is. */
@@ -351,6 +355,11 @@ final class FriendsTableTests {
 
         List<JsonObject> messages() { synchronized (received()) { return new ArrayList<>(received()); } }
 
+        @Override public JsonObject onMessage(JsonObject m) {
+            if ("CreatureDied".equals(str(m, "event"))) table.died.putIfAbsent(me, System.currentTimeMillis());
+            return super.onMessage(m);
+        }
+
         @Override
         protected JsonObject decide(JsonObject d) {
             table.watch(this);
@@ -370,7 +379,7 @@ final class FriendsTableTests {
             if (!r.has("concede")) {
                 JsonObject stops = new JsonObject();   // what the app sends with every answer (util.js)
                 stops.addProperty("enabled", true);
-                stops.addProperty("oppPace", "off");
+                stops.addProperty("oppPace", table.pace);
                 r.add("smartStops", stops);
             }
             return r;
@@ -955,6 +964,27 @@ final class FriendsTableTests {
             } catch (AssertionError e) { bad.add(at + ": " + e.getMessage()); }
         }
         check(bad.isEmpty(), String.join("\n    ", bad));
+    }
+
+    /**
+     * What happens is on every page at the same moment. One seat's pause (time to look at a fight) holds the game thread: what the other
+     * seats held back for the next view must go out before it, or their pages show dead creatures for as long as the pause lasts.
+     */
+    private static void sameMoment() throws Exception {
+        Table t = new Table(4, "Ben", "Ben.battlefield=Hill Giant;Craw Wurm;Runeclaw Bear", "Cora.battlefield=Coral Merfolk", "Dave.battlefield=Giant Spider;Silvercoat Lion", "Anna.battlefield=Eager Cadet");
+        t.pace = "smart";
+        t.maxTurns = 2;
+        t.on("Ben", "attack", "t1", "", "Hill Giant -> Cora", "Craw Wurm -> Dave", "Runeclaw Bear -> Anna");
+        t.on("Cora", "block", "", "", "Coral Merfolk blocks Hill Giant");
+        t.on("Dave", "block", "", "", "Giant Spider blocks Craw Wurm");
+        t.on("Anna", "block", "", "", "Eager Cadet blocks Runeclaw Bear");
+        t.play();
+        same(t.died.keySet(), Set.of("Anna", "Ben", "Cora", "Dave"), "who was told of the dead creatures");
+        long first = Collections.min(t.died.values());
+        Map<String, Long> late = new java.util.TreeMap<>();
+        t.died.forEach((who, at) -> late.put(who, at - first));
+        System.out.println("  told after (ms): " + late);
+        check(Collections.max(late.values()) < 700, "everybody sees the creatures die at the same moment, not " + late + " ms after the first");
     }
 
     // ------------------------------------------------------------------ 14: combat against three people
