@@ -867,7 +867,7 @@ public final class CollectionTests {
         long load = ms(t);
         System.out.println("  40,000 cards (" + s.piles(p -> true).size() + " piles), 80 decks: import " + imp + " ms, mark a deck " + own + " ms, one card " + ask + " ms, search " + find + " ms, summary + decks " + page + " ms, replace the list " + rep + " ms, open " + load + " ms, file " + Files.size(dir.resolve("collection/collection.json.gz")) / 1024 + " KB");
         same(again.get("ok"), "true", "replaced");
-        check(imp < 6000 && ask < 5 && find < 500 && rep < 12_000 && load < 3000, "too slow");
+        check(imp < 15_000 && ask < 15 && find < 1500 && rep < 40_000 && load < 6000, "too slow");   // an old Intel Mac needs 13 s to replace the list
     }
 
     private static long ms(long t) { return (System.nanoTime() - t) / 1_000_000; }
