@@ -17,8 +17,10 @@ Started 2026-12-20. One app, `Proliferate.app`, for Apple silicon and Intel Macs
 - every Mach-O file and then the app are signed: ad-hoc by default (no Apple account), or with a Developer ID (below);
 - a compressed `.dmg` with the app and an Applications shortcut.
 
-CI: `build` (macos-15) builds Forge, runs the bridge's rules test suite on macOS (`java bridge/Launcher.java test`,
-plus `UpdateTests`), packages, and uploads the `.dmg` as a run artifact. `smoke` installs that `.dmg` on an Apple
+CI: `build` (macos-15) builds Forge, packages, and uploads the `.dmg` as the run artifact `...-mac-UNTESTED`. Beside it `mac-tests`
+runs the bridge's rules test suite on macOS (`java bridge/Launcher.java test`, plus `UpdateTests`), split over three machines (0.3.6).
+`result` gives the `.dmg` its good name, `Proliferate-<version>-mac`, only when every part and both smoke tests passed. A job that
+got no machine: `gh run rerun <number> --failed` repeats only that one. `smoke` installs that `.dmg` on an Apple
 silicon runner (macos-15) and an Intel runner (macos-15-intel) and runs `tools/mac/smoke.sh`:
 the seal (`codesign --verify --deep --strict`), what Gatekeeper says about a quarantined copy, the app started
 from its launcher (server, cards loaded, `os = mac`), Home and Deck Lab in headless Chrome without page errors,
@@ -51,7 +53,7 @@ Nothing is published by this workflow.
 ## Releasing a Mac build (when the owner says so)
 
 1. Run the "Mac app" workflow on the release commit (Actions > Mac app > Run workflow), or let a push run it.
-2. Download the `Proliferate-<version>-mac` artifact (a zip holding the `.dmg`) after both smoke jobs are green.
+2. Download the `Proliferate-<version>-mac` artifact (a zip holding the `.dmg`); it is there only when the whole run is green.
 3. Put the `.dmg` in `dist\` before `tools\release\make-release.ps1` (it stops without it), then upload it to the GitHub
    release with the Windows zip, `latest.json` and `install.sh`.
 4. Site: deploy with `RELEASE_ONLINE=1` so `scripts/sync-release.mjs` picks up the `.dmg` (its size and SHA-256);

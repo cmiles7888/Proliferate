@@ -240,6 +240,12 @@ curl -s -m 20 -X POST -d '{}' "$BASE/api/game/stop" >/dev/null
 W="$(pgrep -f -- "--user-data-dir=.*window-profile" | head -1)"
 [ -n "$W" ] && echo "  trial, bring the window forward: active = $(lim 20 osascript -l JavaScript -e "ObjC.import('AppKit'); var a = \$.NSRunningApplication.runningApplicationWithProcessIdentifier($W); a.activateWithOptions(3); delay(2); \$.NSRunningApplication.runningApplicationWithProcessIdentifier($W).active" 2>&1 | head -2)"
 shot "A6-bring-forward-trial"
+# 0.3.6, only a trial, no check: a friend's link (proliferate://join/<CODE>, Info.plist) should open one more window, on the join
+# screen. Read it on the screenshot; "windows opened" one higher = the app got the link
+opened() { grep -c "App window:" "$DATA/logs/launcher.log" 2>/dev/null; }
+n0=$(opened); lim 20 open "proliferate://join/K7QP4M" 2>&1 | head -2; sleep 10
+echo "  trial, a friend's link: windows opened $n0 -> $(opened)"
+shot "A7-friend-link-trial"
 quit_check "A second launch"
 save_logs A2
 
