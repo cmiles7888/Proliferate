@@ -96,9 +96,9 @@ public class TokenLookTests {
         s.apply(JsonParser.parseString("{\"oppPace\":\"fast\"}").getAsJsonObject(), null);
         check(s.paceFactor() == 0.5, "Fast = 0.5 (Round 9)");
         s.apply(JsonParser.parseString("{\"oppPace\":\"relaxed\"}").getAsJsonObject(), null);
-        check(s.paceFactor() == 1.6 && "relaxed".equals(ScriptPolicy.str(s.toJson(null), "oppPace")), "Relaxed = 1.6, echoed");
+        check(s.paceFactor() == SmartStops.SLOW && SmartStops.SLOW == 2.5 && "relaxed".equals(ScriptPolicy.str(s.toJson(null), "oppPace")), "Relaxed (the top bar's Slow) = 2.5, was 1.6: 0.3.6; echoed");
         s.apply(JsonParser.parseString("{\"oppPace\":\"bogus\"}").getAsJsonObject(), null);
-        check(s.paceFactor() == 1.6, "unknown value keeps the pace");
+        check(s.paceFactor() == SmartStops.SLOW, "unknown value keeps the pace");
         check(!s.passingEverything(null), "nothing skipped by default");
         s.apply(JsonParser.parseString("{\"resolveAll\":true}").getAsJsonObject(), null);
         check(s.passingEverything(null), "Resolve all skips the pauses");
@@ -115,7 +115,7 @@ public class TokenLookTests {
         check(Decider.attackPauseMs(1) == 3000 && Decider.attackPauseMs(2) == 3350 && Decider.attackPauseMs(4) == 4050, "attackers 3000 + 350 each past the first");
         check(Decider.attackPauseMs(10) == 5000, "attackers at most 5000");
         check(Decider.PACE_BLOCK == 2500 && Decider.PACE_DAMAGE == 1800 && Decider.PACE_BEAT == 400, "blockers 2500, combat damage 1800, beat 400");
-        check(Decider.turnCapMs(1.0) == 40000 && Decider.turnCapMs(0.5) == 20000 && Decider.turnCapMs(1.6) == 64000, "cap 40 s per turn x pace");
+        check(Decider.turnCapMs(1.0) == 40000 && Decider.turnCapMs(0.5) == 20000 && Decider.turnCapMs(SmartStops.SLOW) == 100000, "cap 40 s per turn x pace");
         check(Decider.turnCapMs(Decider.SPECTATOR_FACTOR) == 12000, "watching: 12 s cap");
     }
 

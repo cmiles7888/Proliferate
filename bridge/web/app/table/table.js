@@ -31,6 +31,7 @@ import { supportNote, bindSupportNote } from './supportnote.js';   // R10: occas
 import { createVariants } from './variants.js';   // R10 formats: planes, planar die, schemes, teams (variants.js)
 import { createTips } from './tips.js';   // R15 newcomer: the "?" help drawer and the first-game beginner tips
 import { createWatch } from './watch.js';   // R18 watch: "Watch the AI" (only when the state carries "watch")
+import { createLookback } from './lookback.js';   // 0.3.6: Back while a watched game is paused
 import { createPace } from './pace.js';   // R19 pause: Pause / Play + Slow / Normal / Fast in the top bar
 import { androidApp } from '../common/platform.js';   // R21 android: the phone app pauses a game when it goes to the background
 import { createCommanderFx } from './commander-fx.js';   // R19 commander: the commander entrance (the only special card display)
@@ -208,8 +209,26 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   createTips(ctx, { signal });   // R15 newcomer
   const watch = createWatch(ctx, { root, signal, send, exit: () => exit(), addLog: (lines, turn) => addLog(lines, ctx.state, turn) });   // R18 watch
   // R19 pause: one group in the top bar (replaces the animation-speed button and Watch the AI's own Pause / speed row)
-  const pace = createPace(ctx, { root, signal, send, anim, watch, isRemote, toast, onChange: () => { if (!$('.tw-settings').hidden) renderSettings(); } });
+  // 0.3.6: the table as it was, while a watched game is paused: drawn like the final board (showGameOver), without a sound,
+  // a move, a log line or a count; "now" = what is drawn again when you come back
+  let now = null;
+  const drawStill = (s, prev) => {
+    ctx.state = s; ctx.prevState = prev;
+    capUnglow();
+    anim.still(() => {
+      render();
+      for (const [id, e] of cards.cardEls) if (!e.isConnected && !pileRep.has(id)) cards.cardEls.delete(id);
+      decide.render(); arrows.clearSettled(); arrows.redraw(); arrows.follow(30);
+    });
+    watch.drawHands(s);
+  };
+  const look = createLookback({ keep: () => watch.active(), mostText: device.mobile ? 6e6 : 16e6, onChange: () => pace.draw(),
+    show: s => { now ||= { s: ctx.state, prev: ctx.prevState }; root.classList.add('tw-lookback'); drawStill(s, s); },
+    live: () => { const n = now; now = null; root.classList.remove('tw-lookback'); if (n) drawStill(n.s, n.prev); } });
+  ctx.look = look;
+  const pace = createPace(ctx, { root, signal, send, anim, watch, look, isRemote, toast, onChange: () => { if (!$('.tw-settings').hidden) renderSettings(); } });
   watch.onChange = () => pace.draw();
+  { const dr = decide.render; decide.render = (...a) => { const r = dr(...a); pace.asked(); return r; }; }
 
   // ------------------------------------------------------------------ R21 mtable: phones and tablets
   // Scoped classes on the table root (table.css "R21 mtable"), derived from common/device.js so the shell and the table
@@ -634,7 +653,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const join = () => { openAt = Date.now(); if (typeof ws === 'string') opening.opened(my, drop); joinedWithToken = !!token; send(first); };
     my.onopen = join;
     if (my.readyState === 1) join();
-    const take = text => { if (sock !== my) return; opening.heard(); if (isRemote && pulse.heard(text)) return; let m; try { m = JSON.parse(text); } catch { return; } if (!/"name":\s*""/.test(text)) m._named = true; onMessage(m); };
+    const take = text => { if (sock !== my) return; opening.heard(); if (isRemote && pulse.heard(text)) return; let m; try { m = JSON.parse(text); } catch { return; } if (!/"name":\s*""/.test(text)) m._named = true; m._len = text.length; onMessage(m); };
     my.onmessage = e => take(e.data);
     my.onclose = ev => {
       if (signal.aborted || sock !== my) return;
@@ -864,6 +883,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   const online = () => !!sock && sock.readyState === 1;
   function send(obj) {
     // QA4 A1: every answer (a reply carries the decision's seq) restarts the lost-decision watchdog's clock
+    if (look.at && obj?.type !== 'lookup') { if (obj?.type == null) return; look.live(); }   // 0.3.6: nothing is answered on an old board; anything else first goes back to the game
     if (obj && obj.seq != null && obj.type == null) { lastAnswerAt = Date.now(); waitsSince = 0; if (stalledShown) stalledShown = false; }
     if (online()) sock.send(JSON.stringify(obj));
   }
@@ -959,6 +979,8 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   }
 
   function onMessage(m) {
+    if (look.at && m.type !== 'card') look.live();   // 0.3.6: the game speaks: back to its board first
+    look.sized(m.state, m._len);
     unpackStack(m.state);   // 0.3.3 (A-143): before anything reads the stack
     nameRooms(m);
     // 2026-12-18 perf: an autoPassed / watch / pause message that comes while updates wait for their frame waits with them
@@ -1124,6 +1146,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     $('.tw-hand').replaceChildren(); $('.tw-stack-list').replaceChildren(); $('.tw-pz-cards').replaceChildren(); pzTurn = null;   // R11 tray
     $('.tw-banner').hidden = true;
     try { sessionStorage.removeItem(outKey()); } catch { /* ignore */ }   // R6 QA: a rematch showed the last game's "turn 38"
+    look.reset();   // 0.3.6
     ctx.state = null; ctx.prevState = null; ctx.lastSource = null; ctx.lastSourceCard = null; ctx.mulligans = 0; oppShare = 0;
     conceded = false; outShown = false; outTurn = 0; endTurnRun = null; ended = false; lastSeq = 0; gameAt = 0; dropConcede();
     ctx.bottomed = null; ctx.mullAfterBottom = null;
@@ -1194,7 +1217,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     groups.push(cur);
     for (const g of groups) {
       if (g.state) { const last = g.evs[g.evs.length - 1]; logOf(g.evs[0]); applyState(g.state, last, g.evs.slice(0, -1)); runSides(last); }   // later logs (and the earlier updates' side messages): applyState
-      else for (const u of g.evs) { logOf(u); if (ctx.state && !gameOver) { feedEvent(u); animateEvent(u); caption(u); } runSides(u); }
+      else for (const u of g.evs) { logOf(u); if (ctx.state && !gameOver) { feedEvent(u); animateEvent(u); caption(u); if (u.event === 'CreatureDied') look.fell(esc(u.name || '')); } runSides(u); }
     }
   }
   /** An update's own log lines, in the order they always came: before what its state shows ("Lost: …"). */
@@ -1293,7 +1316,8 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     lifeTurn = undefined;
     // R9: caption. R15 table-visual: each update of a burst, the 2nd and later against "no change since the last state"
     // (as when each was drawn on its own: the same state twice)
-    evs.forEach((u, i) => { if (i >= 1) { ctx.prevState = s; logOf(u); } feedEvent(u); animateEvent(u); caption(u); if (i < evs.length - 1) runSides(u); });   // 2026-12-18 perf: an autoPassed / watch line that came between two updates of the burst
+    evs.forEach((u, i) => { if (i >= 1) { ctx.prevState = s; logOf(u); } feedEvent(u); animateEvent(u); caption(u); if (u.event === 'CreatureDied') look.fell(esc(u.name || '')); if (i < evs.length - 1) runSides(u); });   // 2026-12-18 perf: an autoPassed / watch line that came between two updates of the burst
+    look.drawn(s);   // 0.3.6
     updateOut();
     decide.render();
     updateDock();
@@ -1831,8 +1855,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const xt = extraTurnWords(s, ctx.watching ? null : ctx.me);
     $('.tw-turn-num').innerHTML = s.turn ? `Turn ${s.turn}${xt.now ? `<b class="tw-xturn tw-xnow"> \u00b7 ${xt.now}</b>` : ''}${xt.next ? `<b class="tw-xturn tw-xnext"><i> \u00b7 </i>${esc(xt.next)}</b>` : ''}` : '';
     $('.tw-turn').title = [xt.now && 'This is an extra turn', xt.said].filter(Boolean).join('. ');
-    if (xt.said && xt.said !== extraSaid) toast(`${xt.said}.`);
-    extraSaid = xt.said;
+    if (!look.at) { if (xt.said && xt.said !== extraSaid) toast(`${xt.said}.`); extraSaid = xt.said; }
     const av = $('.tw-turn-av'); { const w = active ? (mine ? 'You' : active) : ''; if (av._who !== w) { av._who = w; av.innerHTML = w && (mine ? esc(initials(w)) : faceOf(w)); } } av.classList.toggle('tw-me-av', mine);
     root.classList.toggle('tw-myturn', mine);
     setMarks($('.tw-daynight'), dayNightHtml(s));   // R10: day / night (game-wide)
@@ -3960,6 +3983,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const s = ctx.state;
     if (!s || gameOver || !u) return;
     const box = $('.tw-ticker');
+    capOf = u;
     const showing = !box.hidden && !box.classList.contains('tw-tk-out');
     const oppTurn = s.activePlayer && s.activePlayer !== ctx.me;
     const byOpp = p => p && (ctx.watching || (p !== ctx.me && p !== 'You'));   // R18 watch: the watched AI's actions too
@@ -4055,7 +4079,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     }
   }
   function capUnglow() { for (const e of capGlow) e.classList.remove('tw-cap-glow'); capGlow = []; }
-  let capRep = { key: '', n: 0 };
+  let capRep = { key: '', n: 0 }, capOf = null;   // capOf: the update the caption is for
   function showCap(html, glow, quiet = false, key = '') {
     const box = $('.tw-ticker');
     // R14 final: a caption repeating the one on screen (same key) counts up instead of flashing again
@@ -4063,6 +4087,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const again = n > 1;
     capRep = { key, n };
     html = html.replace('{N}', again ? ` <i class="tw-tk-x">×${n}</i>` : '');
+    if (capOf) { look.said(capOf, html, ctx.state); capOf = null; }   // 0.3.6
     clearTimeout(capFadeT); clearTimeout(capHideT); clearTimeout(capSafeT);
     capUnglow();
     box.innerHTML = `<span class="tw-tk-in">${html}</span>`;
@@ -4535,7 +4560,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       <label class="tw-field-l">Opponents view <select class="tw-oppview">${[['', 'Automatic (Focus for 3+, Split for 2)'], ['focus', 'Focus: one board large, tabs for the rest'], ['split', 'Split: two boards side by side'], ['all', 'All: every board at once']].map(([v, l]) => `<option value="${v}" ${(savedView() || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <p class="tw-dim">Focus follows the game: the active player on their turn, whoever attacks or targets you, whoever you attack. Click a tab to pin a board; click it again or Auto to follow the game.</p>
       <h4>Keys</h4>
-      <p class="tw-keys"><kbd>Space</kbd> pass / next · hold over a card to inspect<br><kbd>E</kbd> end turn · <kbd>H</kbd> hold · <kbd>R</kbd> resolve all · <kbd>Z</kbd> undo<br><kbd>←</kbd> <kbd>→</kbd> scroll a big hand · <kbd>Tab</kbd> next target · <kbd>Enter</kbd> confirm · <kbd>Esc</kbd> cancel / close<br><kbd>L</kbd> log (by turn) · <kbd>W</kbd> log (about you) · <kbd>S</kbd> settings · <kbd>M</kbd> click counter · <kbd>V</kbd> shrink a question<br><kbd>P</kbd> pause / play (top bar: Pause and Slow / Normal / Fast)<br><kbd>?</kbd> how to play: turn steps, buttons, every key<br>Drag a hand card onto the battlefield to play it · right-click a card for details</p>
+      <p class="tw-keys"><kbd>Space</kbd> pass / next · hold over a card to inspect<br><kbd>E</kbd> end turn · <kbd>H</kbd> hold · <kbd>R</kbd> resolve all · <kbd>Z</kbd> undo<br><kbd>←</kbd> <kbd>→</kbd> scroll a big hand · <kbd>Tab</kbd> next target · <kbd>Enter</kbd> confirm · <kbd>Esc</kbd> cancel / close<br><kbd>L</kbd> log (by turn) · <kbd>W</kbd> log (about you) · <kbd>S</kbd> settings · <kbd>M</kbd> click counter · <kbd>V</kbd> shrink a question<br><kbd>P</kbd> pause / play (top bar: Pause and Slow / Normal / Fast) · while paused <kbd>N</kbd> next: one thing happens · <kbd>B</kbd> back (Watch the AI)<br><kbd>?</kbd> how to play: turn steps, buttons, every key<br>Drag a hand card onto the battlefield to play it · right-click a card for details</p>
       </div>`;
     // R29 (m4): on a touch screen the settings say "tap", without keys ("click sources... Space accepts"); the Keys part goes
     if (root.classList.contains('tw-touch')) {

@@ -96,7 +96,9 @@ public final class SmartStops {
     // planner) and "holdUp": ids of hand cards the player pinned "keep mana open for this" (see SmartPay)
     private String payMode = "smart";
     private Set<Integer> holdUp = Set.of();
-    static final java.util.Map<String, Double> PACES = java.util.Map.of("off", 0.0, "fast", 0.5, "normal", 1.0, "relaxed", 1.6);
+    /** 0.3.6 (seven players: "so fast even in slow mode"): the top bar's Slow, was 1.6; Watch the AI's too. */
+    static final double SLOW = 2.5;
+    static final java.util.Map<String, Double> PACES = java.util.Map.of("off", 0.0, "fast", 0.5, "normal", 1.0, "relaxed", SLOW);
 
     /** Milliseconds to pause the game after an opponent casts a spell (0 = no pause). Round 8: only read through paceFactor. */
     public synchronized int aiPaceMs() { return enabled ? aiPaceMs : 0; }

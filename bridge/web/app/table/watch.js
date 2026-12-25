@@ -59,6 +59,8 @@ export function createWatch(ctx, { root, signal, send, exit, addLog }) {
   function setPaused(p) {
     paused = p; push(); drawBar();
   }
+  /** 0.3.6 Next: one more thing happens, then the game holds again (server: OneStep). */
+  function step() { send({ type: 'settings', smartStops: { watch: { step: true } } }); }
   function setSpeed(v) {
     if (!SPEEDS.some(x => x[0] === v)) return;
     prefs.speed = v; savePrefs(); push(); drawBar();
@@ -225,7 +227,7 @@ export function createWatch(ctx, { root, signal, send, exit, addLog }) {
   return {
     onState, onMessage, gameOver, active: () => on,
     // R19 pause: the top bar's group (pace.js) reads and sets these
-    isPaused: () => paused, setPaused, speed: () => prefs.speed, setSpeed,
+    isPaused: () => paused, setPaused, step, drawHands, speed: () => prefs.speed, setSpeed,
     set onChange(f) { changed = typeof f === 'function' ? f : () => {}; },
   };
 }

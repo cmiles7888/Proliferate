@@ -1287,6 +1287,12 @@ public class Decider {
         }
     }
 
+    /** Pause / Play / Next / Leave (game thread): the game waits here, before the event is shown, while it is paused. */
+    private void holdIfPaused(GameEvent event) {
+        if (watch != null) watch.gate(this, game, event);        // R18 watch
+        else if (pause != null) pause.gate(this, game, event);   // R19 pause: a normal game
+    }
+
     /** Push a fresh view when something visible happens (turn, phase, spell, combat, life). */
     @Subscribe
     public void onGameEvent(GameEvent event) {
@@ -1301,8 +1307,7 @@ public class Decider {
             // only a convenience
         }
         if (event instanceof forge.game.event.GameEventCardModeChosen e && !e.log() && !e.random()) tellChoice(e);   // 0.3.3 (F-10)
-        if (watch != null) watch.gate(this, game);   // R18 watch: Pause / Leave (game thread)
-        else if (pause != null) pause.gate(this, game);   // R19 pause: Pause / Play in a normal game (game thread)
+        holdIfPaused(event);
         undoBarriers(event);   // Round 10: what makes an undo unfair from here on (UndoSupport)
         if (event instanceof GameEventTurnBegan tb && tb.turnOwner() != null && tb.turnOwner().getId() == player.getId()) {
             turnsTaken++;
@@ -1319,6 +1324,8 @@ public class Decider {
         if (event instanceof GameEventGameOutcome) cancelOwedPause();
         else if (present > 0) payOwedPause(beatBefore(presentKind));
         else if (event instanceof GameEventTurnBegan || event instanceof GameEventTurnPhase) payOwedPause();
+        holdIfPaused(event);   // 0.3.6: paused during that wait: this event is not shown any more
+        boolean stepped = watch != null ? watch.shows(event, game) : pause != null && pause.shows(event, game);   // 0.3.6 Next
         if (details != null || event instanceof GameEventTurnBegan || event instanceof GameEventTurnPhase
                 || event instanceof GameEventSpellResolved
                 || event instanceof GameEventBlockersDeclared
@@ -1331,14 +1338,14 @@ public class Decider {
             // can travel without a state, or with a later one (the next turn's), so the client files it by this, not the state
             if (game != null) msg.addProperty("turn", game.getPhaseHandler().getTurn());
             if (details != null) for (var e : details.entrySet()) msg.add(e.getKey(), e.getValue());
-            long pace = present > 0 ? owe(present, msg.get("event").getAsString()) : 0;
+            long pace = present > 0 && !stepped ? owe(present, msg.get("event").getAsString()) : 0;
             long now = System.currentTimeMillis();
             synchronized (out) {
                 addLogLocked(msg);
                 pending.add(msg);
                 // Round 6 (b): one game view per COALESCE_MS during a burst; at once before a pause and at game end.
                 // Round 8: a paced action is sent at once, so the client shows it while the pause runs.
-                if (COALESCE_MS <= 0 || pace > 0 || event instanceof GameEventGameOutcome || now - lastStateAt >= coalesceMs()) {
+                if (COALESCE_MS <= 0 || pace > 0 || stepped || event instanceof GameEventGameOutcome || now - lastStateAt >= coalesceMs()) {
                     flushPendingLocked(null);
                 }
             }
@@ -1652,7 +1659,7 @@ public class Decider {
      *   AI blocking YOUR attack); combat damage 1800 (once per damage step; on your own turn only when an opponent
      *   blocked); plus a 400 beat between two consecutive actions of different kinds.
      * Only for actions by another player (never your own), times the client's "Opponent pace" (SmartStops.paceFactor:
-     * Fast 0.5 / Normal 1 / Relaxed 1.6), at most PACE_CAP_MS x the factor per turn (40 s at Normal).
+     * Fast 0.5 / Normal 1 / Relaxed 2.5), at most PACE_CAP_MS x the factor per turn (40 s at Normal).
      * No pause: smart stops off (tests, old clients), Instant animations ("animSpeed":0), Resolve all, End turn pressed this turn,
      * a card you always let resolve, mulligans and turn 0, game over, a disconnected seat. Out of the game (watching the
      * AIs finish): a short pause (SPECTATOR_FACTOR).
@@ -1826,6 +1833,7 @@ public class Decider {
     }
 
     static final int PACE_REPEAT_MS = 350;
+    static final double PACE_REPEAT_MOST = 1.6;
     private String repeatKey = "";
     private int repeatN = 0;
 
@@ -1855,7 +1863,9 @@ public class Decider {
         if (f <= 0) return 0;
         int turn = game.getPhaseHandler().getTurn();
         if (turn != paceTurn) { paceTurn = turn; pacedThisTurn = 0; }
-        long ms = Math.min(Math.round(baseMs * f), turnCapMs(f) - pacedThisTurn);
+        // 0.3.6: Slow is for reading; the third of the same trigger and on is only counted, so a big pile keeps its old length
+        double g = repeatN >= 2 && (presentKind.equals("trigger") || presentKind.equals("resolve")) ? Math.min(f, PACE_REPEAT_MOST) : f;
+        long ms = Math.min(Math.round(baseMs * g), turnCapMs(f) - pacedThisTurn);
         if (ms < 40) return 0;
         pacedThisTurn += ms;
         owedMs = ms;
@@ -1898,7 +1908,8 @@ public class Decider {
         if (PACE_LOG) System.err.println("[pace " + player.getName() + "] t" + game.getPhaseHandler().getTurn() + " "
                 + owedWhat + (beatMs > 0 ? " +beat " + beatMs : "") + " " + left + "/" + ms + " ms");
         WatchMode w = watch;
-        if (w != null) w.sleep(left);   // R18 watch: ends early when the viewer leaves
+        if (w != null) w.sleep(left);   // R18 watch: ends early when the viewer leaves or pauses
+        else if (pause != null) pause.sleep(left);   // 0.3.6: the same for a normal game's Pause
         else try { Thread.sleep(left); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         pacedTotalMs += left;
         pauses++;
