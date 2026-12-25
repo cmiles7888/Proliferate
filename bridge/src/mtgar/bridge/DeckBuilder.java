@@ -1049,8 +1049,9 @@ final class DeckBuilder {
         if (pr != 0) {
             if (s.req.owned != null && !s.req.owned.isEmpty()) v -= s.req.open ? 0.5 : 0.12;      // own cards first
             if (s.req.open && !Double.isNaN(pr)) v -= Math.min(1.5, 0.08 * pr);
-            if (Double.isNaN(pr)) { if (s.req.budget != null && !s.req.open && !s.noBudget) return NO; v -= ScryfallBulk.hasCards() ? 0.05 : 0; }
+            if (Double.isNaN(pr)) { if (s.req.budget != null && !s.req.open && !s.noBudget) return NO; v -= !ScryfallBulk.hasCards() ? 0 : br <= 2 ? 0.4 : 0.05; }
             else if (s.req.budget != null && !s.noBudget) v -= s.lambda * pr;
+            else if (br <= 2) v -= Math.min(0.6, 0.009 * Math.max(0, pr - 2));   // like a precon: a dear card has to be clearly better, or this is High power without the name
             else if (br < 5 && pr > 15) v -= Math.min(0.30, 0.0016 * (pr - 15));   // no limit set: still no $300 card where a $5 one does nearly the same
         }
         return v;

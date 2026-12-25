@@ -188,8 +188,9 @@ final class LandBuilder {
         if (p != 0) {
             if (s.req.owned != null && !s.req.owned.isEmpty()) v -= s.req.open ? 0.5 : 0.12;
             if (s.req.open && !Double.isNaN(p)) v -= Math.min(1.5, 0.08 * p);
-            if (Double.isNaN(p)) v -= 0.05;
+            if (Double.isNaN(p)) v -= s.req.bracket <= 2 && ScryfallBulk.hasCards() ? 0.6 : 0.05;   // no price = Tundra and its like
             else if (s.req.budget != null && !s.noBudget) v -= s.lambda * p;
+            else if (s.req.bracket <= 2) v -= Math.min(0.6, 0.013 * Math.max(0, p - 3));   // no precon has $30 fetch lands
             else if (s.req.bracket < 5 && p > 10) v -= Math.min(0.5, 0.0035 * (p - 10));
         }
         return v;
