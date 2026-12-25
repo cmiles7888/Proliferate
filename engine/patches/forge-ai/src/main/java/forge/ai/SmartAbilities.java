@@ -55,7 +55,7 @@ final class SmartAbilities {
             case "Ghoulcaller Gisa":
                 return zombies(ai, sa);
             default:
-                return null;
+                return SmartReturns.ability(ai, sa);
         }
     }
 

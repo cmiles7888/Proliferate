@@ -27,7 +27,7 @@ import forge.item.PaperCard;
  * What the AI does with the cards marked AI:RemoveDeck:All when it ignores the mark: every card on the same few boards, all seats
  * played by the AI. Each board is played twice from the same seed: with the card's mark (it stays in the hand) and without.
  *
- *   java ... mtgar.bridge.AiCastScreen <out.jsonl> <names.txt> <minutes> [boards, default even,behind,ahead,bare] [seeds, default 1]
+ *   java ... mtgar.bridge.AiCastScreen <out.jsonl> <names.txt> <minutes> [boards, default even,behind,ahead,bare; also attacked,mana,wide,kill] [seeds, default 1]
  *
  * One line per card and board: every cast and activation with its targets and what it changed on both sides (value of the permanents,
  * cards in hand, life), and the value of the table at the end of both games. Lines already in the file are skipped.
@@ -36,7 +36,17 @@ public class AiCastScreen {
     static final String[] NAMES = { "Ai", "Rival", "Third" };
     static final int TURNS = Integer.getInteger("screen.turns", 7);
 
-    static volatile Watch watch;
+    /** Several games at a time (-Dscreen.threads): the watch of the thread that started the game, then the one of the game itself. */
+    private static final InheritableThreadLocal<Watch> MINE = new InheritableThreadLocal<>();
+    private static final Map<Game, Watch> BY_GAME = Collections.synchronizedMap(new WeakHashMap<>());
+
+    private static Watch watch(Game g) {
+        Watch w = g == null ? null : BY_GAME.get(g);
+        if (w != null) return w;
+        w = MINE.get();
+        if (w != null) w.see(g);
+        return w;
+    }
 
     public static void main(String[] a) throws Exception {
         Path out = Path.of(a[0]);
@@ -51,26 +61,33 @@ public class AiCastScreen {
         }
         LiveGame.initForge();
         SmartCasts.test = (p, name) -> {
-            Watch w = watch;
+            Watch w = watch(p.getGame());
             if (w == null) return false;
-            w.see(p.getGame());
             w.snap();
             return w.free && name.equals(w.card) && NAMES[0].equals(p.getName());
         };
         forge.ai.SmartAi.test = (p, piece) -> {   // only to find the game; everything answers as in the app
-            Watch w = watch;
-            if (w != null) w.see(p.getGame());
+            watch(p.getGame());
             return !"target".equals(piece) && !"blocktrade".equals(piece);
         };
-        int n = 0;
+        var n = new java.util.concurrent.atomic.AtomicInteger();
+        var late = new java.util.concurrent.atomic.AtomicReference<String>();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(Integer.getInteger("screen.threads", 1));
         try (PrintWriter w = new PrintWriter(Files.newBufferedWriter(out, StandardOpenOption.CREATE, StandardOpenOption.APPEND), true)) {
             for (String name : names) for (String b : boards) for (int s = 0; s < seeds; s++) {
                 if (name.isBlank() || done.contains(name + "|" + b + "|" + s)) continue;
-                if (System.currentTimeMillis() > end) { System.out.println("TIME UP after " + n + " at " + name); System.exit(0); }
-                w.println(one(name, b, s));
-                n++;
+                int seed = s;
+                pool.submit(() -> {
+                    if (System.currentTimeMillis() > end) { late.compareAndSet(null, name); return; }
+                    JsonObject o = one(name, b, seed);
+                    synchronized (w) { w.println(o); }
+                    n.incrementAndGet();
+                });
             }
+            pool.shutdown();
+            pool.awaitTermination(1, java.util.concurrent.TimeUnit.HOURS);
         }
+        if (late.get() != null) { System.out.println("TIME UP after " + n + " at " + late.get()); System.exit(0); }
         System.out.println("ALL DONE " + n);
         System.exit(0);
     }
@@ -84,12 +101,13 @@ public class AiCastScreen {
         if (pc == null) { o.addProperty("error", "no such card"); return o; }
         List<String> lines = lines(pc, board, seed);
         for (boolean free : new boolean[] { false, true }) {
-            Watch w = watch = new Watch(name, free);
+            Watch w = new Watch(name, free);
+            MINE.set(w);
             long t0 = System.nanoTime();
             String k = free ? "new" : "old";
             try {
                 List<LiveGame.Seat> s = new ArrayList<>();
-                int seats = "even".equals(board) || "behind".equals(board) ? 3 : 2;
+                int seats = List.of("even", "behind", "attacked", "mana").contains(board) ? 3 : 2;
                 for (int i = 0; i < seats; i++) s.add(LiveGame.Seat.ai(NAMES[i], deck()));
                 JsonObject r = LiveGame.play(null, s, 700L + seed, lines, GameType.Constructed, TURNS, 40, Shortcuts.Options.OFF, AiStyles.Setup.NONE);
                 o.add(k + "Winner", r.get("winner"));
@@ -104,7 +122,8 @@ public class AiCastScreen {
             if (free) o.add("uses", w.uses);
             o.addProperty(free ? "useCount" : "oldCount", w.count);   // the counterspells and lands are used with the mark too
             o.addProperty(free ? "left" : "oldLeft", w.left());
-            watch = null;
+            MINE.remove();
+            BY_GAME.values().remove(w);   // the watch holds its game: the map would never let go of it
         }
         return o;
     }
@@ -138,6 +157,7 @@ public class AiCastScreen {
         String hand = pc.getName(), fine = ";Pilgrim's Eye;" + land;
         List<String> kin = kin(pc);   // a card about Goblins gets Goblins
         if (!kin.isEmpty()) { own.append(";").append(kin.get(0)); for (int i = 0; i < 6; i++) lib.add(1 + 4 * i, kin.get(i % kin.size())); }
+        if ("mana".equals(board)) lib.addAll(2, List.of("Serra Angel", "Air Elemental", "Colossal Dreadmaw", "Hill Giant", "Think Twice"));
         List<String> l = new ArrayList<>(List.of("turn=1", "activeplayer=p0", "activephase=MAIN1", "removesummoningsickness=true",
                 "p0library=" + String.join(";", lib), "p1library=" + String.join(";", rival)));
         String grave = "Solemn Simulacrum;Steel Hellkite;Sol Ring;Divination;Wurmcoil Engine";
@@ -157,6 +177,27 @@ public class AiCastScreen {
                     "p1hand=Serra Angel;Lightning Strike", "p1battlefield=" + all + ";Hill Giant", "p1graveyard=Colossal Dreadmaw"));
             case "bare" -> l.addAll(List.of("p0life=20", "p1life=20", "p0hand=" + hand + ";" + land, "p0battlefield=" + own,
                     "p1hand=Hill Giant", "p1battlefield=Mountain;Mountain;Forest"));
+            // it is being beaten down: big attackers, few blockers, removal in the rival's hand
+            case "attacked" -> l.addAll(List.of("p0life=13", "p1life=25", "p2life=25", "p0hand=" + hand + fine,
+                    "p0battlefield=" + own + ";Juggernaut;Solemn Simulacrum;Pilgrim's Eye;Mind Stone", "p0graveyard=" + grave,
+                    "p1hand=Murder;Lightning Strike;Air Elemental", "p1battlefield=" + all + ";Colossal Dreadmaw;Serra Angel;Hill Giant;Wind Drake;Sol Ring", "p1graveyard=Murder",
+                    "p2hand=Divination;Serra Angel", "p2battlefield=" + all + ";Colossal Dreadmaw;Air Elemental;Honor of the Pure",
+                    "p2library=" + String.join(";", rival)));
+            // lands of every kind, creatures to give up, and big spells waiting for a little more mana
+            case "mana" -> l.addAll(List.of("p0life=28", "p1life=25", "p2life=25", "p0hand=" + hand + ";Myr Battlesphere;Duplicant;Platinum Angel;" + land,
+                    "p0battlefield=Plains;Island;Swamp;Mountain;Forest;" + land + ";Solemn Simulacrum;Pilgrim's Eye;Filigree Familiar;Karn, Scion of Urza|Counters:LOYALTY=5" + (kin.isEmpty() ? "" : ";" + kin.get(0)),
+                    "p0graveyard=" + grave + ";Lava Dart;Think Twice;" + land + ";" + land + ";" + land,
+                    "p1hand=Serra Angel;Murder;Divination", "p1battlefield=" + all + ";Serra Angel;Hill Giant;Hedron Archive;Sol Ring;Honor of the Pure", "p1graveyard=Colossal Dreadmaw;Murder",
+                    "p2hand=Colossal Dreadmaw;Lightning Strike", "p2battlefield=" + all + ";Colossal Dreadmaw;Wind Drake;Wurmcoil Engine", "p2graveyard=Hill Giant",
+                    "p2library=" + String.join(";", rival)));
+            // many small creatures against an empty side: for what kills or takes them all
+            case "wide" -> l.addAll(List.of("p0life=20", "p1life=24", "p0hand=" + hand + ";" + land,
+                    "p0battlefield=Plains;Island;Swamp;Mountain;Forest;" + land + ";" + land + ";" + land + ";Mind Stone", "p0graveyard=" + grave + ";Lightning Strike;Murder",
+                    "p1hand=Hill Giant;Divination", "p1battlefield=Mountain;Forest;Island;Hill Giant;Hill Giant;Wind Drake;Wind Drake;Llanowar Elves;Grizzly Bears;Honor of the Pure", "p1graveyard=Colossal Dreadmaw"));
+            // its attack nearly wins
+            case "kill" -> l.addAll(List.of("p0life=22", "p1life=11", "p0hand=" + hand + fine,
+                    "p0battlefield=" + own + ";" + land + ";" + land + ";Wind Drake;Ornithopter;Juggernaut;Myr Retriever;Hill Giant;Bonesplitter", "p0graveyard=" + grave,
+                    "p1hand=Serra Angel;Murder", "p1battlefield=" + all + ";Hill Giant;Colossal Dreadmaw;Sol Ring", "p1graveyard=Colossal Dreadmaw"));
             default -> throw new IllegalArgumentException(board);
         }
         return l;
@@ -201,6 +242,7 @@ public class AiCastScreen {
         synchronized void see(Game g) {
             if (game != null || g == null) return;
             game = g;
+            BY_GAME.put(g, this);
             g.subscribeToEvents(this);
         }
 

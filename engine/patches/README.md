@@ -528,8 +528,11 @@ run don't have the script patches, so those tests put the patched script in plac
   anyway, a win, or a clearly better creature; hook in `ComputerUtil.chooseSacrificeType`), `SmartSpells` (Beast Within, X wipes, Rakdos
   Charm, Goblin Recruiter's order, attack and defence tricks), `SmartRedirect` (Bolt Bend and its kind; `chooseNewTargetsFor` in
   `PlayerControllerAi`). `SmartMore` (cards with a moment of their own: Past in Flames, Ad
-  Nauseam, Final Fortune, Synthetic Destiny), `SmartAbilities` (abilities of permanents: Scroll Rack, Isochron Scepter, Mirror Entity) and,
-  when all of these and Forge's own AI say no, `SmartAny`: it adds up what each part of a spell or ability is worth and casts it when the
+  Nauseam, Final Fortune, Synthetic Destiny), `SmartAbilities` (abilities of permanents: Scroll Rack, Isochron Scepter, Mirror Entity),
+  `SmartMoments` (cards that wait for their moment: Summoner's Pact only when lands alone pay for it at the next upkeep, Turnabout for the
+  win, Reverse the Sands, Mandate of Peace; `first` = asked before the card it helps takes the mana; Split Decision answers the AI's own
+  spell, hook in `AiController`, vote in `ComputerUtil.vote`), `SmartReturns` (cards that hurt their own player in whole games and may only
+  be cast or used when they don't: Unspeakable Symbol, Claws of Gix, Winnowing) and, when all of these and Forge's own AI say no, `SmartAny`: it adds up what each part of a spell or ability is worth and casts it when the
   sum is clearly good. `AiCostDecision` (new patch) keeps the right cards when a cost discards or reveals. `SmartAi.playsAnyway` tells
   tests and our own reports (never the player) which marked cards are played: this list, lands, counterspells, and the groups above. To add a card: screen it, add its name to the list, and give it a board in `AiCastTests` when it has a rule.
 

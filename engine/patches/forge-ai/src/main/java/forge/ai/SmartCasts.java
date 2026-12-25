@@ -736,6 +736,77 @@ public final class SmartCasts {
             Xenosquirrels
             Yurlok of Scorch Thrash
             Zombie Trailblazer
+            Aether Snap
+            Reverse the Sands
+            Whirlpool Whelm
+            Mystic Barrier
+            Whims of the Fates
+            Ride the Avalanche
+            Order of Succession
+            Merciful Mandate
+            Refuse // Cooperate
+            Hour of Eternity
+            Surreal Memoir
+            Radiant Flames
+            Desolation Giant
+            Tuvok, Chief Tactical Officer
+            Cleansing Beam
+            Sudden Spoiling
+            Quirion Ranger
+            The Chain Veil
+            Sacrifice
+            Summoner's Pact
+            Rain of Filth
+            Burnt Offering
+            Autumn's Veil
+            Ghostway
+            Oubliette
+            Mystic Reflection
+            Retraction Helix
+            Turnabout
+            Undying Evil
+            Moonmist
+            Cerulean Wisps
+            Scryb Ranger
+            Sylvan Awakening
+            Arcbond
+            Unspeakable Symbol
+            Bring to Light
+            Storm King's Thunder
+            Day's Undoing
+            Killing Wave
+            Winnowing
+            Phyrexian Soulgorger
+            Batwing Brume
+            Edge of Autumn
+            Banishing Knack
+            Sudden Substitution
+            Command the Dreadhorde
+            Roar of Challenge
+            Magnetic Theft
+            Twisted Image
+            Exponential Growth
+            Claws of Gix
+            Irencrag Feat
+            Abundant Harvest
+            Split Decision
+            Mandate of Peace
+            Mistbreath Elder
+            Hatred
+            Role Reversal
+            Plague Reaver
+            Contamination
+            Energy Tap
+            Metamorphosis
+            Worst Fears
+            Biorhythm
+            Glasses of Urza
+            Destined Confrontation
+            Scrambleverse
+            Standstill
+            Skyscribing
+            Savage Summoning
+            Wrath of the Skies
             """.strip().split("\n"));
 
     private SmartCasts() { }

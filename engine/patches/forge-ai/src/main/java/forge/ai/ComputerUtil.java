@@ -3200,6 +3200,11 @@ public class ComputerUtil {
 
         final CounterType p1p1Type = CounterEnumType.P1P1;
 
+        final SpellAbility votedOn = "Split Decision".equals(source.getName()) && options.size() == 2 ? sa.getTargets().getFirstTargetedSpell() : null;
+        if (votedOn != null && votedOn.getActivatingPlayer() != null) {
+            return options.get(votedOn.getActivatingPlayer().isOpponentOf(ai) ? 0 : 1); // denial for their spell, a copy of its own side's
+        }
+
         if (!sa.hasParam("AILogic")) {
             return Aggregates.random(options);
         }

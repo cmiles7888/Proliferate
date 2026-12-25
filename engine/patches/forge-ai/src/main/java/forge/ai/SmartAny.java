@@ -216,7 +216,7 @@ final class SmartAny {
 
     // ------------------------------------------------------------------ what it does
 
-    private static int worth(final Card c) {
+    static int worth(final Card c) {
         return c.isCreature() ? ComputerUtilCard.evaluateCreature(c) * (c.isToken() ? 2 : 3) / 4 : c.isLand() ? 90 : c.isToken() ? 30 : 60 + 25 * c.getCMC() + (c.isPlaneswalker() ? 50 : 0);
     }
 

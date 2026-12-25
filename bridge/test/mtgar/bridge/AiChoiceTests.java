@@ -288,7 +288,7 @@ final class AiChoiceTests {
     }
 
     /** Casts the card once at the first empty-stack priority; every other question gets the default answer. */
-    private static Function<JsonObject, JsonObject> castOnce(String card) {
+    static Function<JsonObject, JsonObject> castOnce(String card) {
         boolean[] done = { false };
         return d -> {
             if (!done[0] && is(d, "priority") && stackEmpty(d) && opt(d, "Cast " + card) >= 0) { done[0] = true; return pick(d, opt(d, "Cast " + card)); }

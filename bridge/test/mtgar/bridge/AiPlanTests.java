@@ -180,7 +180,7 @@ final class AiPlanTests {
         AiChoiceTests.Findings f = new AiChoiceTests.Findings();
         String wide = "p1battlefield=" + many("Swamp", 4) + ";" + many("Island", 3) + ";" + many("Forest", 2), grave = "p1graveyard=Griselbrand", deck = library("Reanimate", "Colossal Dreadmaw", "Counterspell");
         Map<String, String> out = new java.util.LinkedHashMap<>();
-        out.put("Summoner's Pact", "it could lose the game at its next upkeep");
+        out.put("Summoner's Pact", "only two green lands: one lost and so is the game at its next upkeep");
         out.put("Flash", "the creature would be gone at once");
         out.put("Doomsday", "half its life and its library");
         out.put("Insidious Dreams", "it would discard its hand");

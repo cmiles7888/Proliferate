@@ -606,7 +606,7 @@ public class ComputerUtilAbility {
             final Card host = sa.getHostCard();
             freeSpellFirst = host != null && host.hasSVar("FreeSpellAI") ? 0 : 1;
             // a cheap permanent that rewards casting big spells (Up the Beanstalk) goes before the big spell it pays off on (#4278)
-            enablerFirst = sa.isSpell() && rewardsBigSpellInHand(sa) ? 0 : 1;
+            enablerFirst = sa.isSpell() && (rewardsBigSpellInHand(sa) || SmartMoments.first(sa)) ? 0 : 1;
 
             int s = cmc + getSpellAbilityPriority(sa);
             // if both are creature spells sort them after

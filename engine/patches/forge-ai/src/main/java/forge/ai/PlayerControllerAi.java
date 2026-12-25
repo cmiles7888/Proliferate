@@ -440,6 +440,12 @@ public class PlayerControllerAi extends PlayerController {
         if (delayedReveal != null) {
             reveal(delayedReveal);
         }
+        final List<Player> trade = SmartMoments.redistributed(player, sa); // Proliferate: Reverse the Sands
+        if (trade != null) {
+            final List<T> chosen = new ArrayList<>();
+            optionList.forEach(o -> { if (trade.contains(o)) { chosen.add(o); } });
+            return chosen;
+        }
         FCollection<T> remaining = new FCollection<>(optionList);
         List<T> selecteds = new ArrayList<>();
         T selected;
@@ -886,7 +892,7 @@ public class PlayerControllerAi extends PlayerController {
 
     @Override
     public String chooseSomeType(String kindOfType, SpellAbility sa, Collection<String> validTypes, boolean isOptional) {
-        final String own = "Creature".equals(kindOfType) ? SmartMore.type(player, sa) : null; // 0.3.6
+        final String own = "Creature".equals(kindOfType) ? SmartMore.type(player, sa) : SmartMoments.kind(player, sa); // 0.3.6
         if (own != null && validTypes.contains(own)) {
             return own;
         }
@@ -1226,7 +1232,8 @@ public class PlayerControllerAi extends PlayerController {
 
     @Override
     public int chooseNumber(SpellAbility sa, String title, List<Integer> options, Player relatedPlayer) {
-        return brains.chooseNumber(sa, title, options, relatedPlayer);
+        final Integer life = SmartMoments.newLife(player, sa, options, relatedPlayer);
+        return life != null ? life : brains.chooseNumber(sa, title, options, relatedPlayer);
     }
 
     /* (non-Javadoc)

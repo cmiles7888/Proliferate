@@ -69,7 +69,7 @@ final class SmartMore {
             case "Armed and Armored" -> ai.getGame().getStack().isEmpty() && ai.getGame().getPhaseHandler().is(PhaseType.MAIN1, ai)
                     && (CardLists.count(ai.getCardsIn(ZoneType.Battlefield), c -> c.getType().hasSubtype("Vehicle") && !c.isCreature() && c.isUntapped()) >= 2
                     || CardLists.count(ai.getCardsIn(ZoneType.Battlefield), Card::isEquipment) >= 2 && ai.getCreaturesInPlay().anyMatch(c -> c.getType().hasCreatureType("Dwarf")));
-            default -> null;
+            default -> SmartMoments.decide(ai, sa);
         };
     }
 
@@ -94,6 +94,9 @@ final class SmartMore {
         if (sa == null || sa.getHostCard() == null || sa.hasParam("AILogic") || !SmartCasts.ignoresMark(ai, sa)) {
             return null;
         }
+        if ("Peer Pressure".equals(sa.getHostCard().getName())) {
+            return SmartMoments.peers(ai);
+        }
         final Map<String, Integer> types = new HashMap<>();
         ai.getCreaturesInPlay().forEach(c -> c.getType().getCreatureTypes().forEach(t -> types.merge(t, 1, Integer::sum)));
         return types.entrySet().stream().filter(e -> e.getValue() >= 2)
@@ -111,6 +114,14 @@ final class SmartMore {
 
     /** The creature a marked spell of this kind gives up; null = as usual. */
     static Card sacrifices(final Player ai, final SpellAbility sa) {
+        if (sa != null && sa.getHostCard() != null && sa.isSpell() && "Carrion".equals(sa.getHostCard().getName()) && SmartCasts.ignoresMark(ai, sa)) {
+            final Card doomed = SmartMoments.fight(ai) ? SmartMoments.doomed(ai, sa) : null; // an Insect for each point of its power
+            return doomed != null && doomed.getNetPower() >= 2 ? doomed : ai.getCreaturesInPlay().stream().filter(c -> c.getNetPower() >= 4 && !c.isCommander()
+                    && 45 * c.getNetPower() > ComputerUtilCard.evaluateCreature(c)).max(Comparator.comparingInt(Card::getNetPower)).orElse(null);
+        }
+        if (sa != null && sa.getHostCard() != null && sa.isSpell() && java.util.Set.of("Sacrifice", "Burnt Offering", "Metamorphosis").contains(sa.getHostCard().getName()) && SmartCasts.ignoresMark(ai, sa)) {
+            return SmartMoments.offered(ai, sa);
+        }
         return sa == null || sa.getHostCard() == null || !sa.isSpell() || !SmartCasts.ignoresMark(ai, sa)
                 || !("Life's Legacy".equals(sa.getHostCard().getName()) || "Momentous Fall".equals(sa.getHostCard().getName())) ? null
                 : gives(ai, sa).isEmpty() ? null : gives(ai, sa).getFirst();
@@ -294,7 +305,7 @@ final class SmartMore {
         return ai.getGame().getStack().isEmpty() && ph.is(PhaseType.END_OF_TURN) && ph.getNextTurn() == ai;
     }
 
-    private static boolean usable(final Player ai, final Card c) {
+    static boolean usable(final Player ai, final Card c) {
         return !ComputerUtilCard.isCardRemAIDeck(c) || SmartCasts.PLAYS.contains(c.getRules().getName()) && SmartAi.on(ai, SmartAi.CASTS);
     }
 
@@ -394,7 +405,7 @@ final class SmartMore {
     }
 
     /** An extra turn and then it loses: only when what it has in play wins in that turn, whatever the last opponent blocks. */
-    private static boolean lastTurnWins(final Player ai) {
+    static boolean lastTurnWins(final Player ai) {
         if (!quietMain(ai) || !ai.getGame().getPhaseHandler().is(PhaseType.MAIN2) || ai.getOpponents().size() != 1) {
             return false;
         }
@@ -428,7 +439,7 @@ final class SmartMore {
     }
 
     /** Minds Aglow: its own hand is empty and the others' are full. */
-    private static boolean everybodyDraws(final Player ai) {
+    static boolean everybodyDraws(final Player ai) {
         if (!quietMain(ai) || !ai.getGame().getPhaseHandler().is(PhaseType.MAIN2) || ComputerUtilMana.getAvailableManaEstimate(ai, false) < 4) {
             return false;
         }
@@ -491,7 +502,7 @@ final class SmartMore {
     // ------------------------------------------------------------------ Master Warcraft
 
     /** Before an opponent attacks with enough to hurt it badly: then nobody attacks. */
-    private static boolean noAttack(final Player ai) {
+    static boolean noAttack(final Player ai) {
         final PhaseHandler ph = ai.getGame().getPhaseHandler();
         if (!ai.getGame().getStack().isEmpty() || !ph.getPlayerTurn().isOpponentOf(ai) || !ph.is(PhaseType.COMBAT_BEGIN) && !ph.is(PhaseType.MAIN1)) {
             return false;

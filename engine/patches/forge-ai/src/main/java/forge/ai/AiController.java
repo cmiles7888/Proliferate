@@ -1364,7 +1364,8 @@ public class AiController {
             return AiPlayDecision.CurseEffects;
         }
 
-        return ComputerUtilCard.checkNeedsToPlayReqs(card, sa);
+        // Moonmist's file only knows it for decks with Humans that turn into Werewolves; as a fog it has its own rule
+        return "Moonmist".equals(card.getName()) && SmartCasts.ignoresMark(player, sa) ? AiPlayDecision.WillPlay : ComputerUtilCard.checkNeedsToPlayReqs(card, sa);
     }
 
     private boolean canPlaySpellWithoutBuyback(SpellAbility sa) {
@@ -2587,6 +2588,14 @@ public class AiController {
             if (!mustRespond) {
                 saList = ComputerUtilAbility.getSpellAbilities(cards, player); // get the SA list early to check for copy SAs
                 if (ComputerUtilAbility.getFirstCopySASpell(saList) == null) {
+                    for (final SpellAbility sa : saList) { // Proliferate: against one opponent a tie copies the spell, so its own vote is enough
+                        if ("Split Decision".equals(sa.getHostCard().getName()) && SmartCasts.ignoresMark(player, sa) && !isFailedCast(sa)) {
+                            sa.setActivatingPlayer(player);
+                            if (canPlayAndPayFor(sa) == AiPlayDecision.WillPlay) {
+                                return sa;
+                            }
+                        }
+                    }
                     // Nothing to copy the spell with, so do nothing.
                     return null;
                 }
