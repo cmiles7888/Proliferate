@@ -88,3 +88,19 @@ export function readPacked(ws, { onText, onClose, onBad }) {
   };
   ws.onclose = ev => { if (un) un.after(() => { un.end(); onClose(ev); }); else onClose(ev); };
 }
+
+/**
+ * 0.3.6: what a host sends comes from somebody else's PC (at an open table: a stranger's), and this page may ask this PC's own app for anything.
+ * So nothing in it can become HTML: "<" is shown as "‹", and no text can add an "on...=" to a tag. Cards, names and the log have neither.
+ * Every text and every key, also where a number belongs (a "damage" that is a piece of HTML). In place; returns it.
+ */
+export function harmless(v) {
+  if (typeof v === 'string') return /<|\bon\w+\s*=/i.test(v) ? v.replace(/</g, '\u2039').replace(/(\bon\w+\s*)=/gi, '$1\u207c') : v;
+  if (Array.isArray(v)) { for (let i = 0; i < v.length; i++) if (typeof v[i] === 'string' || v[i] && typeof v[i] === 'object') v[i] = harmless(v[i]); return v; }
+  if (v && typeof v === 'object') for (const k of Object.keys(v)) {
+    const x = v[k], y = typeof x === 'string' || x && typeof x === 'object' ? harmless(x) : x, n = harmless(k);
+    if (n !== k) delete v[k];
+    if (n !== k || y !== x) v[n] = y;
+  }
+  return v;
+}
