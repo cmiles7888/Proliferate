@@ -875,6 +875,10 @@ a.mode:hover .go { transform: translateX(3px); color: var(--ink); }
 .mode.soon .mode-status { color: var(--ink-dim); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; font-size: 11px; }
 .section-title > .dim { font-size: 13px; }
 
+.keys .alt-nums { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 4px 10px; }
+.home-ways { display: inline-flex; gap: 8px; margin: -6px auto -6px 18px; align-self: center; }   /* 0.3.6: Deck Builder and My Collection, on the decks' own line */
+html.phone .home-ways { display: none; }
+
 /* hero fan: real commander pictures when known (they replace the abstract card) */
 .hero-art .fan-card.has-art::before, .hero-art .fan-card.has-art::after { display: none; }
 .hero-art .fan-card .card-img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; box-shadow: none; }

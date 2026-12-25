@@ -1,7 +1,8 @@
 // The same things look the same on every page: precons by year with their commander, the filters of Play and the Library, choices that
 // stand apart, the brackets' words, Settings in columns. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 //   CHANNEL=chrome node bridge/test/web/browser/everywhere.browser.mjs [case]
-import { browser, fakeServer, sleep, go, read } from './fake.mjs';
+import fs from 'node:fs'; import path from 'node:path';
+import { browser, fakeServer, sleep, go, read, root, ORIGIN } from './fake.mjs';
 let passed = 0, failed = 0; const only = process.argv.slice(2);
 const eq = (name, got, want) => { if (JSON.stringify(got) === JSON.stringify(want)) { passed++; return; } failed++; console.log(`FAIL ${name}\n     got:  ${JSON.stringify(got)}\n     want: ${JSON.stringify(want)}`); };
 const precons = [
@@ -89,6 +90,46 @@ const cases = {
     eq('the usual life is a number, and follows the format', [a, await usual()], ['Usual: 40', 'Usual: 20']);
     await go(p, '#/settings', 900); await p.setViewportSize({ width: 1366, height: 700 }); await sleep(300);
     eq('Settings, 1366 wide: two columns', await p.evaluate(() => new Set([...document.querySelectorAll('.set-col > .panel')].map(x => Math.round(x.getBoundingClientRect().left))).size), 2);
+    await close();
+  },
+  /** Home: the last played deck first, then the newest; the ways to the Deck Builder and My Collection stand on the decks' own line. */
+  async home(b) {
+    const day = 864e5, now = Date.now(), s = server({ decks: Object.fromEntries(['Aaa', 'Bbb', 'Ccc', 'Ddd', 'Eee'].map(n => [n + '.txt', cards('Krenko, Mob Boss')])) }), base = s.answer;
+    s.answer = r => { const p = new URL(r.request().url()).pathname, j = { '/api/decks': { ready: true, mine: Object.keys(s.decks), precons, mtimes: { 'Aaa.txt': now - 9 * day, 'Bbb.txt': now - day, 'Ccc.txt': now - 5 * day, 'Ddd.txt': now, 'Eee.txt': now - 2 * day } },
+      '/api/records/numbers': { games: 2, wins: 1, losses: 1, draws: 0, form: [], decks: [{ name: 'Eee', file: 'Eee.txt', games: 1, lastAt: now - 3 * day }, { name: 'Aaa', file: 'Aaa.txt', games: 1, lastAt: now - 4 * day }] } }[p];
+      return j ? r.fulfill({ json: { ok: true, ...j } }).catch(() => {}) : base(r); };
+    const { page: p, close } = await b.open(s, { hash: '#/home', state: { 'stackwise.recent': JSON.stringify([{ file: 'Ccc.txt', at: now - 6 * day }]) } }); await sleep(1200);
+    eq('last played first, then newest first', await p.locator('#recent .dtile-name, .dtile[data-file] .dtile-name').allInnerTexts().then(l => [...new Set(l)]), ['Eee', 'Aaa', 'Ccc', 'Ddd', 'Bbb']);
+    const line = () => p.evaluate(() => Math.round(document.querySelector('.section-title:has(#recentTitle)').getBoundingClientRect().height));
+    const tall = await line(); eq('two small ways in', await p.locator('.home-ways a').evaluateAll(l => l.map(a => [a.innerText.trim(), a.getAttribute('href')])), [['Build a deck', '#/builder'], ['My Collection', '#/collection']]);
+    await p.evaluate(() => { document.querySelector('.home-ways').style.display = 'none'; }); eq('they make Home no taller', tall - await line(), 0);
+    await close();
+  },
+  /** Alt + a number: the old ones as they were, the newer pages on the free ones; About lists every page of the menu. */
+  async keys(b) {
+    const { page: p, close } = await b.open(server(), { hash: '#/about' }); await sleep(500);
+    const list = await p.locator('.alt-nums > span').evaluateAll(l => l.map(x => [x.querySelector('kbd').textContent, x.textContent.replace(/^\d\s*/, '').trim()]));
+    eq('About names what the menu has, in its order', list.map(x => x[1]), await p.locator('.nav-item').evaluateAll(l => l.map(a => a.innerText.replace(/\bsoon\b/i, '').trim())));
+    const went = []; for (const [n] of list) { await p.keyboard.press('Alt+' + n); await sleep(350); went.push(await p.evaluate(() => location.hash.replace(/^#\/|\?.*/g, ''))); }
+    eq('and each number goes there', went, ['home', 'play', 'online', 'decks', 'collection', 'builder', 'lab', 'settings', 'support', 'about']);
+    await go(p, '#/lab?tab=test&pick=1', 1000); await p.locator('.tchoose [data-pane] .dtile-main').first().click(); await sleep(900);
+    eq('Test vs AI: the 20 it starts with has its button, marked', await p.locator('.tgames button').evaluateAll(l => l.map(x => x.textContent.trim() + (x.getAttribute('aria-pressed') === 'true' ? '*' : ''))), ['1', '5', '10', '20*', '25']);
+    await close();
+  },
+  /** The end of a game: your deck and its record on top, three numbers, the rest folded. */
+  async result(b) {
+    const base = JSON.parse(fs.readFileSync(path.join(root, 'bridge/web/app/table/fixtures/r10-gameover.json'), 'utf8')), s = server(), old = s.answer;
+    let filed = true; s.answer = r => filed && new URL(r.request().url()).pathname === '/api/records/numbers' ? r.fulfill({ json: { ok: true, games: 18, form: [{ result: 'win', at: Date.now() + 5000 }], decks: [{ name: 'Gold Rush [OTC] [2024]', precon: true, games: 18, wins: 10, losses: 8, draws: 0, lastAt: 1, streak: { result: 'win', n: 3 } }] } }) : old(r);
+    const { ctx, page: p, close } = await b.open(s); let how = 'won'; await p.setViewportSize({ width: 1366, height: 700 });
+    await ctx.route('**/fixtures/made-up.json', r => { const m = structuredClone(base), o = m.at(-1); for (const x of m) for (const q of x.state?.players || []) if (q.name === 'You') q.commanders = [{ id: 901, name: 'Krenko, Mob Boss', zone: 'Command', timesCast: 1 }];
+      if (how !== 'won') { o.winner = 'Player 2'; o.survivors = ['Player 2']; o.eliminated = [{ player: 'You', how: how === 'lost' ? 'combat damage' : 'conceded', turn: 8 }]; } r.fulfill({ json: m }); });
+    const show = async () => { await p.goto('about:blank'); await p.goto(`${ORIGIN}/app/table/standalone.html?fixture=made-up&step=60`); await p.waitForSelector('.tw-over-box', { timeout: 15000 }); await sleep(1500); };
+    const says = () => p.evaluate(() => { const o = document.querySelector('.tw-over-box'), t = q => { const e = o.querySelector(q); return e && e.checkVisibility() ? e.innerText.trim() : ''; }; return [t('h2'), t('h2 ~ .tw-dim'), t('.tw-over-deck b'), t('.tw-over-num')]; });
+    await show(); eq('won', await says(), ['Victory', 'You are the last one standing.', 'Krenko, Mob Boss', 'Gold Rush is 10–8 now. That’s 3 wins in a row.']);
+    eq('three numbers in one row, the rest folded', await p.evaluate(() => [[...document.querySelectorAll('.tw-over-stats span')].map(x => x.textContent.replace(/^Sec/, 'Min').replace(/ · .*/, '')), new Set([...document.querySelectorAll('.tw-over-stats > div')].map(x => x.offsetTop)).size, document.querySelector('.tw-over-more').open]), [['Turns', 'Min played', 'Decisions'], 1, false]);
+    eq('the buttons are in view', await p.evaluate(() => { const r = [...document.querySelectorAll('.tw-over-btns button')].at(-1).getBoundingClientRect(); return r.bottom <= innerHeight && r.top > 0; }), true);
+    how = 'lost'; await show(); eq('lost', (await says()).slice(0, 2), ['Player 2 wins', 'Better luck next game.']);
+    how = 'conceded'; filed = false; await show(); eq('conceded: said; a game that is not on file has the deck but no record', await says(), ['Player 2 wins', 'You conceded on turn 8.', 'Krenko, Mob Boss', '']);
     await close();
   },
 };

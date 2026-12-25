@@ -24,6 +24,7 @@ final class BuilderOwned {
 
     final Map<String, List<Place>> places = new HashMap<>();
     final Map<String, Integer> counts = new HashMap<>();
+    private final Map<String, Set<String>> kept = new HashMap<>();   // card -> the decks that stay whole and hold a copy
     final Map<Integer, CollectionState.Deck> decks = new LinkedHashMap<>();
     private final Map<Integer, Integer> sizes = new HashMap<>();   // deck -> paper cards in it
     final List<String> changed = new ArrayList<>();
@@ -54,7 +55,10 @@ final class BuilderOwned {
             for (Map.Entry<CollectionState.Pile, Integer> p : e.getValue().entrySet()) {
                 int d = p.getKey().deck();
                 if (d != 0) o.sizes.merge(d, p.getValue(), Integer::sum);
-                if (d != 0 && (!o.decks.containsKey(d) || c != null && c.basic)) continue;   // nobody breaks a deck up for basic lands
+                if (d != 0 && (!o.decks.containsKey(d) || c != null && c.basic)) {   // nobody breaks a deck up for basic lands
+                    if (c != null && !c.basic && s.decks.containsKey(d)) o.kept.computeIfAbsent(k, x -> new TreeSet<>(String.CASE_INSENSITIVE_ORDER)).add(s.decks.get(d).name);
+                    continue;
+                }
                 o.places.computeIfAbsent(k, x -> new ArrayList<>()).add(new Place(d, d == 0 ? "" : o.decks.get(d).name, p.getKey().binder(), p.getKey().card(), p.getValue()));
                 o.counts.merge(k, p.getValue(), Integer::sum);
             }
@@ -66,6 +70,15 @@ final class BuilderOwned {
 
     /** Its only copies lie in another deck of the player's. */
     boolean onlyInDecks(BuilderPool.Card c) { List<Place> l = places.get(BuilderPool.key(c.name)); return l != null && l.get(0).deck != 0; }
+
+    /** "elsewhere": the player has this card, but only in decks that stay whole (not ticked, or locked). It counts as one to buy, and the page says why. */
+    void tellElsewhere(JsonObject o, BuilderPool.Card c) {
+        String k = BuilderPool.key(c.name);
+        if (counts.getOrDefault(k, 0) > 0 || !kept.containsKey(k)) return;
+        JsonArray a = new JsonArray();
+        kept.get(k).forEach(a::add);
+        o.add("elsewhere", a);
+    }
 
     /** The first n copies, place by place; fewer when there are fewer. */
     List<Place> take(BuilderPool.Card c, int n) {
