@@ -90,6 +90,7 @@ public final class StaticAbilityContinuous {
      *         identical to {@code affectedCards}.
      */
     public static CardCollectionView applyContinuousAbility(final StaticAbility stAb, final CardCollectionView affectedCards, final StaticAbilityLayer layer) {
+        final Map<String, Integer> sameTypes = new HashMap<>(); // Proliferate (fb-0331), see affectedBonus
         final Map<String, String> params = stAb.getMapParams();
         final Card hostCard = stAb.getHostCard();
         final Player controller = hostCard.getController();
@@ -719,10 +720,10 @@ public final class StaticAbilityContinuous {
             if (layer == StaticAbilityLayer.MODIFYPT) {
                 if (addP.contains("Affected")) {
                     // TODO don't calculate these above if this gets used instead
-                    powerBonus = AbilityUtils.calculateAmount(affectedCard, addP, stAb, true);
+                    powerBonus = affectedBonus(affectedCard, addP, stAb, sameTypes);
                 }
                 if (addT.contains("Affected")) {
-                    toughnessBonus = AbilityUtils.calculateAmount(affectedCard, addT, stAb, true);
+                    toughnessBonus = affectedBonus(affectedCard, addT, stAb, sameTypes);
                 }
                 affectedCard.addPTBoost(powerBonus, toughnessBonus, se.getTimestamp(), stAb.getId());
             }
@@ -970,6 +971,25 @@ public final class StaticAbilityContinuous {
         }
 
         return affectedCards;
+    }
+
+    /**
+     * Proliferate (fb-0331): Coat of Arms counts every creature for every creature, twice, each time anything happens: 80 Squirrels with
+     * Cathars' Crusade took half a second a trigger. Creatures with the very same types get the same number, so it is counted once for them.
+     * Nothing changes types or moves while one ability hands out its bonus.
+     */
+    private static int affectedBonus(final Card affected, final String amount, final StaticAbility stAb, final Map<String, Integer> sameTypes) {
+        final String count = AbilityUtils.getSVar(stAb, amount);
+        if (count == null || !count.startsWith("Count$Valid Creature.sharesCreatureTypeWith+Other") || !affected.isCreature() || !affected.isInPlay()) {
+            return AbilityUtils.calculateAmount(affected, amount, stAb, true);
+        }
+        final String key = count + '/' + affected.getController().getId() + '/' + affected.isPhasedOut() + '/' + affected.getType();
+        Integer known = sameTypes.get(key);
+        if (known == null) {
+            known = AbilityUtils.calculateAmount(affected, amount, stAb, true);
+            sameTypes.put(key, known);
+        }
+        return known;
     }
 
     private static ColorSet getColorsFromParam(StaticAbility stAb, final String colors) {

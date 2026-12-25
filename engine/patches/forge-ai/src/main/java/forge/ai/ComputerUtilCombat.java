@@ -50,6 +50,7 @@ import forge.util.TextUtil;
 import forge.util.collect.FCollection;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -90,6 +91,11 @@ public class ComputerUtilCombat {
      * @return a boolean.
      */
     public static boolean canAttackNextTurn(final Card attacker, final GameEntity defender) {
+        return Alike.answer("next turn " + (defender instanceof Card ? "c" : "p") + (defender == null ? "" : defender.getId()), attacker,
+                () -> canAttackNextTurn0(attacker, defender));
+    }
+
+    private static boolean canAttackNextTurn0(final Card attacker, final GameEntity defender) {
         if (!attacker.isCreature()) {
             return false;
         }
@@ -290,6 +296,20 @@ public class ComputerUtilCombat {
     }
     public static int sumDamageIfUnblocked(final Iterable<Card> attackers, final Player attacked, boolean onlyPreventable) {
         int sum = 0;
+        if (Alike.many(attackers)) { // Proliferate (fb-0331)
+            try (Alike.Scope thought = Alike.scope()) {
+                final Map<String, Integer> known = new HashMap<>();
+                for (final Card attacker : attackers) {
+                    if (onlyPreventable && !attacker.canDamagePrevented(null, true)) {
+                        continue;
+                    }
+                    final String kind = Alike.kind(attacker);
+                    sum = forge.util.BigNum.add(sum, kind == null ? damageIfUnblocked(attacker, attacked, null, false)
+                            : known.computeIfAbsent(kind, k -> damageIfUnblocked(attacker, attacked, null, false)));
+                }
+            }
+            return sum;
+        }
         for (final Card attacker : attackers) {
             if (onlyPreventable && !attacker.canDamagePrevented(null, true)) {
                 continue;
@@ -313,8 +333,14 @@ public class ComputerUtilCombat {
      */
     public static int sumPoisonIfUnblocked(final List<Card> attackers, final Player attacked) {
         int sum = 0;
-        for (final Card attacker : attackers) {
-            sum = forge.util.BigNum.add(sum, poisonIfUnblocked(attacker, attacked));
+        try (Alike.Scope thought = Alike.scope()) {
+            final Map<String, Integer> known = new HashMap<>();
+            final boolean many = Alike.many(attackers);
+            for (final Card attacker : attackers) {
+                final String kind = many ? Alike.kind(attacker) : null;
+                sum = forge.util.BigNum.add(sum, kind == null ? poisonIfUnblocked(attacker, attacked)
+                        : known.computeIfAbsent(kind, k -> poisonIfUnblocked(attacker, attacked)));
+            }
         }
         return sum;
     }

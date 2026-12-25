@@ -119,11 +119,12 @@ public class GameEntityCounterTable extends ForwardingTable<Optional<Player>, Ga
             return false;
         }
         GameEntityCounterTable result = new GameEntityCounterTable();
+        final boolean nobodyReplaces = !etb && nobodyReplacesCounters(game); // Proliferate (fb-0331)
         for (Map.Entry<GameEntity, Map<Optional<Player>, Multiset<CounterType>>> gm : columnMap().entrySet()) {
             Map<Optional<Player>, Multiset<CounterType>> values = gm.getValue();
 
             // ETB Counters are already handled in the Move Event
-            if (!etb) {
+            if (!etb && !nobodyReplaces) {
                 final Map<AbilityKey, Object> repParams = AbilityKey.mapFromAffected(gm.getKey());
                 repParams.put(AbilityKey.Cause, cause);
                 repParams.put(AbilityKey.EffectOnly, effect);
@@ -184,5 +185,29 @@ public class GameEntityCounterTable extends ForwardingTable<Optional<Player>, Ga
 
         result.triggerCountersPutAll(game);
         return !result.isEmpty();
+    }
+
+    /**
+     * Proliferate (fb-0331): Cathars' Crusade puts a counter on each of 240 creatures 160 times, and each counter asked every card in the game
+     * for a replacement effect (Doubling Season). Nothing gains one while the counters of one effect go down, so a pile is asked once.
+     */
+    private boolean nobodyReplacesCounters(final Game game) {
+        if (rowKeySet().isEmpty() || columnKeySet().size() < 20) {
+            return false;
+        }
+        final boolean[] found = { false };
+        game.forEachCardInGame(new forge.util.Visitor<Card>() {
+            @Override
+            public boolean visit(final Card c) {
+                for (final forge.game.replacement.ReplacementEffect re : c.getReplacementEffects()) {
+                    if (re.getMode() == ReplacementType.AddCounter) {
+                        found[0] = true;
+                        return false;
+                    }
+                }
+                return true;
+            }
+        });
+        return !found[0];
     }
 }

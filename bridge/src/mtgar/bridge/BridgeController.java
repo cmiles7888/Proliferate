@@ -2779,6 +2779,11 @@ public class BridgeController extends PlayerControllerHuman {
      * Mana abilities (tap a land for mana) are listed so the player can float mana.
      */
     private List<Playable> playableAbilities() {
+        boolean first = Game.beginThought();   // fb-0331: asked after each of 500 triggers with 700 tokens out; only does anything on big boards
+        try { return playableAbilities0(); } finally { if (first) Game.endThought(); }
+    }
+
+    private List<Playable> playableAbilities0() {
         Game game = getGame();
         Set<Card> cards = new LinkedHashSet<>();
         cards.addAll(player.getCardsIn(List.of(ZoneType.Hand, ZoneType.Graveyard, ZoneType.Flashback)));
@@ -3606,6 +3611,44 @@ public class BridgeController extends PlayerControllerHuman {
         player.getController().declareBlockers(defender, combat);
     }
 
+    /** fb-0331: who may block whom is asked for every pair; with a thousand tokens each answer must not look through the whole board. */
+    private <T> T bigBoard(java.util.function.Supplier<T> ask) {
+        boolean first = Game.beginThought();
+        try { return ask.get(); } finally { if (first) Game.endThought(); }
+    }
+
+    /** mayBlock, asked once for all pairs that are alike (forge.ai.Alike) when there are thousands of pairs. */
+    static final class PairAsk {
+        private final boolean pile;
+        private final Combat combat;
+        private final Map<String, Boolean> known = new java.util.HashMap<>();
+        private final Map<Card, String> kinds = new java.util.IdentityHashMap<>();
+
+        PairAsk(boolean pile, Combat combat) { this.pile = pile; this.combat = combat; }
+
+        private String kind(Card c) {
+            String k = kinds.get(c);
+            if (k == null) { k = forge.ai.Alike.kind(c); kinds.put(c, k = k == null ? "" : k); }
+            return k;
+        }
+
+        boolean block(Card a, Card b) {
+            if (!pile || !combat.getBlockers(a).isEmpty()) return mayBlock(a, b, combat);
+            String x = kind(a), y = kind(b);
+            return x.isEmpty() || y.isEmpty() ? mayBlock(a, b, combat) : known.computeIfAbsent(x + '>' + y, k -> mayBlock(a, b, combat));
+        }
+    }
+
+    /** A card in full the first time; after that enough to find it again and to name it. */
+    private JsonObject once(Card c, Map<Card, JsonObject> written) {
+        JsonObject known = written.get(c);
+        if (known != null) return known;
+        JsonObject full = ViewJson.card(c, me()), o = new JsonObject();
+        for (String k : new String[] { "id", "name", "power", "toughness" }) if (full.has(k)) o.add(k, full.get(k));
+        written.put(c, o);
+        return full;
+    }
+
     private void ownBlock(Player defender, Combat combat) {
         // 0.3.3 (hunt variants #1: in Team battle one Grizzly Bears blocking a menace attacker froze the game): Forge asks the
         // team again when the team's block is illegal. This player's earlier blocks are taken back first (the creature that
@@ -3631,6 +3674,7 @@ public class BridgeController extends PlayerControllerHuman {
         // none" and only a refused answer said "Llanowar Elves must block an attacker".
         List<Card> mustBlock = new ArrayList<>();
         Map<Card, List<Card>> oneOf = new java.util.LinkedHashMap<>();   // 0.3.3 (A116): attacker -> its possible blockers
+        bigBoard(() -> {
         for (Card b : defender.getCreaturesInPlay()) {
             try {
                 if (CombatUtil.mustBlockAnAttacker(b, combat, null)
@@ -3641,12 +3685,17 @@ public class BridgeController extends PlayerControllerHuman {
         }
         CombatDamage pairDamage = new CombatDamage(defender.getGame());   // 0.3.3: "hitBlocker" / "hitAttacker"
         try { oneOf.putAll(blockedByOne(defender, combat, mustBlock)); } catch (RuntimeException e) { /* as before: each must */ }
-        for (Card b : defender.getCreaturesInPlay()) {
-            for (Card a : combat.getAttackers()) {
-                if (mayBlock(a, b, combat)) {     // Forge decides who may block whom
+        // fb-0331: 300 tokens against 300 are 90,000 pairs: alike ones are asked about once, and each card is written out in full once
+        List<Card> attacking = new ArrayList<>(combat.getAttackers()), mine = new ArrayList<>(defender.getCreaturesInPlay());
+        boolean pile = (long) attacking.size() * mine.size() >= 2000;
+        PairAsk may = new PairAsk(pile, combat);
+        Map<Card, JsonObject> written = new java.util.IdentityHashMap<>();   // the short form, from the second time on
+        for (Card b : mine) {
+            for (Card a : attacking) {
+                if (may.block(a, b)) {     // Forge decides who may block whom
                     JsonObject extra = new JsonObject();
-                    extra.add("card", ViewJson.card(b, me()));
-                    extra.add("attacker", ViewJson.card(a, me()));
+                    extra.add("card", pile ? once(b, written) : ViewJson.card(b, me()));
+                    extra.add("attacker", pile ? once(a, written) : ViewJson.card(a, me()));
                     if (mustBlock.contains(b)) extra.addProperty("mustBlock", true);   // R15 boards-c
                     else if (oneOf.containsKey(a) && oneOf.get(a).contains(b)) extra.addProperty("oneMustBlock", true);   // 0.3.3 (A116)
                     // 0.3.3 (table audit: Palace Guard, Brave the Sands... 41 scripts): how many attackers this creature may block
@@ -3658,6 +3707,8 @@ public class BridgeController extends PlayerControllerHuman {
                 }
             }
         }
+        return null;
+        });
         if (options.size() == 0) return;
         if (decider.hasConceded()) { decider.checkGone(); return; }  // out of the game (QA #7)
 

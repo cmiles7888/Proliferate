@@ -68,7 +68,7 @@ final class OptimizerApi {
                 } catch (RuntimeException bad) { return AppServer.error("budget must be a number of dollars (or null for no limit)"); }
                 if (budget != null && (budget.isNaN() || budget.isInfinite())) return AppServer.error("budget out of range");
                 if (budget != null && (budget < 0 || budget > 100000)) return AppServer.error("budget out of range");
-                JsonObject plan = OptimizerPlan.plan(deck, data, style, bracket, budget, names(req, "keep"),
+                JsonObject plan = OptimizerPlan.plan(deck, data, style, bracket, budget, names(req, "keep"), names(req, "added"),
                         req.has("lands") && req.get("lands").isJsonPrimitive() && req.get("lands").getAsBoolean());   // 0.3.4 (fb-0106): lands only
                 if (plan.has("text")) plan.addProperty("text", OptimizerPlan.withUnused(plan.get("text").getAsString(), unused));
                 return plan;

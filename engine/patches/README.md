@@ -561,3 +561,23 @@ run don't have the script patches, so those tests put the patched script in plac
 - `forge-game/.../staticability/StaticAbilityContinuous.java` (0.3.6, new copy; `mayLookAtThis`): "each player may look at the cards they
   exiled" (Shared Fate) is worked out card by card. Forge kept one list for all cards: whoever exiled the first one could look at every
   face-down card, and the others not at their own. Found by `FriendsSoak`. Test: `leakSharedFate`.
+- `forge-ai/.../AiAttackController.java` (`goesBackAtEndOfTurn`), `ability/UntapAllAi.java` (new copy, `borrowsEverything`; 0.3.6, fb-0326): a
+  creature the AI took until end of turn (Mass Mutiny, Act of Treason, Zealous Conscripts, Hijack) attacks; before, it stayed home. And
+  Insurrection is cast, before combat, when the power of all creatures decides something. Test: `nightBorrowed`.
+- `forge-ai/.../AiAttackController.java` (`isDamageEngine`; 0.3.6, fb-0298): a creature that pays off the damage of the AI's other sources
+  (Ghyrson Starn, Kelermorph) doesn't attack into a blocker that kills it, unless the attack wins. Test: `nightGhyrson`.
+- **Big token boards (0.3.6, fb-0331).** From 80 cards on the battlefield the AI thinks about kinds of creatures, not about each one; smaller
+  boards take the old path. The aim is the same answer as before, without asking the same question again for each token.
+  `forge-game/.../Game.java` (`beginThought`, `endThought`, `isBigThought`, `inThought`, `forEachReplacingCard`): while one decision is being
+  made nothing on the table changes, so an answer may be remembered for that decision and that thread; only cards with static or replacement
+  abilities are asked for them. `forge-ai/.../Alike.java` (new, ours): what makes two creatures the same for a fight (`answer`, `some`, `many`).
+  `AiBlockController`, `AiAttackController`, `AiController`, `ComputerUtil`, `ComputerUtilCard`, `ComputerUtilCombat`, `ability/PumpAiBase.java`
+  (new copy), `ability/ChangeZoneAi.java`, `ability/PumpAllAi.java`: ask once per kind. `forge-game/.../combat/Combat.java` (`Finder`, lazy
+  `getAttackConstraints`), `combat/AttackConstraints.java` (new copy, lazy "others"), `combat/CombatUtil.java`,
+  `replacement/ReplacementHandler.java`: no walk over every attacker for every attacker. Tests: `bigBoardQuick` (300 against the AI, time and
+  behaviour), `bigBoardTurns` (named; BB_* in the environment, prints times and a profile).
+- **Hundreds of triggers on a token board (0.3.6, fb-0331, The Unbeatable Squirrel Girl).** `forge-game/.../staticability/StaticAbilityContinuous.java`
+  (`affectedBonus`): Coat of Arms counts once for creatures with the same types. `GameEntityCounterTable.java` (`nobodyReplacesCounters`): a pile
+  of counters asks once whether any card replaces them. `Game.java` (`countersAddedByCard`): this turn's counters by card id.
+  `forge-core/.../card/CardType.java` (new copy, `hasCreatureType`): the card's own types are looked at first.
+  `forge-ai/.../ComputerUtilAbility.java` (`getSpellAbilities`): one thought. Tests: `nightCoat`; `nightSquirrels` (named; SQ_N, SQ_CARDS, BB_PROF).

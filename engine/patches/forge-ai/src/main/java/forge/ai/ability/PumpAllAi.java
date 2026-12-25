@@ -221,7 +221,7 @@ public class PumpAllAi extends PumpAiBase {
                 params.put(AbilityKey.DamageAmount, dealt);
                 params.put(AbilityKey.Cause, null);
                 params.put(AbilityKey.IsCombat, Boolean.TRUE);
-                for (final Card c : game.getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES)) {
+                for (final Card c : game.getCardsIn(java.util.EnumSet.copyOf(ZoneType.STATIC_ABILITIES_SOURCE_ZONES))) {
                     for (final ReplacementEffect r : c.getReplacementEffects()) {
                         if (r.getMode() == ReplacementType.DamageDone && r.hasParam("PreventionEffect") && r.zonesCheck(game.getZoneOf(c))
                                 && r.requirementsCheck(game) && r.canReplace(params)) {
@@ -311,7 +311,7 @@ public class PumpAllAi extends PumpAiBase {
         params.put(AbilityKey.CounterMap, counterMap);
         final List<Card> hosts = new ArrayList<>();
         final List<ReplacementEffect> applying = new ArrayList<>();
-        for (final Card c : game.getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES)) {
+        for (final Card c : game.getCardsIn(java.util.EnumSet.copyOf(ZoneType.STATIC_ABILITIES_SOURCE_ZONES))) {
             for (final ReplacementEffect r : c.getReplacementEffects()) {
                 if (r.getMode() == ReplacementType.AddCounter && r.zonesCheck(game.getZoneOf(c)) && r.requirementsCheck(game) && r.canReplace(params)) {
                     hosts.add(c);

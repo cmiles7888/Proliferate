@@ -90,6 +90,12 @@ public class ComputerUtilAbility {
     }
 
     public static List<SpellAbility> getSpellAbilities(final CardCollectionView all, final Player activator) {
+        try (Alike.Scope thought = Alike.scope()) { // Proliferate (fb-0331): each card asks the whole board for alternative costs
+            return getSpellAbilities0(all, activator);
+        }
+    }
+
+    private static List<SpellAbility> getSpellAbilities0(final CardCollectionView all, final Player activator) {
         final List<SpellAbility> spellAbilities = Lists.newArrayList();
         for (final Card c : all) {
             Multimap<SpellAbility, SpellAbility> unhiddenAltCost = ArrayListMultimap.create();
