@@ -77,6 +77,7 @@ async function getPrices(asked) {
       if (!coming) break;
       await sleep(1500);
     }
+    if (!priced && !coming) noPrices = true;   // nothing came and nothing said why: never leave a yes without an answer
   } catch { noPrices = true; coming = false; } finally { pricing = false; }
   if (prices !== had) { BUILT.clear(); seen.clear(); G.key = ''; W.key = ''; if (now()) { now().stale = true; if (ready) refresh(now()); } if (S.step === 2 && ready && view && view.isConnected) { ways(); prepare(); } }
   draw();
