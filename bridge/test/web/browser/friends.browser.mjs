@@ -209,6 +209,17 @@ for (const phone of [false, true]) cases[phone ? 'phone: volume' : 'volume'] = a
   await close();
 };
 
+/** The host's result screen: "Back to the room" is there whenever somebody else was a person, also when nobody ever had to be waited for ("waitingFor" comes seconds late, on purpose). */
+cases['back to the room'] = async b => {
+  const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB }), list = f => [].concat(JSON.parse(fs.readFileSync(path.join(WEB, 'app/table/fixtures', f), 'utf8')));
+  const q = list('qa3-reveal.json').find(m => m.type === 'decision'), over = list('gameOver.json').find(m => m.type === 'gameOver');
+  const show = async (n, people) => { await ctx.route('**/fixtures/made-up.json', r => r.fulfill({ json: [{ type: 'welcome', name: 'You', seat: 1, token: 'T', ...(people && { people }) }, q, over] })); await p.goto(`${ORIGIN}/app/table/standalone.html?fixture=made-up&n=${n}`); await p.waitForSelector('.tw-over-again', { timeout: 15000 }); await sleep(300); return p.locator('.tw-over-room').count(); };
+  eq('with a friend at the table', await show(1, [{ name: 'You', seat: 1 }, { name: 'Gus', seat: 2 }]), 1);
+  eq('against AIs only: not there', await show(2), 0);
+  eq('a room where only AIs sat down: not there', await show(3, [{ name: 'You', seat: 1 }]), 0);
+  await close();
+};
+
 const b = await browser();
 for (const [name, run] of Object.entries(cases)) if (!only.length || only.includes(name)) try { await run(b); } catch (e) { failed++; console.log(`FAIL ${name} stopped: ${String(e.message || e).slice(0, 400)}`); }
 eq('no page error', b.errors, []);
