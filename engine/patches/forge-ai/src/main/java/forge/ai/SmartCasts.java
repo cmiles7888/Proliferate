@@ -352,7 +352,6 @@ public final class SmartCasts {
             Birchlore Rangers
             Blasting Station
             Blazing Shoal
-            Blinkmoth Infusion
             Blood Celebrant
             Blood Vassal
             Bloodflow Connoisseur
@@ -367,7 +366,6 @@ public final class SmartCasts {
             Calming Verse
             Candelabra of Tawnos
             Cartel Aristocrat
-            Cataclysm
             Cephalid Broker
             Cephalid Illusionist
             Chamber of Manipulation
@@ -403,7 +401,6 @@ public final class SmartCasts {
             Deceiver of Form
             Delif's Cone
             Demonmail Hauberk
-            Descent of the Dragons
             Desolation
             Detritivore
             Devouring Greed
@@ -429,7 +426,6 @@ public final class SmartCasts {
             Earthcraft
             Ebonblade Reaper
             Emerald Charm
-            Empty City Ruse
             Endless Horizons
             Endless Whispers
             Endling
@@ -461,7 +457,6 @@ public final class SmartCasts {
             Fortitude
             Fury Charm
             Gaea's Blessing
-            Game of Chaos
             Garth One-Eye
             Generator Servant
             Ghoulcaller's Chant
@@ -501,7 +496,6 @@ public final class SmartCasts {
             Jester's Cap
             Jetfire, Ingenious Scientist
             Jhoira of the Ghitu
-            Jinxed Choker
             Jinxed Idol
             Jolt
             Journey of Discovery
@@ -598,7 +592,6 @@ public final class SmartCasts {
             Polymorph
             Price of Glory
             Primal Adversary
-            Prismatic Ending
             Prismite
             Profaner of the Dead
             Psychic Possession
@@ -615,7 +608,6 @@ public final class SmartCasts {
             Quest for Pure Flame
             Quicken
             Quicksilver Elemental
-            Quirion Ranger
             Raiding Schemes
             Rally the Ancestors
             Recall
@@ -643,7 +635,6 @@ public final class SmartCasts {
             Scourge of Skola Vale
             Scout's Warning
             Scrounging Bandar
-            Scryb Ranger
             Second Wind
             See Beyond
             Seedtime
@@ -662,7 +653,6 @@ public final class SmartCasts {
             Sokrates, Athenian Teacher
             Soldevi Adnate
             Solidarity
-            Soratami Cloudskater
             Soul Channeling
             Soul Conduit
             Soul's Grace
