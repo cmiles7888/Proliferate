@@ -959,3 +959,31 @@
   .tw-table.tw-p2 .tw-mid { anchor-name: --p2-mid; }
   .tw-table.tw-p2:is(.tw-m-land, .tw-m-port):not(:has(.tw-modal:not([hidden]):not(.tw-minimized))) .tw-toasts { top: anchor(--p2-mid top) !important; translate: -50% -50%; }
 }
+
+/* ------------------------------------------------------------------ 16. 0.3.6: a friend who joins from a phone's browser
+   (owner, on an Android phone: "the way the cards are aligned on the table ... is janky, it's not smooth") */
+/* upright: with a spell on the stack your board jumped down 64 px and its rows slid over each other: that was the room for
+   the old stack bar; the stack is a pill in the top strip now */
+.tw-table.tw-p2.tw-m-port .tw-mid:has(> .tw-stack:not(.tw-empty)) { padding-top: 0; }
+/* upright, while you are asked: the opponent's board keeps room for its two rows (it shrank to 89 px: creatures lay over
+   the artifacts and lands, and the whole table jumped with every question) */
+.tw-table.tw-p2.tw-m-port:is(.tw-p2-ask, .tw-paying) .tw-stage, .tw-table.tw-p2.tw-m-port:is(.tw-p2-ask, .tw-paying):not(.tw-watching) .tw-stage { grid-template-rows: var(--p2-strip) minmax(min(192px, 34%), .6fr) minmax(0, 1.5fr) auto; }
+@media (max-height: 690px) { .tw-table.tw-p2.tw-m-port.tw-p2-dynmany.tw-p2-ask .tw-stage, .tw-table.tw-p2.tw-m-port.tw-p2-dynmany.tw-p2-ask:not(.tw-watching) .tw-stage { grid-template-rows: var(--p2-strip) minmax(150px, .6fr) minmax(0, 1.5fr) auto; } }
+/* upright: a lone Cancel stands beside the main button, as on its side: its own line took 49 px from your board */
+.tw-table.tw-p2.tw-m-port:not(.tw-watching) .tw-actions > .tw-dyn:has(> .tw-btn-cancel:only-child) { position: absolute; right: calc(var(--p2-act-w, 160px) + 5px); bottom: 0; width: 44px; max-width: 44px; padding: 0; }
+.tw-table.tw-p2.tw-m-port:not(.tw-watching) .tw-actions > .tw-dyn:has(> .tw-btn-cancel:only-child) > .tw-btn { width: 44px; min-width: 44px; margin: 0; padding: 0 !important; font-size: 0 !important; justify-content: center; }
+.tw-table.tw-p2.tw-m-port:not(.tw-watching) .tw-actions > .tw-dyn:has(> .tw-btn-cancel:only-child) > .tw-btn .tw-ic { width: 18px; height: 18px; margin: 0; }
+.tw-table.tw-p2.tw-m-port:not(.tw-watching) .tw-actions:has(> .tw-dyn > .tw-btn-cancel:only-child) > .tw-btnrow { max-width: calc(100vw - var(--p2-me-w, 130px) - 69px); }
+.tw-table.tw-p2.tw-m-port:not(.tw-watching) .tw-actions:has(> .tw-dyn > .tw-btn-cancel:only-child) > .tw-btnrow > .tw-primary-btn { min-width: 0; padding: 0 8px; }
+/* a planeswalker's zone is as wide as its card: the desktop's 100 px (table.js writes them on the row while the page is being
+   built) stayed on the phone, and ten creatures broke into three lines that lay over the opponent's */
+.tw-table.tw-p2 .tw-field .tw-r-pw { min-width: 0 !important; }
+.tw-table.tw-p2.tw-m-port .tw-field .tw-r-pw { margin-left: 4px; padding: 4px 0 4px 10px; }
+.tw-table.tw-p2.tw-m-port .tw-row.tw-wrap2 { padding-right: 2px; }
+/* upright, choosing attackers: the "All" buttons share one line (they took two or three) */
+.tw-table.tw-p2.tw-m-port .tw-actions > .tw-dyn:has(> .tw-btn-atk) { width: calc(100vw - 24px); max-width: none; flex-wrap: nowrap !important; padding-bottom: 8px; }
+.tw-table.tw-p2.tw-m-port .tw-actions > .tw-dyn:has(> .tw-btn-atk) > .tw-btn:not(.tw-btn-clear) { flex: 1 1 0; min-width: 0; padding: 0 4px; font-size: 12px; }
+/* a hand scrolls with a swipe here: the computer's "4 >" button (table.js, drawn while the page was being built) stayed over the main button */
+.tw-table.tw-p2 .tw-handnav { display: none !important; }
+/* a small phone on its side: the players' names were cut ("Player :"): the round initials go, as on a small phone upright */
+@media (max-width: 700px) { .tw-table.tw-p2.tw-m-land .tw-otab-av { display: none !important; } }
