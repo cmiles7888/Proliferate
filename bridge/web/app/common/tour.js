@@ -60,8 +60,8 @@ const STEPS = [
     phoneText: '<b>Import list</b> takes a deck pasted from Moxfield, Archidekt, Arena, MTGO or plain text and saves it in your library. Your decks show up here; tap one to open it in the Deck Lab.',   // R23 shell2: no decks folder on a phone
     targets: () => { const a = $('#import'); return device.phone ? [a && a.closest('.actions')] : [a && a.closest('.actions'), a && $('#grid')]; } },   // R21 mscreens: phone = the buttons only (the grid fills the screen)
   { ...labTab('overview'), title: 'Deck Lab: Overview', exampleNote: true,
-    text: 'Analyses the deck at a glance: curve, colours, card types and an estimated power bracket. The list on the left checks every card as you type.',
-    phoneText: 'Analyses the deck at a glance: curve, colours, card types and an estimated power bracket. The deck list above checks every card as you type (Edit list opens it).' },   // R21 mscreens
+    text: 'Analyses the deck at a glance: curve, colors, card types and an estimated power bracket. The list on the left checks every card as you type.',
+    phoneText: 'Analyses the deck at a glance: curve, colors, card types and an estimated power bracket. The deck list above checks every card as you type (Edit list opens it).' },   // R21 mscreens
   { ...labTab('curve'), title: 'Real curve',
     text: 'How your mana really behaves: the printed curve next to the effective one, what each card does, and how the deck did in test games.' },
   { ...labTab('optimize'), title: 'Optimize',

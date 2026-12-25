@@ -33,15 +33,42 @@ final class CommanderList {
         final BuilderPool.Card c;
         final BuilderPool.Wants wants;
         final double[] fits = new double[BuilderStyles.ALL.size()];   // per style, 0-1; Tribal stays 0 (it depends on the type)
-        final double easy;
+        final double easy, fame;   // fame: how many known decks it leads, 0-1
+        final String key;          // "The Ur-Dragon" = "the ur dragon"
         private String why;
         Lead(BuilderPool.Card c) {
             this.c = c;
+            key = CardLookup.key(c.name);
+            fame = Math.min(1, OptimizerPool.most(c.name) / 10500.0);
             wants = BuilderPool.wants(List.of(c.rules));
             for (int i = 0; i < fits.length; i++) if (!BuilderStyles.ALL.get(i).id().equals(OptimizerStyles.TRIBAL)) fits[i] = CommanderPick.fit(c, wants, BuilderStyles.ALL.get(i), null);
             easy = CommanderPick.easy(c);
         }
         String why() { if (why == null) why = CommanderPick.sentence(c); return why; }
+        /** Asked for Dragons, a commander of Angels, Demons and Dragons speaks of the Dragons. */
+        String why(List<Kind> kinds) {
+            for (Kind k : kinds) if (k.tribe() != null && wants.tribes.size() > 1 && wants.tribes.containsAll(BuilderPool.both(k.tribe()))) return CommanderPick.sentence(c, k.tribe());
+            return why();
+        }
+        /** How well the typed name is this one's: 0 = not at all. A whole word first, then the start of the name, of a word, any part. */
+        double called(String t) {
+            if (t.isEmpty()) return 0;
+            if ((key + " ").startsWith(t + " ")) return 3.4;
+            if ((" " + key + " ").contains(" " + t + " ")) return 3;
+            if (key.startsWith(t)) return 2.6;
+            if ((" " + key).contains(" " + t)) return 2.3;
+            return key.contains(t) || t.length() >= 5 && key.replace(" ", "").contains(t.replace(" ", "")) ? 2 : 0;
+        }
+        /** "krenco", "shelodred": one wrong letter, two in a long word. */
+        boolean nearly(String t) {
+            if (t.length() < 4) return false;
+            int may = t.length() < 7 ? 1 : 2;
+            for (int i = 0; i >= 0 && i < key.length(); i = key.indexOf(' ', i) + 1) {
+                for (int d = -1; d <= 1; d++) if (CardLookup.distance(t, key.substring(i, Math.min(key.length(), i + t.length() + d))) <= may) return true;
+                if (key.indexOf(' ', i) < 0) break;
+            }
+            return false;
+        }
         double fit(Kind k) {
             if (k.tribe() != null) return CommanderPick.fit(c, wants, k.style(), k.tribe());
             if (k.style().id().equals(OptimizerStyles.TRIBAL)) return wants.tribes.isEmpty() ? 0 : 1;
@@ -100,7 +127,8 @@ final class CommanderList {
             BuilderStyles.Plain p = BuilderStyles.plain(s);
             if (!s.id().equals(OptimizerStyles.TRIBAL) && (" " + p.name() + " " + p.known() + " " + p.words() + " " + s.label()).toLowerCase(Locale.ROOT).contains(" " + t)) k.add(new Kind(s, null));
         }
-        return x -> x.c.name.toLowerCase(Locale.ROOT).contains(t) || k.stream().anyMatch(x::suits);
+        String name = CardLookup.key(text);
+        return x -> x.called(name) > 0 || k.stream().anyMatch(x::suits);
     }
 
     /** colours as in suggest; mine = start with the decks the player's own cards fill best. */
@@ -114,6 +142,12 @@ final class CommanderList {
         for (String x : q.never) never.add(BuilderPool.key(x));
         java.util.function.Predicate<Lead> words = text == null ? x -> true : says(text);
         List<Lead> base = all().stream().filter(x -> (!have || q.owned != null && q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0) && (!easy || x.easy >= 0.6) && !never.contains(BuilderPool.key(x.c.name)) && words.test(x)).toList();
+        boolean near = false;
+        if (text != null && base.isEmpty()) {   // a name with a slip of the finger
+            String n = CardLookup.key(text);
+            base = all().stream().filter(x -> x.nearly(n) && (!have || q.owned != null && q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0) && (!easy || x.easy >= 0.6) && !never.contains(BuilderPool.key(x.c.name))).toList();
+            near = !base.isEmpty();
+        }
         List<Lead> fits = base.stream().filter(x -> kinds.stream().allMatch(x::suits)).toList();
         boolean[] exact = new boolean[1];
         List<Lead> l = coloured(fits, want, exact);
@@ -121,12 +155,12 @@ final class CommanderList {
         Yours yours = own ? Yours.of(q) : null;
         Map<Lead, Double> v = new HashMap<>();
         Map<Lead, Integer> has = new HashMap<>();
-        String t = text == null ? "" : text.toLowerCase(Locale.ROOT).trim();
+        String t = text == null ? "" : CardLookup.key(text);
         for (Lead x : l) {
-            double s = 0.34 * Math.min(1, 1.15 * x.c.pop);
+            double s = 0.12 * Math.min(1, 1.15 * x.c.pop) + 0.22 * x.fame;   // what many people play, as a commander above all
             for (Kind k : kinds) s += 0.4 * x.fit(k);
             if (kinds.size() == 2) s += 0.3 * Math.min(x.fit(kinds.get(0)), x.fit(kinds.get(1)));   // both, rather than one of them a lot
-            if (!t.isEmpty()) { String n = x.c.name.toLowerCase(Locale.ROOT); s += n.startsWith(t) ? 3 : n.contains(t) ? 2 : 0; }
+            if (!t.isEmpty()) { double n = x.called(t); s += n; if (n > 0 || near) s += 0.9 * x.fame; }   // "krenko" = Krenko, Mob Boss: the one most people mean
             if (own) { has.put(x, yours.have(x, kinds)); if (mine) s = has.get(x) / 8.0 + (q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0 ? 1 : 0) + 0.3 * s; }
             v.put(x, s);
         }
@@ -142,6 +176,7 @@ final class CommanderList {
         o.addProperty("ok", true);
         o.addProperty("total", order.size());
         o.addProperty("exact", exact[0]);
+        if (near) o.addProperty("near", true);
         if (own) o.addProperty("mine", all().stream().filter(x -> q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0).count());   // commanders the player owns
         o.addProperty("page", page);
         o.addProperty("pages", (order.size() + size - 1) / size);
@@ -151,7 +186,7 @@ final class CommanderList {
             y.addProperty("name", x.c.name);
             y.addProperty("colours", BuilderAnswer.letters(x.c.mask));
             y.addProperty("cost", x.c.info.printed());
-            y.addProperty("why", x.why());
+            y.addProperty("why", x.why(kinds));
             y.addProperty("easy", x.easy >= 0.6);
             BuilderPage.facts(y, x.c);
             if (own) {

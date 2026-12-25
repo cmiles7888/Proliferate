@@ -208,6 +208,12 @@ final class OptimizerPool {
     }
 
     /** R13: the same-colour-identity baseline share of a card (see the class comment). */
+    /** How many known decks this commander leads: how well known it is. 0 = nobody knows. */
+    static int most(String commander) {
+        if (!load()) return 0;
+        return stats.n.getOrDefault(commander, 0);
+    }
+
     static double baseline(String card, int identity) {
         if (!load()) return 0;
         return stats.base(card, identity & 31);

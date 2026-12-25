@@ -1,9 +1,9 @@
 // Proliferate: Deck Builder, the parts without a screen: words, numbers that add up to 100, the columns of a deck, shopping lists. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 
-export const COLOUR = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green', C: 'No colour' };
+export const COLOUR = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green', C: 'No color' };
 export const COLOUR_IS = { W: 'order, armies, healing', U: 'cards, tricks, saying no', B: 'power at a price, death', R: 'fire, speed, chaos', G: 'big creatures, lots of mana', C: 'machines and ancient things' };
 /** id, name, what it is, the least and the most the buttons go to */
-export const SLOTS = [['lands', 'Lands', 'Where your mana comes from', 30, 42], ['ramp', 'Ramp', 'Extra mana, so big things come sooner', 0, 20], ['draw', 'Card draw', 'Keeps your hand full', 0, 20],
+export const SLOTS = [['lands', 'Lands', 'Where your mana comes from', 26, 45], ['ramp', 'Ramp', 'Extra mana, so big things come sooner', 0, 20], ['draw', 'Card draw', 'Keeps your hand full', 0, 20],
   ['removal', 'Removal', 'Gets rid of one of their cards', 0, 16], ['wipes', 'Board wipes', 'Gets rid of all creatures at once', 0, 8], ['protection', 'Protection', 'Keeps your best cards safe', 0, 10]];
 export const SIX = SLOTS.map(x => x[0]);
 export const ONE_OF = { lands: 'land', ramp: 'ramp card', draw: 'card draw card', removal: 'removal card', wipes: 'board wipe', protection: 'protection card' };

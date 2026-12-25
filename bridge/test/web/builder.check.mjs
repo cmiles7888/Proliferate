@@ -7,7 +7,7 @@ export default async ({ eq, page, root }) => {
   eq('two commanders: one less', b.numbers(auto, {}, {}, 2).fun, 28);
   eq('one more ramp card: one less fun', b.numbers(auto, b.stepped(auto, {}, {}, 1, 'ramp', 1), {}, 1).fun, 28);
   eq('and back is automatic again', b.stepped(auto, { ramp: 11 }, {}, 1, 'ramp', -1), {});
-  eq('not under the lowest', b.stepped(auto, { lands: 30 }, {}, 1, 'lands', -1), null);
+  eq('not under the lowest', b.stepped(auto, { lands: 26 }, {}, 1, 'lands', -1), null);
   eq('nor under the cards that must be in', b.stepped(auto, { wipes: 2 }, { wipes: 2 }, 1, 'wipes', -1), null);
   const high = { lands: 42, ramp: 20, draw: 20, removal: 16, wipes: 8, protection: 10 }, x = b.numbers(auto, high, {}, 1);
   eq('too many is said, not hidden', [x.ok, x.fun, x.all], [false, 0, 117]);

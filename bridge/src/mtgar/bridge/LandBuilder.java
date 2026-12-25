@@ -188,8 +188,9 @@ final class LandBuilder {
         if (p != 0) {
             if (s.req.owned != null && !s.req.owned.isEmpty()) v -= s.req.open ? 0.5 : 0.12;
             if (s.req.open && !Double.isNaN(p)) v -= Math.min(1.5, 0.08 * p);
-            if (Double.isNaN(p)) v -= 0.05;
+            if (Double.isNaN(p)) v -= s.req.bracket <= 2 && ScryfallBulk.hasCards() ? 0.6 : 0.05;   // no price = Tundra and its like
             else if (s.req.budget != null && !s.noBudget) v -= s.lambda * p;
+            else if (s.req.bracket <= 2) v -= Math.min(0.6, 0.013 * Math.max(0, p - 3));   // no precon has $30 fetch lands
             else if (s.req.bracket < 5 && p > 10) v -= Math.min(0.5, 0.0035 * (p - 10));
         }
         return v;
@@ -241,8 +242,8 @@ final class LandBuilder {
                 : what.matches("(?s).*create[^.]*token.*") ? " and makes creatures" : what.contains("proliferate") ? " and adds counters" : what.contains("haste") ? " and gives haste" : what.matches("(?s).*exile [^.]*graveyard.*") ? " and stops graveyard tricks"
                 : what.contains("hexproof") || what.contains("indestructible") ? " and protects a creature" : what.contains("scry") || what.contains("surveil") ? " and improves a draw" : what.contains("gain") && what.contains("life") ? " and gains you some life" : "";
         if (c.basic) return m == 0 ? "A basic land: it always works." : "A basic land for " + BuilderWords.colours(m) + ": never tapped, never destroyed by land hate.";
-        if (m == 0) return "Makes colourless mana" + also + ".";
-        if (Integer.bitCount(m) == s.colours && s.colours >= 3) return "Makes every colour of your deck" + also + ".";
+        if (m == 0) return "Makes colorless mana" + also + ".";
+        if (Integer.bitCount(m) == s.colours && s.colours >= 3) return "Makes every color of your deck" + also + ".";
         List<String> l = new ArrayList<>(Arrays.asList(BuilderWords.colours(m).split(", | and ")));
         String or = l.size() == 1 ? l.get(0) : String.join(", ", l.subList(0, l.size() - 1)) + " or " + l.get(l.size() - 1);
         return (what.contains("search your library") ? "Finds a land for " : "Makes ") + or + also + ".";

@@ -141,7 +141,7 @@ export async function render(view, params) {
       </section>
       <section class="panel" aria-label="Analysis">
         <div class="tabs" role="tablist">
-          <button role="tab" data-tab="overview" title="Card count, colours, mana curve, card types and the bracket estimate">${icon('decks', 'sm')} Overview</button>
+          <button role="tab" data-tab="overview" title="Card count, colors, mana curve, card types and the bracket estimate">${icon('decks', 'sm')} Overview</button>
           <button role="tab" data-tab="cards" title="The whole deck as card pictures, by type: a grid, or stacks">${glyph('cards', 'sm')} Cards</button>
           <button role="tab" data-tab="curve" title="Printed vs effective mana curve, roles and what the deck really did in test games (estimated)">${icon('bolt', 'sm')} Real curve</button>
           <button role="tab" data-tab="optimize" title="Score rings, cards to cut, what the deck needs and a deck intro (estimated)">${icon('star', 'sm')} Optimize</button>
@@ -557,7 +557,7 @@ export async function render(view, params) {
         <div class="stat"><div class="k">Cards</div><div class="v">${inDeck}${hasCommander(state.format) ? ` <small>/ ${formatOf(state.format).cards}</small>` : ''}</div></div>
         <div class="stat"><div class="k">Lands</div><div class="v">${ready ? lands : '–'}${ready && inDeck ? ` <small>${Math.round(100 * lands / inDeck)}%</small>` : ''}${ready && alsoLands ? ` <small title="Cards you can also play as a land. Real curve and Optimize count them as lands.">${alsoLands}</small>` : ''}</div></div>
         <div class="stat"><div class="k">Avg mana value</div><div class="v">${ready ? avg.toFixed(2) : '–'} <small>nonland${spells.some(c => cmdSet.has(c.name)) ? ', commander included' : ''}</small></div></div>
-        <div class="stat"><div class="k">Colour identity</div><div class="v" style="padding-top:4px">${ready ? pips(identity, 'lg') : '–'}</div></div>
+        <div class="stat"><div class="k">Color identity</div><div class="v" style="padding-top:4px">${ready ? pips(identity, 'lg') : '–'}</div></div>
       </div>
       <p class="small" id="insLine" style="margin:-6px 0 14px" aria-live="polite" hidden></p>
       ${ready && list.length > known.length ? `<p class="small dim" style="margin:-6px 0 14px">${icon('info', 'sm')} ${list.length - known.length} card name${list.length - known.length > 1 ? 's' : ''} had no details from the server, so the numbers below leave ${list.length - known.length > 1 ? 'them' : 'it'} out.</p>` : ''}

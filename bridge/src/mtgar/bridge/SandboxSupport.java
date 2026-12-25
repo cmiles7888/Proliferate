@@ -389,7 +389,7 @@ final class SandboxSupport {
                 }
                 case "addMana" -> {
                     String color = str(msg, "color").toUpperCase();
-                    if (!List.of("W", "U", "B", "R", "G", "C").contains(color)) return "Pick a colour: W, U, B, R, G or C";
+                    if (!List.of("W", "U", "B", "R", "G", "C").contains(color)) return "Pick a color: W, U, B, R, G or C";
                     int n = clamp(num(msg, "amount", 1), 1, 20);
                     Card source = new Card(-777777, game);   // as Forge's dev mode "Generate mana"
                     source.setOwner(human);

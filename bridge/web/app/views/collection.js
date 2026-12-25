@@ -142,7 +142,7 @@ export async function render(view) {
     const canReplace = r.ok && sum && sum.imports && sum.imports.length > 0 && r.bulk > 0 && !imp.asked.has('file');
     const fact = (n, label, kind = '') => `<div class="col-fact ${kind}"><b>${num(n)}</b><span>${label}</span></div>`;
     box.innerHTML = `${r.ok ? `<section class="panel col-sum"><div class="col-facts">
-          ${fact(r.imported, 'found', 'good')}${r.inDeckLists ? fact(r.inDeckLists, 'of them in decks') : ''}${r.notRecognised ? fact(r.notRecognised, 'not recognised', 'warn') : fact(0, 'not recognised')}${r.leftOut ? fact(r.leftOut, 'left out') : ''}${r.tokens ? fact(r.tokens, r.tokens === 1 ? 'token (not kept)' : 'tokens (not kept)') : ''}<span class="spacer"></span>${fact(r.owned, r.before ? `yours after this (${num(r.before)} now)` : 'yours after this')}
+          ${fact(r.imported, 'found', 'good')}${r.inDeckLists ? fact(r.inDeckLists, 'of them in decks') : ''}${r.notRecognised ? fact(r.notRecognised, 'not recognized', 'warn') : fact(0, 'not recognized')}${r.leftOut ? fact(r.leftOut, 'left out') : ''}${r.tokens ? fact(r.tokens, r.tokens === 1 ? 'token (not kept)' : 'tokens (not kept)') : ''}<span class="spacer"></span>${fact(r.owned, r.before ? `yours after this (${num(r.before)} now)` : 'yours after this')}
         </div><p class="dim">From ${esc(names(r))}${r.app ? `, ${esc(r.app)}` : ''}.</p></section>` : ''}
       ${canReplace ? `<div class="seg col-mode" role="group" aria-label="What to do with this list"><button type="button" data-mode="add" aria-pressed="${imp.mode === 'add'}">Add to my cards</button><button type="button" data-mode="replace" aria-pressed="${imp.mode === 'replace'}">Replace my old list</button></div>` : ''}
       <div class="col-two ${qs.length ? '' : 'one'}">${qs.length ? '<div class="col-qs"></div>' : ''}<div class="panel col-side"></div></div>
@@ -152,7 +152,7 @@ export async function render(view) {
     box.querySelectorAll('[data-mode]').forEach(b => { b.onclick = () => { if (imp.mode === b.dataset.mode) return; imp.mode = b.dataset.mode; imp.asked.delete('added'); preview(); }; });
     const side = box.querySelector('.col-side'), part = (title, body, open) => side.append(h(`<details class="col-part" ${open ? 'open' : ''}><summary>${title}</summary>${body}</details>`));
     if (r.ok) {
-      if (bad.length) part(`${num(r.notRecognised)} not recognised`, `<p class="dim small">Everything else comes in. You can put these right later, they are kept.</p>${lines(bad, bad.length)}`, true);
+      if (bad.length) part(`${num(r.notRecognised)} not recognized`, `<p class="dim small">Everything else comes in. You can put these right later, they are kept.</p>${lines(bad, bad.length)}`, true);
       const notes = (r.notes || []).filter(n => !(imp.asked.has('added') && /added by hand/.test(n)));   // the question says it
       if (notes.length) part('Good to know', `<ul class="col-notes">${notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`, true);
       const inFile = mine.filter(d => !(sum.decks || []).some(x => x.id === d.id));
@@ -241,7 +241,7 @@ export async function render(view) {
       top.append(q);
     }
     if (sum.notRecognised || sum.tokens) {
-      const b = h(`<button type="button" class="chip ${sum.notRecognised ? 'warn' : ''} col-fix">${sum.notRecognised ? `${cards(sum.notRecognised)} not recognised` : 'Tokens (not kept)'}</button>`);
+      const b = h(`<button type="button" class="chip ${sum.notRecognised ? 'warn' : ''} col-fix">${sum.notRecognised ? `${cards(sum.notRecognised)} not recognized` : 'Tokens (not kept)'}</button>`);
       b.onclick = () => open('fix');
       $('.col-head p').append(' ', b);
     }
@@ -461,7 +461,7 @@ export async function render(view) {
     if (!still('fix', sel && sel.what)) return;
     const bad = r.problems.filter(x => x.kind !== 'token'), tok = r.problems.filter(x => x.kind === 'token');
     if (!r.problems.length) { close(); return; }
-    p.innerHTML = `${closeBtn}${bad.length ? `<h2>Not recognised</h2><p class="dim small">Say which card it is, or leave it out.</p><ul class="col-lines col-fixes">${bad.map(x => `<li data-id="${x.id}"><span>${x.count > 1 ? x.count + ' ' : ''}${esc(x.name || x.text)}</span><small>${x.line ? `Line ${x.line}. ` : ''}${esc(x.reason)}</small><div class="row"><button type="button" class="btn sm" data-which>Which card?</button><button type="button" class="btn sm ghost" data-out>Leave out</button></div><div class="col-namebox"></div></li>`).join('')}</ul>` : ''}
+    p.innerHTML = `${closeBtn}${bad.length ? `<h2>Not recognized</h2><p class="dim small">Say which card it is, or leave it out.</p><ul class="col-lines col-fixes">${bad.map(x => `<li data-id="${x.id}"><span>${x.count > 1 ? x.count + ' ' : ''}${esc(x.name || x.text)}</span><small>${x.line ? `Line ${x.line}. ` : ''}${esc(x.reason)}</small><div class="row"><button type="button" class="btn sm" data-which>Which card?</button><button type="button" class="btn sm ghost" data-out>Leave out</button></div><div class="col-namebox"></div></li>`).join('')}</ul>` : ''}
       ${r.lines > r.problems.length ? `<p class="small dim">${num(r.lines - r.problems.length)} more lines come up when these are done.</p>` : ''}
       ${tok.length ? `<details class="col-how" ${bad.length ? '' : 'open'}><summary>Tokens (not kept)</summary><ul class="col-lines">${tok.map(x => `<li><span>${x.count > 1 ? x.count + ' ' : ''}${esc(x.name || x.text)}</span></li>`).join('')}</ul></details>` : ''}
       <div class="row col-end"><button type="button" class="btn sm ghost" data-all>Clear this list</button></div>`;
@@ -533,7 +533,7 @@ export async function render(view) {
   async function importDialog() {
     const r = await dialog({
       title: 'Import cards or decks', wide: true,
-      body: `<div class="col-dz"><p>Drop a file here, or several. Decks in it are recognised.</p><button type="button" class="btn" data-pick>${icon('import', 'sm')} Choose a file</button></div>
+      body: `<div class="col-dz"><p>Drop a file here, or several. Decks in it are recognized.</p><button type="button" class="btn" data-pick>${icon('import', 'sm')} Choose a file</button></div>
         <textarea rows="7" spellcheck="false" aria-label="Your list" placeholder="Or paste a list here"></textarea>${HOW}`,
       buttons: [{ label: 'Cancel', value: false }, { label: 'Check the list', value: true, kind: 'primary' }],
       onOpen: d => {

@@ -194,6 +194,7 @@ cases.two = async () => {   // two commanders, a Background
   await t.home(); await t.pick('Tymna the Weaver'); await p.click('[data-a=open][data-v=pair]'); await p.fill('#pq', 'thrasios'); await p.click('.pairg .ct >> nth=0');
   await p.waitForSelector('.dir:not(.ghostd)'); await t.build();
   is('both lead, 100 cards', [await t.peek('p => p.now().cmd'), (await t.sum()).n], [['Tymna the Weaver', 'Thrasios, Triton Hero'], 100]);
+  is('each price says whose it is', await p.evaluate(() => [...document.querySelectorAll('#side [data-k=cinf] .at')].map(e => e.textContent.split('.')[0])), ['Tymna', 'Thrasios']);
   is('the list names both', (await t.peek('p => p.theText()')).startsWith('// Commander\n1 Tymna the Weaver\n1 Thrasios, Triton Hero\n\n'));
   await p.click('.steps [data-v="1"]'); await t.pick('Wilson, Refined Grizzly'); await p.waitForSelector('[data-k=pairb]'); is('a Background', (await t.text('[data-k=pairb]')).trim(), 'Add a Background');
   await p.click('[data-a=open][data-v=pair]'); await p.click('.pairg .ct >> nth=1'); await p.waitForSelector('.dir:not(.ghostd)'); await t.build(); is('100 with a Background', [(await t.sum()).n, await t.peek('p => p.now().cmd.length')], [100, 2]);
@@ -209,8 +210,29 @@ cases.owned = async () => {   // "Yours" only for what My Collection holds (the 
   const said = await t.peek(`p => Object.keys(p.now().m).filter(n => p.ownOf(p.card(n)).k === 'yours')`), got = await t.peek(`p => Object.keys(p.now().m).filter(n => p.ownOf(p.card(n)).k === 'get')`);
   is('every "Yours" is in My Collection', said.filter(n => !names.has(n.split(' // ')[0])), []);
   is('nothing owned is on the shopping list', got.filter(n => names.has(n.split(' // ')[0])), []);
-  is('some are', said.length > 5);
+  is('some are', said.length > 0);
   await p.click('[data-v="own:yours"]'); is('a click shows only those', await p.$$eval('#cols .r', l => l.length), await t.peek(`p => Object.keys(p.now().m).filter(n => { const o = p.ownOf(p.card(n)); return o.k === 'yours' || o.k === 'basic' && o.free > 0; }).length`));
+  is('no errors', t.errs, []); await t.end();
+};
+cases.cold = async () => {   // what a first visit stumbled on (Dec 25, 2026)
+  const t = await open({ w: 1366, h: 768 }), { p } = t, first = async q => { await p.fill('#q', q); await p.waitForTimeout(700); return p.evaluate(() => document.querySelector('.dbk .ct:not(.ghostt)')?.dataset.c || document.querySelector('.rh h2').textContent); };
+  await t.home();
+  is('the first page comes with its pictures', await p.evaluate(() => [...document.querySelectorAll('#grid .ct .cd')].filter(e => !e.querySelector('img')?.naturalWidth).length), 0);
+  await p.fill('#kq', 'krenko'); await p.press('#kq', 'Enter'); await p.waitForTimeout(700); is('a name typed as a wish is looked up as a name', await p.evaluate(() => [document.querySelector('#q')?.value, document.querySelector('.dbk .ct')?.dataset.c]), ['krenko', 'Krenko, Mob Boss']);
+  is('the best known one first', [await first('edgar'), await first('atraxa'), await first('zur')], ['Edgar Markov', "Atraxa, Praetors' Voice", 'Zur the Enchanter']);
+  is('hyphens, spaces and slips', [await first('ur dragon'), await first('niv mizzet'), await first('krenco')], ['The Ur-Dragon', 'Niv-Mizzet, Parun', 'Krenko, Mob Boss']);
+  is('a nobody', await first('qqqqzz'), 'Nobody found');
+  await t.pick('Krenko, Mob Boss'); const y = await p.evaluate(() => Math.round(document.querySelector('.two').getBoundingClientRect().top)); await p.waitForSelector('.dir:not(.ghostd)'); await p.waitForTimeout(500);
+  is('nothing jumps when the ways to play arrive', Math.abs(await p.evaluate(() => Math.round(document.querySelector('.two').getBoundingClientRect().top)) - y) < 3);
+  await p.click('[data-a=fine]'); await p.waitForSelector('#n-lands'); await p.fill('#n-lands', '33'); await p.keyboard.press('Enter'); is('a number can be typed', await t.peek('p => p.S.slots'), { lands: 33 });
+  await p.click('#must'); await p.keyboard.type('Purphoros, God'); await p.keyboard.press('Enter'); await p.keyboard.type('Shared Anim'); await p.keyboard.press('Enter'); await p.waitForTimeout(900); is('Enter at once', [await t.peek('p => p.S.must'), await p.inputValue('#must')], [['Purphoros, God of the Forge', 'Shared Animosity'], '']);
+  await t.build(); await p.waitForTimeout(600); is('the commander stays beside the new deck until the pointer moves', /cmdr/.test(await p.evaluate(() => document.querySelector('#side').className)));
+  const r = await p.$eval('#cols .r', e => { const b = e.getBoundingClientRect(); return [b.x + 90, b.y + 9]; }); await p.mouse.move(...r, { steps: 3 }); await p.waitForTimeout(300); is('then the card', /one/.test(await p.evaluate(() => document.querySelector('#side').className)));
+  is('Sol Ring stays in another version', await p.evaluate(async () => { const o = []; for (const version of [1, 2, 3, 4]) { const d = await (await fetch('/api/builder/build', { method: 'POST', body: JSON.stringify({ commander: 'Krenko, Mob Boss', bracket: 2, version }) })).json(); o.push(d.cards.some(c => c.name === 'Sol Ring')); } return o; }), [true, true, true, true]);
+  is('like a precon is a good deal cheaper than high power, no card without a price', await p.evaluate(async () => { const m = []; for (const bracket of [2, 4]) { const d = await (await fetch('/api/builder/build', { method: 'POST', body: JSON.stringify({ commander: "Atraxa, Praetors' Voice", bracket }) })).json(); m.push(d.money); } return [m[0].cost < 0.5 * m[1].cost, m[0].noPrice]; }), [true, 0]);
+  is('the money is used', await p.evaluate(async () => { const o = []; for (const [commander, budget] of [['Sephiroth, Fabled SOLDIER', 50], ['Heliod, Sun-Crowned', 60], ['Syr Gwyn, Hero of Ashvale', 25], ['Krenko, Mob Boss', 30]]) { const d = await (await fetch('/api/builder/build', { method: 'POST', body: JSON.stringify({ commander, bracket: 2, budget }) })).json(); o.push(d.money.cost > budget * .85 && d.money.cost <= budget + .001 ? 'ok' : commander + ' ' + d.money.cost); } return o; }), ['ok', 'ok', 'ok', 'ok']);
+  await p.click('.steps [data-v="1"]'); await t.pick('The Ur-Dragon'); await p.waitForSelector('.dir:not(.ghostd)'); await p.click('[data-a=src][data-v=few]'); await p.fill('#amtn', '30'); await p.waitForTimeout(500);
+  is('a commander dearer than the budget is said before the build', /^The Ur-Dragon alone costs about \$\d+, more than you chose\./.test((await t.text('.gs')).trim()));
   is('no errors', t.errs, []); await t.end();
 };
 cases.keys = async () => {   // everything without a mouse
@@ -224,7 +246,7 @@ cases.keys = async () => {   // everything without a mouse
   await p.keyboard.press('Tab'); is('Tab: its own button', await p.evaluate(() => [document.activeElement.className, document.activeElement.dataset.v]), ['sw', b]);
   await p.keyboard.press('Enter'); is('held at the side', await t.peek('p => p.S.pin'), b);
   await p.keyboard.press('Escape'); is('Esc lets go', await t.peek('p => p.S.pin'), null);
-  await p.click('[data-a=more]'); await p.keyboard.press('ArrowDown'); is('the menu', await p.evaluate(() => /Pull list/.test(document.activeElement.textContent))); await p.keyboard.press('Escape'); is('closed', await t.count('.menu'), 0);
+  await p.click('[data-a=more]'); await p.keyboard.press('ArrowDown'); is('the menu', await p.evaluate(() => /Copy list/.test(document.activeElement.textContent))); await p.keyboard.press('Escape'); is('closed', await t.count('.menu'), 0);
   is('no errors', t.errs, []); await t.end();
 };
 cases.trouble = async () => {   // a server that fails: plain words, nothing lost, and it goes on

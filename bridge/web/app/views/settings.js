@@ -81,7 +81,7 @@ export function render(view, params = {}) {
         <section class="panel" data-m-fold id="s-display" aria-labelledby="h-display">
           <h2 id="h-display">Display</h2>
           ${seg('animSpeed', 'Animation speed', 'How fast cards move and panels slide.', [[0.5, '0.5×'], [1, '1×'], [2, '2×'], [0, 'Instant']], app.animSpeed)}
-          ${seg('cmdEntrance', 'Commander entrance', "When anyone's commander is cast, its card is shown large for a moment, wrapped in a swirl of its colours.", [['full', 'Full'], ['short', 'Short'], ['off', 'Off']], app.cmdEntrance || 'full')}<!-- R19 commander -->
+          ${seg('cmdEntrance', 'Commander entrance', "When anyone's commander is cast, its card is shown large for a moment, wrapped in a swirl of its colors.", [['full', 'Full'], ['short', 'Short'], ['off', 'Off']], app.cmdEntrance || 'full')}<!-- R19 commander -->
           ${seg('cardSize', 'Card size', 'Hand, previews and sample hands.', [['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large']], app.cardSize)}
           ${seg('textSize', 'Text size', 'Bigger words everywhere: menus, the game log, dialogs and the labels at the table.', [['100', '100%'], ['115', '115%'], ['130', '130%']], String(app.textSize || '100'))}
           ${sw('highContrast', 'High contrast', 'Solid dark panels, brighter text and clear outlines, in the menus and at the table.', !!app.highContrast)}
@@ -90,7 +90,7 @@ export function render(view, params = {}) {
         <section class="panel" data-m-fold id="s-access" aria-labelledby="h-access">
           <h2 id="h-access">Accessibility</h2>
           ${seg('reducedMotion', 'Reduced motion', `Replaces movement with short fades. "System" follows your ${document.documentElement.classList.contains('android') ? 'phone' : document.documentElement.classList.contains('mac') ? 'Mac' : 'Windows'} setting.`, [['system', 'System'], ['on', 'On'], ['off', 'Off']], app.reducedMotion)}
-          ${sw('palette', 'Colour-blind-safe palette', 'Blue/orange status and combat colours that stay distinct with red-green colour blindness. Shapes and labels always back up colour.', app.palette === 'cb')}
+          ${sw('palette', 'Color-blind-safe palette', 'Blue/orange status and combat colors that stay distinct with red-green color blindness. Shapes and labels always back up color.', app.palette === 'cb')}
         </section>
 
         <section class="panel" data-m-fold id="s-sound" aria-labelledby="h-sound">

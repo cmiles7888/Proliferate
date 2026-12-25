@@ -493,6 +493,6 @@ final class OptimizerTests {
         }
         LiveTests.check(p.getAsJsonObject("data").get("source").getAsString().contains("Forge"), "plan names its data source: " + p.get("data"));
         LiveTests.check(OptimizerPlan.playedWith(0.01, 0).startsWith("rarely") && OptimizerPlan.playedWith(0.2, 0).equals("often played with your commander")
-                && OptimizerPlan.playedWith(0.5, 0.3).startsWith("a favourite with your commander, more than"), "how much it is played, in words");
+                && OptimizerPlan.playedWith(0.5, 0.3).startsWith("a favorite with your commander, more than"), "how much it is played, in words");
     }
 }

@@ -180,7 +180,7 @@ final class NightBugTests {
         JsonObject r = FormatCheckTests.check("commander", null, list);
         String identity = "";
         for (var e : r.getAsJsonArray("issues")) if ("identity".equals(e.getAsJsonObject().get("kind").getAsString())) identity = e.getAsJsonObject().get("text").getAsString();
-        LiveTests.check("Outside the commander's colour identity: Serra Angel.".equals(identity), "the deck check names only Serra Angel: " + r.getAsJsonArray("issues"));
+        LiveTests.check("Outside the commander's color identity: Serra Angel.".equals(identity), "the deck check names only Serra Angel: " + r.getAsJsonArray("issues"));
     }
 
     /** What the AI attacked with, over all its turns of this board. */

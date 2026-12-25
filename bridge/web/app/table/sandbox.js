@@ -14,7 +14,7 @@ const IC = {
   target: SVG('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".6"/>'),
 };
 const ZONES = [['hand', 'Hand'], ['battlefield', 'Battlefield'], ['graveyard', 'Graveyard'], ['exile', 'Exile'], ['library', 'Library (top)']];
-const COLORS = [['W', 'White'], ['U', 'Blue'], ['B', 'Black'], ['R', 'Red'], ['G', 'Green'], ['C', 'Colourless']];   // R14 final: British spelling, as across the app
+const COLORS = [['W', 'White'], ['U', 'Blue'], ['B', 'Black'], ['R', 'Red'], ['G', 'Green'], ['C', 'Colorless']];   // American spelling, like the rest of the app
 
 export function createSandbox(ctx, { signal, recap } = {}) {
   const root = ctx.root;

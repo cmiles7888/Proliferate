@@ -32,7 +32,7 @@ export function chosenLines(c) {
     const names = Array.isArray(ch.names) && ch.names.length ? ch.names : ch.name ? [ch.name] : [];
     if (names.length) out.push({ short: `Named: ${names.join(', ')}`, full: `Chosen card name${names.length > 1 ? 's' : ''}: ${names.join(', ')}` });
     if (ch.type) out.push({ short: ch.type2 ? `${ch.type} / ${ch.type2}` : ch.type, full: `Chosen type: ${ch.type}${ch.type2 ? ' and ' + ch.type2 : ''}` });
-    if (Array.isArray(ch.colors) && ch.colors.length) { const n = ch.colors.map(x => COLOUR_NAMES[String(x).toUpperCase()] || (String(x).charAt(0).toUpperCase() + String(x).slice(1).toLowerCase())).join(', '); out.push({ short: n, full: `Chosen colour: ${n}` }); }
+    if (Array.isArray(ch.colors) && ch.colors.length) { const n = ch.colors.map(x => COLOUR_NAMES[String(x).toUpperCase()] || (String(x).charAt(0).toUpperCase() + String(x).slice(1).toLowerCase())).join(', '); out.push({ short: n, full: `Chosen color: ${n}` }); }
     // 0.3.3: a Siege's chosen player is the one who protects it
     if (ch.player && (c.types || []).includes('Battle')) out.push({ short: `Protector: ${ch.player}`, full: `${ch.player} protects this battle: the others may attack it` });
     else if (ch.player) out.push({ short: `Player: ${ch.player}`, full: `Chosen player: ${ch.player}` });

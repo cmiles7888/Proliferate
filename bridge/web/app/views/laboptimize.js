@@ -469,7 +469,7 @@ export function renderOptimize(body, ctx) {
       </div>
       ${keptHtml()}
       ${p.note ? `<div class="notice" style="margin-top:8px">${icon('info', 'sm')}<div class="small">${esc(p.note)}</div></div>` : ''}
-      <p class="tiny dim" style="margin:8px 0 0">${document.documentElement.classList.contains('touch') ? 'Tap' : 'Click'} a card for why it is suggested, or to keep it. Fit is <b>our estimate</b>: ${esc(ds.source || "Forge's deck data")}${ds.commanderKnown ? ' (decks with this commander vs. same-colour decks)' : ' (this commander is not in it, so picks lean on your style, its text, combos and popularity)'}. ${pr.loaded ? `Prices: <a href="https://scryfall.com" target="_blank" rel="noopener">Scryfall</a> daily estimates${pr.oldest ? ' from ' + esc(new Date(pr.oldest).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })) : ''}${insightsOn() ? '' : ' (offline estimate)'}.` : ''}</p>
+      <p class="tiny dim" style="margin:8px 0 0">${document.documentElement.classList.contains('touch') ? 'Tap' : 'Click'} a card for why it is suggested, or to keep it. Fit is <b>our estimate</b>: ${esc(ds.source || "Forge's deck data")}${ds.commanderKnown ? ' (decks with this commander vs. same-color decks)' : ' (this commander is not in it, so picks lean on your style, its text, combos and popularity)'}. ${pr.loaded ? `Prices: <a href="https://scryfall.com" target="_blank" rel="noopener">Scryfall</a> daily estimates${pr.oldest ? ' from ' + esc(new Date(pr.oldest).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })) : ''}${insightsOn() ? '' : ' (offline estimate)'}.` : ''}</p>
     </section>`;
   }
 
@@ -480,7 +480,7 @@ export function renderOptimize(body, ctx) {
       <h4 style="margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-dim)">After this plan</h4>
       <div class="op-proj-in"><div class="op-proj-scores">
       <div class="row2"><span class="hd">Score <span style="text-transform:none;letter-spacing:0">(of 100)</span></span><span class="hd num">Now</span><span></span><span class="hd num">After</span><span class="hd" style="text-align:center">Change</span>${ringRows}</div>
-      <p class="key tiny dim">Score colour = level (red low, orange OK, green strong). Change: <span style="color:#5fd49a">green = better</span>, <span style="color:#ff9a8f">red = worse</span>.</p>
+      <p class="key tiny dim">Score color = level (red low, orange OK, green strong). Change: <span style="color:#5fd49a">green = better</span>, <span style="color:#ff9a8f">red = worse</span>.</p>
       </div><div class="op-proj-side">
       <div style="margin-top:8px;font-size:12.5px">Bracket ${esc(String(bb.bracket ?? '–'))} → <b>${esc(String(ab.bracket ?? '–'))}</b> <span class="dim">${esc(ab.name || '')}</span> · ${ab.gameChangers ?? 0} Game Changer${ab.gameChangers === 1 ? '' : 's'}${ab.fastMana ? ` (${ab.fastMana} fast mana)` : ''}${ab.turnsText ? ` · ${esc(ab.turnsText)}` : ''}</div>
       <div style="margin-top:6px"><span class="big">${pr.loaded ? money(cost.total) : '$ –'}</span> <span class="small dim">${pr.loaded ? `for the new cards${cost.unknown ? ` (+${cost.unknown} unpriced)` : ''}${cost.budget != null && budgetApplied(p) ? (!cost.within ? ' · over budget' : cost.unknown ? ` · within budget for the priced cards; ${cost.unknown === 1 ? 'one card has' : `${cost.unknown} cards have`} no known price` : ' · within budget') : ''}` : insightsOn() ? 'prices not loaded' : 'prices need online insights (Settings)'}</span></div>
@@ -638,7 +638,7 @@ export function renderOptimize(body, ctx) {
     // 0.3.3 (optimize audit): a card the app doesn't recognise was dropped from the saved version (100 typed, 99 saved);
     // "Test it" already refuses such a list, Save now does too
     const r0 = ed.ok() ? ed.result : await ed.check();
-    if (!r0 || !r0.ok) { toast(ed.whyNot('Fix the problems in the list first (left side): a card that isn\u2019t recognised would be left out of the new version.'), 'warn', 7000); return; }
+    if (!r0 || !r0.ok) { toast(ed.whyNot('Fix the problems in the list first (left side): a card that isn\u2019t recognized would be left out of the new version.'), 'warn', 7000); return; }
     const g = p.goal || {};
     const suggested = `${ctx.name()} - ${(p.style ? p.style.label : 'upgrade').replace(/[+-]?\d+\/[+-]?\d+\s*/g, '').replace(/[^\w +-]/g, '').trim() || 'upgrade'}${g.lands ? ' lands' : ''} B${landsAt(p)}${budgetApplied(p) ? ' under ' + g.budget + ' USD' : ''}`;   // 0.3.3: no budget claim without prices
     let name = await promptDialog('Save as a new deck version', 'Deck name', suggested, 'Save', document.documentElement.classList.contains('android') ? 'A new deck in your Deck Library. Your current list stays as it is.' : 'A new file in your My decks folder. Your current list stays as it is.');   // R15 shell-polish: same wording as the Library (R23 shell2: no folder in the phone app)

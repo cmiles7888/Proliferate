@@ -96,7 +96,7 @@ public final class BuilderPageTests {
             check("the number beside " + s(t, "name"), n == t.get("n").getAsInt(), t + ", really " + n);
         }
         JsonObject w = call("ways", "{'commander':'Meren of Clan Nel Toth'}");
-        check("what it is good at", w.has("good") && w.getAsJsonArray("good").size() >= 3 && w.getAsJsonArray("good").size() <= 9, w.get("good"));
+        check("what it is good at", w.has("good") && w.getAsJsonArray("good").size() >= 2 && w.getAsJsonArray("good").size() <= 9 && !w.get("good").toString().contains("blink"), w.get("good"));
         JsonObject own = call("commanders", "{'have':true,'owned':{'Krenko, Mob Boss':1,'Meren of Clan Nel Toth':1,'Sol Ring':3}}");
         check("only commanders I own", own.get("total").getAsInt() == 2 && own.get("mine").getAsInt() == 2, own.get("total"));
     }

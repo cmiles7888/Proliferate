@@ -535,7 +535,7 @@ function failWords(m) {
   if (/TimeoutException/.test(r)) return 'it reached the time limit and the AI did not stop within a minute after it, so it was abandoned';
   if (/StackOverflowError/.test(r)) return 'the rules engine went into an endless chain of effects';
   if (/OutOfMemoryError/.test(r)) return 'the app ran out of memory (fewer threads helps)';
-  if (/no precon has the colors/.test(r)) return 'no precon has the colours that opponent asked for';
+  if (/no precon has the colors/.test(r)) return 'no precon has the colors that opponent asked for';
   const cls = (/([A-Za-z]+(?:Exception|Error))/.exec(r) || [])[1];
   return `Forge's rules engine hit an internal error${cls ? ` (${cls})` : ''}, a rare engine bug rather than anything in your deck`;
 }
@@ -655,13 +655,13 @@ function resultsView(s, opt = {}) {
     <div class="tres-sec" data-m-fold><h3 style="margin:24px 0 12px">Lands and mana per turn <span class="dim small">(${nGames(x.games || 0)}, end of your turns)</span></h3>
     <div id="manaChart"></div>
     <details style="margin-top:10px"><summary class="small dim" style="cursor:pointer">Show as table</summary><div style="margin-top:10px">
-      ${table(['Turn', 'Games', 'Avg lands', 'Avg mana sources', '% played land', `% all colours (${esc(x.deckColors || '')})`, '% commander out'],
+      ${table(['Turn', 'Games', 'Avg lands', 'Avg mana sources', '% played land', `% all colors (${esc(x.deckColors || '')})`, '% commander out'],
         (x.byTurn || []).map(t => [t.turn, t.games, t.avgLands, t.avgManaSources, n1(t.pctLandPlayed), n1(t.pctAllColors), n1(t.pctCommanderOut)]), [0, 1, 2, 3, 4, 5, 6])}</div></details>
     <div class="grid c3" style="margin-top:16px">
       <div class="stat"><div class="k">Missed land drops (turns 1–5)</div><div class="v">${n1(x.pctEarlyTurnsMissed)}<small>%</small></div><div class="tiny dim">${n1(x.missedLandDropsPerGame)} per game</div></div>
       <div class="stat"><div class="k">Stuck on ≤3 lands, turn 5</div><div class="v">${n1(x.pctStuckOn3OrFewerLandsTurn5)}<small>%</small></div><div class="tiny dim">of ${nGames(n1(x.gamesReachingTurn5))}</div></div>
       <div class="stat"><div class="k">Flooded at turn 8</div><div class="v">${n1(x.pctFloodedTurn8)}<small>%</small></div><div class="tiny dim">7+ lands, ≤1 spell in hand</div></div>
-      <div class="stat"><div class="k">All colours by turn 3 / 5</div><div class="v">${n1(x.pctAllColorsTurn3)}<small>%</small> / ${n1(x.pctAllColorsTurn5)}<small>%</small></div></div>
+      <div class="stat"><div class="k">All colors by turn 3 / 5</div><div class="v">${n1(x.pctAllColorsTurn3)}<small>%</small> / ${n1(x.pctAllColorsTurn5)}<small>%</small></div></div>
       <div class="stat"><div class="k">Mulliganed</div><div class="v">${n1(x.pctMulliganed)}<small>%</small></div><div class="tiny dim">of games</div></div>
       <div class="stat"><div class="k">Cards drawn per game</div><div class="v">${n1(x.avgCardsDrawn)}</div><div class="tiny dim">After the opening hand</div></div>
     </div></div>

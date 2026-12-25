@@ -223,7 +223,7 @@ final class OptimizerPlan {
         // these swaps, or a Game Changer land, which the plan never cuts)
         int afterBracket = aft.getAsJsonObject("bracket").get("bracket").getAsInt();
         out.addProperty("cards", deck.getMain().countAll() + c.commanders.size());   // 0.3.3: a half-built list never "meets the goal"
-        if (c.commanders.isEmpty()) out.addProperty("note", "No commander found: choose one (a \"Commander\" section or the picker under the list) to get suggestions in its colours.");
+        if (c.commanders.isEmpty()) out.addProperty("note", "No commander found: choose one (a \"Commander\" section or the picker under the list) to get suggestions in its colors.");
         else if (landsOnly) out.addProperty("note", landNote(c));
         else if (afterBracket > c.target) {
             List<String> gcLands = new ArrayList<>();
@@ -242,7 +242,7 @@ final class OptimizerPlan {
         }
         int off = offColour(c, after);
         if (off > 0) out.addProperty("note", (out.has("note") ? out.get("note").getAsString() + " " : "") + off + " more card" + (off == 1 ? " is" : "s are")
-                + " outside your commander's colour identity: take " + (off == 1 ? "it" : "them") + " out too.");
+                + " outside your commander's color identity: take " + (off == 1 ? "it" : "them") + " out too.");
         JsonObject pr = new JsonObject();
         List<String> names = new ArrayList<>(c.deckInfo.keySet());
         names.addAll(c.picked);
@@ -610,7 +610,7 @@ final class OptimizerPlan {
         if (offColour(c, c.deck) == 0) return;
         for (String n : new ArrayList<>(c.deckInfo.keySet())) {
             if (c.cuts.size() >= MAX_SWAPS) break;
-            if (!fits(c, c.deckRules.get(n))) bracketCut(c, n, "outside your commander's colour identity: a Commander deck can't play it");
+            if (!fits(c, c.deckRules.get(n))) bracketCut(c, n, "outside your commander's color identity: a Commander deck can't play it");
         }
     }
 
@@ -993,7 +993,7 @@ final class OptimizerPlan {
             // 0.3.3 (optimize audit): "fits your plan" only for a card that is on plan, "replaces a ..." only for one that does that job
             boolean plan = onPlan(c, best), like = ring != null && fills(best.info(), ring);
             c.adds.add(addCard(c, best, like ? "replaces " + Optimizer.a(ringNoun(ring)) + " " + ringNoun(ring) + " you cut" + (plan ? ", and fits your plan" : "")   // R15 lab-polish: it read "a card draw card"
-                    : plan ? "fits the " + c.base.getAsJsonObject("style").get("label").getAsString() + " plan" : "the best replacement we found in your colours", true, ring));
+                    : plan ? "fits the " + c.base.getAsJsonObject("style").get("label").getAsString() + " plan" : "the best replacement we found in your colors", true, ring));
         }
         while (c.cuts.size() < c.adds.size()) {
             String w = weakest(c);
@@ -1040,7 +1040,7 @@ final class OptimizerPlan {
         if (f.rank() > 0) reasons.add("popular in Commander (rank " + f.rank() + ", via Scryfall)");
         if (x.with() < 0) reasons.add("no deck data for your commander");
         else if (x.n() < 5) reasons.add("very little deck data for your commander");
-        if (reasons.isEmpty()) reasons.add("a common pick in these colours");
+        if (reasons.isEmpty()) reasons.add("a common pick in these colors");
         syn.addProperty("label", "Our estimate: " + String.join(" · ", reasons));
         syn.addProperty("fit", Math.round(100 * Math.max(0, score(c, x))));
         syn.addProperty("onPlan", f.plan());
@@ -1062,8 +1062,8 @@ final class OptimizerPlan {
      */
     static String playedWith(double with, double lift) {
         if (with < 0.05) return lift <= 0.02 ? "rarely played with your commander" : "sometimes played with your commander";
-        String s = with >= 0.30 ? "a favourite with your commander" : with >= 0.12 ? "often played with your commander" : "sometimes played with your commander";
-        return lift >= 0.10 ? s + ", more than in other decks of these colours" : s;
+        String s = with >= 0.30 ? "a favorite with your commander" : with >= 0.12 ? "often played with your commander" : "sometimes played with your commander";
+        return lift >= 0.10 ? s + ", more than in other decks of these colors" : s;
     }
 
     /** Ring points gained (+1) or lost (-1) by one card of that ring, under the goal's band. */
@@ -1308,7 +1308,7 @@ final class OptimizerPlan {
 
     private static String colourWord(int colour) {
         for (int i = 0; i < 5; i++) if (WUBRG[i] == colour) return WORD_OF[i];
-        return "colourless";
+        return "colorless";
     }
 
     /** What a land of the deck is worth to it: -1 = it can't be played, a basic a little more than a land hardly anybody plays; a land the sample decks don't know is not judged. */
@@ -1320,7 +1320,7 @@ final class OptimizerPlan {
     }
 
     private static String outWhy(Ctx c, Map<String, OptimizerPool.Cand> known, String n, String why) {
-        if (!fits(c, c.deckRules.get(n))) return "outside your commander's colour identity: a Commander deck can't play it";
+        if (!fits(c, c.deckRules.get(n))) return "outside your commander's color identity: a Commander deck can't play it";
         OptimizerPool.Cand x = known.get(n);
         return BASICS.contains(n) || x == null ? why : why + ": decks like yours rarely play " + n;
     }
@@ -1329,7 +1329,7 @@ final class OptimizerPlan {
         int m = makes(x.card().getRules(), c.mask);
         List<String> w = new ArrayList<>();
         for (int col : WUBRG) if ((m & col) != 0) w.add(colourWord(col));
-        return "decks like yours play this land" + (w.isEmpty() ? " for what it does; it makes no colour of yours" : w.size() == Integer.bitCount(c.mask & 31) && w.size() > 1 ? "; it makes every colour of yours" : "; it makes " + String.join(" and ", w));
+        return "decks like yours play this land" + (w.isEmpty() ? " for what it does; it makes no color of yours" : w.size() == Integer.bitCount(c.mask & 31) && w.size() > 1 ? "; it makes every color of yours" : "; it makes " + String.join(" and ", w));
     }
 
     private static void basicSwap(Ctx c, Lands l, String out, String basic, String why) {

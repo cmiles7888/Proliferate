@@ -707,7 +707,7 @@ final class Decks033Tests {
         // Obosh is black and red, Ayli white and black
         c = checked(head + "Companion\n1 Obosh, the Preypiercer\n" + good, "commander");
         is = issuesOf(c, "identity");
-        check(is.size() == 1 && is.get(0).get("text").getAsString().equals("Outside the commander's colour identity: Obosh, the Preypiercer.") && companionIssues(c).size() == 1 && c.getAsJsonArray("issues").size() == 2,
+        check(is.size() == 1 && is.get(0).get("text").getAsString().equals("Outside the commander's color identity: Obosh, the Preypiercer.") && companionIssues(c).size() == 1 && c.getAsJsonArray("issues").size() == 2,
                 "a companion outside the commander's colours is said once, and that Ayli (mana value 2) breaks its rule: " + c.get("issues"));
         check(issuesOf(checked(head + "Sideboard\n1 Obosh, the Preypiercer\n1 Disenchant\n1 Duress\n" + good, "commander"), "identity").isEmpty(), "only in the sideboard: no such line");
         // every rule, each with a card that breaks it and cards that fit ("-" = breaks it)

@@ -462,7 +462,7 @@ public final class CollectionTests {
         same(call(a, "cards", "{'q':'r'}").getAsJsonArray("cards").get(0).getAsJsonObject().get("name"), "\"Reanimate\"", "a name that begins so comes before Atraxa");
         // tokens are said apart
         o = call(a, "preview", "{\"text\":" + q("Quantity,Name,Set Name\n2,Clue,Extras: Test\n3,Nobody Knows This,\n1,Reanimate,\n") + "}");
-        same(o.get("text").getAsString(), "6 cards in your file, 1 imported, 3 not recognised, 2 tokens (not kept).", "tokens apart from unknown cards");
+        same(o.get("text").getAsString(), "6 cards in your file, 1 imported, 3 not recognized, 2 tokens (not kept).", "tokens apart from unknown cards");
     }
 
     // ------------------------------------------------------------------ disk
@@ -562,7 +562,7 @@ public final class CollectionTests {
         check(call(a, "", "{}").get("text").getAsString().contains("No account"), "the empty page");
         String list = "{\"files\":[{\"name\":\"list.txt\",\"base64\":" + q(Base64.getEncoder().encodeToString((bulk(1000, 1) + "4 Not A Card\n").getBytes(StandardCharsets.UTF_8))) + "}]}";
         JsonObject o = call(a, "preview", list);
-        same(o.get("text").getAsString() + " " + call(a, "", "{}").get("owned"), "1,011 cards in your file, 1,007 imported, 4 not recognised. 0", "a preview saves nothing");
+        same(o.get("text").getAsString() + " " + call(a, "", "{}").get("owned"), "1,011 cards in your file, 1,007 imported, 4 not recognized. 0", "a preview saves nothing");
         o = call(a, "import", list);
         same(o.get("saved") + " " + o.get("owned") + " " + o.getAsJsonArray("problems").size(), "true 1007 1", "import");
         same(call(a, "import", list).get("why").getAsString(), "sameFile", "again");

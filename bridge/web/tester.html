@@ -201,7 +201,7 @@ function addPlayer() {
     <label><input type="radio" name="m${Date.now()}" value="type" checked> Deck type</label>
     <label><input type="radio" name="m${Date.now()}" value="precon"> Precon by name</label>
     <label><input type="radio" name="m${Date.now()}" value="paste"> Paste a list</label>
-    <div class="mode type"><select class="kind"><option value="random">Any random precon</option><option value="colors">Random precon with these colours</option></select>
+    <div class="mode type"><select class="kind"><option value="random">Any random precon</option><option value="colors">Random precon with these colors</option></select>
       <div class="colors row" hidden>${['W','U','B','R','G'].map(c => `<button data-c="${c}">${c}</button>`).join('')}</div>
       <div class="hint"></div></div>
     <div class="mode precon" hidden><input class="preconName" list="preconList" placeholder="type to search…" size="34"><div class="hint"></div></div>
@@ -297,7 +297,7 @@ function showResults(s) {
   h += '<h3>You vs each opponent deck</h3>' + table(['Opponent deck', 'Games together', 'You won', 'They won', 'Someone else / draw', 'Your win %'],
     m.headToHead.map(o => [o.opponent, o.games, o.yourWins, o.theirWins, o.otherOrDraw, o.yourWinRate]));
   h += `<h3 id="mana">Card counter: your lands and mana (${x.games} games)</h3><p>At the end of each of your own turns. Mana sources = lands + rocks/dorks, each counted once.</p>`;
-  h += table(['Your turn', 'Games', 'Avg lands', '% with N+ lands', 'Avg mana sources', '% played a land', `% all colours (${x.deckColors})`,
+  h += table(['Your turn', 'Games', 'Avg lands', '% with N+ lands', 'Avg mana sources', '% played a land', `% all colors (${x.deckColors})`,
       '% commander out', '% out and untapped', '% commander protected', 'Avg draw punishers out'],
     x.byTurn.map(t => [t.turn, t.games, t.avgLands, t.pctAtLeastNLands, t.avgManaSources, t.pctLandPlayed, t.pctAllColors,
       t.pctCommanderOut, t.pctCommanderReady, t.pctCommanderProtected, t.avgPunishers]));

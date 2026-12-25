@@ -307,7 +307,7 @@ final class LabQaTests {
             JsonObject many = OptimizerPlan.plan(pasted(list("Krenko, Mob Boss", "40 Mountain\n14 Island\n")), data, null, null, null);
             LiveTests.check(many.has("note") && many.get("note").getAsString().contains("13 more cards are outside"), "what is left off-colour is said: " + many.get("note"));
             JsonObject piper = OptimizerPlan.plan(pasted(list("The Prismatic Piper", "40 Mountain\n", "Lightning Bolt")), data, null, null, null);
-            LiveTests.check(!piper.toString().contains("colour identity"), "The Prismatic Piper picks its colour, so nothing is off-colour");
+            LiveTests.check(!piper.toString().contains("color identity"), "The Prismatic Piper picks its colour, so nothing is off-colour");
         } finally {
             OptimizerTests.restoreNetwork();
         }

@@ -57,6 +57,8 @@ final class BuilderWords {
         a(WIPES, ".", "Deals with many things at once");
         a(REMOVAL, "counter target [^.\\n]*(?:spell|ability)|counter (?:it|that spell)", "Stops a spell before it happens");
         a(REMOVAL, "(?:destroy|exile) (?:up to one )?(?:another )?target (?:permanent|nonland permanent)|target nonland permanent[^.]*(?:exile|library)|owner of target permanent", "Gets rid of almost anything");
+        a(REMOVAL, "choose one[\\s\\S]*damage to target creature[\\s\\S]*destroy target artifact|choose one[\\s\\S]*destroy target artifact[\\s\\S]*damage to target creature", "Kills a creature or an artifact, whichever you need");
+        a(REMOVAL, "^(?![\\s\\S]*enchantment)[\\s\\S]*(?:destroy|exile) (?:up to (?:one|two|three|x) |another )?target artifacts?\\b(?! (?:or|and)|,)", "Gets rid of an artifact");
         a(REMOVAL, "(?:destroy|exile) target artifact or creature", "Gets rid of an artifact or a creature");
         a(REMOVAL, "(?:destroy|exile) (?:up to (?:one|two|three|x) |another )?target (?:artifacts and/or|artifact or enchantment|artifact, enchantment|artifact|enchantment|noncreature)", "Answers artifacts or enchantments");
         a(REMOVAL, "(?:destroy|exile) (?:up to (?:one|two|three) (?:other )?|another )?target (?:\\w+ )*?creatures?", "Gets rid of a creature");
@@ -207,7 +209,7 @@ final class BuilderWords {
         List<String> l = new ArrayList<>();
         String[] n = { "white", "blue", "black", "red", "green" };
         for (int i = 0; i < 5; i++) if ((mask & 1 << i) != 0) l.add(n[i]);
-        return l.isEmpty() ? "colourless" : BuilderPool.words(l);
+        return l.isEmpty() ? "colorless" : BuilderPool.words(l);
     }
 
     /** What lifts a list over this bracket, in a few words ("" = nothing does). b = BracketAnalyzer.analyze(). */
