@@ -285,11 +285,11 @@ final class NightBugTests {
     static void catsWipe() throws Exception {
         List<String> bad = new ArrayList<>();
         String lands = ";" + BoardsQaTests.many("Swamp", 6) + ";" + BoardsQaTests.many("Mountain", 6);
-        for (String how : new String[] { "Electrickery", "Village Rites", "Deadly Dispute", "Goblin Bombardment", "Shock" }) {
+        for (String how : new String[] { "Pyroclasm", "Village Rites", "Deadly Dispute", "Goblin Bombardment", "Shock" }) {
             List<String> asked = new ArrayList<>();
-            casts("Ajani", asked, "Ajani, Nacatl Pariah|Counters:P1P1=3;Savannah Lions;Savannah Lions;Goblin Bombardment" + lands, how, how.startsWith("Goblin") ? how : "Cast " + how);
+            casts("Ajani", asked, "Ajani, Nacatl Pariah|Counters:P1P1=3;Savannah Lions;Savannah Lions;Goblin Bombardment" + lands, how.startsWith("Goblin") ? "" : how, how.startsWith("Goblin") ? how : "Cast " + how);
             System.out.println("  AJANI by " + how + ": " + asked);
-            if (!how.equals("Electrickery") && !asked.contains("asked")) bad.add("Ajani " + how);
+            if (!asked.contains("asked")) bad.add("Ajani " + how);
         }
         LiveTests.check(bad.isEmpty(), "asked each time a Cat died: " + bad);
     }
