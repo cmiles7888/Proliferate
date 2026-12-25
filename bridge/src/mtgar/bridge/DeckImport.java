@@ -742,9 +742,9 @@ public final class DeckImport {
                 PaperCard pc = e.getKey(), one = null;
                 java.util.Set<String> named = sets.get(pc.getName().toLowerCase());
                 if (named != null && !chosen.contains(pc.getName().toLowerCase())) {
-                    boolean usual = named.contains("") && !named.contains(pc.getEdition().toUpperCase());
-                    one = usual ? FModel.getMagicDb().getCommonCards().getCard(pc.getName()) : find(pc.getName(), pc.getEdition(), false);
-                    if (!usual && one != null && !one.getEdition().equals(pc.getEdition())) one = null;
+                    boolean bare = named.contains("") && !named.contains(pc.getEdition().toUpperCase());
+                    one = bare ? usual(FModel.getMagicDb().getCommonCards().getCard(pc.getName())) : find(pc.getName(), pc.getEdition(), false);
+                    if (!bare && one != null && !one.getEdition().equals(pc.getEdition())) one = null;
                 }
                 if (one != null && pc.isFoil()) one = one.getFoiled();
                 now.merge(one != null ? one : pc, e.getValue(), Integer::sum);
@@ -791,7 +791,39 @@ public final class DeckImport {
      */
     static PaperCard printing(String name, String set, String number) {
         PaperCard pc = Printings.resolve(name, set, number);
-        return pc != null ? pc : FModel.getMagicDb().getCommonCards().getCard(name);
+        return pc != null ? pc : usual(FModel.getMagicDb().getCommonCards().getCard(name));
+    }
+
+    /**
+     * The printing a card gets when a list names none. Forge takes the newest of all, which made a plain "Counterspell" a
+     * promo and a plain "Mountain" a set that isn't out yet: then it is the newest one of a normal set that is out, with the
+     * normal frame. A card that has no such printing keeps Forge's.
+     */
+    static PaperCard usual(PaperCard p) {
+        if (p == null || normal(p) != null) return p;
+        var eds = FModel.getMagicDb().getEditions();
+        PaperCard best = null;
+        java.util.Date newest = null;
+        for (PaperCard x : FModel.getMagicDb().getCommonCards().getAllCards(p.getName())) {
+            java.util.Date d = normal(x);
+            if (d == null || !x.getName().equals(p.getName()) || !x.getFunctionalVariant().equals(p.getFunctionalVariant())) continue;
+            if (best == null || d.after(newest) || d.equals(newest) && x.getCollectorNumberSortingKey().compareTo(best.getCollectorNumberSortingKey()) < 0) {
+                best = x;
+                newest = d;
+            }
+        }
+        return best != null ? best : p;
+    }
+
+    private static final java.util.Set<forge.card.CardEdition.Type> NORMAL = java.util.EnumSet.of(forge.card.CardEdition.Type.CORE,
+            forge.card.CardEdition.Type.EXPANSION, forge.card.CardEdition.Type.REPRINT, forge.card.CardEdition.Type.COMMANDER,
+            forge.card.CardEdition.Type.DUEL_DECK, forge.card.CardEdition.Type.STARTER, forge.card.CardEdition.Type.DRAFT);
+
+    /** The release day of a normal-frame printing from a normal set that is out, else null. */
+    private static java.util.Date normal(PaperCard p) {
+        var e = FModel.getMagicDb().getEditions().get(p.getEdition());
+        if (e == null || e.getDate() == null || e.getDate().after(new java.util.Date()) || !NORMAL.contains(e.getType())) return null;
+        return "cards".equals(e.getSectionForCollectorNumber(p.getCollectorNumber())) ? e.getDate() : null;
     }
 
     static PaperCard find(String name, String set, String number, boolean fuzzy) {
@@ -803,7 +835,7 @@ public final class DeckImport {
         String[] halves = name.split("\\s*/{1,2}\\s*", 2);
         for (String n : halves.length == 2 ? List.of(name, halves[0]) : List.of(name)) {
             PaperCard pc = set != null ? printing(n, set, number) : null;
-            if (pc == null) pc = db.getCard(n);
+            if (pc == null) pc = usual(db.getCard(n));
             if (pc == null) continue;
             if (n != name && !otherFaceIs(pc, halves[1])) continue;
             return pc;
@@ -812,8 +844,8 @@ public final class DeckImport {
         // "Optimus Prime") that Forge's own flavour index does not know: the real card (DeckImportFlavorNames, from Scryfall)
         String real = DeckImportFlavorNames.realName(CardLookup.key(name));
         if (real != null) {
-            PaperCard pc = db.getCard(real);
-            if (pc == null && real.contains(" // ")) pc = db.getCard(real.substring(0, real.indexOf(" // ")));
+            PaperCard pc = usual(db.getCard(real));
+            if (pc == null && real.contains(" // ")) pc = usual(db.getCard(real.substring(0, real.indexOf(" // "))));
             if (pc != null) return set != null ? printing(pc.getName(), set, number) : pc;
         }
         // the same name up to case, spacing and punctuation ("Lim Duls Vault", "Fire/Ice"): a cheap index lookup, so also past
@@ -826,7 +858,7 @@ public final class DeckImport {
         if (found == null) return null;
         // 0.3.3 (decks audit §8): a bare "Goblin" quietly became "_____ Goblin" (blanks don't count in the match key)
         if (found.contains("_") && !name.contains("_")) return null;
-        return set != null ? printing(found, set, number) : db.getCard(found);
+        return set != null ? printing(found, set, number) : usual(db.getCard(found));
     }
 
     /** The card's other face (split, adventure, transform, MDFC) is this name (case and spacing ignored). */
