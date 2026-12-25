@@ -1168,6 +1168,10 @@ public class MagicStack /* extends MyObservable */ implements Iterable<SpellAbil
             if (addingPile) {
                 addingPile = false;
                 game.updateStackForView();
+                if (pileLeft > 0) { // (one of them never came onto the stack)
+                    game.getAction().checkStaticAbilities(false);
+                    game.getTriggerHandler().resetActiveTriggers();
+                }
             }
         }
         activePlayerSAs.clear();

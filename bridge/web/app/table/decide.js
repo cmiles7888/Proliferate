@@ -852,7 +852,7 @@ export function createDecider(ctx) {
         dyn(`${icon('link')} Reconnect`, () => ctx.resync && ctx.resync(true)).title = 'Ask the server for the open question again (and reconnect if needed)';
       }
       if (loopRun && !ctx.gameIsOver) {   // R26 loops: a loop repeating for you on the server: a counter and Stop
-        setPrompt('Repeating', loopText(loopRun), 'tw-idle tw-thinking tw-loop-run');
+        setPrompt(loopRun.pile ? 'Resolving' : 'Repeating', loopText(loopRun), 'tw-idle tw-thinking tw-loop-run');
         dyn(`${icon('close')} Stop <kbd>Esc</kbd>`, stopLoop, 'tw-btn-cancel tw-loop-stop').title = 'Stop repeating: the next question is yours again';
       }
       primary(st?.stack?.length ? 'Resolve' : 'Pass', null);

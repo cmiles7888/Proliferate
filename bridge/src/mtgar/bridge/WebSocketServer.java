@@ -703,7 +703,7 @@ public class WebSocketServer {
             // open decision. Before, a decision sent while a rejoin was half done went to the old (closing)
             // connection and was never seen by the new one: the table waited forever ("Ashling is thinking...").
             synchronized (this) {
-                if (!readsPacked || !readsCards) StackPack.unpackAny(message);
+                if (!readsPacked || !readsCards && StackPack.hasCards(message)) StackPack.unpackAny(message);
                 if (message.has("state")) {
                     lastState = message.getAsJsonObject("state");
                     if (outIn(lastState)) shownOut = true;
@@ -742,7 +742,7 @@ public class WebSocketServer {
         /** {"type":"resend"} (or a second join on the same connection): send the open decision again (same seq). */
         synchronized JsonObject resendTo(io.netty.channel.Channel ch) {
             JsonObject p = pendingDecision;
-            if (p != null && !(readsPacked && readsCards)) StackPack.unpackAny(p);
+            if (p != null && (!readsPacked || !readsCards && StackPack.hasCards(p))) StackPack.unpackAny(p);
             if (p != null) ch.writeAndFlush(new TextWebSocketFrame(p.toString()));
             return p;
         }

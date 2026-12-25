@@ -57,6 +57,18 @@ final class StackPack {
         }
     }
 
+    /** Is anything in this message's state short in the way only a "packCards" client reads? */
+    static boolean hasCards(JsonObject message) {
+        if (message == null || !message.has("state") || !message.get("state").isJsonObject()) return false;
+        JsonObject state = message.getAsJsonObject("state");
+        if (state.has("stack")) for (JsonElement e : state.getAsJsonArray("stack")) if (e.isJsonObject() && e.getAsJsonObject().has("src")) return true;
+        if (state.has("players")) for (JsonElement p : state.getAsJsonArray("players")) {
+            JsonElement b = p.getAsJsonObject().get("battlefield");
+            if (b != null && b.isJsonArray()) for (JsonElement e : b.getAsJsonArray()) if (e.isJsonObject() && e.getAsJsonObject().has("same")) return true;
+        }
+        return false;
+    }
+
     /** All it says, except its id (and one more field). */
     private static String without(JsonObject o, String field) {
         StringBuilder s = new StringBuilder();

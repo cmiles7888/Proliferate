@@ -187,7 +187,7 @@ final class MassTriggerTests {
     private static void thousand(int ais) throws Exception {
         Run r = go("Forest", ais, null, "p0hand=Forest", "p0battlefield=" + many("Forest", 7) + ";" + many("Scute Swarm", 1000));
         System.out.println("  " + ais + " AIs: " + r.ms + " ms, " + r.messages + " messages, " + r.loops + " counters, swept " + r.swept + "; " + r.board.substring(0, Math.min(120, r.board.length())));
-        check(r.board.contains("Scute Swarm 1/1 new=1000"), "2,000 on the board: " + r.board);
+        check(r.board.contains("Scute Swarm 1/1=2000"), "2,000 on the board: " + r.board);
         check(r.swept >= 900, "nearly all went by at once: " + r.swept);
         check(r.ms < 25_000, "in seconds: " + r.ms + " ms");
         check(r.messages < 400, "few updates: " + r.messages);
