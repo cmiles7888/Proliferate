@@ -17,6 +17,7 @@ import { sum } from './friends.js';
 
 const MIN = 60_000, HOUR = 60 * MIN;
 export const MINUTES = [5, 10, 20];
+const LOOK = 60_000;
 const AWAY = 30_000;                                       // so long a host may be gone (a short break, a restart of the relay) before his message goes
 const REST = 60_000;                                       // between two messages of one host
 const PER_IP_HOUR = 10, LIVE_PER_IP = 3, LIVE = 40;
@@ -195,7 +196,7 @@ export class Seeking {
   due(now) {
     let at = Infinity;
     for (const r of this.rows.values()) {
-      if (!r.over) at = Math.min(at, r.until, r.away ? r.away + this.away : Infinity);
+      if (!r.over) at = Math.min(at, r.until, r.away ? r.away + this.away : now + LOOK);   // (a look each minute: after a restart nobody else may come and wake us)
       const x = this.todo(r);
       if (x) at = Math.min(at, Math.max(x.at, this.pause, now + 1000, x.what !== 'DELETE' && this.sent.length >= NEW_PER_MIN ? this.sent[this.sent.length - NEW_PER_MIN] + this.minute : 0));
     }

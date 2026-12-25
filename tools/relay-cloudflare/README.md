@@ -122,6 +122,6 @@ feature off: `npx wrangler secret delete DISCORD_TABLES_WEBHOOK`. If the address
 name in the app's words. Without the secret the apps show nothing of all this.
 
 What is stored: one row for each search (the host's public id, the end, the message's number, no name and no address), and for an hour salted numbers that stand for person and address, for the limits.
-Cost: about 15 row writes and 5 requests for a search; each person who opens the link costs 3 requests. A thousand searches a day stay far inside the free plan (100,000 of each).
+Cost: about 25 row writes and 15 requests for a search (a look each minute); each person who opens the link costs 3 requests. A thousand searches a day stay far inside the free plan (100,000 of each).
 
 Known gap: if Cloudflare moves the object in the moment between "Discord has the message" and "its number is here", that one message stays until somebody deletes it. Its countdown and link are over.
