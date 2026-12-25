@@ -76,7 +76,7 @@ async function probeLocal(src) {
 // looked up by name or number: only token art that matches it (same rules as table/images.js), else the text frame.
 const isScriptToken = c => !!c && !!c.token && (c.tokenSet != null || !c.set && /^t:/.test(c.imageKey || ''));
 const tokenName = n => String(n || '').replace(/\s+Token$/i, '').trim();
-const normText = t => String(t || '').toLowerCase().replace(/\([^)]*\)/g, ' ')
+const normText = t => String(t || '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/^[^.\n]* is legendary\.?$/gm, ' ')
   .replace(/\b(this (creature|token|artifact|enchantment|permanent)|cardname)\b/g, '~').replace(/[^a-z0-9{}~+\/-]+/g, ' ').trim();
 function sameRulesText(a, b) {
   const x = normText(a), y = normText(b);
