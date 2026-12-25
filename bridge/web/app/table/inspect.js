@@ -291,6 +291,8 @@ export function createInspector(ctx) {
   // ---------------------------------------------------------------- tier 2: pinned panel
   function openPin(c) {
     if (!c) return;
+    // 0.3.6 (seen by Julian Neill on a tablet): the game going on redraws the open panel: it keeps your place in the text
+    const same = !pin.hidden && pinnedId === c.id, read = same ? pin.querySelector('.tw-pin-body')?.scrollTop || 0 : 0;
     pinnedId = c.id;
     fetchOracle(c, () => { if (pinnedId === c.id) openPin(ctx.findCard(c.id) || c); });
     if (!cachedUrl(c)) imageUrl(c).then(u => { if (u && cachedUrl(c) && pinnedId === c.id) openPin(ctx.findCard(c.id) || c); });   // R29: no picture (face-down, hidden): resolves null at once; re-opening looped forever
@@ -324,6 +326,7 @@ export function createInspector(ctx) {
     const y = pin.querySelector('.tw-yield');
     if (y) y.onchange = () => ctx.setYield(c.name, y.checked);
     pin.hidden = false;
+    if (same) { pin.querySelector('.tw-pin-body').scrollTop = read; return; }   // (and it does not slide in again)
     pin.classList.remove('tw-in'); void pin.offsetWidth; pin.classList.add('tw-in');
   }
   function closePin() { pin.hidden = true; pinnedId = null; }
