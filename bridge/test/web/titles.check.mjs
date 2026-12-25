@@ -10,5 +10,7 @@ export default async ({ eq, page }) => {
     eq('Clone', title('confirm', 'Apply replacement effect of Clone?\n\nYou may have Clone enter as a copy of any creature on the battlefield.', 'Clone'), 'Enter as a copy?');
     eq('a real sacrifice', title('confirm', 'Do you want to sacrifice a creature?', 'Vampire'), 'Sacrifice');
     eq('... also when the reminder text says something else', title('confirm', 'Sacrifice a creature? (If you do, exile it instead.)', 'Vampire'), 'Sacrifice');
+    // fb-0329: a question about the top card of your library is no search
+    eq('Gathering Stone', title('confirm', 'Gathering Stone - \n\nPut Grizzly Bears, the top card of your library, into your graveyard?', 'Gathering Stone'), 'Top of your library');
   });
 };

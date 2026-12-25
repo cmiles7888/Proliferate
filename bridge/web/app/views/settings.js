@@ -146,6 +146,7 @@ export function render(view, params = {}) {
             <button class="btn danger" id="forget" ${remembered ? '' : 'disabled'}>${icon('trash', 'sm')} Forget all</button></div>
           <div class="set-row"><div class="lbl"><b>Reset all settings</b><span>Back to the defaults (your decks are not touched).</span></div>
             <button class="btn" id="resetAll">Reset</button></div>
+          <div id="joinLinks" hidden></div>
         </section>
       </div>
     </div>`;
@@ -233,6 +234,7 @@ export function render(view, params = {}) {
     toast('Settings reset.', 'good');
     render(view, params);
   };
+  joinLinks($('#joinLinks'));
   cardUpdates(view);
   mountAutoCards($('#autoCards'));
   mountAppUpdates($('#appUpdates'));
@@ -274,6 +276,32 @@ function arrangeColumns(stack) {
   }
   for (const c of [...stack.children]) wrap.lastChild.append(c);   // anything not listed: end of the last column
   stack.append(wrap);
+}
+
+/** 0.3.6: a friend's link opens this app (JoinLink.java). Only where there is something to switch: Windows, not from the Store, online play on. */
+async function joinLinks(box) {
+  let s;
+  try { s = await get('/api/online/link'); } catch { return; }   // no online play in this build
+  const paint = () => {
+    box.hidden = !s.ok || !s.state;
+    const also = s.state === 'copy' ? 'Now they open another copy of Proliferate on this PC. Switch this on to use this copy.'
+      : s.state === 'other' ? 'Another program on this PC uses these links, so they stay with it.' : 'You still press Join yourself. Switch this off before you delete Proliferate.';
+    box.innerHTML = sw('joinLinksOn', "Friends' links open Proliferate", `"Open in Proliferate" on a friend's page brings you here with the room code filled in. ${also}`, s.state === 'here');
+    const c = box.querySelector('#joinLinksOn');
+    c.disabled = s.state === 'other';
+    c.onchange = async () => {
+      const on = c.checked;
+      c.disabled = true;
+      try {
+        const r = await post('/api/online/link', { on });
+        if (r.ok === false) throw new Error(r.error);
+        s = r;
+        if ((s.state === 'here') !== on) throw new Error('Windows did not take the change.');
+      } catch (e) { toast(`Could not change it: ${e.message}`, 'bad'); }
+      paint();
+    };
+  };
+  paint();
 }
 
 // ------------------------------------------------------------------ card updates (GET/POST /api/cards/..., see docs/APP-API.md)

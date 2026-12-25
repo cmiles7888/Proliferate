@@ -366,6 +366,12 @@ public class LiveTests {
         run("othersSeeSizes", only, FriendSeatTests::othersSeeSizes);
         run("gameUnreachableKeepsTicket", only, FriendSeatTests::gameUnreachableKeepsTicket);
         run("effectNamesPlain", only, FriendSeatTests::effectNamesPlain);
+        run("friendsList", only, FriendsListTests::friendsList);   // friends list, open tables (FriendsListTests.java)
+        run("openTables", only, FriendsListTests::openTables);
+        run("friendsAtTable", only, FriendsListTests::friendsAtTable);
+        run("friendsKey", only, FriendsListTests::friendsKey);
+        run("friendsOldRelay", only, FriendsListTests::friendsOldRelay);
+        run("oneAgainstOne", only, FriendsListTests::oneAgainstOne);
         run("onlineHostAndGuests", only, OnlineTests::hostAndGuests);
         run("onlineJunk", only, OnlineJunkTests::junk);
         run("onlineRelayLimits", only, OnlineTests::relayLimits);   // R15 live-friends: relay traffic budget, addresses
@@ -530,6 +536,7 @@ public class LiveTests {
         for (String[] t : StopsSpreeTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsSpreeTests.run(t[0]));
         for (String[] t : StopsUntargetedTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsUntargetedTests.run(t[0]));
         for (String[] t : Reports036Tests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> Reports036Tests.run(t[0]));
+        for (String[] t : NightBugTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> NightBugTests.run(t[0]));
         for (String[] t : HuntStopsTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntStopsTests.run(t[0]));
         for (String[] t : LethalDoubtTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> LethalDoubtTests.run(t[0]));
         for (String[] t : HuntCombatTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntCombatTests.run(t[0]));

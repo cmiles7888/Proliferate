@@ -1216,7 +1216,25 @@ public class BridgeController extends PlayerControllerHuman {
         Map<String, Object> about = params;
         if (cardToShow != null && params != null && params.containsKey(AFFECTED_CARDS)) { about = new java.util.HashMap<>(params); about.remove(AFFECTED_CARDS); }
         Map<String, Object> given = about;
-        return withSource(sa, () -> super.confirmAction(sa, mode, m, options, cardToShow, given));
+        Card looked = cardToShow == null ? lookedAt(sa) : null;
+        String words = looked == null ? m : "Put " + looked.getName() + ", the top card of your library, into your graveyard?";
+        Card show = looked == null ? cardToShow : looked;
+        return withSource(sa, () -> super.confirmAction(sa, mode, words, options, show, given));
+    }
+
+    /**
+     * fb-0329 (Gathering Stone: "Put that card from your library to graveyard?" without the card): the top card of your own
+     * library, when this question follows your own look at it. Null for anything else: a card you haven't seen is never shown.
+     */
+    private Card lookedAt(SpellAbility sa) {
+        if (sa == null || sa.getApi() != forge.game.ability.ApiType.ChangeZone || !"TopOfLibrary".equals(sa.getParam("Defined"))
+                || !"Graveyard".equals(sa.getParam("Destination")) || sa.hasParam("DefinedPlayer") || sa.getActivatingPlayer() != player) return null;
+        for (SpellAbility up = sa.getParent(); up != null; up = up.getParent()) {
+            if (up.getApi() == forge.game.ability.ApiType.PeekAndReveal && !up.hasParam("Defined") && !up.hasParam("NoPeek") && !up.usesTargeting()) {
+                return player.getCardsIn(forge.game.zone.ZoneType.Library).isEmpty() ? null : player.getCardsIn(forge.game.zone.ZoneType.Library).get(0);
+            }
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------ 0.3.3 checklist: votes, directions, bare choices

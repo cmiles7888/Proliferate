@@ -77,7 +77,8 @@ final class ScryfallBulk {
     }
 
     /** One card of the compact index. usd may be null; buy holds Scryfall's purchase links as-is. */
-    record Info(String name, String oracleId, int rank, boolean gameChanger, Double usd, Map<String, String> buy) {}
+    record Info(String name, String oracleId, int rank, boolean gameChanger, Double usd, Map<String, String> buy,
+            String set, String number, boolean borderless) {}   // 0.3.6: the printing the price and the links belong to (null = a copy written by an older version)
 
     /** Network for the tests: GET a URL, return a stream (gzip already removed when the server sent it gzipped). */
     interface Getter { InputStream get(String url) throws Exception; }
@@ -166,11 +167,14 @@ final class ScryfallBulk {
     // ------------------------------------------------------------------ background refresh (online only)
 
     /** Starts one background refresh when a local copy is missing or too old. online = false: does nothing at all. */
+    /** The copy on this PC says which printing a price belongs to; one from before 0.3.6 doesn't, and is fetched anew once. */
+    private static volatile boolean printings;
+
     static synchronized boolean refreshIfStale(boolean online) {
         if (!online || dir == null) return false;
         loadOnce();
         long now = System.currentTimeMillis();
-        boolean wantCards = now - cardsAt > CARDS_MAX_AGE, wantTags = now - tagsAt > TAGS_MAX_AGE;
+        boolean wantCards = now - cardsAt > CARDS_MAX_AGE || !printings, wantTags = now - tagsAt > TAGS_MAX_AGE;
         if (!wantCards && !wantTags) return false;
         if (refresher != null && refresher.isAlive()) return false;
         if (now - lastListCheck < 3600_000L) return false;   // at most one bulk-list request an hour (a failed try waits too)
@@ -227,14 +231,15 @@ final class ScryfallBulk {
                         if (e.getKey().equals("tcgplayer") || e.getKey().equals("cardkingdom") || e.getKey().equals("cardmarket")) buy.put(e.getKey(), e.getValue().getAsString());
                     }
                 }
-                Info i = new Info(name, str(c, "oracle_id"), rank, c.has("game_changer") && c.get("game_changer").getAsBoolean(), OptimizerPrices.price(c), buy);
+                Info i = new Info(name, str(c, "oracle_id"), rank, c.has("game_changer") && c.get("game_changer").getAsBoolean(), OptimizerPrices.price(c), buy,
+                        str(c, "set"), str(c, "collector_number"), "borderless".equals(str(c, "border_color")));
                 put(m, i);
             }
         }
         if (m.size() < 1000) throw new java.io.IOException("the oracle_cards file looked too small (" + m.size() + " cards)");
         long at = System.currentTimeMillis();
         writeCards(m, at);
-        synchronized (ScryfallBulk.class) { cards = m; cardsAt = at; maxRank = max; }
+        synchronized (ScryfallBulk.class) { cards = m; cardsAt = at; maxRank = max; printings = true; }
     }
 
     private static void put(Map<String, Info> m, Info i) {
@@ -312,6 +317,7 @@ final class ScryfallBulk {
             JsonObject b = new JsonObject();
             i.buy().forEach(b::addProperty);
             r.add(b);
+            if (i.set() != null && i.number() != null) { r.add(i.set()); r.add(i.number()); r.add(i.borderless() ? 1 : 0); }
             rows.add(r);
         }
         o.add("cards", rows);
@@ -327,7 +333,9 @@ final class ScryfallBulk {
             Map<String, String> buy = new LinkedHashMap<>();
             for (Map.Entry<String, JsonElement> b : r.get(5).getAsJsonObject().entrySet()) buy.put(b.getKey(), b.getValue().getAsString());
             Info i = new Info(r.get(0).getAsString(), r.get(1).isJsonNull() ? null : r.get(1).getAsString(), r.get(2).getAsInt(), r.get(3).getAsInt() == 1,
-                    r.get(4).isJsonNull() ? null : r.get(4).getAsDouble(), buy);
+                    r.get(4).isJsonNull() ? null : r.get(4).getAsDouble(), buy,
+                    r.size() > 8 ? r.get(6).getAsString() : null, r.size() > 8 ? r.get(7).getAsString() : null, r.size() > 8 && r.get(8).getAsInt() == 1);
+            if (i.set() != null) printings = true;
             max = Math.max(max, i.rank());
             put(m, i);
         }

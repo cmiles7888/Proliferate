@@ -89,6 +89,36 @@ Where things are:
 - Nobody else gets the seat: without the key or a return code a running game takes nobody in. The token the game itself
   knows never leaves the host's PC.
 
+## Friends list and open tables (0.3.6)
+
+**Play with friends** has four tabs: **Friends** (the first one), **Find a game**, **Host a game**, **Join a game**. Without online rooms (no relay) Host is first.
+
+| Part | Where |
+|---|---|
+| The list, the key, the line to the relay | `Friends.java` (in the app's data folder: `friends/key`, `friends/friends.json`) |
+| Seats promised to somebody, the door, block, what strangers see | `OnlineHost.java` |
+| The two tabs, the host's door, "Add friend" and "Block" beside people | `views/friends.js`, drawn by `views/online.js` |
+| Said on every page: invites, requests, somebody at your door | `common/friendnews.js`, from `people` in `/api/status` |
+| The relay's side | `tools/relay-cloudflare/src/friends.js`, `names.js` (the names' rules are also in `CleanNames.java`; `test/names.json` tests both) |
+
+- **Who you are** is a P-256 key the app makes the first time. It never leaves the PC. The friend code (12 letters) is a fingerprint of its public half. At the relay, and
+  in a room, the app signs a fresh question; a friend code that is only claimed counts for nothing.
+- **Friends**: both have to say yes. A request waits in the app that made it until the other one is there. "No thanks" is said once; asked again, nothing is said back.
+- **Invite** opens a table with the deck and the few choices on the page if none is open, waits for its link, and sends the invite. It needs the room's own key, so nobody can
+  try out room codes with it.
+- **Open tables**: "Anyone" puts the table on the list under Find a game (newest first, friends on top, at most three for each internet address). Who asks waits until the host
+  says yes; then a seat is promised for one minute. Somebody with the *link* of such a table waits for the host's yes too (`{"type":"waiting"}` in the guest protocol); friends come in at once.
+- **Among strangers** there are only the ready phrases, own deck names are not shown, there is no voice room, and what was said before is gone.
+- **Block** takes the person out of the list and the room, on a new code. They are not told.
+- A host whose PC falls asleep leaves the list after about two minutes; one who closes the table at once.
+
+Routes (127.0.0.1 only): `GET /api/online/friends` (what the page shows) and `POST /api/online/friends/<what>`: `open {name, relay, here}`, `add {code}`, `accept|refuse|remove {id}`,
+`forget|unblock {code}`, `block {id | code, name | guest}`, `invite {id}`, `answer {id, ok}`, `look {on}`, `knock {table}`, `unknock`, `let {id, ok}`, `state {playing}`, `seen`,
+`proof {room, ask}` (for the hello of a room we join). `POST /api/online/host` takes `open` and `power` (0 any, 1 casual, 2 strong, 3 no limits); without them the table stays as it is.
+
+Tests: `FriendsListTests.java` (`friendsList`, `openTables`, `friendsAtTable`, `friendsKey`, `friendsOldRelay`; the first four with `RELAY=cloudflare`), `tools/relay-cloudflare/test/friends.test.mjs`,
+`bridge/test/web/friendslist.check.mjs`, `bridge/test/web/browser/friendslist.browser.mjs`.
+
 ## Phones and PCs together (R22 p2p)
 
 Every combination works the same way: PC or phone app hosts, PC or phone app (or a plain browser) joins. The phone app
@@ -119,6 +149,19 @@ Wi-Fi address while the room is open (mobile-data addresses are never offered, `
   (join.html) unless the friend chose Proliferate for such links; join.html therefore shows **Open in the Proliferate
   app** on Android browsers (an `intent://` link to `proliferate://join/...`, falling back to the same page when the app
   is not installed). Android 8-11 offers the app in the "Open with" chooser.
+- **The link that opens the app (computers, 0.3.6).** An online room's join page has **Open in Proliferate** beside the way in the
+  browser: `proliferate://join/<CODE>`. `JoinLink.java` takes the six letters of a room code from it and nothing else (exactly one
+  argument, the whole address must fit); anything else counts as a click on the icon. The app opens on Play with friends > Join
+  with the code filled in (`#/online?join=<CODE>`); the person presses Join. If the app runs, its launcher opens one more window there
+  and ends (no second server). Not on a home network's page: that game needs the host's address, which a link may not bring.
+  - No browser tells a page whether an app took the address. The page asks through a hidden frame (an unknown address then shows
+    no error page) and, if it kept the focus for 2.5 s, says how to go on without the app.
+  - Who registers it: the **Store** package's manifest (`tools/package-store.ps1`); the **Mac** app's `Info.plist`; the **zip** itself,
+    for this Windows user only (`HKCU\Software\Classes\proliferate`), when Play with friends is opened for the first time. It leaves the
+    entry of another copy of ours alone while that copy is there, and never touches another program's. Settings > Data >
+    **Friends' links open Proliferate** takes the entry away, or gives it to this copy (`GET`/`POST /api/online/link`).
+  - Tests: `PROLIFERATE_LINK_KEY=proliferate-selftest...` writes under that name. A copy started with a folder or
+    port of its own (`PROLIFERATE_DOCS_DIR`, `_DATA_DIR`, `_PORT`, `_QUIET`...: a try-out copy, a test) writes nothing: Windows would start it without them.
 - **Quit closes the room.** `POST /api/app/quit` closes an open room first (friends are told "The host closed
   Proliferate."; the friends' port, discovery and any router forward end). On Android Quit only closes the window and the
   process lives on, so the room must not stay open behind it.
@@ -402,6 +445,7 @@ and the open decision again).
 | `POST /api/online/chat` | `{text}` |
 | `POST /api/online/stop` | close the room (and its game) |
 | `GET /api/online/discover` | R22 p2p: `{ok, games:[{name, code, port, address, invite, link, app, protocol, format, open, started, compatible}]}`, rooms answering on this network (not our own); takes ~1.2 s, the last result is reused for 1 s. `lobby.lan.discovery` = `on|off|error` |
+| `GET /api/online/link`, `POST` `{on}` | 0.3.6: `{state}`: do `proliferate://join/...` links open this copy? `here`, `none`, `copy` (another one of ours), `gone` (one that is deleted), `other` (another program); `""` = nothing to switch (Store, Mac, a run from the project) |
 
 Server flags (`TesterServer` / `java bridge/Launcher.java app`): `--online-port` (default: game port + 1 = 7780),
 `--online-bind` (default `0.0.0.0`; `127.0.0.1` for tests), `--relay` (default: `release.properties` `relay=`).
