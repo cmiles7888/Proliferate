@@ -734,6 +734,11 @@ public final class TesterServer {
             JsonObject p = new JsonObject();
             p.addProperty("name", e.getKey());
             p.addProperty("colors", e.getValue());
+            JsonArray cmd = new JsonArray();   // 0.3.6: the lists show the commander's card and the set's name
+            DeckTester.preconCommanders(e.getKey()).forEach(cmd::add);
+            p.add("commanders", cmd);
+            String set = DeckTester.preconSet(e.getKey());
+            if (!set.isEmpty()) p.addProperty("set", set);
             precons.add(p);
         }
         out.add("precons", precons);

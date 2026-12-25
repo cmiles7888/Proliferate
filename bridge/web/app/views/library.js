@@ -5,6 +5,7 @@ import { esc, icon, toast, deckTitle, isDeckFile, dialog, confirmDialog, errorNo
 import { saveDeckFlow, deckMeta, fillDeckMeta, cleanDeckName } from '../common/decksave.js';   // R15 screens-firstrun: + cleanDeckName
 import { onlyLink, LINK_HELP } from '../common/pastelist.js';
 import { deckTile, newDeckTile, keepTiles, tileBracket, tileRecord, ensureExtras } from '../common/decktile.js';   // 0.3.2: + sort keys
+import { colourFilter, kindFilter, wireDeckFilters } from '../common/deckfilters.js';
 import { openInLab, mayReplaceDraft } from './home.js';   // 2026-12-18 QA F19: + confirmReplaceDraft
 /** 2026-12-18 final QA (P-8): what a screen says when nothing answers (the app shell says the same). */
 const STOPPED = { message: "Proliferate's server has stopped. Close this window and start Proliferate again (or Try again if it was only restarting)." };
@@ -13,21 +14,24 @@ export async function render(view, params) {
   let alive = true;
   view.innerHTML = `
     <div class="page-head">
-      <div><div class="eyebrow">Deck Library</div><h1>Your decks</h1><p id="folder">Deck files in your <b>My decks folder</b>. Open one to edit, analyse and test it.</p></div>
+      <div><div class="eyebrow">Deck Library</div><h1>Your decks</h1><p id="folder">Deck files in your <b>My decks folder</b>. Open one to edit, analyze and test it.</p></div>
       <div class="actions">
         <button class="btn" id="openFolder" title="Show the My decks folder in your file manager">${icon('external', 'sm')} Open folder</button>
         <button class="btn" id="import">${icon('import', 'sm')} Import list</button>
         <button class="btn primary" id="new">${icon('plus', 'sm')} New deck</button>
       </div>
     </div>
-    <div class="row" style="margin-bottom:18px">
+    <div class="row lib-bar" style="margin-bottom:18px">
       <div class="search" style="flex:1;max-width:420px">${icon('search', 'sm')}<input type="search" id="q" placeholder="Search decks…${document.documentElement.classList.contains('touch') ? '' : '  ( / )'}" aria-label="Search decks"></div><!-- R23 shell2: no "/" key hint on a touch screen -->
       <label class="small dim" style="display:flex;align-items:center;gap:6px">Sort<select id="sort" aria-label="Sort decks"><!-- 0.3.2 (Savon) -->
         <option value="name">Name</option><option value="colors">Colors</option><option value="bracket">Bracket</option><option value="winrate" title="From the games you played with the deck">Win rate (your games)</option></select></label>
+      ${colourFilter()}
+      ${kindFilter()}
       <span class="dim small" id="count"></span>
     </div>
     <div class="dgrid" id="grid">${'<div class="skeleton"></div>'.repeat(6)}</div>`;
   const $ = s => view.querySelector(s);
+  const passes = wireDeckFilters(view.querySelector('.lib-bar'), () => { if (data) draw(); });   // as on Play
 
   $('#new').onclick = async () => {
     if (!await mayReplaceDraft()) return;   // 2026-12-18 QA F19: unsaved Deck Lab work is not thrown away without asking
@@ -68,7 +72,7 @@ export async function render(view, params) {
   };
   function draw() {
     const q = fold($('#q').value.trim());
-    const shown = files.filter(f => matches(f, q));
+    const shown = files.filter(f => matches(f, q) && passes(f));
     $('#count').textContent = files.length ? `${shown.length} of ${files.length} deck${files.length === 1 ? '' : 's'}` : '';
     const grid = $('#grid');
     if (!files.length) {
@@ -79,7 +83,7 @@ export async function render(view, params) {
       return;
     }
     if (!shown.length) {
-      grid.innerHTML = `<div class="empty small dim" style="grid-column:1/-1;padding:18px 4px">No deck matches “${esc($('#q').value.trim())}”.</div>`;
+      grid.innerHTML = `<div class="empty small dim" style="grid-column:1/-1;padding:18px 4px">${$('#q').value.trim() ? `No deck matches “${esc($('#q').value.trim())}”.` : 'No deck matches these filters.'}</div>`;
       return;
     }
     keepTiles(grid, sorted(shown), tile, [newTile()]);
