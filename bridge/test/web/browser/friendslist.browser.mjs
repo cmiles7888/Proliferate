@@ -135,6 +135,40 @@ cases['the door of my table'] = async b => {
   eq('and the free chat is back', await p.locator('#olChat form').isVisible(), true);
   await x.close();
 };
+cases['a seat more'] = async b => {
+  const x = await app(b, { F: EMPTY() }), { p, s, did } = x;
+  await p.click('[data-people="3"]'); await act(p, 'openMine').click(); await p.waitForSelector('#olList .ol-row');
+  eq('seats are free: no button for more', await p.locator('#olMore').isVisible(), false);
+  s.guests = [{ id: 'g1', name: 'Ben' }, { id: 'g2', name: 'Cat' }]; s.more = { turnedAway: 'Xen' }; await sleep(news + 1200);
+  eq('full, and somebody stands outside', [await p.locator('#olMoreBtn').getAttribute('class'), await p.locator('#olAway2').textContent()], ['btn sm primary', 'Xen wants to come in, but every seat is taken.']);
+  eq('fits', await misfits(p), []); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'one more seat.png') });
+  x.clear(); s.more = {}; await p.click('#olMoreBtn'); await sleep(400);
+  eq('one click: the same table with one seat more', [did('HOST').map(y => y[1].seats.map(z => z.kind)), await p.locator('#olList .ol-row').count(), await p.locator('#olMore').isVisible()], [[['friend', 'friend', 'friend']], 4, false]);
+  await x.close();
+};
+cases['start too early'] = async b => {
+  const x = await app(b, { F: EMPTY() }), { p, s } = x; await p.click('[data-people="3"]'); await act(p, 'openMine').click(); await p.waitForSelector('#olList .ol-row');
+  s.guests = [{ id: 'g1', name: 'Ben', ready: true }]; await sleep(news + 1200); x.clear(); await p.click('#olStart'); await p.waitForSelector('dialog[open]', { timeout: 5000 });
+  eq('one friend is still missing: asked', /One seat is still free/.test(await p.locator('dialog[open]').textContent()), true); await press(p, 'Cancel'); await sleep(200); eq('nothing was started', await p.locator('#olStartErr').textContent(), '');
+  await x.close();
+};
+cases['choosing a deck is enough'] = async b => {
+  const x = await app(b, { F: EMPTY() }), { p, got } = x; x.answers((ws, m) => { if (m.type === 'hello') ws.send(JSON.stringify(x.lobby())); if (m.type === 'deck') { ws.send(JSON.stringify({ type: 'deckOk', name: 'Goblins at home', cards: 100 })); ws.send(JSON.stringify(x.lobby({ deck: 'Goblins at home' }))); } });
+  await p.click('[data-tab="join"]'); await p.fill('#olJCode', ROOM); await p.click('#olJoin'); await p.waitForSelector('#olGList .ol-row');
+  eq('no deck yet: it says so', [await p.locator('#olGReady').isDisabled(), await p.locator('#olGWhy').textContent(), await p.locator('#olGSend').isVisible()], [true, 'Choose your deck first.', false]);
+  await p.selectOption('#olGDeck', 'file:' + DECK); await sleep(900);
+  eq('chosen = sent, once', [got.filter(m => m.type === 'deck').map(m => m.name), await p.locator('#olGReady').isDisabled()], [['Goblins at home'], false]);
+  await p.click('#olGLeave'); await press(p, 'Leave'); await p.waitForSelector('#olJCode'); got.length = 0; await p.fill('#olJCode', ROOM); await p.click('#olJoin'); await p.waitForSelector('#olGList .ol-row'); await sleep(700);
+  eq('the next time it goes in by itself', got.filter(m => m.type === 'deck').map(m => m.name), ['Goblins at home']);
+  await x.close();
+};
+cases['a link while I host'] = async b => {
+  const x = await app(b, { F: EMPTY() }), { p, did } = x; await act(p, 'openMine').click(); await p.waitForSelector('#olList .ol-row'); x.clear();
+  await go(p, '#/home'); await go(p, '#/online?join=W3XZ9T'); await sleep(500);
+  eq('asked, not left standing', /close your own table to join the other game/i.test(await p.locator('dialog[open]').textContent()), true);
+  await press(p, 'Close it and go'); await p.waitForSelector('#olJCode'); eq('the code is there', [did('STOP').length, await p.locator('#olJCode').inputValue()], [1, 'W3XZ9T']);
+  await x.close();
+};
 cases['host setup'] = async b => {
   const x = await app(b, { F: EMPTY() }), { p, did } = x; await p.click('[data-tab="host"]'); await p.waitForSelector('#olSeats .ol-seat');
   eq('friends only, to begin with', [await p.locator('[data-open][aria-pressed="true"]').textContent(), await p.locator('#olAnyone').isVisible()], ['Friends only', false]);
@@ -166,6 +200,7 @@ cases['the browser page at an open table'] = async b => {
   await p.goto(`${ORIGIN}/r/${ROOM}`); await p.fill('#name', 'Gus'); await p.click('#go'); await p.waitForSelector('#door:not([hidden])'); await sleep(200);
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'browser waits phone.png') });
   eq('waits, with words', [await p.locator('#lobby').isVisible(), /host is asked/.test(await p.locator('#door').textContent())], [false, true]);
+  ws0.send('{"type":"waiting","text":"Every seat is taken right now."}'); await sleep(150); eq('somebody else got the seat: said', await p.locator('#doorWhat').textContent(), 'Every seat is taken right now.');
   ws0.send(JSON.stringify({ type: 'lobby', room: ROOM, format: 'commander', host: 'Hana', name: 'Gus', key: 'KEY', protocol: 1, app: '0.3.6', chat: [], quick: true, seats: [{ seat: 1, kind: 'host', name: 'Hana' }, { seat: 2, kind: 'friend', name: 'Gus', you: true }] })); await p.waitForSelector('#seats .ol-row');
   eq('let in', [await p.locator('#door').isVisible(), await p.locator('#lobby').isVisible()], [false, true]); await close();
 };

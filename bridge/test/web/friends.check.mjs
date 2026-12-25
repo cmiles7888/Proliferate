@@ -2,6 +2,7 @@
 export default async ({ eq, page }) => {
   let waitLine, createFriends; try { ({ waitLine, createFriends } = await page('table/friends.js')); } catch { /* an older page */ }
   const at = (m, s, o) => { const l = waitLine({ name: 'Gus', seat: 2, ...m }, s, o); return [l.text, ...l.buttons]; };
+  eq('before the first turn everybody reads what is going on', at({ first: true }, 4), ['The game is starting. Gus won the coin toss and picks who goes first…']);
   eq('a few seconds: only who', at({ for: 3 }, 5, { host: true }), ['Waiting for Gus…']);
   eq('half a minute: anybody may remind them', [at({ nudge: true }, 31), at({ nudge: true, offer: 120 }, 31, { host: true })], [['Waiting for Gus… 0:31', 'nudge'], ['Waiting for Gus… 0:31', 'nudge']]);
   eq('two minutes: the host has the choice, the friends don\'t', [at({ nudge: true, offer: 120 }, 130, { host: true }), at({ nudge: true, offer: 120 }, 130)],

@@ -121,9 +121,10 @@ export async function render(view, params = {}) {
   if (info.hosting) tab = 'host';
   // R22 p2p: an invite link opened in the phone app (#/online?join=ip:port/CODE, MainActivity) fills in Join
   // 0.3.6: or proliferate://join/CODE on a computer (JoinLink.java)
+  let linkWaits = false;   // the link is for another room than the one we are in: asked below, once the page is there
   if (params && params.join) {
-    if (info.hosting || (saved && saved.url)) toast(info.hosting ? 'Close your room first, then join the other game.' : 'Leave this room first, then join the other game.');
-    else { tab = 'join'; opts.join = String(params.join).slice(0, 200); saveOpts(opts); }
+    opts.join = String(params.join).slice(0, 200); saveOpts(opts);
+    if (info.hosting || (saved && saved.url)) linkWaits = !(saved && saved.url && saved.url.endsWith('/' + opts.join.toUpperCase())); else tab = 'join';
   }
   // (Friends stays open beside a room: that is where you invite from; the tab of the room itself brings you back)
   tabs.forEach(b => b.onclick = () => {
@@ -351,6 +352,7 @@ export async function render(view, params = {}) {
           <div class="panel-title"><h2 id="h-olseats">At the table</h2><span class="dim small" id="olReadyNote"></span></div>
           <div class="ol-list fr-news" id="olDoor" aria-live="polite" hidden></div>
           <div class="ol-list" id="olList"></div>
+          <div class="row ol-more" id="olMore" style="margin-top:10px" hidden><button type="button" class="btn sm" id="olMoreBtn">${icon('plus', 'sm')} Seat for one more friend</button><span class="small" id="olAway2" role="status"></span></div>
           <div class="row ol-startrow" style="margin-top:16px">
             <p class="small dim" style="flex:1 1 100%;margin:0">The game runs on your PC. Keep this window open and don't let the PC sleep until everybody is done.</p>
             <button type="button" class="btn primary" id="olStart">${icon('play', 'sm')} Start the game</button>
@@ -530,6 +532,21 @@ export async function render(view, params = {}) {
           try { paint(await post('/api/online/kick', { id: b.dataset.kick })); } catch (e) { toast(e.message, 'bad'); }
         });
       }
+      { // a seat more in the open room: an AI makes room first, else the table grows (a friend who found it full reads "your host can add a seat")
+        const plan = opts.seats || [], ai = plan.lastIndexOf('ai'), full = !v.seats.some(s => s.kind === 'open'), can = !v.started && full && plan.length === v.seats.length - 1 && (ai >= 0 || plan.length < (v.open ? 3 : 5));
+        body.querySelector('#olMore').hidden = !can;
+        body.querySelector('#olAway2').textContent = v.turnedAway ? `${v.turnedAway} wants to come in, but every seat is taken.` : '';
+        const more = body.querySelector('#olMoreBtn');
+        more.classList.toggle('primary', !!v.turnedAway);
+        more.onclick = async () => {
+          const was = opts.seats, decks = opts.aiDecks;
+          opts.seats = ai >= 0 ? plan.map((k, i) => i === ai ? 'friend' : k) : [...plan, 'friend'];
+          opts.aiDecks = opts.seats.map((k, i) => k === 'ai' && (decks || [])[i] || '');
+          more.disabled = true;
+          try { const r = await sendRoom(); saveOpts(opts); paint(r); if (v.turnedAway) toast(`There is a seat now. Tell ${v.turnedAway} to press Join again.`, 'good', 8000); } catch (e) { opts.seats = was; opts.aiDecks = decks; toast(e.message, 'bad'); }
+          more.disabled = false;
+        };
+      }
       const friends = v.seats.filter(s => s.kind === 'friend'), open = v.seats.filter(s => s.kind === 'open').length;
       const notReady = friends.filter(s => !s.ready).length;
       body.querySelector('#olReadyNote').textContent = `${friends.length} joined${open ? ` · ${open} open (AI if nobody comes)` : ''}${notReady ? ` · ${notReady} not ready` : ''}`;
@@ -574,6 +591,9 @@ export async function render(view, params = {}) {
       const go = async force => {
         const g = await gameState();
         if (g.kind === 'running' && !(await confirmDialog('End the current game?', `A game is in progress on this ${onAndroid() ? 'phone' : DEV}. Starting the room's game ends it.`, 'End it and start', 'danger'))) return;
+        // a friend who is still on the way can't take the seat once the game runs, so a click too early is asked about
+        const seats = (last && last.seats) || [], free = seats.filter(s => s.kind === 'open').length;
+        if (free && !force && seats.every(s => s.kind !== 'friend' || s.ready) && !(await confirmDialog('Start now?', `${free === 1 ? 'One seat is' : free + ' seats are'} still free. The AI plays ${free === 1 ? 'it' : 'them'}, and nobody can join after the start.`, 'Start with the AI'))) return;
         const r = await post('/api/online/start', { force });
         if (r && r.notReady && !force) {
           if (await confirmDialog('Start anyway?', `${r.error} An AI takes the seats of friends who aren't ready.`, 'Start anyway')) return go(true);
@@ -763,8 +783,8 @@ export async function render(view, params = {}) {
     audioWithFriends(true);
     gState = { url, code, name, lobby: null, deck: null, deckErr: '', status: 'connecting', statusText: '', chat: [] };
     try { sessionStorage.setItem(SESSION, JSON.stringify({ url, code, name, key })); } catch { /* ignore */ }
-    // 0.3.6: from an invite or the open list the deck is chosen already: it goes in by itself
-    let autoDeck = tab === 'join' && !key && (pass || F.view?.invites.some(i => i.code === code)) && specOf(opts.guestDeck || '')
+    // 0.3.6: the deck chosen before the invite, or the one played the last time, goes in by itself
+    let autoDeck = tab === 'join' && !key && !back && specOf(opts.guestDeck || '')
       ? m => { if (!m.seats.find(s => s.you)?.deck && body.querySelector('#olGSend')) body.querySelector('#olGSend').click(); } : null;
     lobby = connectLobby(url, {
       room: code, name, key, back, pass, prove: (room, ask) => post('/api/online/friends/proof', { room, ask }).then(r => (r && r.proof) || ''), app: info.appVersion || '',   // R15 live-friends (M3)
@@ -821,14 +841,14 @@ export async function render(view, params = {}) {
         <section class="panel" aria-labelledby="h-olgd">
           <div class="panel-title"><h2 id="h-olgd"><span class="step-num">1</span>Your deck</h2><span class="chip" id="olGFmt"></span></div>
           <label class="field">Deck<select id="olGDeck">${deckOptions(opts.guestDeck || '')}</select></label>${deckRetryNote()}
-          <div class="row" style="margin-top:10px"><button type="button" class="btn" id="olGSend">${icon('check', 'sm')} Use this deck</button>
+          <div class="row" style="margin-top:10px"><button type="button" class="btn" id="olGSend" hidden>${icon('check', 'sm')} Use this deck</button>
             <button type="button" class="btn ghost" id="olGOffer" hidden title="The host can let an AI play it. Your own deck stays the one you chose.">Let an AI play this one</button></div>
           <div id="olGDeckNote" style="margin-top:12px"></div>
           <div class="divider"></div>
           <div id="olGHouse"></div><!-- 2026-12-17: the host's house rules, seen before ready -->
           <div class="panel-title"><h2><span class="step-num">2</span>Ready?</h2></div>
           <div class="row"><button type="button" class="btn primary" id="olGReady">I'm ready</button><button type="button" class="btn" id="olGBack" hidden>${icon('swords', 'sm')} Back to the game</button>
-            <span class="spacer"></span><button type="button" class="btn danger" id="olGLeave">Leave</button></div>
+            <span class="small dim" id="olGWhy" role="status"></span><span class="spacer"></span><button type="button" class="btn danger" id="olGLeave">Leave</button></div>
           <p class="small dim" style="margin-top:12px">The host's Proliferate gets the list of the deck you play; nothing else from your ${onAndroid() ? 'phone' : DEV} is shared.</p>
         </section>
       </div>`;
@@ -850,6 +870,9 @@ export async function render(view, params = {}) {
       } catch (e) { gState.sending = false; gState.deckErr = e.message; paintGuest(); }
     };
     body.querySelector('#olGSend').onclick = () => sendDeck(false);
+    // choosing is enough: with "Use this deck" as a step of its own people sat before a grey "I'm ready"
+    let late = 0;
+    body.querySelector('#olGDeck').onchange = () => { clearTimeout(late); if (body.querySelector('#olGDeck').value) late = setTimeout(() => { if (alive && gState && !gState.lobby?.seats.find(s => s.you)?.inGame) sendDeck(false); }, 400); };
     body.querySelector('#olGOffer').onclick = () => sendDeck(true);
     body.querySelector('#olGReady').onclick = () => {
       const me = gState.lobby && gState.lobby.seats.find(s => s.you);
@@ -867,7 +890,7 @@ export async function render(view, params = {}) {
   function paintGuest() {
     if (!alive || !gState || tab !== 'join' || !body.querySelector('#olGList')) return;
     const L = gState.lobby;
-    if (!L && gState.status === 'waiting') body.querySelector('#olGList').innerHTML = `<div class="notice"><span class="spinner"></span><div><b>The host is asked whether you may join.</b><br><span class="small">This table is open to anyone, so the host says yes to each new player. You go in by yourself.</span></div></div>`;
+    if (!L && gState.status === 'waiting') body.querySelector('#olGList').innerHTML = `<div class="notice"><span class="spinner"></span><div><b>${esc(gState.statusText || 'The host is asked whether you may join.')}</b><br><span class="small">This table is open to anyone, so the host says yes to each new player. You go in by yourself.</span></div></div>`;
     const st = body.querySelector('#olGStatus');
     st.textContent = gState.status === 'open' ? (L ? `Host: ${L.host}` : '') : gState.status === 'waiting' ? '' : gState.status === 'reconnecting' ? (gState.statusText || 'Reconnecting…') : 'Connecting…';
     if (L) {
@@ -880,6 +903,8 @@ export async function render(view, params = {}) {
       ready.textContent = me.ready ? 'Not ready' : "I'm ready";
       ready.className = me.ready ? 'btn' : 'btn primary';
       ready.disabled = !me.deck || !!me.inGame;
+      const why = body.querySelector('#olGWhy'), others = L.seats.filter(s => s.kind === 'friend' && !s.you && !s.ready).length;
+      why.textContent = me.inGame || gState.sending ? '' : !me.deck ? 'Choose your deck first.' : !me.ready ? '' : others ? 'Waiting for the others.' : `${L.host} can start now.`;
       body.querySelector('#olGOffer').hidden = !L.offers || !L.seats.some(s => s.kind === 'ai') || !!me.inGame;
       body.querySelector('#olGBack').hidden = !(L.started || me.inGame);
       body.querySelector('#olGHouse').innerHTML = L.houseRules   // 2026-12-17
@@ -916,6 +941,10 @@ export async function render(view, params = {}) {
   if (params?.invite) F.call('seen').then(() => { const i = F.view?.invites.find(x => x.id === params.invite); history.replaceState(history.state, '', '#/online'); if (i && alive) F.accept(i); else if (alive) toast('That invite is over.'); });
   // a reload while in a friend's room: back into it (and to the table, if the game is on)
   if (!lobby && saved && saved.url && !info.hosting) startGuest(saved.url, saved.code, saved.name || opts.name || 'Friend', saved.key || '');
+  if (linkWaits) {
+    history.replaceState(history.state, '', '#/online');
+    leaveFirst('join the other game').then(yes => { if (yes && alive) show('join'); });
+  }
 
   return () => {
     alive = false;

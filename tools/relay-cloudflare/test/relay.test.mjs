@@ -148,6 +148,12 @@ test('the join page and its files, nothing else', async () => {
   for (const p of ['/app/shell.js', '/app/index.html', '/app/table/fixtures/index.json', '/app/data/x', '/api/game/status', '/r/K7QP4M/x', '/host', '/g/K7QP4M']) assert.ok((await get(p))[0] >= 400, p);
 });
 
+test('a link that was cut off, or no code at all: a page in plain words', async () => {
+  const r = await fetch(HTTP + '/K7Q'), t = await r.text();
+  assert.equal(r.status, 404); assert.match(t, /This link is not complete/); assert.doesNotMatch(t, /K7Q[^P]/);
+  assert.match(await (await fetch(HTTP + '/')).text(), /<h1/);
+});
+
 test('addresses', () => {
   const at = ip => address(new Headers({ 'CF-Connecting-IP': ip }));
   assert.equal(at('203.0.113.7'), '203.0.113.7');

@@ -676,7 +676,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       w = w || root.appendChild(el('div', 'tw-conceding tw-hostaway'));
       w.setAttribute('role', 'status');
       w.textContent = navigator.onLine === false ? 'You are offline. Check your Wi-Fi. Your seat is kept; this page goes back by itself.'
-        : hostGone ? "Your host's PC doesn't answer. Ask them whether it is asleep or Proliferate is closed. Your seat is kept; this page keeps trying."
+        : hostGone ? "Your host's PC doesn't answer. If it only sleeps, the game goes on when it wakes up; this page keeps trying. If Proliferate was closed there, this game is over: ask your host for a new link."
         : "The connection to your host is down. Your seat is kept; this page keeps trying. If it takes long, ask your host whether their PC is on.";
     }, 4000);
   }
