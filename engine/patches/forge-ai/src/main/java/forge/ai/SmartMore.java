@@ -212,7 +212,7 @@ final class SmartMore {
         if (!quietMain(ai) || second == null || ai.getOpponents().size() < 2) {
             return false;
         }
-        final List<Player> two = ai.getOpponents().stream().sorted(Comparator.comparingInt(SmartMore::power).reversed()).limit(2).toList();
+        final List<Player> two = ai.getOpponents().stream().sorted(Comparator.comparingInt(SmartMore::power).reversed()).limit(2).collect(java.util.stream.Collectors.toList());
         second.setActivatingPlayer(ai);
         sa.resetTargets();
         second.resetTargets();
