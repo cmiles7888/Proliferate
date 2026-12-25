@@ -127,7 +127,7 @@ final class Printings {
 
     /** " (C21) 263" for a list, "" for the printing the card gets by itself. */
     static String suffix(PaperCard p) {
-        if (same(FModel.getMagicDb().getCommonCards().getCard(p.getName()), p)) return "";
+        if (same(DeckImport.usual(FModel.getMagicDb().getCommonCards().getCard(p.getName())), p)) return "";
         String c = code(p);
         return c == null ? "" : " (" + c + ") " + p.getCollectorNumber();
     }
@@ -175,7 +175,7 @@ final class Printings {
         JsonObject out = new JsonObject();
         out.addProperty("ok", true);
         out.addProperty("name", name);
-        PaperCard usual = db.getCard(name);
+        PaperCard usual = DeckImport.usual(db.getCard(name));
         out.addProperty("usual", usual.getEdition() + "|" + usual.getCollectorNumber());
         JsonArray sets = new JsonArray();   // the sets this version knows, so a printing only Scryfall lists can be told apart
         for (CardEdition e : eds) sets.add(e.getScryfallCode());

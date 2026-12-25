@@ -1442,7 +1442,7 @@ final class OptimizerPlan {
             if (hit != null) main.remove(hit, 1);
         }
         for (String n : in) {
-            PaperCard pc = FModel.getMagicDb().getCommonCards().getCard(n);
+            PaperCard pc = DeckImport.usual(FModel.getMagicDb().getCommonCards().getCard(n));
             if (pc != null) main.add(pc, 1);
         }
         return d;
@@ -1480,7 +1480,7 @@ final class OptimizerPlan {
 
     private static String line(Map.Entry<PaperCard, Integer> e) {
         String name = e.getKey().getName(), set = e.getKey().getEdition(), number = e.getKey().getCollectorNumber();
-        PaperCard usual = FModel.getMagicDb().getCommonCards().getCard(name);
+        PaperCard usual = DeckImport.usual(FModel.getMagicDb().getCommonCards().getCard(name));
         String plain = e.getValue() + " " + name;
         if (usual == null || set == null || samePrinting(usual, set, number)) return plain;
         if (!set.matches("[A-Za-z0-9]{2,6}")) return plain + Printings.suffix(e.getKey());   // Forge's own codes ("MPS_KLD"): as other sites write it
