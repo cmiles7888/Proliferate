@@ -17,9 +17,38 @@ const TITLES = {
 // becomes the title instead, so the dialog never reads "Choose / Choose"
 const GENERIC_TITLES = new Set(['Choose', 'Select', 'Question', 'Which ability?']);
 const normText = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** fb-0277: the kinds, mana values and colors that are among these cards, for the filters of a search (only what you are shown anyway). */
+export function finderChoices(cards) {
+  const seen = f => new Set(cards.flatMap(f)), kinds = seen(c => c?.types || []), mv = seen(c => c && !isLandCard(c) && Number.isFinite(c.cmc) ? [Math.min(7, c.cmc)] : []), cols = seen(c => !c?.types?.length || isLandCard(c) ? [] : (c.colors || []).length ? c.colors : ['C']);
+  return { type: ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Planeswalker', 'Battle', 'Land'].filter(x => kinds.has(x)), mv: [0, 1, 2, 3, 4, 5, 6, 7].filter(x => mv.has(x)), color: ['W', 'U', 'B', 'R', 'G', 'C'].filter(x => cols.has(x)) };
+}
+const isLandCard = c => (c?.types || []).includes('Land') && !c.manaCost;
+/** Does a card fit {q, type, mv, color}? An empty filter fits every card. */
+export function finderFits(c, { q = '', type = '', mv = '', color = '' } = {}, name = c?.name || '') {
+  if (q && !`${name} ${[...(c?.supertypes || []), ...(c?.types || []), ...(c?.subtypes || [])].join(' ')}`.toLowerCase().includes(q.trim().toLowerCase())) return false;
+  if (type && !(c?.types || []).includes(type)) return false;
+  if (mv !== '' && (isLandCard(c) || Math.min(7, c?.cmc ?? -1) !== Number(mv))) return false;
+  return !color || !!c?.types?.length && !isLandCard(c) && (color === 'C' ? !(c?.colors || []).length : (c?.colors || []).includes(color));
+}
+/** The row above a long list of cards: the name box and three filters. rows: [{el, card, name}] */
+function cardFinder(rows, box) {
+  const has = finderChoices(rows.map(r => r.card)), row = el('div', 'tw-finder'), left = el('span', 'tw-finder-n tw-dim');
+  const pick = (label, list, word) => { const s = el('select', '', `<option value="">${label}</option>${list.map(x => `<option value="${x}">${word(x)}</option>`).join('')}`); s.setAttribute('aria-label', label); s.hidden = list.length < 2; return s; };
+  const type = pick('Any type', has.type, x => x), mv = pick('Any mana value', has.mv, x => `Mana value ${x === 7 ? '7 or more' : x}`), color = pick('Any color', has.color, x => COLOR_WORD[x]);
+  const go = () => {
+    let n = 0;
+    for (const r of rows) { const ok = finderFits(r.card, { q: box.value, type: type.value, mv: mv.value, color: color.value }, r.name); r.el.style.display = ok ? '' : 'none'; if (ok) n++; }
+    left.textContent = n === rows.length ? '' : n ? `${n} of ${rows.length}` : 'None fits';
+  };
+  box.style.cssText = ''; box.oninput = type.onchange = mv.onchange = color.onchange = go;
+  row.append(box, type, mv, color, left);
+  return row;
+}
+const COLOR_WORD = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green', C: 'Colorless' };
+
 /** R15 table-prompts: Esc answers only buttons that mean "cancel / no" (Forge's proliferate "Mine" or a coin's "Tails" is a
  *  cancel-slot button too, and a reflex Esc must never press those). */
-const CANCEL_WORDS = /^(cancel|no|decline|don['’]?t\b|do not\b|skip|not now|never ?mind|close|back|keep the current)\b/i;   // R15 table-prompts2: + a retarget's "Keep the current target: …"
+const CANCEL_WORDS = /^(cancel|no|decline|don['’]?t\b|do not\b|skip|not now|never ?mind|close|back|find nothing|take only|keep the current)\b/i;   // R15 table-prompts2: + a retarget's "Keep the current target: …"
 const isCancelLike = o => { const l = String(o.label || '').trim(); return /^cancel$/i.test(l) || (o.button === 'cancel' && !/^auto/i.test(l) && CANCEL_WORDS.test(l)); };
 const MANA_WORDS = { WHITE: 'W', BLUE: 'U', BLACK: 'B', RED: 'R', GREEN: 'G', COLORLESS: 'C', COLOURLESS: 'C' };
 
@@ -65,6 +94,7 @@ function titleFor(d) {
   if (d.chapter) return 'Which chapter do you start on?';   // 0.3.3: read ahead (util.js tidyDecision)
   if (isExert(d)) return exertWord(d) === 'enlist' ? 'Enlist with any attackers?' : 'Exert any attackers?';
   if (isCompanionAsk(d)) return 'Choose your companion';
+  if (d.searchStop) return String(d.prompt).split('?')[0] + '?';
   if (d.kind === 'libraryBottom' && d.options.filter(o => !o.button).length === 1 && (d.min || 0) === 0) return /scry/i.test(p) || /top or bottom/i.test(p) ? 'Scry 1' : 'Top or bottom?';
   if (/who would you like to start|who goes first|play first/i.test(p)) return 'Who goes first?';
   if (/play or draw/i.test(p)) return 'Play or draw?';   // R15 live-practice: the coin toss (no longer a card offer)
@@ -236,7 +266,8 @@ export function createDialogs(ctx) {
   const reEsc = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const promptText = (d, src) => {
     let full = cleanForge(d.prompt || '').replace(/^\s*You (?:cast|activated) /, '');   // N22
-    if (OR_ELSE.test(full)) full = full.replace(OR_ELSE, '').replace(/([^.!?])$/, '$1.') + " If you don't: " + orElseText(d, src);   // R15 table-polish (LO-20)
+    if (OR_ELSE.test(full)) full = full.replace(OR_ELSE, '').replace(/([^.!?])$/, '$1.') + " If you don't: " + (/^\s*Counter\b/i.test(OR_ELSE.exec(cleanForge(d.prompt || ''))?.[1] || '') && wardCounters(d) && capFirst(wardCounters(d)) + '.' || orElseText(d, src));   // R15 table-polish (LO-20)
+    if (d.searchStop) return full.replace(/^[^?]*\?\s*/, '');   // (its question is the title)
     // R15 live-practice: "Targeted: Grizzly Bears" repeats the "Already chosen" chips (as F7 did in the dock)
     if (d.kind === 'target') full = full.replace(PARENT_TARGETED, '').replace(/\n\s*Targeted:[^\n]*/g, '').trim();
     // R15 live-practice: surveil 1 ("Island\n\nPut Island on the top of library or graveyard?"): the card is shown below
@@ -770,6 +801,8 @@ export function createDialogs(ctx) {
       const line = txt.split(/\r?\n+/).map(s => cleanForge(s)).find(s => /\bpays? (?:\d+|X) life\b/i.test(s));
       if (sc && sc.name && line) f.body.append(el('div', 'tw-center tw-offer-info', `<span class="tw-dim">${esc(sc.name)}: “${esc(line)}”</span>`));
     }
+    // fb-0296: ward that asks for life says what happens without it ("Ward—Pay 3 life" on the card it targets)
+    if (/\bpay \d+ life\b/i.test(d.prompt || '') && /\bward\b/i.test(sourceCard(d)?.text || '')) { const c = wardCounters(d); if (c) f.body.append(el('div', 'tw-center tw-offer-info', `<b>If you don’t:</b> ${esc(c)}.`)); }
     // the card the question is about (d.card / d.source) is shown by frame() as the header tile (R2-22)
     if (cardOpts.length) { const row = el('div', 'tw-tiles'); cardOpts.forEach(o => row.append(cardTile(o))); f.body.append(row); }
     // R15 live-practice: a question about a card other than its source (the server's "card": surveil 1's top card) shows it
@@ -1047,6 +1080,12 @@ export function createDialogs(ctx) {
         : single && sel[0].rep.card ? `${isLegendRule(d) ? 'Keep' : 'OK'}: ${shortName(nameOf(sel[0].rep))}`
         : single ? 'OK'
         : `OK (${n}${d.max > 1 && d.max < 99 ? '/' + d.max : ''})`;
+      if (d.search) {   // 0.3.6: a search may stop early, in so many words and never as the gold button
+        const fewer = n > 0 && n < d.max && n < items.length && d.max < 99;
+        ok.hidden = !n && hasCancel(d);   // ("Find nothing" is there already)
+        ok.classList.toggle('tw-primary', n > 0 && !fewer);
+        if (!n) ok.textContent = 'Find nothing'; else if (fewer) ok.textContent = `Take only ${n === 1 ? 'this one' : `these ${n}`}`;
+      }
       if (few) { const w = allOrNothing(d, units.flatMap(u => u.members.slice(0, count.get(u.key)))).warn; few.innerHTML = w ? `${icon('warn')} ${esc(w)}` : ''; few.hidden = !w; }
       if (guideN) guideN.textContent = `${n} of ${d.max} chosen`;
       for (const b of forgeOk) b.classList.toggle('tw-primary', n === 0 && !targetList);   // R15 table-prompts
@@ -1114,15 +1153,17 @@ export function createDialogs(ctx) {
     // no way to find one but scrolling: a long list gets a filter box (Enter selects the only match, Enter again confirms)
     // "Name a card" (Pithing Needle) lists only the cards you can see; the server takes any name typed ({"text"}, R15 boards-c
     // G-5, "nameACard"), which no control offered: the same box names any card (Enter)
-    if (units.length > 24 || d.nameACard) {
+    const find = isCards && !d.nameACard && units.length > 12;   // fb-0277: a search of cards: by name or type, mana value, color
+    if (units.length > 24 || d.nameACard || find) {
       const box = el('input', 'tw-optfilter');
       box.type = 'search'; box.autocomplete = 'off'; box.spellcheck = false;
-      box.placeholder = (ctx.touchText || String)(d.nameACard ? `Type any card name (${Number(d.searchable) > 0 ? Number(d.searchable).toLocaleString('en-US') + ' names' : 'any card'}), then Enter` : isCards ? 'Filter by card name…' : 'Type to filter…');   // R31 (m10)
+      box.placeholder = (ctx.touchText || String)(d.nameACard ? `Type any card name (${Number(d.searchable) > 0 ? Number(d.searchable).toLocaleString('en-US') + ' names' : 'any card'}), then Enter` : isCards ? 'Find a card: a name, or a type like Goblin' : 'Type to filter…');   // R31 (m10)
       box.setAttribute('aria-label', 'Filter the choices');
       box.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin:0 0 8px;padding:6px 10px;border-radius:6px;border:1px solid rgba(226,195,138,.35);background:rgba(0,0,0,.25);color:inherit;font:inherit';
-      box.oninput = () => { const q = box.value.trim().toLowerCase(); for (const u of units) u.el.style.display = q && !String(nameOf(u.rep)).toLowerCase().includes(q) ? 'none' : ''; };
+      if (find) list.before(cardFinder(units.map(u => ({ el: u.el, card: u.rep.card, name: nameOf(u.rep) })), box));
+      else box.oninput = () => { const q = box.value.trim().toLowerCase(); for (const u of units) u.el.style.display = q && !String(nameOf(u.rep)).toLowerCase().includes(q) ? 'none' : ''; };
       box.onkeydown = ev => { if (ev.key !== 'Enter') return; const vis = units.filter(u => u.el.style.display !== 'none'); if (vis.length === 1) { ev.preventDefault(); if (vis[0].el.classList.contains('tw-picked') && !ok.disabled) ok.click(); else vis[0].el.click(); } else if (d.nameACard && total() > 0 && !ok.disabled) { ev.preventDefault(); ok.click(); } else if (d.nameACard && box.value.trim()) { ev.preventDefault(); ctx.reply({ text: box.value.trim() }); } };   // R15 table-prompts2: a suggestion already clicked is what Enter sends (not the typed text again)
-      list.before(box);
+      if (!find) list.before(box);
       // R15 table-prompts2: "Name it" sends what is typed (as Enter does); a near-miss answer comes back as this question again
       // with the server's closest names and its lastError, the typed text kept in the box
       if (d.nameACard) {
@@ -1209,6 +1250,12 @@ export function createDialogs(ctx) {
   }
 
   // ---------------------------------------------------------------- R15 table-prompts2: pay-or-else (boards-c C-1)
+  /** fb-0296: an unpaid ward counters the whole spell, also for its other targets: say so, with the spell's name. "" when it can't be told. */
+  function wardCounters(d) {
+    const it = (ctx.state?.stack || []).find(x => x.controller === ctx.me && d.source?.id != null && (x.targetCards || []).includes(d.source.id)); if (!it) return '';
+    const more = new Set([...(it.targetCards || []), ...(it.targetPlayers || []), ...(it.targetStack || [])]).size - 1, name = it.source?.name || 'your spell';
+    return `${it.spell ? `your ${name}` : `the ability of ${name}`} is countered. Nothing of it happens${more > 0 ? `, also not to its ${more === 1 ? 'other target' : `${more} other targets`}` : ''}`;
+  }
   /** What a pay-or-else payment asks: the card, the cost, what happens if you don't pay (from the server's fields and the
    *  card's text). "unless" = another player's card taxes you (Rhystic Study, Mana Leak, ward); "optional" alone = your own
    *  "you may pay" (Mentor of the Meek, cumulative upkeep, echo). */
@@ -1223,7 +1270,7 @@ export function createDialogs(ctx) {
     const textLines = String(rawText).split(/\r?\n+/).map(s => cleanForge(s)).filter(Boolean);
     let ifNot = '', ifPay = '';
     if (d.unless) {
-      if (/becomes the target|\bward\b/i.test(text)) ifNot = 'your spell or ability that targets it is countered';
+      if (/becomes the target|\bward\b/i.test(text)) ifNot = wardCounters(d) || 'your spell or ability that targets it is countered';
       else if (/counter target (?:spell|activated|triggered)|counter (?:it|that spell)/i.test(text)) ifNot = 'your spell is countered';
       else if (/\bmay draw (?:a|one) card/i.test(text)) ifNot = `${who} may draw a card`;
       else if (/\bdraws? (?:a|one) card/i.test(text)) ifNot = `${who} draws a card`;

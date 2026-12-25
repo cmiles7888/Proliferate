@@ -90,7 +90,7 @@ const imageOf = (j, name) => {
 
 // ---------------------------------------------------------------- tokens (Round 8)
 const tokenName = n => String(n || '').replace(/\s+Token$/i, '').trim();
-const normText = t => String(t || '').toLowerCase().replace(/\([^)]*\)/g, ' ')
+const normText = t => String(t || '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/^[^.\n]* is legendary\.?$/gm, ' ')
   .replace(/\b(this (creature|token|artifact|enchantment|permanent)|cardname)\b/g, '~').replace(/[^a-z0-9{}~+\/-]+/g, ' ').trim();
 /** Same rules text, give or take wording ("this token" / "this artifact", reminder text). Vanilla matches only vanilla. */
 export function sameRulesText(a, b) {

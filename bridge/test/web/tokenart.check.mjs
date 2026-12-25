@@ -9,4 +9,8 @@ export default async ({ eq, page }) => {
   eq('not a green 6/6 Wurm', tokenMatches(print('Wurm', '', '6', '6', ['G']), wurm('Deathtouch')), false);
   eq('the newer small one by its full name', tokenMatches(print('Phyrexian Wurm', 'Deathtouch', '1', '2', ['B']), { ...wurm('Deathtouch', '1/2'), colors: ['B'] }), true);
   eq('a plain Wurm never takes a Phyrexian print', tokenMatches(print('Phyrexian Wurm', 'Deathtouch'), { ...wurm('Deathtouch'), name: 'Wurm Token' }), false);
+  // a legendary token's print says so in its text, Forge in its type line
+  const tuktuk = { name: 'Tuktuk the Returned', token: true, colors: [], tokenPT: '5/5', tokenText: '' }, says = 'Tuktuk the Returned is legendary.';
+  eq('Tuktuk the Returned', tokenMatches(print('Tuktuk the Returned', says, '5', '5'), tuktuk), true);
+  eq('with a rule besides', [tokenMatches(print('Tuktuk the Returned', says + '\nFlying', '5', '5'), tuktuk), tokenMatches(print('Tuktuk the Returned', says + '\nFlying', '5', '5'), { ...tuktuk, tokenText: 'Flying' })], [false, true]);
 };

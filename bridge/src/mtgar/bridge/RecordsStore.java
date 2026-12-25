@@ -40,6 +40,7 @@ final class RecordsStore {
         if (deck == null) return "pasted";
         if (deck.has("file") && !deck.get("file").isJsonNull()) return "file:" + deck.get("file").getAsString();
         if (deck.has("precon") && !deck.get("precon").isJsonNull()) return "precon:" + deck.get("precon").getAsString();
+        if (deck.has("list")) return "list:" + deck.get("list").getAsString();   // 0.3.6: a list with a name
         return "pasted";
     }
 

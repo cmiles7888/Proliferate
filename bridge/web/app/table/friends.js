@@ -43,8 +43,18 @@ export function createFriends(o) {
   const ais = new Map();   // seat -> name: who the AI plays for
   signal?.addEventListener('abort', () => { clearInterval(timer); if (title) document.title = title; });
 
-  /** Under the row with the other players, never over it. */
+  /** In the action panel, which has nothing to ask while the table waits for somebody: it covers no board there. With a question of
+   *  yours, on a phone, or without room for it: under the row with the other players, never over it. */
   const place = w => {
+    const box = root.querySelector('.tw-actions'), P = !ctx.decision && !root.classList.contains('tw-m') && box?.getBoundingClientRect?.(), low = box?.querySelector?.('.tw-primary-btn')?.getBoundingClientRect?.();
+    if (P && P.width && low) {
+      const R = root.getBoundingClientRect(), z = R.width / (root.offsetWidth || R.width) || 1;   // (z: larger text zooms the page)
+      root.classList.add('tw-waitdock');
+      Object.assign(w.style, { left: (P.left - R.left) / z + 13 + 'px', top: (P.top - R.top) / z + 9 + 'px', width: P.width / z - 26 + 'px' });
+      const last = w.lastElementChild?.childElementCount ? w.lastElementChild : w.firstElementChild;
+      if (last && last.getBoundingClientRect().bottom <= low.top - 2) return;
+    }
+    root.classList.remove('tw-waitdock'); w.style.removeProperty('left'); w.style.removeProperty('width');
     const strip = root.querySelector('.tw-opptabs'), r = strip && !strip.hidden && strip.getBoundingClientRect?.();
     if (r && r.height) w.style.top = Math.round(r.bottom - root.getBoundingClientRect().top + 6) + 'px'; else w.style.removeProperty('top');
   };
@@ -52,7 +62,7 @@ export function createFriends(o) {
   function waiting(m) {
     let w = root.querySelector('.tw-waiting');
     clearInterval(timer); timer = 0;
-    if (!m || !m.name) { now = null; if (w) w.hidden = true; return; }
+    if (!m || !m.name) { now = null; root.classList.remove('tw-waitdock'); if (w) w.hidden = true; return; }
     if (!w) { w = el('div', 'tw-waiting'); w.setAttribute('role', 'status'); root.appendChild(w); }
     if (!now || now.seat !== m.seat || (Number(m.for) || 0) < 4) keep = 0;
     now = m;
@@ -67,12 +77,12 @@ export function createFriends(o) {
       const line = waitLine(m, s, { host: !isRemote, keep, paused: ctx.paused });
       if (says.textContent !== line.text) says.textContent = line.text;
       const key = line.buttons.join();
-      if (key !== shown) { shown = key; btns.textContent = ''; for (const b of line.buttons) btns.appendChild(button(b, m, () => { keep = Math.floor((Date.now() - t0) / 1000) + 120; paint(); })); place(w); }
+      if (key !== shown) { shown = key; btns.textContent = ''; for (const b of line.buttons) btns.appendChild(button(b, m, () => { keep = Math.floor((Date.now() - t0) / 1000) + 120; paint(); })); }
+      place(w);
       const n = btns.querySelector?.('[data-b="nudge"]');
       if (n) { const done = Date.now() - nudgedAt < 20000; n.disabled = done; n.textContent = done ? 'Reminded' : LABEL.nudge; }
     };
     paint();
-    place(w);
     timer = setInterval(paint, 1000);
   }
 

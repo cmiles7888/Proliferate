@@ -473,14 +473,15 @@ public final class HeadlessGui implements InvocationHandler {
             case "chooseSingleEntityForEffect": {   // (title, options, delayedReveal, isOptional)
                 List choices = withoutHeaders((List) a[1]);   // R14 sweep (G-6): "--PERMANENTS:--" (Deflecting Palm)
                 Decider.Options o = options(choices, null);
-                int none = (Boolean) a[3] ? o.add("None") : -1;
+                LibrarySearch search = controller.search;   // 0.3.6: "Find nothing"
+                int none = (Boolean) a[3] ? search != null ? o.add(search.stopLabel(), button("cancel")) : o.add("None") : -1;
                 JsonObject few = controller.allOrNothing;   // fb-0198
-                int id = decider.askOne("choose", str(a[0]), o, few != null ? few : sourceChoice(choices, o));   // R17 choices
+                int id = decider.askOne("choose", str(a[0]), o, LibrarySearch.mark(search, few != null ? few : sourceChoice(choices, o)));   // R17 choices
                 return id == none ? null : choices.get(id);
             }
             case "chooseEntitiesForEffect": {       // (title, options, min, max, delayedReveal)
                 List choices = withoutHeaders((List) a[1]);   // R14 sweep (G-6)
-                List<Integer> ids = decider.ask("choose", str(a[0]), options(choices, null), (Integer) a[2], (Integer) a[3], false, controller.allOrNothing);
+                List<Integer> ids = decider.ask("choose", str(a[0]), options(choices, null), (Integer) a[2], (Integer) a[3], false, LibrarySearch.mark(controller.search, controller.allOrNothing));
                 return pick(choices, ids);
             }
             case "getAbilityToPlay": {   // (card, abilities, triggerEvent)
@@ -2366,7 +2367,7 @@ public final class HeadlessGui implements InvocationHandler {
         // 0.3.3 (undo audit #6: Z at a sacrifice or discard cost while casting said "Answer this question first"): Cancel there
         // takes the cast back, so it is marked as the way back (castBack) Undo uses
         boolean castCost = controller.castBack.active() && !controller.castBack.pending();
-        String cancelName = controller.cancelLabel != null ? controller.cancelLabel : button2;   // 0.3.3 (row PC-21): "Back"
+        String cancelName = controller.search != null ? controller.search.stopLabel() : controller.cancelLabel != null ? controller.cancelLabel : button2;   // 0.3.3 (row PC-21): "Back"
         int cancel = canCancel ? options.add(cancelName, castCost ? controller.castBack.option(button("cancel")) : button("cancel")) : -1;
         String range = min == max ? String.valueOf(min) : min + " to " + max;
         // QA #9: "max" is the real limit (Land Tax: up to 3). The Cancel button is chosen on its own, so it never
@@ -2385,6 +2386,7 @@ public final class HeadlessGui implements InvocationHandler {
         if (canCancel && min > 1) pickExtra.addProperty("pickMin", min);
         JsonObject few = controller.allOrNothing;   // fb-0198
         if (few != null) for (var e : few.entrySet()) pickExtra.add(e.getKey(), e.getValue());
+        LibrarySearch.mark(controller.search, pickExtra);
         try {   // 0.3.3 (row A29): the goal of a total cost and each card's part of it
             CastQuestions.goal(field(list, "sa") instanceof SpellAbility gsa ? gsa : null, field(list, "tallyType") instanceof String ts ? ts : null,
                     field(list, "tally") instanceof Integer tn ? tn : 0, choices, options.json, pickExtra);
