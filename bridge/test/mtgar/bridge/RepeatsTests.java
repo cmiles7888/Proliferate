@@ -327,7 +327,7 @@ final class RepeatsTests {
             Game g = Decider.forChannel(me[0].server).game();
             int land = opt(d, "Play Forest"), big = opt(d, "Cast Cloudthresher");
             if (land >= 0) return pick(d, land);
-            if (big >= 0 && at[1] == 0 && g.getStack().size() >= 2 && g.getStack().size() <= 14) {
+            if (big >= 0 && at[1] == 0 && g.getStack().size() >= 2 && g.getStack().size() <= 17) {   // among the first ten of 24: after those the rest goes by at once (MassTriggers)
                 at[0] = PlayerReportTests.saved() - before;
                 at[1] = g.getStack().size();
                 return pick(d, big);
