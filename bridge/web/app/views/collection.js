@@ -191,7 +191,7 @@ export async function render(view) {
     screen = 'main';
     const keep = list && { q: list.q, place: list.place, sort: list.sort };
     view.innerHTML = `<div class="page-head col-head"><div><div class="eyebrow">My Collection</div><h1></h1><p></p></div>
-        <div class="actions"><button type="button" class="btn ghost" data-undo hidden>${icon('undo', 'sm')} Undo</button><button type="button" class="btn" data-add>${icon('plus', 'sm')} Add a card</button><button type="button" class="btn primary" data-import>${icon('import', 'sm')} Import</button>
+        <div class="actions"><button type="button" class="btn ghost" data-undo hidden>${icon('undo', 'sm')} Undo</button><a class="btn" href="#/builder?door=mine" title="See which decks your cards can make">${icon('bolt', 'sm')} Build a deck</a><button type="button" class="btn" data-add>${icon('plus', 'sm')} Add a card</button><button type="button" class="btn primary" data-import>${icon('import', 'sm')} Import</button>
           <div class="col-more"><button type="button" class="btn icon" data-more aria-haspopup="menu" aria-expanded="false" aria-label="More">•••</button></div></div></div>
       <div class="col-top"></div>
       <div class="seg col-tabs" role="group" aria-label="Show"><button type="button" data-tab="cards">Cards</button><button type="button" data-tab="decks">Decks I own</button></div>

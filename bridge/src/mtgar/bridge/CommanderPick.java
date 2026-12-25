@@ -27,20 +27,30 @@ final class CommanderPick {
     static JsonObject suggest(DeckBuilder.Req q, String colours, boolean beginner, int n) {
         String changed = null;
         JsonObject o = suggest(q, colours, beginner, n, false);
-        boolean only = q.budget != null && q.budget <= 0, asks = q.style != null || q.tribe != null;
+        boolean only = q.budget != null && q.budget <= 0, asks = q.style != null || q.style2 != null || q.tribe != null;
         if (!has(o) && (only || q.budget != null)) {   // nothing of the player's own (or no price) fits: then commanders to get
             JsonObject x = suggest(q, colours, beginner, n, true);
             if (has(x)) { o = x; changed = only ? "None of your own cards can lead such a deck, so these are commanders to get, picked to go with the cards you have." : "I found none that surely fits your budget, so look at the price of each."; }
         }
         if (!has(o) && asks && !o.has("typo")) {
-            String style = q.style, tribe = q.tribe;
-            q.style = null; q.tribe = null;
+            String style = q.style, tribe = q.tribe, two = q.style2;
+            q.style = null; q.tribe = null; q.style2 = null;
             JsonObject x = suggest(q, colours, beginner, n, true);
-            q.style = style; q.tribe = tribe;
+            q.style = style; q.tribe = tribe; q.style2 = two;
             if (has(x)) { changed = o.get("error").getAsString().replaceFirst("\\. Try .*", "") + ", so these are the best ones in " + (mask(colours) < 0 ? "any colours." : "these colours."); o = x; }
         }
         if (changed != null) { JsonArray a = new JsonArray(); a.add(changed); o.add("changed", a); }
         return o;
+    }
+
+    /** 0-1: how well this commander suits a plan; type only for Tribal. */
+    static double fit(BuilderPool.Card c, BuilderPool.Wants w, OptimizerStyles.Style st, String type) {
+        if (st.id().equals(OptimizerStyles.TRIBAL))
+            return type == null ? 0 : w.tribes.containsAll(BuilderPool.both(type)) ? 1 : c.rules.getType().getCreatureTypes().contains(type) ? 0.35 : BuilderPool.CHOSEN_TYPE.matcher(c.hay).find() ? 0.5 : 0;
+        if (st.id().equals(OptimizerStyles.GOOD)) return 0.5;
+        double plays = BuilderPool.plays(c.name, st.id());
+        boolean says = BuilderStyles.asks(st, w.text);
+        return plays < 0 ? (says ? 0.75 : 0) : (says ? 0.4 : 0) + 0.6 * Math.min(1, plays);
     }
 
     private static boolean has(JsonObject o) { return o.has("commanders"); }
@@ -54,7 +64,10 @@ final class CommanderPick {
             if (!BuilderPool.isType(one)) { JsonObject o = cant("I don't know the creature type \"" + q.tribe + "\"."); o.addProperty("typo", true); return o; }
             tribe = one;
         }
-        if (tribe != null && style == null) style = OptimizerStyles.byId(OptimizerStyles.TRIBAL);
+        OptimizerStyles.Style second = BuilderStyles.byId(q.style2);
+        if (tribe != null && (style == null || !style.id().equals(OptimizerStyles.TRIBAL))) { if (second == null) second = style; style = OptimizerStyles.byId(OptimizerStyles.TRIBAL); }
+        if (style == null) { style = second; second = null; }
+        final OptimizerStyles.Style also = second == style ? null : second;
         int want = mask(colours);
         boolean only = !loosely && q.budget != null && q.budget <= 0;
         boolean mine = q.owned != null && !q.owned.isEmpty();
@@ -83,14 +96,14 @@ final class CommanderPick {
             else if (st.id().equals(OptimizerStyles.TRIBAL)) {
                 if (type == null) type = w.tribes.isEmpty() ? null : DeckBuilder.tribeOf(List.of(c), w, c.mask);
                 if (type == null) continue;
-                fit = w.tribes.containsAll(BuilderPool.both(type)) ? 1 : c.rules.getType().getCreatureTypes().contains(type) ? 0.35 : BuilderPool.CHOSEN_TYPE.matcher(c.hay).find() ? 0.5 : 0;
-            } else if (st.id().equals(OptimizerStyles.GOOD)) fit = 0.5;
-            else {
-                double plays = BuilderPool.plays(c.name, st.id());
-                boolean says = BuilderStyles.asks(st, w.text);
-                fit = plays < 0 ? (says ? 0.75 : 0) : (says ? 0.4 : 0) + 0.6 * Math.min(1, plays);
-            }
+                fit = fit(c, w, st, type);
+            } else fit = fit(c, w, st, null);
             if (fit < 0.1) continue;
+            if (also != null && also != st) {                              // two plans in one deck: it has to suit both
+                double two = also.id().equals(OptimizerStyles.TRIBAL) ? w.tribes.isEmpty() ? 0 : 1 : fit(c, w, also, null);
+                if (two < 0.3 || fit < 0.3) continue;
+                fit = 0.35 * (fit + two) + 0.3 * Math.min(fit, two);
+            }
             double enough = 1;
             if (mine) {
                 BitSet can = byMask.computeIfAbsent(c.mask, m -> { BitSet b = new BitSet(); for (int i = owned.nextSetBit(0); i >= 0; i = owned.nextSetBit(i + 1)) if ((all.get(i).mask & ~m) == 0) b.set(i); return b; });
@@ -113,7 +126,7 @@ final class CommanderPick {
         loose.sort(Comparator.comparingDouble((Pick p) -> -p.v()).thenComparing(p -> p.c().name));
         for (Pick p : loose) if (l.size() < n) l.add(p);   // few commanders really suit this: the next best ones, last
         if (l.isEmpty()) return cant(only ? "None of your own cards can lead such a deck: it needs a legendary creature in these colours and enough cards to go with it. Try other colours, or allow a few cards to buy."
-                : "I found no commander in " + (want < 0 ? "any colours" : BuilderWords.colours(want)) + (style == null ? "" : " that suits " + (tribe != null ? DeckBuilder.many(tribe) : style.label())) + ". Try other colours or another style.");
+                : "I found no commander in " + (want < 0 ? "any colours" : BuilderWords.colours(want)) + (style == null ? "" : " that suits " + (tribe != null ? DeckBuilder.many(tribe) : BuilderStyles.plain(style).name()) + (also == null ? "" : " and " + BuilderStyles.plain(also).name())) + ". Try other colours or another style.");
         l.sort(Comparator.comparingDouble((Pick p) -> -p.v()).thenComparing(p -> p.c().name));
         List<Pick> out = new ArrayList<>();
         Map<String, Integer> same = new HashMap<>();
@@ -142,6 +155,8 @@ final class CommanderPick {
             x.addProperty("why", sentence(p.c()));
             x.addProperty("style", p.style().id());
             x.addProperty("styleLabel", p.tribe() != null && p.style().id().equals(OptimizerStyles.TRIBAL) ? DeckBuilder.many(p.tribe()) : p.style().label());
+            x.addProperty("styleName", BuilderStyles.name(p.style(), p.tribe()));
+            if (also != null) x.addProperty("also", also.id());
             if (p.tribe() != null && p.style().id().equals(OptimizerStyles.TRIBAL)) x.addProperty("tribe", p.tribe());
             if (mine) x.addProperty("owned", q.owned.getOrDefault(BuilderPool.key(p.c().name), 0) > 0);
             x.addProperty("easy", easy(p.c()) >= 0.6);
@@ -182,13 +197,8 @@ final class CommanderPick {
     /** One plain sentence: what this commander does or likes. */
     static String sentence(BuilderPool.Card c) {
         BuilderPool.Wants w = BuilderPool.wants(List.of(c.rules));
-        List<BuilderPool.Feature> f = new ArrayList<>(w.features);
-        f.sort(Comparator.comparingDouble(x -> -w.weights.get(w.features.indexOf(x)) + (x.id().equals("makestokens") || x.id().equals("untap") ? 1 : 0)));
-        List<String> parts = new ArrayList<>();
-        if (!w.tribes.isEmpty()) { List<String> t = List.copyOf(w.tribes); parts.add("helps " + DeckBuilder.many(t.size() == 2 ? t.get(0) + " and " + t.get(1) : t.get(0))); }
-        for (BuilderPool.Feature x : f) if (parts.size() < 2) parts.add(x.says());
-        if (parts.isEmpty()) return "A plain " + c.power + "/" + c.toughness + " fighter: the deck around it does the work.";
-        String s = String.join(" and ", parts);
-        return Character.toUpperCase(s.charAt(0)) + s.substring(1) + ".";
+        List<String> t = List.copyOf(w.tribes);
+        String helps = t.isEmpty() ? null : DeckBuilder.many(t.size() == 2 ? t.get(0) + " and " + t.get(1) : t.get(0));
+        return CommanderSays.sentence(BuilderPool.own(c.rules), Optimizer.oracle(c.rules), helps, String.valueOf(c.power), String.valueOf(c.toughness));
     }
 }

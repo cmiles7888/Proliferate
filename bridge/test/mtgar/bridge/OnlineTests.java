@@ -203,11 +203,12 @@ final class OnlineTests {
      * Start tools/relay/Relay.java on a free port (a child Java process, as the owner would run it). With RELAY=cloudflare in the environment the
      * same tests run against tools/relay-cloudflare instead (needs its node_modules, see its README; RELAY_NODE = which node).
      */
-    static Process startRelay(int port, String... extra) throws Exception {
+    static Process startRelay(int port, String... extra) throws Exception { return startRelay("cloudflare".equals(System.getenv("RELAY")), port, extra); }
+
+    static Process startRelay(boolean cloudflare, int port, String... extra) throws Exception {
         Path relay = LiveTests.bridge.resolveSibling("tools").resolve("relay").resolve("Relay.java");
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         List<String> cmd = new ArrayList<>(List.of(java, "-Xmx128m", relay.toString(), "--port", String.valueOf(port), "--bind", "127.0.0.1"));
-        boolean cloudflare = "cloudflare".equals(System.getenv("RELAY"));
         if (cloudflare) {   // (what it stored stays per port, so a relay started again on the same port is the same one after a restart)
             String node = System.getenv().getOrDefault("RELAY_NODE", "node");
             cmd = new ArrayList<>(List.of(node, relay.getParent().resolveSibling("relay-cloudflare").resolve("test").resolve("serve.mjs").toString(), "--port", String.valueOf(port),

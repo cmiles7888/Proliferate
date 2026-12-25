@@ -71,6 +71,7 @@ public final class ProliferateMain {
 
     public static void main(String[] args) throws Exception {
         System.out.println(MAKER);
+        joinCode = JoinLink.code(args);   // 0.3.6: "Open in Proliferate" on a friend's page
         if (Release.storeBuild()) System.setProperty(SOCKET_DIR_PROPERTY, noSocketDir().toString());   // 0.3.3: see noSocketDir (before any HttpClient)
         if (isWindows()) {   // 0.3.3 (GitHub issue #5): see loopbackProblem
             IOException bad = loopbackProblem();
@@ -93,6 +94,20 @@ public final class ProliferateMain {
             fail("Proliferate could not start: " + (e.getMessage() == null ? e.toString() : e.getMessage()), lastLog);
             System.exit(1);
         }
+    }
+
+    /** The room code of the link that started this program, or null (see JoinLink). */
+    private static volatile String joinCode;
+    private static final long STARTED = System.currentTimeMillis();
+
+    /** Another launcher of this install opens (or just opened) the window this one was started for. Asked while the start lock is held. */
+    private static boolean opensElsewhere(Path root, boolean waited) { return joinCode == null ? waited : !JoinLink.claim(root, joinCode, STARTED); }
+
+    /** Where this launcher's window goes: the join screen for a link, else see placeToOpen. */
+    private static String place(int port) {
+        if (joinCode == null) return placeToOpen(port);
+        System.out.println("Join link: opening " + JoinLink.place(joinCode));
+        return JoinLink.place(joinCode);
     }
 
     /** The server's log of this start (for the error message); null until it is known. */
@@ -126,19 +141,21 @@ public final class ProliferateMain {
         for (int remembered : portFiles.stream().mapToInt(ProliferateMain::readPort).distinct().toArray()) {
             if (remembered <= 0 || remembered == port || !answers("http://127.0.0.1:" + remembered + "/app/")
                     || !ownServer(remembered, root) || !sameDecks(remembered, myDecks)) continue;
+            boolean elsewhere = opensElsewhere(root, waited);
             releaseStartLock();
             Launcherless.useProfileInUse(root);
-            if (waited) Thread.sleep(WAITED_LINGER_MS);
-            else if (!showRunning(remembered, prefs)) launch();
+            if (elsewhere) { if (waited) Thread.sleep(WAITED_LINGER_MS); }
+            else if (!showRunning(remembered, prefs, waited)) launch();
             return;
         }
         if (answers(url)) {
             boolean sameInstall = ownServer(port, root);
             if (sameInstall && sameDecks(port, myDecks)) {   // this install is already running: just show it
+                boolean elsewhere = opensElsewhere(root, waited);
                 releaseStartLock();
                 // waited = the icon was clicked twice while the app started: the first click opens the window
-                if (waited) Thread.sleep(WAITED_LINGER_MS);
-                else if (!showRunning(port, prefs)) launch();
+                if (elsewhere) { if (waited) Thread.sleep(WAITED_LINGER_MS); }
+                else if (!showRunning(port, prefs, waited)) launch();
                 return;
             }
             // Something else holds the port: an older copy of Proliferate (another folder, an older version, a dev
@@ -269,9 +286,10 @@ public final class ProliferateMain {
         }
         everUp = true;
         holdRunLock(root);
+        if (joinCode != null) JoinLink.claim(root, joinCode, STARTED);
         releaseStartLock();   // 0.3.3: a second click waiting for this start finds the server now
         if (!noWindow()) {   // env var: tests
-            Process window = Launcherless.openAppWindow(url, prefs);
+            Process window = Launcherless.openAppWindow(joinCode == null ? url : url + place(port), prefs);
             windowProcess = window;
             int serverPort = port;
             Thread w = new Thread(() -> watchWindow(window, "http://127.0.0.1:" + serverPort, false), "window-watch");
@@ -290,7 +308,15 @@ public final class ProliferateMain {
                         Process again = Launcherless.openAppWindow(openUrl + placeToOpen(serverPort), prefs);
                         if (again != null && windowProcess == null) windowProcess = again;
                     },
-                    () -> post("http://127.0.0.1:" + serverPort + "/api/app/quit"));
+                    () -> post("http://127.0.0.1:" + serverPort + "/api/app/quit"),
+                    code -> {   // 0.3.6: a join link: one more window, on the join screen, once the first one is there
+                        Path lock = Launcherless.ownProfileLock();
+                        for (int t = 0; t < 120 && stillOpening(windowProcess, lock != null && profileInUse(lock), lock != null, Launcherless.macFellBack); t++) {
+                            try { Thread.sleep(500); } catch (InterruptedException e) { return; }
+                        }
+                        Process again = Launcherless.openAppWindow(openUrl + JoinLink.place(code), prefs);
+                        if (again != null && windowProcess == null) windowProcess = again;
+                    });
         }
         int code = server.waitFor();   // the app's Quit button (/api/app/quit) ends the server, and this with it
         releaseRunLock();   // at once: neither the restart below nor an error message may hold up a new start
@@ -371,7 +397,7 @@ public final class ProliferateMain {
             if (!Files.exists(java)) java = Path.of(System.getProperty("java.home"), "bin", "java.exe");
             System.out.println("This PC cannot use Java's local socket files; starting again without them.");
             Process p = new ProcessBuilder(java.toString(), "-Xmx512m", "-D" + SOCKET_DIR_PROPERTY + "=" + noSocketDir(),
-                    "-cp", jar.toString(), "mtgar.bridge.ProliferateMain").redirectErrorStream(true).start();
+                    "-cp", jar.toString(), "mtgar.bridge.ProliferateMain", joinCode == null ? "" : JoinLink.address(joinCode)).redirectErrorStream(true).start();
             p.getOutputStream().close();
             Thread out = new Thread(() -> {   // not waited for: a browser it starts can keep this pipe open after it has ended
                 try { p.getInputStream().transferTo(System.out); } catch (IOException e) { /* it ended */ }
@@ -623,13 +649,16 @@ public final class ProliferateMain {
      * more window of the running app, and a look whether the app gets into it. When the server ends or stops answering before that
      * (out of memory after a huge combo), the empty window is closed.
      *
+     * @param starting the app was still starting a moment ago: its first window comes first (two at once fight for the profile)
      * @return false: that server is gone, start again
      */
-    static boolean showRunning(int port, Path prefs) throws InterruptedException {
+    static boolean showRunning(int port, Path prefs, boolean starting) throws InterruptedException {
         boolean pretend = "page".equals(env("NO_WINDOW"));   // tests: as if a window was opened
+        String place = place(port);
         if (noWindow() && !pretend) return true;
+        if (starting) for (int t = 0; t < 40 && pageLoads(port) < 1; t++) Thread.sleep(500);
         int before = pageLoads(port);
-        Process window = pretend ? null : Launcherless.openAppWindow("http://127.0.0.1:" + port + "/app/" + placeToOpen(port), prefs);
+        Process window = pretend ? null : Launcherless.openAppWindow("http://127.0.0.1:" + port + "/app/" + place, prefs);
         long start = System.currentTimeMillis(), answered = start;
         while (System.currentTimeMillis() - start < PAGE_WAIT_MS) {
             int now = pageLoads(port);
@@ -667,12 +696,19 @@ public final class ProliferateMain {
      * reopens the running app instead), so a reopen opens the app window again; Quit in the Dock or the app menu quits
      * the app like its own Quit button. Uses AWT (the launcher's Dock icon), never in tests (PROLIFERATE_NO_WINDOW).
      */
-    static void macDock(Runnable reopen, Runnable quit) {
+    static void macDock(Runnable reopen, Runnable quit, java.util.function.Consumer<String> join) {
         if (!isMac() || noWindow() || java.awt.GraphicsEnvironment.isHeadless()) return;
         try {
             java.awt.Desktop d = java.awt.Desktop.getDesktop();
             if (d.isSupported(java.awt.Desktop.Action.APP_EVENT_REOPENED)) {
                 d.addAppEventListener((java.awt.desktop.AppReopenedListener) e -> new Thread(reopen, "reopen-window").start());
+            }
+            // 0.3.6: proliferate://join/<CODE> (Info.plist) comes as an event, never as an argument; Java keeps one that came before this
+            if (d.isSupported(java.awt.Desktop.Action.APP_OPEN_URI)) {
+                d.setOpenURIHandler(e -> {
+                    String code = JoinLink.code(String.valueOf(e.getURI()));
+                    new Thread(code == null ? reopen : () -> join.accept(code), "join-link").start();
+                });
             }
             if (d.isSupported(java.awt.Desktop.Action.APP_QUIT_HANDLER)) {
                 d.setQuitHandler((e, response) -> {
