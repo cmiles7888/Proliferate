@@ -842,7 +842,7 @@ The Play with friends routes are documented in `docs/MULTIPLAYER.md` ("Host API"
 
 ## Deck Builder
 
-A whole Commander deck from zero (`BuilderApi`, `DeckBuilder`, `BuilderPool`, `LandBuilder`, `BuilderAnswer`, `CommanderPick`).
+A whole Commander deck from zero (`BuilderApi`, `DeckBuilder`, `BuilderPool`, `LandBuilder`, `BuilderAnswer`, `CommanderPick`, `CommanderList`, `BuilderMore`).
 No call here uses the network; prices are the last ones the app has. While the cards load: `{ok:false, loading:true}`.
 There is always a deck when the commander is one: a wish that can't be met exactly (bracket, budget, too few own cards, sliders, `keep`)
 is met as closely as possible, and `changed[]` says in one plain sentence each what is different and why; show it above the deck.
@@ -851,10 +851,15 @@ or number nobody understands. `{ok:false, stopped:true}`: a newer build of the s
 
 | Route | Body -> answer |
 |---|---|
-| `GET /api/builder/options` | -> `{ok, ready, styles:[{id,label,blurb}], prices}`. Also gets everything ready in the background: call it when the screen opens |
+| `GET /api/builder/options` | -> `{ok, ready, styles:[{id,label,blurb, name, known?, says, group, words}], prices}` (`name`/`says` = plain words for a new player, `known` = the word players use, `group` = its place on the page, in that order, `words` = for a search). Also gets everything ready in the background: call it when the screen opens |
 | `POST /api/builder/suggest` | wishes + `colours` (`"WU"`, `"C"` colourless, absent = any), `beginner?` -> `{ok, commanders:[{name, colours, cost, why, style, styleLabel, tribe?, owned?, easy, price?}]}`, at most five; `changed[]` when none fitted exactly |
+| `POST /api/builder/commanders` | every commander that fits, page by page: `style`, `style2`, `tribe` (all of them must suit), `colours` (exactly these; when nobody has them, those with more and `exact:false`), `easy?`, `text?` (a name, creature type or plan), `never[]`, `mine?` (with a collection: the best of every colour first), `page` (0 ...), `size` (20, at most 100) -> `{ok, total, exact, page, pages, commanders:[{name, colours, cost, why, easy, price?, owned?, yours?{have, of, exact}}], next{W,U,B,R,G,C: how many when that colour button is pressed or let go}, also?{style: how many with this second plan}}` |
+| `POST /api/builder/yours` | `commanders[]` (at most 24, those on the screen) + collection wishes -> `{ok, yours:[{name, have, of}]}`: the exact numbers (each deck is built once, about 0.3 s, then kept); `yours.have` in the list is a quick count until then (`exact:false`, off by about 7) |
+| `POST /api/builder/ways` | wishes -> `{ok, commander, ways:[{id, label, name, known?, says, blurb, tribe?, also?, best, why, cards:[3 cards], yours?}]}`: two to five plans that make really different decks, the best (or the wished one) first. About a second |
 | `POST /api/builder/build` | wishes -> the deck (below) |
 | `POST /api/builder/swap` | wishes + `deck {name: count}` (as it is now, without the commander) + `out` -> `{ok, out, instead:[card]}`, at most three |
+| `POST /api/builder/cuts` | wishes + `deck` + `add` (a card) -> `{ok, add: card, full, cuts:[card + because]}`: three cards that could go for it, the best cut first, one of them does the same job; `full:false` = still under 100, nothing has to go |
+| `POST /api/builder/compare` | wishes of the new deck + `before {name: count}` + `after` -> `{ok, changed, pairs:[{out: card, in: card, why}], in[], out[] (without a partner), basics{Forest: +2}}` |
 | `POST /api/builder/cancel` | `{job}` -> `{ok, stopped}`: nobody waits for that build any more |
 | `POST /api/builder/trim` | wishes + `deck {name: count}` with too many cards -> `{ok, cut:[{name,count,why}], deck{name: count}, total}`: what goes, the least useful first, until 100 are left (never a card in `keep`) |
 
@@ -865,16 +870,17 @@ deck|buy|any, count, binder?, deck?, deckName?, set?, number?, finish?}]` and `w
 the counted ones), and the answer has `takes[{deck, deckName, count, left, cards[], text}]`. Nothing is moved or set aside by any call here.
 
 **Wishes** (all optional but the commander): `commander` or `commanders[]` (two partners), `style` (id or `"auto"`), `style2`
-(mixed in), `tribe`, `name`, `bracket` 1-5 (default 2; 1 is built with the limits of 2), `budget` (dollars for cards not owned;
+(mixed in), `tribe` (with another style: both, so Vampires + Lifegain), `name`, `bracket` 1-5 (default 2; 1 is built with the limits of 2), `budget` (dollars for cards not owned;
 0 = only my cards; absent = no limit), `slots {lands, ramp, draw, removal, wipes, protection}` (a number = exactly that many,
 absent or null = auto; `removal` counts the wipes too), `owned {name: free copies}` (absent = the collection isn't used),
 `keep[]` (always in), `never[]` (never in), `job` (any name of the page's own: a newer build with the same name stops the older one),
 `version` (0, 1, 2 ...: another deck for the same wishes; the same wishes and
 version always give the same deck).
 
-**The deck**: `{ok, estimated, name, commanders:[card], colours, style{id,label,blurb,also?,tribe?,why?}, bracket{bracket,asked,...},
+**The deck**: `{ok, estimated, name, commanders:[card], colours, style{id,label,name,known?,says,blurb,also?,tribe?,why?}, bracket{bracket,asked,...},
 cards:[card + instead:[card]], total (100), slots:[{id,label,have,target,auto,note?}], money{owned,missing,cost,noPrice,budget?,
 pricesFrom?,text,list (what is missing, one a line, for a shop's "paste your list")}, plan{wins,finishers[],finisherCount,openingHand}, mana{average,sources{W:{have,aim}},tapped,hardToCast,
 notOnTime}, notes[], changed[], takes?[], like[], version, text (the list, for saving), ms}`.
-`card = {name, count, pile (plan|win|draw|ramp|removal|wipes|protection|lands), job, why, cost, owned?, price? (null = unknown),
+`card = {name, count, pile (plan|win|draw|ramp|removal|wipes|protection|lands), job, group (plan|mana|draw|answers|lands), why, cost, owned?,
+mark? (yours|deck|get), price? (to get; null = unknown), worth? (its price when it is owned),
 gameChanger?, kept?, aiSkips? (computer players don't play it well)}`.

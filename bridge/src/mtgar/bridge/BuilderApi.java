@@ -48,7 +48,10 @@ final class BuilderApi {
     private static final java.util.concurrent.ConcurrentHashMap<String, Object> JOBS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.concurrent.Semaphore AT_ONCE = new java.util.concurrent.Semaphore(2, true);
 
-    private static JsonObject build(JsonObject q, BracketAnalyzer.Data data, Mine mine) {
+    private static JsonObject build(JsonObject q, BracketAnalyzer.Data data, Mine mine) { return job(q, data, mine, DeckBuilder::build); }
+
+    /** Work that builds decks: two at a time, and a newer one with the same "job" stops it. */
+    private static JsonObject job(JsonObject q, BracketAnalyzer.Data data, Mine mine, java.util.function.Function<DeckBuilder.Req, JsonObject> work) {
         String job = str(q, "job");
         Object me = new Object();
         if (job != null) JOBS.put(job, me);
@@ -61,7 +64,7 @@ final class BuilderApi {
         try {
             DeckBuilder.Req r = req(q, data, mine);
             if (job != null) r.stop = () -> JOBS.get(job) != me;
-            return DeckBuilder.build(r);
+            return work.apply(r);
         } catch (DeckBuilder.Stopped s) {
             return stopped();
         } finally {
@@ -90,10 +93,15 @@ final class BuilderApi {
             return switch (route) {
                 case "options" -> options();
                 case "suggest" -> CommanderPick.suggest(req(q, data, mine), str(q, "colours"), yes(q, "beginner"), 5);
+                case "commanders" -> CommanderList.list(req(q, data, mine), str(q, "colours"), yes(q, "easy"), str(q, "text"), yes(q, "mine"), has(q, "page") ? Math.max(0, Math.min(1000, whole(q.get("page"), "page"))) : 0, has(q, "size") ? Math.max(1, Math.min(100, whole(q.get("size"), "size"))) : 20);
+                case "yours" -> job(q, data, mine, BuilderMore::yours);
+                case "ways" -> job(q, data, mine, BuilderMore::ways);
                 case "build" -> build(q, data, mine);
+                case "cuts" -> BuilderMore.cuts(req(q, data, mine), deck(q, "deck"), str(q, "add"));
+                case "compare" -> BuilderMore.compare(req(q, data, mine), deck(q, "before"), deck(q, "after"));
                 case "cancel" -> cancel(q);
                 case "swap" -> swap(q, data, mine);
-                case "trim" -> DeckBuilder.trim(req(q, data, mine), deck(q));
+                case "trim" -> DeckBuilder.trim(req(q, data, mine), deck(q, "deck"));
                 default -> null;
             };
         } catch (DeckBuilder.Cant c) {
@@ -124,7 +132,7 @@ final class BuilderApi {
     }
 
     private static JsonObject swap(JsonObject q, BracketAnalyzer.Data data, Mine mine) {
-        Map<String, Integer> cards = deck(q);
+        Map<String, Integer> cards = deck(q, "deck");
         BuilderPool.Card out = BuilderPool.find(str(q, "out") == null ? "" : str(q, "out"));
         if (out == null || cards.isEmpty()) throw new DeckBuilder.Cant("Say which card should go (\"out\") and send the deck as it is now (\"deck\").");
         DeckBuilder.Req r = req(q, data, mine);
@@ -139,9 +147,9 @@ final class BuilderApi {
         return o;
     }
 
-    private static Map<String, Integer> deck(JsonObject q) {
+    private static Map<String, Integer> deck(JsonObject q, String k) {
         Map<String, Integer> cards = new LinkedHashMap<>();
-        if (q.has("deck") && q.get("deck").isJsonObject()) for (Map.Entry<String, JsonElement> e : q.getAsJsonObject("deck").entrySet()) cards.put(e.getKey(), Math.max(1, Math.min(300, whole(e.getValue(), "deck"))));
+        if (q.has(k) && q.get(k).isJsonObject()) for (Map.Entry<String, JsonElement> e : q.getAsJsonObject(k).entrySet()) cards.put(e.getKey(), Math.max(1, Math.min(300, whole(e.getValue(), k))));
         return cards;
     }
 

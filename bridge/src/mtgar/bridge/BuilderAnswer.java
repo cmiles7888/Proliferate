@@ -24,12 +24,7 @@ final class BuilderAnswer {
         for (BuilderPool.Card c : s.commanders) cmds.add(card(s, c, "commander", 1, commanderWhy(c)));
         o.add("commanders", cmds);
         o.addProperty("colours", letters(s.mask));
-        JsonObject st = new JsonObject();
-        st.addProperty("id", s.style.id());
-        st.addProperty("label", DeckBuilder.label(s));
-        st.addProperty("blurb", s.style.blurb());
-        if (s.style2 != null) st.addProperty("also", s.style2.id());
-        if (s.tribe != null && DeckBuilder.is(s, OptimizerStyles.TRIBAL)) st.addProperty("tribe", s.tribe);
+        JsonObject st = style(s);
         if (s.styleWhy != null) st.addProperty("why", s.styleWhy);   // only when the app chose it
         o.add("style", st);
         JsonObject b = DeckBuilder.bracket(s), bb = new JsonObject();
@@ -138,12 +133,34 @@ final class BuilderAnswer {
         return o;
     }
 
+    /** The plan of a deck: label as players say it, name and says in words a new player understands. */
+    static JsonObject style(DeckBuilder.State s) {
+        JsonObject st = new JsonObject();
+        st.addProperty("id", s.style.id());
+        st.addProperty("label", DeckBuilder.label(s));
+        st.addProperty("name", BuilderStyles.name(s.style, s.tribe) + (s.style2 == null ? "" : " and " + lower(BuilderStyles.name(s.style2, s.tribe), s.style2)));
+        if (!BuilderStyles.plain(s.style).known().isEmpty()) st.addProperty("known", BuilderStyles.plain(s.style).known());
+        st.addProperty("blurb", s.style.blurb());
+        st.addProperty("says", BuilderStyles.plain(s.style).says());
+        if (s.style2 != null) st.addProperty("also", s.style2.id());
+        if (s.tribe != null && DeckBuilder.is(s, OptimizerStyles.TRIBAL)) st.addProperty("tribe", s.tribe);
+        return st;
+    }
+    private static String lower(String n, OptimizerStyles.Style st) { return st.id().equals(OptimizerStyles.TRIBAL) || n.startsWith("+") || n.startsWith("Aura") ? n : Character.toLowerCase(n.charAt(0)) + n.substring(1); }
+
+    /** The few piles the page shows: the plan, mana, cards, answers, lands. */
+    static String group(String pile) {
+        return switch (pile) { case "ramp" -> "mana"; case "draw" -> "draw"; case "removal", "wipes", "protection" -> "answers"; case "lands" -> "lands"; case "commander" -> "commander"; default -> "plan"; };
+    }
+    static final Map<String, String> GROUP_NAME = Map.of("plan", "The plan", "mana", "Extra mana", "draw", "Card draw", "answers", "Answers", "lands", "Lands", "commander", "Commander");
+
     static JsonObject card(DeckBuilder.State s, BuilderPool.Card c, String pile, int n, String why) {
         JsonObject o = new JsonObject();
         o.addProperty("name", c.name);
         o.addProperty("count", n);
         o.addProperty("pile", pile);
         if (!pile.equals("commander")) o.addProperty("job", DeckBuilder.PILE_LABEL.get(pile));
+        o.addProperty("group", group(pile));
         o.addProperty("why", why);
         o.addProperty("cost", c.info.printed());
         if (s.req.owned != null) o.addProperty("owned", s.owns(c));
@@ -151,6 +168,8 @@ final class BuilderAnswer {
             double p = s.price(c);
             o.add("price", Double.isNaN(p) ? JsonNull.INSTANCE : new com.google.gson.JsonPrimitive(p));
         }
+        else if (!c.basic) { OptimizerPrices.Quote p = OptimizerPrices.quote(c.name); if (p != null && p.usd() != null) o.addProperty("worth", p.usd()); }   // the player has it already
+        if (s.req.owned != null) o.addProperty("mark", !s.owns(c) ? "get" : s.req.mine != null && s.req.mine.onlyInDecks(c) ? "deck" : "yours");
         if (s.req.mine != null) s.req.mine.tell(o, c, n, s.price(c));
         if (s.gameChanger(c)) o.addProperty("gameChanger", true);
         if (s.pinned.contains(c.id)) o.addProperty("kept", true);
