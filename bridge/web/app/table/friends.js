@@ -5,6 +5,9 @@
 import { QUICK_CHAT, muted, talk } from '../common/lobby.js';
 import { icon } from './util.js';
 
+const sound = () => import('../common/audio.js');   // (when it is needed: the page's checks run without a browser)
+const SPEAKER = '<svg class="tw-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.5zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/></svg>';
+
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /**
@@ -143,17 +146,38 @@ export function createFriends(o) {
     people = (list || []).filter(p => p.name !== ctx.me);
     const bar = root.querySelector('.tw-topbtns');
     let b = root.querySelector('.tw-b-friends');
-    if (!people.length) { b?.remove(); closePanel(); return; }
+    if (!people.length) { b?.remove(); root.querySelector('.tw-b-sound')?.remove(); closePanel(); return; }
+    sound().then(a => a.audioWithFriends(true)).catch(() => {});
     if (b || !bar) return;
     b = el('button', 'tw-ibtn tw-b-friends', icon('chat'));
     b.type = 'button'; b.title = talk.link ? 'Talk to your friends' : 'Say something to your friends'; b.setAttribute('aria-label', 'Friends'); b.setAttribute('aria-expanded', 'false');
-    b.onclick = () => { if (panel) closePanel(); else openPanel(); };   // (the click goes on: on a phone it closes the More menu)
+    b.onclick = () => { if (panel && !panel.classList.contains('tw-soundbox')) closePanel(); else openPanel(); };   // (the click goes on: on a phone it closes the More menu)
     bar.insertBefore(b, bar.querySelector('.tw-b-log'));
+    // 0.3.6 (owner): the sound of the game over a friend's voice: one click, no settings
+    const v = el('button', 'tw-ibtn tw-b-sound', SPEAKER);
+    v.type = 'button'; v.title = 'How loud the game is. It starts low with friends, so you can hear each other.'; v.setAttribute('aria-label', 'Game volume'); v.setAttribute('aria-expanded', 'false');
+    v.onclick = () => { if (panel?.classList.contains('tw-soundbox')) closePanel(); else openSound(); };
+    bar.insertBefore(v, b.nextSibling);
     ctx.refold?.();
-    document.addEventListener('pointerdown', e => { if (panel && !e.target.closest?.('.tw-friends, .tw-b-friends')) closePanel(); }, { capture: true, signal });
+    document.addEventListener('pointerdown', e => { if (panel && !e.target.closest?.('.tw-friends, .tw-b-friends, .tw-b-sound')) closePanel(); }, { capture: true, signal });
     addEventListener('keydown', e => { if (e.key === 'Escape' && panel) { e.preventDefault(); e.stopImmediatePropagation(); closePanel(); } }, { capture: true, signal });
   }
-  function closePanel() { panel?.remove(); panel = null; root.querySelector('.tw-b-friends')?.setAttribute('aria-expanded', 'false'); }
+  async function openSound() {
+    const { getAudio, setAudio } = await sound();
+    closePanel();
+    panel = root.appendChild(el('div', 'tw-friends tw-soundbox'));
+    panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Game volume');
+    root.querySelector('.tw-b-sound')?.setAttribute('aria-expanded', 'true');
+    const a = getAudio(), row = panel.appendChild(el('label', 'tw-sound-row', '<span>Game volume</span><input type="range" min="0" max="100" step="1"><output></output>'));
+    const range = row.querySelector('input'), out = row.querySelector('output'), off = panel.appendChild(el('button', 'tw-fr-say'));
+    const paint = () => { const s = getAudio(); out.textContent = Math.round(s.master * 100) + '%'; off.textContent = s.muted ? 'Sound on' : 'Mute the game'; off.setAttribute('aria-pressed', String(!!s.muted)); };
+    range.value = String(Math.round(a.master * 100)); range.setAttribute('aria-label', 'Game volume');
+    range.oninput = () => { setAudio({ master: Number(range.value) / 100, ...(getAudio().muted ? { muted: false } : {}) }); paint(); };
+    off.type = 'button'; off.onclick = () => { setAudio({ muted: !getAudio().muted }); paint(); };
+    panel.appendChild(el('p', 'tw-sound-note', 'Music and game sounds together, for games with friends. Your games against the AI keep their own volume.'));
+    paint(); range.focus();
+  }
+  function closePanel() { panel?.remove(); panel = null; root.querySelector('.tw-b-sound')?.setAttribute('aria-expanded', 'false'); root.querySelector('.tw-b-friends')?.setAttribute('aria-expanded', 'false'); }
   function openPanel() {
     closePanel();
     panel = root.appendChild(el('div', 'tw-friends'));

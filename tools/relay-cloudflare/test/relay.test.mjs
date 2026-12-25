@@ -9,7 +9,7 @@ import { ready, start } from './serve.mjs';
 const PORT = 27900, HTTP = 'http://127.0.0.1:' + PORT, WS = 'ws://127.0.0.1:' + PORT;
 let mf;
 const state = async () => (await fetch(HTTP + '/test/state')).json();
-before(async () => { mf = start({ port: PORT, header: 'X-Forwarded-For', probe: true, talk: 'one, two,three' }); await ready(mf, PORT); });
+before(async () => { mf = start({ port: PORT, header: 'X-Forwarded-For', probe: true, talk: 'one, two,three', talkRest: '4000' }); await ready(mf, PORT); });
 after(() => mf.dispose());
 
 test('sleep: nobody loses the link, the numbers go on, both directions work, the host is answered while it sleeps', async () => {
@@ -72,6 +72,18 @@ test('Talk on Discord: every table its own voice room, the same for all its frie
   const c = await host(WS, 'TLKD23', '10.0.7.3'), d = await host(WS, 'TLKE23', '10.0.7.4');
   assert.equal(await go('TLKD23', '10.0.7.9'), 'three'); assert.equal(await go('TLKE23', '10.0.7.9'), 503, 'all taken');
   assert.equal(await go('NOPE23', '10.0.7.9'), 404);
+  // all taken, but nobody is at the oldest tables any more (the restart cut their hosts): they give their rooms away, the longest unasked first
+  const at = [await open(WS, '/g/TLKD23', '10.0.7.9')], f = await host(WS, 'TLKF23', '10.0.7.5'); assert.ok(at[0]);
+  await sleep(4300);
+  assert.equal(await go('TLKE23', '10.0.7.9'), 'one'); assert.equal(await go('TLKF23', '10.0.7.9'), 'two');
+  at.push(await open(WS, '/g/TLKE23', '10.0.7.9'), await open(WS, '/g/TLKF23', '10.0.7.9')); assert.ok(at[1] && at[2]);
+  await sleep(4300);
+  const e = await host(WS, 'TLKG23', '10.0.7.6');
+  assert.equal(await go('TLKG23', '10.0.7.9'), 503, 'every room has a table with a friend at it: nobody loses theirs');
+  // given back: the one that has been free the longest comes first (the last table may still be talking in the other)
+  f.ws.close(1000, 'closed'); await sleep(200); d.ws.close(1000, 'closed'); await sleep(200);
+  assert.equal(await go('TLKG23', '10.0.7.9'), 'two');
+  e.ws.close();
   for (const h of [a, b, a2, c, d]) h.ws.close();
 });
 

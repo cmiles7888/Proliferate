@@ -1304,6 +1304,22 @@ final class Reliability033Tests {
         LiveTests.check(o[0] == 2 && ownSaid[0] != null && ownSaid[0].contains("Last try was invalid"), "your own Juggernaut must still attack: " + o[0] + " / " + ownSaid[0]);
     }
 
+    /** 0.3.6 (owner: "it auto-timed out before I had a chance to even see what that card was"): cards you look at are marked, the other player gets nothing. */
+    static void lookStays() throws Exception {
+        MechanicsQaTests.Recorder a = seat(null, "{'kind':'priority','pick':'Orcish Spy'}", "{'kind':'target','pick':'Opponent'}"), o = MechanicsQaTests.rec();
+        MechanicsQaTests.play("look-top.state", false, null, null, a, o, 25);
+        JsonObject look = null;
+        synchronized (a.received()) { for (JsonObject m : a.received()) if ("reveal".equals(ScriptPolicy.str(m, "type")) && m.has("look")) { look = m; break; } }
+        LiveTests.check(look != null && look.getAsJsonArray("cards").size() == 3 && look.toString().contains("Lightning Bolt"), "the three cards, marked as a look: " + look);
+        LiveTests.check(!look.has("alone"), "the other player is a person: the game is not held");
+        synchronized (o.received()) { for (JsonObject m : o.received()) LiveTests.check(!"reveal".equals(ScriptPolicy.str(m, "type")), "the other player sees no card: " + m); }
+        MechanicsQaTests.Recorder b = seat(null, "{'kind':'priority','pick':'Orcish Spy'}", "{'kind':'target','pick':'Opponent'}");
+        MechanicsQaTests.play("look-top.state", false, null, null, b, null, 25);
+        boolean alone = false;
+        synchronized (b.received()) { for (JsonObject m : b.received()) if ("reveal".equals(ScriptPolicy.str(m, "type")) && m.has("look")) alone = m.has("alone"); }
+        LiveTests.check(alone, "against the AI the table may hold the game");
+    }
+
     static void plainWords() throws Exception {
         MechanicsQaTests.Recorder a = seat(null, "{'kind':'confirm','pick':'Yes'}");
         MechanicsQaTests.play("word-sylvan.state", false, null, null, a, MechanicsQaTests.rec(), 30);

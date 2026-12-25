@@ -1503,11 +1503,16 @@ export function createDialogs(ctx) {
     const list = el('div', 'tw-amounts');
     const ok = button('OK', 'tw-primary', () => { const a = {}; for (const [k, v] of Object.entries(amt)) if (v) a[k] = v; ctx.reply({ amounts: a }); });
     const used = () => Object.values(amt).reduce((a, b) => a + b, 0);
+    // 0.3.6 (a friend's game: "Assign lethal damage (4) to Clay Golem before giving any to Aria" came back again and again): who gets
+    // damage only after the creatures above it have lethal (o.after). "+" and Rest there give those their lethal damage first.
+    const above = o => targets.slice(0, targets.indexOf(o)).filter(x => x.lethal > 0);
+    const tooEarly = () => { for (const o of targets) if (o.after && amt[o.id] > 0) { const x = above(o).find(y => amt[y.id] < y.lethal); if (x) return x; } return null; };
     const refresh = () => {
-      const u = used();
-      left.innerHTML = `<b>${d.total - u}</b> of ${d.total} left to assign`;
-      left.classList.toggle('tw-done', u === d.total);
-      ok.disabled = u !== d.total;
+      const u = used(), short = tooEarly();
+      left.innerHTML = short ? `<span class="tw-warn-text">${esc(nameOf(short) || 'The creature in front')} needs ${short.lethal} first</span>` : `<b>${d.total - u}</b> of ${d.total} left to assign`;
+      left.classList.toggle('tw-done', u === d.total && !short);
+      ok.disabled = u !== d.total || !!short;
+      if (short) ok.dataset.why = `${short.card?.name || 'The creature in front'} needs its ${short.lethal} damage first`; else delete ok.dataset.why;
       list.querySelectorAll('.tw-amt').forEach(r => {
         const id = Number(r.dataset.oid), o = targets.find(x => x.id === id), v = amt[id];
         r.querySelector('.tw-amt-v').textContent = v;
@@ -1523,8 +1528,9 @@ export function createDialogs(ctx) {
     const floor = o => o.min ?? (d.kind === 'divide' && !manaDiv && d.total >= targets.length ? 1 : 0);
     // R30 (m9): two targets with the same name ("Grizzly Bears" twice) say whose they are, or which one
     const dupName = new Map(); for (const o of targets) if (o.card?.name) dupName.set(o.card.name, (dupName.get(o.card.name) || 0) + 1);
-    const seenName = new Map();
-    const nameOf = o => {
+    const seenName = new Map(), named = new Map();
+    const nameOf = o => { if (!named.has(o.id)) named.set(o.id, makeName(o)); return named.get(o.id); };
+    const makeName = o => {
       const nm = o.card?.name; if (!nm || dupName.get(nm) < 2) return nm;
       const i = (seenName.get(nm) || 0) + 1; seenName.set(nm, i);
       const who = ctx.controllerOf?.(o.card.id), whoTxt = who ? (who === ctx.me ? 'yours' : `${who}'s`) : '';
@@ -1543,10 +1549,11 @@ export function createDialogs(ctx) {
         <div class="tw-amt-bar"><i class="tw-amt-fill"></i>${lethalPos != null ? `<b class="tw-amt-mark" style="left:${lethalPos}%" title="Lethal"></b>` : ''}</div></div>
         <div class="tw-amt-ctl"><button class="tw-dec" title="One less">−</button><span class="tw-amt-v">0</span><button class="tw-inc" title="One more">+</button><button class="tw-rest" title="Put everything still left here">Rest</button>${lethalOf(o) != null ? '<button class="tw-leth" title="Assign exactly lethal">Lethal</button>' : ''}<span class="tw-amt-skull" title="Lethal damage">${icon('warn')} Dies</span></div>`);
       const set = v => { const lo = floor(o), hi = o.max ?? d.total; amt[o.id] = Math.max(lo, Math.min(hi, v, amt[o.id] + d.total - used())); refresh(); };
+      const first = () => { if (o.after) for (const x of above(o)) if (amt[x.id] < x.lethal) amt[x.id] += Math.min(x.lethal - amt[x.id], d.total - used()); };
       r.querySelector('.tw-dec').onclick = () => { amt[o.id] = Math.max(floor(o), amt[o.id] - 1); refresh(); };
-      r.querySelector('.tw-inc').onclick = () => set(amt[o.id] + 1);
-      r.querySelector('.tw-rest').onclick = () => set(amt[o.id] + d.total - used());   // 0.3.3 (table audit): dividing 50 one at a time
-      const lb = r.querySelector('.tw-leth'); if (lb) lb.onclick = () => set(o.lethal);
+      r.querySelector('.tw-inc').onclick = () => { first(); set(amt[o.id] + 1); };
+      r.querySelector('.tw-rest').onclick = () => { first(); set(amt[o.id] + d.total - used()); };   // 0.3.3 (table audit): dividing 50 one at a time
+      const lb = r.querySelector('.tw-leth'); if (lb) lb.onclick = () => { first(); set(o.lethal); };
       list.append(r);
     }
     f.body.append(left, list);

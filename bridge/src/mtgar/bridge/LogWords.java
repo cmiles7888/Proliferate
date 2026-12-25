@@ -317,7 +317,30 @@ final class LogWords {
         if (e.type() == forge.game.GameLogEntryType.GAME_OUTCOME && e.message() != null && FORGE_TURNS.matcher(e.message()).matches()) {
             try { line = e.type().getCaption() + ": Turn " + game.getPhaseHandler().getTurn(); } catch (RuntimeException x) { /* Forge's number */ }
         }
+        if (e.type() == forge.game.GameLogEntryType.STACK_RESOLVE) line = printedName(line, e.sourceCard());
         return line;
+    }
+
+    /** 0.3.6: "cast Gary, the Snail" and then "Resolved: Toxrill, the Corrosive": the name on the card in both lines. */
+    private static String printedName(String line, forge.game.card.CardView card) {
+        forge.game.card.CardView.CardStateView s = card == null ? null : card.getCurrentState();
+        String shown = s == null ? null : s.getName(), real = s == null ? null : s.getOracleName();
+        return shown == null || shown.isBlank() || real == null || real.isBlank() || shown.contains(real) ? line : line.replace(real, shown);
+    }
+
+    /** 0.3.6: Forge's word for why a player is out, in plain words ("LifeReachedZero" stood in the saved log). The page: REASONS in table/util.js. */
+    static String outReason(String forge) {
+        return switch (forge) {
+            case "LifeReachedZero" -> "Life reached 0";
+            case "CommanderDamage" -> "21 commander damage";
+            case "Poisoned" -> "10 poison counters";
+            case "Milled" -> "Drew from an empty library";
+            case "ConcededToAI" -> "Conceded";
+            case "SpellEffect" -> "A card effect";
+            case "OpponentWon" -> "An opponent won";
+            case "IntentionalDraw" -> "The game was a draw";
+            default -> forge;
+        };
     }
 
     /** The same entry as the player reads it, or null when there is nothing to read. */

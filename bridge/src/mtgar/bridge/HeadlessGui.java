@@ -174,7 +174,9 @@ public final class HeadlessGui implements InvocationHandler {
 
     /**
      * Forge's reveal dialog ("Alice reveals ...", "Looking at cards in Bob's library"): no answer is needed, so the
-     * client just gets {"type":"reveal","text":"...","cards":[card json...],"source":{card}?} to show the cards.
+     * client just gets {"type":"reveal","text":"...","cards":[card json...],"source":{card}?,"look":true?} to show the cards.
+     * look = this player looks at them because of an effect (only they see them, or their own spell reveals them): the table
+     * shows those in the middle and waits for a click. Without it: something others may see too, a note at the side.
      */
     private void sendReveal(String message, List<?> items) {
         if (decider.hasConceded()) return;
@@ -203,7 +205,21 @@ public final class HeadlessGui implements InvocationHandler {
         msg.add("cards", revealedJson(views));
         JsonObject src = currentSource();
         if (src != null && src.has("name")) msg.add("source", src);
+        if (looking(message)) {
+            msg.addProperty("look", true);
+            int people = 0;
+            for (Player p : game().getPlayers()) if (p.getController() instanceof BridgeController) people++;
+            if (people == 1) msg.addProperty("alone", true);   // only the AI is waiting: the table may hold the game meanwhile
+        }
         decider.send(msg);
+    }
+
+    /** Forge's own words, before they are made nicer: a look is always "Looking at cards ..."; a reveal counts when it is my own spell's. */
+    private boolean looking(String message) {
+        if (message == null) return false;
+        if (message.contains("Looking at cards")) return true;
+        SpellAbility sa = currentSa();
+        return message.contains("Revealing cards from") && sa != null && sa.getActivatingPlayer() == controller.getPlayer();
     }
 
     private static JsonObject merge(JsonObject a, JsonObject b) {
@@ -874,6 +890,7 @@ public final class HeadlessGui implements InvocationHandler {
             JsonObject extra = t == null ? new JsonObject() : extraOf(t);
             if (t == null) extra.addProperty("defender", attacked);
             extra.addProperty("lethal", lethal[i]);
+            if (i > 0 && !(divide && overrideOrder) && (!overrideOrder || t == null)) extra.addProperty("after", true);   // 0.3.6: gets nothing before all above it have lethal (the check below)
             o.add((t == null ? attacked + " (defending)" : labelOf(t, null)) + ", lethal " + lethal[i], extra);
         }
         int auto = o.add("Auto", button("ok"));

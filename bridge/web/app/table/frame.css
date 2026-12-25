@@ -97,8 +97,10 @@
 .tw-cmd-away > .tw-card .tw-stats { display: none; }
 .tw-cmd-away .tw-cmdwhere { color: color-mix(in srgb, #e2c38a 70%, var(--t-ink)); }
 /* partners / a background: two thumbnails side by side, with slimmer captions */
-.tw-cmd-two { gap: 4px; padding-inline: 4px; }
-.tw-cmd-two .tw-cmdcap { max-width: max(40px, calc(var(--cw) + 4px)); gap: 2px; font-size: 10px; }
+.tw-cmd-two { gap: 6px; padding-inline: 4px; }
+/* 0.3.6 (owner's friend, two commanders): "BattlefieldBattlefield". Each is as wide as its longest word, so the words keep their gap */
+.tw-cmd-two .tw-cmdslot { flex: none; min-width: min-content; }
+.tw-cmd-two .tw-cmdcap { width: min-content; max-width: none; gap: 2px; font-size: 10px; }
 .tw-cmd-two .tw-tax { padding: 1px 4px; font-size: 10px; }
 .tw-cmd-two .tw-cmdcast { padding: 0 4px; }
 .tw-cmd-two .tw-cmdwhere { font-size: 9.5px; }

@@ -210,6 +210,8 @@ final class OnlineHost {
     private static final class SeatPlan {
         final String kind;        // "friend" or "ai"
         final JsonElement deck;   // AI: deck spec ({"random":true}, {"precon":..}); friend: null
+        /** 0.3.6: the deck the host chose for this AI (one of theirs, a precon, or one a friend offered); null = a random precon, drawn at the start. */
+        Deck chosen;
         SeatPlan(String kind, JsonElement deck) { this.kind = kind; this.deck = deck; }
     }
 
@@ -231,6 +233,8 @@ final class OnlineHost {
         /** 2026-12-17: "Contains 2 banned cards (allowed by house rules): X, Y" (null = none). */
         String bannedNote;
         Deck deck;
+        /** 0.3.6: a deck of theirs that an AI may play, if the host picks it (null = none). */
+        Deck offer;
         boolean ready, inGame;
         int seat;   // seat number in the game (2...), 0 = not in a game
         Session lobby;
@@ -414,7 +418,8 @@ final class OnlineHost {
 
     /**
      * POST /api/online/host {"name","format":"commander|constructed","deck":<spec as for /api/game/start>,
-     * "seats":[{"kind":"friend"},{"kind":"ai","deck":{"random":true}},...] (the other seats, max 5),
+     * "seats":[{"kind":"friend"},{"kind":"ai","deck":{"random":true}},...] (the other seats, max 5; an AI's deck is a deck spec too,
+     * or {"offered":"<friend's id>"}: the deck that friend offered),
      * "lan":true,"online":true,"relay":"wss://...","strict":false,"strongAi":false}
      * Starts hosting (or, before the game started, changes the room: same code, friends keep their seats).
      */
@@ -452,6 +457,23 @@ final class OnlineHost {
             return error(e.getMessage() == null ? e.toString() : e.getMessage());
         }
         if (!hostBanned.isEmpty() && !houseRules) return error(HouseRules.refusal("Your deck", hostBanned));
+        // 0.3.6 (owner: "pick the AIs to play like one of their decks or one of their buddies' decks"): read now, so a problem is said here
+        for (SeatPlan p : plan) {
+            if (p.deck == null || !p.deck.isJsonObject() || p.deck.getAsJsonObject().has("random")) continue;
+            JsonObject spec = p.deck.getAsJsonObject();
+            try {
+                if (spec.has("offered")) {
+                    Guest g = room == null ? null : room.guests.get(spec.get("offered").getAsString());
+                    p.chosen = g == null ? null : g.offer;   // (they left, or took it back: a random precon)
+                } else p.chosen = app.resolveDeck(spec, commander, new Random(), "The AI");
+            } catch (Exception e) {
+                return error(e.getMessage() == null ? e.toString() : e.getMessage());
+            }
+            if (p.chosen == null) continue;
+            if (commander && (p.chosen.getCommanders() == null || p.chosen.getCommanders().isEmpty())) return error("\"" + p.chosen.getName() + "\" has no commander, so the AI can't play it in this game.");
+            List<String> ab = HouseRules.banned(commander ? "commander" : "constructed", p.chosen);
+            if (!ab.isEmpty() && !houseRules) return error(HouseRules.refusal("The AI's deck \"" + p.chosen.getName() + "\"", ab));
+        }
         Room r = room;
         boolean fresh = r == null || r.started;
         if (r != null && r.started) stopHosting("The host opened a new room.");
@@ -897,7 +919,7 @@ final class OnlineHost {
                 } else {
                     String n = unique(AI_NAMES[ai++ % AI_NAMES.length], names);
                     names.add(n);
-                    decks.add(app.resolveDeck(p.deck == null ? JsonParser.parseString("{\"random\":true}") : p.deck, r.commander, random, n));
+                    decks.add(p.chosen != null ? new Deck(p.chosen) : app.resolveDeck(p.deck == null || p.deck.isJsonObject() && p.deck.getAsJsonObject().has("offered") ? JsonParser.parseString("{\"random\":true}") : p.deck, r.commander, random, n));
                     tokens.add(null);
                 }
             }
@@ -1060,6 +1082,7 @@ final class OnlineHost {
                     s.addProperty("via", g.via);
                     if (g.legality != null) s.addProperty("legality", g.legality);
                     if (g.bannedNote != null) s.addProperty("banned", g.bannedNote);   // 2026-12-17
+                    if (g.offer != null) s.addProperty("offers", g.offer.getName());   // 0.3.6
                     if (viewer == g) s.addProperty("you", true);
                     if (forHost) s.addProperty("id", g.id);
                     if (g.inGame) s.addProperty("inGame", true);
@@ -1075,9 +1098,8 @@ final class OnlineHost {
             } else {
                 s.addProperty("kind", "ai");
                 s.addProperty("name", AI_NAMES[ai++ % AI_NAMES.length]);
-                JsonElement d = p.deck;
-                s.addProperty("deck", d != null && d.isJsonObject() && d.getAsJsonObject().has("precon")
-                        ? d.getAsJsonObject().get("precon").getAsString() : "Random precon");
+                s.addProperty("deck", p.chosen != null ? p.chosen.getName() : "Random precon");
+                if (p.chosen != null && commanderNames(p.chosen) != null) s.addProperty("commander", commanderNames(p.chosen));
             }
             a.add(s);
         }
@@ -1109,6 +1131,7 @@ final class OnlineHost {
         o.addProperty("key", g.key);
         o.addProperty("started", r.started && g.inGame);
         if (talk(r) != null) o.addProperty("talk", talk(r));
+        o.addProperty("offers", true);                // 0.3.6: takes a deck for an AI seat too ("forAi")
         o.addProperty("protocol", PROTOCOL);          // R15 live-friends (M3)
         o.addProperty("app", Release.current());
         o.add("seats", seatsJson(r, g, false));
@@ -1562,7 +1585,7 @@ final class OnlineHost {
         t.start();
     }
 
-    /** {"type":"deck","name","text","commanders":[...]} | {"type":"deck","precon":"Name"} | {"type":"deck","random":true}. */
+    /** {"type":"deck","name","text","commanders":[...]} | {"type":"deck","precon":"Name"} | {"type":"deck","random":true}; "forAi":true = offered for an AI seat. */
     private void deck(Guest g, JsonObject msg) {
         Room r = room;
         if (r == null || g == null || !r.guests.containsValue(g)) return;
@@ -1618,6 +1641,14 @@ final class OnlineHost {
             if (r.strict && legality != null) throw new IllegalArgumentException("Not legal for this format: " + legality + " (the host only allows legal decks).");
         } catch (Exception e) {
             tell(g, simple("deckError", e.getMessage() == null ? e.toString() : e.getMessage()));
+            return;
+        }
+        if (bool(msg, "forAi", false)) {   // 0.3.6: for an AI seat: their own deck and "ready" stay as they are
+            synchronized (this) {
+                g.offer = d;
+                tell(g, simple("deckOffered", d.getName()));
+                broadcastLobby();
+            }
             return;
         }
         synchronized (this) {

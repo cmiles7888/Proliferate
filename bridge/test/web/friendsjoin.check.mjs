@@ -21,6 +21,12 @@ export default async function ({ eq, page }) {
     const later = hello(); eq('with the key it is no longer sent', [later.key, 'ask' in later], ['KEY', false]);
     l.connectLobby(url, o); eq('the next join has another one', hello().ask === first.ask, false);
 
+    // 0.3.6: the browser link pasted into the app ("Copy this link" on the friend's page) is the online room, not a home address
+    const R = 'wss://relay.example.org', to = (t, r = R) => { try { return l.guestTarget(t, r).url; } catch { return 'no'; } }, online = R + '/g/K7QP4M';
+    eq('the link, however it comes', ['https://relay.example.org/K7QP4M', 'relay.example.org/k7qp4m', 'K7QP4M', 'Join my Proliferate game: room K7QP4M\nOpen this: https://relay.example.org/K7QP4M\nHave the app?'].map(t => to(t)), [online, online, online, online]);
+    eq('home games as before', ['http://192.168.1.20:7780/r/K7QP4M', '192.168.1.20:7780/K7QP4M', '192.168.1.20 K7QP4M'].map(t => to(t)), Array(3).fill('ws://192.168.1.20:7780/r/K7QP4M'));
+    eq('no room code: no', to('https://relay.example.org/K7QP4M/more'), 'no');
+
     // 0.3.6: a deck picked before the line is there, or while it is broken, is not lost
     const room = () => sockets.at(-1).onmessage({ data: JSON.stringify({ type: 'lobby', key: 'KEY', protocol: 1, seats: [] }) }), decks = () => sockets.at(-1).sent.filter(m => m.type === 'deck');
     const c3 = l.connectLobby(url, o); c3.deck({ random: true }); hello(); eq('a deck picked at once waits', decks().length, 0);

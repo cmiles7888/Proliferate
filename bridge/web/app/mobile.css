@@ -580,6 +580,13 @@ html.touch .settings .linklike[data-reset]::after { content: ""; position: absol
    like everything above: the desktop gets none of it. */
 html:not(.phone) .ph-only { display: none !important; }   /* phone-only elements the views add (class ph-only) */
 .m-pick-field, .m-ed { display: none; }
+/* 0.3.6 (owner: a picked deck "stays elongated"): a chosen deck is one row; "Change" opens the list again (common/picker.js) */
+html:not(.phone) .pick-folded > .m-pick-field { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: rgba(255, 255, 255, .04); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+html:not(.phone) .pick-folded > .m-pick-field:hover { background: rgba(255, 255, 255, .08); }
+html:not(.phone) .pick-folded > .m-pick-field .name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+html:not(.phone) .pick-folded > .m-pick-field .m-pick-go { flex: none; color: var(--accent); font-size: 13px; font-weight: 650; }
+html:not(.phone) .pick-folded > .search, html:not(.phone) .pick-folded > .list { display: none; }
 
 /* ---------------------------------------------------------------- M01 / m02 / m08: a phone on its side */
 /* a compact title row (the upright app bar: Back + the screen's name) instead of the desktop page heading */

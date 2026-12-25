@@ -36,6 +36,7 @@ export class Relay extends DurableObject {
     this.roomBytes = (Number(env.ROOM_MB) || 3072) * MB;
     this.ipBytesDay = (Number(env.IP_MB_DAY) || 6144) * MB;
     this.roomsPerIp = Number(env.ROOMS_PER_IP) || 3;
+    this.talkRest = Number(env.TALK_REST_MS) || 10 * 60_000;
     this.kv = ctx.storage.kv;
     this.conns = new Map();                                // WebSocket -> {ws, kind, ip, at, seen, room, id, ...}
     this.rooms = new Map();                                // code -> {code, key, host, hostIp, guests, next, created, seen, gone, bytes, ...}
@@ -92,7 +93,7 @@ export class Relay extends DurableObject {
 
   store(r) {
     r.stored = r.bytes;
-    this.kv.put('room:' + r.code, { key: r.key, created: r.created, seen: r.seen, gone: r.gone, next: r.next, bytes: r.bytes, talk: r.talk });
+    this.kv.put('room:' + r.code, { key: r.key, created: r.created, seen: r.seen, gone: r.gone, next: r.next, bytes: r.bytes, talk: r.talk, talkAt: r.talkAt });
   }
 
   // ------------------------------------------------------------------ a new connection
@@ -144,13 +145,32 @@ export class Relay extends DurableObject {
     }
     if (!(r.talk > 0 && r.talk <= tables)) {
       const all = [...this.rooms.values()], same = r.hostIp && all.find(x => x !== r && x.hostIp === r.hostIp && x.talk > 0 && x.talk <= tables);
-      let n = same ? same.talk : 1;
-      if (!same) while (all.some(x => x.talk === n)) n++;
-      if (n > tables) return refuse(503, 'all taken');
+      const n = same ? same.talk : this.freeTalk(all, tables, now);
+      if (!n) return refuse(503, 'all taken');
       r.talk = n;
-      this.store(r);
     }
+    r.talkAt = now;
+    this.store(r);
     return new Response(String(r.talk));
+  }
+
+  /**
+   * A voice room for one more table: one nobody had yet, then the one that has been free the longest (the last table may still be talking
+   * in a room that was given back just now). All in use: the one of a table that has nobody at it any more (no friend there, or its host
+   * is gone) and asked for it a while ago (talkRest); that table gets another one when it asks again. 0 = every room has a real table.
+   */
+  freeTalk(all, tables, now) {
+    let best = 0, since = Infinity, idle = 0, asked = Infinity;
+    for (let n = 1; n <= tables; n++) {
+      const at = all.filter(x => x.talk === n);
+      if (!at.length) { const t = this.kv.get('talk:' + n) || 0; if (t < since) { best = n; since = t; } continue; }
+      if (at.some(x => x.host && x.guests.size)) continue;
+      const last = Math.max(...at.map(x => x.talkAt || 0));
+      if (now - last > this.talkRest && last < asked) { idle = n; asked = last; }
+    }
+    if (best || !idle) return best;
+    for (const x of all) if (x.talk === idle) { x.talk = 0; this.store(x); }
+    return idle;
   }
 
   /** Friends who keep trying while their host is away are not guessing: the codes of the last half hour are known, and in the very first minutes nobody's is. */
@@ -289,6 +309,7 @@ export class Relay extends DurableObject {
     if (this.rooms.get(r.code) !== r) return;
     this.rooms.delete(r.code);
     this.kv.delete('room:' + r.code);
+    if (r.talk > 0) this.kv.put('talk:' + r.talk, Date.now());
     this.kv.put('code:' + r.code, { spent: !!spent, until: Date.now() + (spent ? ROOM_LIFE : KNOWN) });
     const host = r.host, all = [...r.guests.values()];
     r.host = null;

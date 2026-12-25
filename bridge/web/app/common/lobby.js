@@ -39,6 +39,13 @@ export function guestTarget(input, relay) {
     if (!base) throw new Error('Online codes need a relay server, and none is set up. Ask your host for the home-network address (like 192.168.1.20:7780/' + plain + '), or set a relay address below.');
     return { url: `${base}/g/${plain}`, code: plain, via: 'online' };
   }
+  // 0.3.6: the link for the web browser ("https://relay.example.org/K7QP4M"), alone or inside the whole message a friend sent
+  const web = raw.match(/\b(?:https|wss):\/\/([A-Za-z0-9.\-]+(?::\d{1,5})?)\/(?:g\/)?([A-Za-z0-9]{6})(?![A-Za-z0-9/])/i)
+    || (h => h && raw.match(new RegExp(`(?:^|\\s|//)(${h.replace(/[.\-\[\]]/g, '\\$&')})/(?:g/)?([A-Za-z0-9]{6})(?![A-Za-z0-9/])`, 'i')))(cleanRelay(relay).replace(/^wss?:\/\//i, '').replace(/\/.*$/, ''));
+  if (web && CODE_RE.test(web[2].toUpperCase())) {
+    const base = cleanRelay(relay), at = web[1].toLowerCase(), mine = base.replace(/^wss?:\/\//i, '').toLowerCase() === at;
+    return { url: `${mine ? base : 'wss://' + at}/g/${web[2].toUpperCase()}`, code: web[2].toUpperCase(), via: 'online' };
+  }
   let s = raw.replace(/^(https?|wss?):\/\//i, '');
   let code = '';
   const sp = s.split(/\s+/);
@@ -97,6 +104,7 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
         }
         case 'start': call('onStart', m); break;
         case 'deckOk': call('onDeckOk', m); break;
+        case 'deckOffered': call('onOffered', m.text || 'that deck'); break;   // 0.3.6
         case 'deckError': call('onDeckError', m.text || m.error || 'The host refused that deck.'); break;
         case 'chat': call('onChat', m); break;
         case 'notice': call('onNotice', m.text || ''); break;
@@ -135,6 +143,8 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', .
   return {
     send,
     deck: obj => { const ok = opened && send({ type: 'deck', ...obj }); deckWish = ok ? null : obj; return ok; },
+    /** 0.3.6: a deck an AI may play, if the host picks it. */
+    offer: obj => opened && send({ type: 'deck', forAi: true, ...obj }),
     ready: on2 => send({ type: 'ready', ready: !!on2 }),
     chat: text => send({ type: 'chat', text: String(text || '').slice(0, 200) }),
     leave() { send({ type: 'leave' }); closed = left = true; clearTimeout(timer); setTimeout(() => { try { ws && ws.close(); } catch { /* gone */ } }, 150); },
@@ -234,5 +244,5 @@ export function rememberSeat(url, token) {
 export function seatLine(s) {
   const who = s.kind === 'open' ? 'Open seat' : s.name || '';
   const deck = s.deck ? `${s.deck}${s.commander ? ` (${s.commander})` : ''}` : '';
-  return { who, deck };
+  return { who, deck: s.offers ? `${deck}${deck ? ' · ' : ''}offers ${s.offers} for an AI` : deck };
 }

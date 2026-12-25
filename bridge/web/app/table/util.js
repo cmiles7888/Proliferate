@@ -552,7 +552,7 @@ export const appDialogOpen = () => !!document.querySelector('dialog[open]');
  * 0.3.3 (D-143): the table's windows, the one on top first: the result covers everything after it (a graveyard that was open
  * when the game ended). Not the Practice tools, the log or the click counter: people play with those open.
  */
-export const WINDOWS = ['tw-ask', 'tw-menu', 'tw-moremenu', 'tw-stopmenu', 'tw-sbx-modal', 'tw-over', 'tw-help', 'tw-pin', 'tw-viewer', 'tw-settings', 'tw-friends'];
+export const WINDOWS = ['tw-ask', 'tw-look', 'tw-menu', 'tw-moremenu', 'tw-stopmenu', 'tw-sbx-modal', 'tw-over', 'tw-help', 'tw-pin', 'tw-viewer', 'tw-settings', 'tw-friends'];
 /** The open window on top, or null. find(class) = its element (table.js). "View board" puts the result away (tw-peek). */
 export function topWindow(find) {
   for (const c of WINDOWS) { const w = find(c); if (w && !w.hidden && !(c === 'tw-over' && w.classList.contains('tw-peek'))) return { name: c, el: w }; }

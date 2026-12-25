@@ -519,7 +519,7 @@ public final class AppServer {
                 if (!e.isJsonObject()) continue;
                 JsonObject o = e.getAsJsonObject();
                 b.append("- ").append(str(o, "player")).append(" on turn ").append(str(o, "turn"));
-                String why = str(o, "reason"), how = str(o, "how");
+                String why = LogWords.outReason(str(o, "reason")), how = str(o, "how");
                 if (!why.isEmpty()) b.append(": ").append(why);
                 String mate = str(o, "teammate");   // 0.3.3 (D218)
                 if (!mate.isEmpty()) b.append(" (").append(mate).append(how.equals("conceded") ? " conceded" : " drew from an empty library").append(")");

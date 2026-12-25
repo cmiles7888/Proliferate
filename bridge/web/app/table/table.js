@@ -104,6 +104,7 @@ const TEMPLATE = `
 <div class="tw-toasts" aria-live="polite"></div>
 <div class="tw-over" hidden></div>
 <div class="tw-outbar" hidden role="status"></div>
+<div class="tw-look" hidden></div>
 <div class="tw-ask" hidden></div>
 <div class="tw-replaced" hidden role="alertdialog" aria-label="This game is open in another window"><div class="tw-replaced-box">${icon('eye')}<h2>This game is open in another window</h2><p class="tw-dim">Only one window can hold your seat. The game keeps going there.</p><button class="tw-primary-btn tw-ready tw-playhere">Play here instead</button></div></div>
 <div class="tw-sr" aria-live="polite"></div>`;
@@ -1129,6 +1130,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     feed.length = 0; feedUnread = 0; awayBase = null; veiled.clear(); hits.length = 0; diedIds.clear(); renderFeed(); $('.tw-away').hidden = true;
     $('.tw-outbar').hidden = true; $('.tw-ask').hidden = true;
     revealQueue.length = 0; nextReveal();
+    lookQueue.length = 0; nextLook();
     capUnglow(); clearTimeout(capFadeT); clearTimeout(capSafeT); $('.tw-ticker').hidden = true; root.classList.remove('tw-tk-on'); midCap.clear(); capStack.clear(); capLeft = [];   // R9
     Object.assign(ctx.metrics, { clicks: 0, actions: 0, asked: 0, autoAnswered: 0, autoPassed: 0, started: Date.now() });
     clearLog();
@@ -1688,9 +1690,41 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     addLog([{ text: `${text}${names.length && !names.every(n => text.includes(n)) ? ': ' + names.join(', ') : ''}`, hidden: true }], ctx.state);
     pushFeed(`${text}${names.every(n => text.includes(n)) ? '' : short}`, 'info', { reveal: true });
     say(`${text}${short}`);
+    if (m.look && list.length) { lookQueue.push({ text, cards: list, source: src, alone: !!m.alone }); if ($('.tw-look').hidden) nextLook(); else lookMore(); return; }
     revealQueue.push({ text, cards: list, source: src });
     if (revealQueue.length > 6) revealQueue.splice(0, revealQueue.length - 6);
     if ($('.tw-reveal').hidden) nextReveal();
+  }
+  /**
+   * 0.3.6 (owner, first game with a friend: "it auto-timed out before I had a chance to even see what that card was"): cards
+   * you look at (the top of a library, a hand) are shown big in the middle, and stay until you press the button.
+   */
+  const lookQueue = [];
+  let lookPaused = false;
+  function nextLook() {
+    const box = $('.tw-look'), r = lookQueue.shift();
+    inspect.hide();
+    if (!r) { box.hidden = true; box.innerHTML = ''; if (lookPaused) { lookPaused = false; pace.release(); } refocus(); return; }
+    const n = r.cards.length;
+    box.innerHTML = `<div class="tw-look-box" role="dialog" aria-modal="true" aria-label="${esc(r.text)}">
+      <header><div class="tw-look-src"></div><div><span class="tw-why">${icon('eye')} You're looking at ${n === 1 ? 'a card' : n + ' cards'}</span><p>${esc(r.text)}</p></div></header>
+      <div class="tw-tiles tw-look-grid" data-n="${Math.min(n, 9)}"></div>
+      <footer><span class="tw-dim">${lookQueue.length ? `${lookQueue.length} more to look at` : 'Take your time: this stays open until you close it.'}</span><button type="button" class="tw-btn tw-look-ok">${lookQueue.length ? 'Next' : 'Done looking'}</button></footer></div>`;
+    if (r.source) { const t = el('div', 'tw-src-tile'); t.append(cards.copy(r.source)); box.querySelector('.tw-look-src').append(t); }
+    for (const c of r.cards) { const t = el('div', 'tw-tile'); t.append(cards.copy(c)); box.querySelector('.tw-look-grid').append(t); }
+    box.hidden = false;
+    box._at = Date.now();
+    if (r.alone && !lookPaused) lookPaused = pace.pauseForBackground() === true;   // alone against the AI the game waits too
+    box.querySelector('.tw-look-ok').onclick = closeLook;
+    box.focus?.();
+  }
+  function lookMore() { const f = $('.tw-look footer'); if (f) { f.firstElementChild.textContent = `${lookQueue.length} more to look at`; f.lastElementChild.textContent = 'Next'; } }
+  /** The button or Esc. Not within the first moment: a click or key meant for the table would close it unread. */
+  function closeLook() {
+    const box = $('.tw-look');
+    if (box.hidden) return false;
+    if (Date.now() - box._at > 500) nextLook();
+    return true;
   }
   function nextReveal() {
     const box = $('.tw-reveal');
@@ -4815,6 +4849,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     else if (ctx.decision.kind === 'target') toast('Click a highlighted target (Tab moves the arrow, Space picks it) · Esc cancels');
   }
   function escape() {
+    if (closeLook()) return;
     // R15 live-practice: an open question's footer promises "Esc Don't cast" / "Esc Cancel": a reveal panel left open beside
     // the stack (Chandra's exiled card) used to take the first Esc, so the question needed two
     // R22 mobileux: a phone's long-press preview covers the whole screen: Back / Esc closes it first (it used to cancel the question under it)
