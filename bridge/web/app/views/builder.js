@@ -1167,7 +1167,8 @@ function pointed(e) {
   if (S.step === 3 && S.hover != null && !inSide) ht = setTimeout(() => { S.hover = null; if (view) side(); }, 120);
   else if (S.step === 3 && S.hover != null && S.pin != null && inSide && S.hover !== S.pin) { S.hover = null; side(); return; }
   if (!c || c.closest('.wp, .big')) { hidePrev(); return; }
-  const b = c.getBoundingClientRect(), h = Math.min(586, innerHeight - 16), w = Math.round(h * 488 / 680), x = b.right + 12 + w < innerWidth ? b.right + 12 : b.left - w - 12;
+  const b = c.getBoundingClientRect(), room = c.querySelector('.l2 .n') ? $('#res').getBoundingClientRect().left - 18 : 0;   // From my cards: beside the list, so every "78 of 100" stays readable
+  const h = Math.min(586, innerHeight - 16, room > 260 ? Math.floor(room * 680 / 488) : 9999), w = Math.round(h * 488 / 680), x = room > 260 ? room - w + 6 : b.right + 12 + w < innerWidth ? b.right + 12 : b.left - w - 12;
   ht = setTimeout(() => {
     if (!document.contains(c)) return;
     const box = c.closest('dialog') || document.body;
