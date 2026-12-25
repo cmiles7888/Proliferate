@@ -104,13 +104,16 @@ final class CommanderList {
     }
 
     /** colours as in suggest; mine = start with the decks the player's own cards fill best. */
-    static JsonObject list(DeckBuilder.Req q, String colours, boolean easy, String text, boolean mine, int page, int size) {
+    static JsonObject list(DeckBuilder.Req q, String colours, boolean easy, String text, boolean mine, int page, int size) { return list(q, colours, easy, text, mine, false, page, size); }
+
+    /** have = only commanders the player owns. */
+    static JsonObject list(DeckBuilder.Req q, String colours, boolean easy, String text, boolean mine, boolean have, int page, int size) {
         List<Kind> kinds = kinds(q);
         int want = CommanderPick.mask(colours);
         java.util.Set<String> never = new java.util.HashSet<>();
         for (String x : q.never) never.add(BuilderPool.key(x));
         java.util.function.Predicate<Lead> words = text == null ? x -> true : says(text);
-        List<Lead> base = all().stream().filter(x -> (!easy || x.easy >= 0.6) && !never.contains(BuilderPool.key(x.c.name)) && words.test(x)).toList();
+        List<Lead> base = all().stream().filter(x -> (!have || q.owned != null && q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0) && (!easy || x.easy >= 0.6) && !never.contains(BuilderPool.key(x.c.name)) && words.test(x)).toList();
         List<Lead> fits = base.stream().filter(x -> kinds.stream().allMatch(x::suits)).toList();
         boolean[] exact = new boolean[1];
         List<Lead> l = coloured(fits, want, exact);
@@ -139,6 +142,7 @@ final class CommanderList {
         o.addProperty("ok", true);
         o.addProperty("total", order.size());
         o.addProperty("exact", exact[0]);
+        if (own) o.addProperty("mine", all().stream().filter(x -> q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0).count());   // commanders the player owns
         o.addProperty("page", page);
         o.addProperty("pages", (order.size() + size - 1) / size);
         JsonArray a = new JsonArray();
@@ -149,9 +153,14 @@ final class CommanderList {
             y.addProperty("cost", x.c.info.printed());
             y.addProperty("why", x.why());
             y.addProperty("easy", x.easy >= 0.6);
+            BuilderPage.facts(y, x.c);
             if (own) {
                 y.addProperty("owned", q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0);
                 y.add("yours", yours.tell(x, kinds, has.get(x)));
+                if (q.mine != null && q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0) {   // the version the player has, and where it lies
+                    q.mine.tell(y, x.c, 1, Double.NaN);
+                    y.addProperty("mark", q.mine.onlyInDecks(x.c) ? "deck" : "yours");
+                }
             }
             OptimizerPrices.Quote p = OptimizerPrices.quote(x.c.name);
             if (p != null && p.usd() != null) y.addProperty("price", p.usd());

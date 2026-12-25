@@ -72,6 +72,7 @@ final class BuilderMore {
         o.addProperty("ok", true);
         o.addProperty("commander", first.commanders.get(0).name);
         o.add("ways", a);
+        o.add("good", BuilderPage.good(suits));
         return o;
     }
 
@@ -86,7 +87,7 @@ final class BuilderMore {
         DeckBuilder.Req r = new DeckBuilder.Req();
         r.commanders = new ArrayList<>(q.commanders); r.style = q.style; r.style2 = q.style2; r.tribe = q.tribe; r.name = q.name;
         r.bracket = q.bracket; r.asked = q.asked; r.version = q.version; r.mine = q.mine; r.stop = q.stop; r.budget = q.budget;
-        r.slots = q.slots; r.owned = q.owned; r.keep = new ArrayList<>(q.keep); r.never = new ArrayList<>(q.never); r.data = q.data;
+        r.cap = q.cap; r.noGc = q.noGc; r.slots = q.slots; r.owned = q.owned; r.keep = new ArrayList<>(q.keep); r.never = new ArrayList<>(q.never); r.data = q.data;
         return r;
     }
 

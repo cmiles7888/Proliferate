@@ -181,8 +181,12 @@ final class BuilderPool {
 
     private static final Pattern NEEDS_MORE = Pattern.compile("(?i)\\battractions?\\b|\\bstickers?\\b|\\{TK\\}|\\bcontraptions?\\b|\\bfrom outside the game\\b(?![^(]*\\))|\\bante\\b|\\bassemble\\b|^[^\\n]*\\b(?:conspiracy|scheme|phenomenon|vanguard|dungeon)\\b");
 
+    private static final Set<String> SILVER = Set.of("UGL", "UNH", "UST", "UND");   // silver-bordered sets: nothing in them may be played
+
     /** Printed on paper, in a set that is not a joke set, and out already. */
     private static boolean onPaper(PaperCard p, Date now) {
+        if (!OptimizerPlan.BASICS.contains(p.getName())) for (PaperCard q : FModel.getMagicDb().getCommonCards().getAllCards(p.getName()))
+            if (SILVER.contains(q.getEdition())) return false;   // a joke card printed again in a Secret Lair (Blacker Lotus) is still a joke card
         for (PaperCard q : FModel.getMagicDb().getCommonCards().getAllCards(p.getName())) {
             CardEdition e = FModel.getMagicDb().getEditions().get(q.getEdition());
             if (e == null || e.getType() == CardEdition.Type.ONLINE || e.getType() == CardEdition.Type.FUNNY || e.getType() == CardEdition.Type.UNKNOWN) continue;
@@ -504,6 +508,7 @@ final class BuilderPool {
         for (Feature f : FEATURES) f.hits();
         known();
         CommanderList.all();
+        BuilderPage.types();
     }
 
     // ------------------------------------------------------------------ what a card needs around it

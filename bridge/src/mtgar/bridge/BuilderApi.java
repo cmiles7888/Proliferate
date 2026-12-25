@@ -93,7 +93,7 @@ final class BuilderApi {
             return switch (route) {
                 case "options" -> options();
                 case "suggest" -> CommanderPick.suggest(req(q, data, mine), str(q, "colours"), yes(q, "beginner"), 5);
-                case "commanders" -> CommanderList.list(req(q, data, mine), str(q, "colours"), yes(q, "easy"), str(q, "text"), yes(q, "mine"), has(q, "page") ? Math.max(0, Math.min(1000, whole(q.get("page"), "page"))) : 0, has(q, "size") ? Math.max(1, Math.min(100, whole(q.get("size"), "size"))) : 20);
+                case "commanders" -> CommanderList.list(req(q, data, mine), str(q, "colours"), yes(q, "easy"), str(q, "text"), yes(q, "mine"), yes(q, "have"), has(q, "page") ? Math.max(0, Math.min(1000, whole(q.get("page"), "page"))) : 0, has(q, "size") ? Math.max(1, Math.min(100, whole(q.get("size"), "size"))) : 20);
                 case "yours" -> job(q, data, mine, BuilderMore::yours);
                 case "ways" -> job(q, data, mine, BuilderMore::ways);
                 case "build" -> build(q, data, mine);
@@ -101,6 +101,9 @@ final class BuilderApi {
                 case "compare" -> BuilderMore.compare(req(q, data, mine), deck(q, "before"), deck(q, "after"));
                 case "cancel" -> cancel(q);
                 case "swap" -> swap(q, data, mine);
+                case "adjust" -> job(q, data, mine, r -> DeckBuilder.adjust(r, deck(q, "deck")));
+                case "cards" -> BuilderPage.cards(req(q, data, mine), str(q, "text"), has(q, "size") ? Math.max(1, Math.min(40, whole(q.get("size"), "size"))) : 8);
+                case "partners" -> BuilderPage.partners(req(q, data, mine), str(q, "text"), has(q, "page") ? Math.max(0, Math.min(1000, whole(q.get("page"), "page"))) : 0, has(q, "size") ? Math.max(1, Math.min(200, whole(q.get("size"), "size"))) : 40);
                 case "trim" -> DeckBuilder.trim(req(q, data, mine), deck(q, "deck"));
                 default -> null;
             };
@@ -127,7 +130,9 @@ final class BuilderApi {
         o.addProperty("ok", true);
         o.addProperty("ready", warm);
         o.add("styles", BuilderStyles.catalog());
+        if (warm) o.add("types", BuilderPage.types());
         o.addProperty("prices", ScryfallBulk.hasCards());
+        if (ScryfallBulk.cardsAt() > 0) o.addProperty("pricesFrom", ScryfallBulk.cardsAt());
         return o;
     }
 
@@ -171,6 +176,11 @@ final class BuilderApi {
             try { r.budget = q.get("budget").getAsDouble(); } catch (RuntimeException e) { throw new DeckBuilder.Cant("The budget is an amount of dollars."); }
             if (r.budget.isNaN() || r.budget < 0 || r.budget > 1_000_000) throw new DeckBuilder.Cant("The budget is an amount of dollars.");
         }
+        if (has(q, "cap")) {
+            try { r.cap = q.get("cap").getAsDouble(); } catch (RuntimeException e) { throw new DeckBuilder.Cant("The most for one card is an amount of dollars."); }
+            if (r.cap.isNaN() || r.cap < 0) throw new DeckBuilder.Cant("The most for one card is an amount of dollars.");
+        }
+        r.noGc = "false".equals(str(q, "gameChangers"));
         if (has(q, "slots") && q.get("slots").isJsonObject()) for (Map.Entry<String, JsonElement> e : q.getAsJsonObject("slots").entrySet()) {
             if (e.getValue().isJsonNull()) continue;   // auto
             if (!e.getKey().equals("lands") && !DeckBuilder.PILES.contains(e.getKey())) throw new DeckBuilder.Cant("I don't know the slot \"" + e.getKey() + "\".");

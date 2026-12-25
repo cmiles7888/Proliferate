@@ -106,8 +106,8 @@ final class BuilderAnswer {
         if (weak >= 5 && !s.req.open) notes.add(weak + " of these cards are only fillers" + (s.req.budget != null && s.req.budget <= 0 ? ": your collection has little more for this plan. A few cards to buy would help a lot." : "."));
         if (late >= 6) notes.add(late + " of these cards are hard to pay for with these lands" + (s.colours >= 2 ? ": lands that make two or more of your colours would help this deck most." : "."));
         int is = b.get("bracket").getAsInt();
-        if (is < s.req.bracket) s.changed.add("By its cards this deck counts as Bracket " + is + ", not " + s.req.bracket + ", because it has " + (is == 2 ? "no Game Changer" : "no more than three Game Changers and no two-card combo")
-                + (s.req.budget == null ? "." : s.onlyMine() ? ": none of yours fitted the plan well." : ": they are expensive, and your budget does more for this deck elsewhere.") + " You can still play it there; it is only a little milder.");
+        if (is < s.req.bracket) s.changed.add("By its cards this deck counts as Bracket " + is + ", not " + s.req.bracket + ", because it has " + (is == 2 ? "no Game Changer" + (s.req.noGc ? " (as you asked)" : "") : "no more than three Game Changers and no two-card combo")
+                + (s.req.budget == null || s.req.noGc ? "." : s.onlyMine() ? ": none of yours fitted the plan well." : ": they are expensive, and your budget does more for this deck elsewhere.") + " You can still play it there; it is only a little milder.");
         o.add("notes", notes);
         JsonArray changed = new JsonArray();
         s.changed.stream().distinct().forEach(changed::add);
@@ -174,6 +174,7 @@ final class BuilderAnswer {
         if (s.gameChanger(c)) o.addProperty("gameChanger", true);
         if (s.pinned.contains(c.id)) o.addProperty("kept", true);
         if (c.noAi) o.addProperty("aiSkips", true);
+        BuilderPage.facts(o, c);
         return o;
     }
 

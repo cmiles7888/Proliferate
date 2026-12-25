@@ -60,10 +60,14 @@ final class DeckBuilder {
         java.util.function.BooleanSupplier stop;   // true = nobody waits for this deck any more
         boolean open;                           // "only my cards" didn't make 100: the rest may be cards to buy
         Double budget;                          // null = no limit, 0 = only my cards
+        Double cap;                             // the most one card to buy may cost; null = no limit
+        boolean noGc;                           // no Game Changers, whatever the bracket allows
         Map<String, Integer> slots = new HashMap<>();   // "lands", "ramp", "draw", "removal" (wipes are part of it), "wipes", "protection"
         Map<String, Integer> owned;             // lower-case name -> free copies; null = no collection
         List<String> keep = new ArrayList<>(), never = new ArrayList<>();
         BracketAnalyzer.Data data;
+        /** Only own cards, and they weren't enough: from now on the rest may be bought. false = that was not it. */
+        boolean onlyMineOpen() { if (budget == null || budget > 0 || open) return false; open = true; return true; }
     }
 
     /** "This can't work, because ...": plain words for the player. */
@@ -517,13 +521,31 @@ final class DeckBuilder {
             if (Optimizer.manyCopies(c.rules) || Optimizer.countsItself(c.rules)) continue;     // one Relentless Rats is nothing
             if (q.bracket < 5 && named(q.data.massLandDenial, c.name)) continue;
             boolean gc = s.gameChanger(c);
-            if (gc && BracketAnalyzer.gcLimit(q.bracket) == 0) continue;
+            if (gc && (q.noGc || BracketAnalyzer.gcLimit(q.bracket) == 0) || tooDear(s, c)) continue;
             if (s.fasts.get(c.id) && BracketAnalyzer.fastLimit(q.bracket) == 0) continue;
             if (q.bracket < 4 && c.extraTurn()) continue;
             if (onlyMine && !s.owns(c)) continue;
             if (q.budget != null && q.budget > 0 && !s.noBudget) { double p = s.price(c); if (Double.isNaN(p) || p > Math.max(0.35 * q.budget, 1)) continue; }
             s.pool.set(c.id);
         }
+    }
+
+    /** Over "the most for one card". A price nobody knows counts as too much, as long as there are prices at all. */
+    private static boolean tooDear(State s, BuilderPool.Card c) {
+        if (s.req.cap == null || s.owns(c)) return false;
+        double p = s.price(c);
+        return Double.isNaN(p) ? ScryfallBulk.hasCards() : p > s.req.cap + 0.001;
+    }
+
+    /** One more card still fits into the budget. */
+    static boolean affordable(State s, BuilderPool.Card c, double left) { double p = s.price(c); return p == 0 || left == Double.MAX_VALUE || !Double.isNaN(p) && p <= left + 0.001; }
+
+    /** What is left of the budget for the deck as it is now; MAX_VALUE = there is none. */
+    static double left(State s) {
+        if (s.req.budget == null || s.req.budget <= 0 || s.noBudget) return Double.MAX_VALUE;
+        double sum = 0;
+        for (List<BuilderPool.Card> l : List.of(s.commanders, main(s))) for (BuilderPool.Card x : l) if (!Double.isNaN(s.price(x))) sum += s.price(x);
+        return s.req.budget - sum;
     }
 
     private static boolean anyPrice() { for (String n : List.of("Sol Ring", "Arcane Signet", "Cultivate", "Swords to Plowshares")) if (OptimizerPrices.quote(n) != null) return true; return false; }
@@ -1298,8 +1320,125 @@ final class DeckBuilder {
             if (c.land()) for (int i = 0; i < (c.basic ? e.getValue() : 1); i++) LandBuilder.take(s, s.base, c);
             else add(s, c);
         }
+        for (BuilderPool.Card c : s.base.lands) if (!s.in.get(c.id) && !Double.isNaN(s.price(c))) s.spent += s.price(c);
         s.lands = s.base.total;
         return s;
+    }
+
+    /** The answer to "adjust": see adjusted(). */
+    static JsonObject adjust(Req req, Map<String, Integer> cards) {
+        if (cards.isEmpty()) throw new Cant("Send the deck as it is now (\"deck\").");
+        if (req.asked == 0) req.asked = req.bracket;
+        long t0 = System.nanoTime();
+        List<String> keep = List.copyOf(req.keep);
+        State s;
+        try { s = adjusted(req, keep, cards); }
+        catch (TooFew few) {
+            if (!req.onlyMineOpen()) throw new Cant("There weren't enough cards for these numbers. Try smaller ones.");
+            s = adjusted(req, keep, cards);
+        }
+        JsonObject o = BuilderAnswer.of(s);
+        o.addProperty("ms", (System.nanoTime() - t0) / 1_000_000);
+        return o;
+    }
+
+    /**
+     * A finished deck, changed as little as possible until it has what is asked for now: the numbers (slots), the cards to keep are in, those
+     * never wanted, over the price for one card or refused as Game Changers are out. A card that goes makes room for one that does the same job;
+     * the plan gives or takes the rest. With nothing asked the deck comes back as it is, with everything worked out for the cards it has now.
+     */
+    private static State adjusted(Req req, List<String> keep, Map<String, Integer> cards) {
+        req.keep = new ArrayList<>(keep);
+        State s = resume(req, cards);
+        s.changed.clear();   // the wishes were talked about when the deck was built
+        s.notes.clear();
+        if (req.mine != null) s.changed.addAll(req.mine.changed);
+        s.pinned.clear();
+        for (String n : keep) { BuilderPool.Card c = BuilderPool.find(n); if (c != null && (c.mask & ~s.mask) == 0 && !s.commanders.contains(c)) s.pinned.add(c.id); }
+        s.aimCost = Math.max(1.5, s.nonland == 0 ? 3 : (double) s.costSum / s.nonland);   // it stays as cheap or as dear as it is
+        s.lambda = req.budget != null && req.budget > 0 ? 0.004 : 0;
+        s.lands = s.base.total;
+        Set<String> asked = new HashSet<>(s.locked);
+        boolean lands = s.landsLocked;
+        Map<String, Integer> style = new HashMap<>(s.target), aim = new LinkedHashMap<>();
+        for (String p : PILES) aim.put(p, asked.contains(p) ? s.target.get(p) : s.count(p));
+        int landAim = lands ? s.lands0 : s.base.total;
+        Set<Integer> never = new HashSet<>();
+        for (String n : req.never) { BuilderPool.Card c = BuilderPool.find(n); if (c != null) never.add(c.id); }
+        for (BuilderPool.Card c : main(s)) {
+            if (c.basic || !(never.contains(c.id) || (c.mask & ~s.mask) != 0 || !s.pinned.contains(c.id) && (tooDear(s, c) || req.noGc && s.gameChanger(c)))) continue;
+            if (c.land()) LandBuilder.drop(s, s.base, c, true); else remove(s, c);
+            s.banned.add(c.id);
+        }
+        for (int i : List.copyOf(s.pinned)) {
+            BuilderPool.Card c = s.all.get(i);
+            if (s.in.get(i) || s.base.lands.contains(c)) continue;
+            if (c.land()) { LandBuilder.take(s, s.base, c); if (!lands) landAim = Math.max(landAim, s.base.total); }
+            else { add(s, c); if (aim.containsKey(c.pile()) && !asked.contains(c.pile())) aim.merge(c.pile(), 1, Integer::sum); }
+        }
+        for (String p : PILES) { s.locked.add(p); s.target.put(p, aim.get(p)); s.low.put(p, aim.get(p)); s.high.put(p, aim.get(p)); }
+        // too many of one job go out, then too few come in
+        while (s.base.total > landAim) { BuilderPool.Card c = LandBuilder.weakest(s, s.base); if (c == null) break; LandBuilder.drop(s, s.base, c, false); }
+        while (s.base.total < landAim) LandBuilder.take(s, s.base, LandBuilder.next(s, s.base));
+        s.lands = s.base.total;
+        for (String p : PILES) while (s.count(p) > aim.get(p)) {
+            BuilderPool.Card c = weakest(s, null).stream().filter(x -> x.pile().equals(p)).findFirst().orElse(null);
+            if (c == null) break;
+            remove(s, c);
+        }
+        for (String p : PILES) while (s.count(p) < aim.get(p)) {
+            BuilderPool.Card c = one(s, x -> x.pile().equals(p));
+            if (c == null) break;
+            add(s, c);
+        }
+        // the plan gives or takes the rest
+        while (spells(s) + s.base.total > s.size) {
+            List<BuilderPool.Card> l = weakest(s, null);
+            BuilderPool.Card c = l.stream().filter(x -> !s.target.containsKey(x.pile())).findFirst().orElse(null);
+            if (c == null && s.base.total > (lands ? s.lands0 : 33)) { BuilderPool.Card w = LandBuilder.weakest(s, s.base); if (w != null) { LandBuilder.drop(s, s.base, w, false); continue; } }
+            if (c == null) c = l.isEmpty() ? null : l.get(0);
+            if (c == null) throw new Cant("Everything in this deck is marked as \"keep\", so I can't take anything out.");
+            remove(s, c);
+        }
+        while (spells(s) + s.base.total < s.size) {
+            waiting(s);
+            BuilderPool.Card c = one(s, x -> !s.target.containsKey(x.pile()));
+            if (c == null) c = one(s, x -> x.pile().equals("ramp") || x.pile().equals("draw") || s.target.containsKey(x.pile()));
+            if (c != null) { add(s, c); continue; }
+            if (s.onlyMine() && !req.open || s.size - spells(s) - s.base.total > 6) throw new TooFew();
+            LandBuilder.take(s, s.base, LandBuilder.next(s, s.base));   // nothing else fits the wishes
+        }
+        s.lands = s.base.total;
+        s.spent = 0;
+        for (BuilderPool.Card c : main(s)) if (!Double.isNaN(s.price(c))) s.spent += s.price(c);
+        LandBuilder.need(s, s.base);
+        List<String> off = new ArrayList<>();
+        for (String p : PILES) if (asked.contains(p) && s.count(p) != aim.get(p) && !p.equals("removal")) off.add(s.count(p) + " " + PILE_LABEL.get(p).toLowerCase(Locale.ROOT) + ", not " + aim.get(p));
+        int answers = s.count("removal") + s.count("wipes"), want = aim.get("removal") + aim.get("wipes");
+        if (asked.contains("removal") && answers != want) off.add(s.count("removal") + " removal, not " + aim.get("removal"));
+        if (lands && s.base.total != s.lands0) off.add(s.base.total + " lands, not " + s.lands0);
+        if (!off.isEmpty()) s.changed.add("I couldn't meet every number with the cards that fit your wishes: the deck has " + String.join("; ", off) + ".");
+        s.locked.retainAll(asked);
+        for (String p : PILES) if (!asked.contains(p)) { s.target.put(p, style.get(p)); s.high.put(p, Math.max(style.get(p), s.count(p))); s.low.put(p, 0); }
+        s.relaxed = false;
+        return s;
+    }
+
+    /** The best card for a free place, of this kind; first one that fits well, then any that may go in. */
+    private static BuilderPool.Card one(State s, java.util.function.Predicate<BuilderPool.Card> kind) {
+        if (s.shortlist == null) s.shortlist = shortlist(s);
+        for (int round = 0; round < 3; round++) {
+            s.relaxed = round > 0;
+            BuilderPool.Card best = null;
+            double top = NO / 2, left = left(s);
+            for (BuilderPool.Card c : round < 2 ? s.shortlist : s.all) {
+                if (c.land() || !kind.test(c) || round == 2 && !s.pool.get(c.id)) continue;
+                double v = value(s, c, 999);
+                if (v > top && affordable(s, c, left)) { top = v; best = c; }
+            }
+            if (best != null) return best;
+        }
+        return null;
     }
 
     /** A deck with too many cards (or cards that aren't allowed): what goes, the least useful first, until 100 are left. */
