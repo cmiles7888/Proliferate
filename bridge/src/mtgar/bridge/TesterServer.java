@@ -553,6 +553,8 @@ public final class TesterServer {
             st.addProperty("online", Release.onlineEnabled());   // 2026-12-17: false = public build, Play with friends says "Coming soon"
             st.addProperty("flavour", Release.flavour());        // "public" | "friends" (release.properties online=)
             st.addProperty("pageLoads", AppServer.pageLoads.get());
+            JsonObject people = app == null ? null : app.friendsNews();
+            if (people != null) st.add("people", people);   // 0.3.6: invites and friend requests, said on every page (common/friendnews.js)
             st.addProperty("restartable", AppServer.restartable);   // 2026-12-18: the launcher can restart the server
             if (Platform.ANDROID) {   // R21 android: what a phone allows (docs/ANDROID-PLAN.md 3.9)
                 JsonObject lim = new JsonObject();

@@ -121,13 +121,14 @@ $forgeCommit = (Get-Content (Join-Path $root "engine\FORGE_COMMIT") -Raw).Trim()
 # 0.3.3: the unofficial notice; it no longer says the Fan Content Policy permits the app (rule 4: not for other games)
 # 2026-12-18 final QA (7): online rooms are named only in the friends build (the public build has no online play)
 $onlineNote = if ($Friends) { ", online rooms (only when you host or join one)" } else { "" }
+$linkNote = if ($Friends) { "`nBefore you delete Proliferate: switch off Settings > Data > Friends' links open Proliferate." } else { "" }   # 0.3.6: JoinLink.java
 @"
 Proliferate $Version - free, unofficial fan-made card game table (rules engine: Forge, GPL-3.0).
 Original Proliferate by Smiles. Copyright (C) 2026 Smiles; credits and the attribution term: NOTICE.txt.
 Double-click Proliferate.exe. The first start reads the card database (up to a minute).
 $(if ($Store) { "Installed from the Microsoft Store." } else { 'Windows may say "Windows protected your PC" (the app is not code-signed): click More info > Run anyway.' + "`nIf nothing happens at all: move this folder to a plain path such as C:\Proliferate (Windows cannot start it from a folder`nwhose name has a semicolon, or letters your Windows language does not use, for example inside some user folders)." })
 Your decks: Documents\Proliferate\decks   Test reports: Documents\Proliferate\results   Logs: home\logs
-(or %LOCALAPPDATA%\Proliferate\logs if this folder is read-only). If it does not start, a message shows the log.
+(or %LOCALAPPDATA%\Proliferate\logs if this folder is read-only). If it does not start, a message shows the log.$linkNote
 $(if ($Store) { "Updates: the Microsoft Store installs new versions; Proliferate checks for new cards by itself (Settings > Card updates)." } else { "Updates: Proliferate checks for new versions and new cards by itself (Settings > App updates / Card updates).`nThe previous version is kept in previous-version\ after an update.`nUpdating by hand: close every Proliferate window, wait half a minute, then unzip the new version`nto the same place as before and let Windows replace the files.`nIf you had added new cards, install them once more." })
 Upgrading from Stackwise: your old Documents\Stackwise folder is copied (not moved) to Documents\Proliferate.
 Proliferate is a free, unofficial fan project. It is not approved or endorsed by Wizards of the Coast.
