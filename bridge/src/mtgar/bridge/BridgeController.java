@@ -3899,6 +3899,7 @@ public class BridgeController extends PlayerControllerHuman {
         }
         // 0.3.3 (row CA-26: demonstrate in a two-player game: "You picked Opponent", a choice nobody was asked for)
         quietNote = sa != null && sa.getApi() == forge.game.ability.ApiType.ChoosePlayer && sa == onlyChoiceFor;
+        if (sa != null && sa.getApi() == forge.game.ability.ApiType.RollDice && sa.getHostCard() != null) decider.rolling = sa.getHostCard().getDisplayName();   // fb-0336
         try {
             super.notifyOfValue(sa, target, value);
             // 0.3.3 (Vexing Puzzlebox tapped in a payment, Cancel: "You saw hidden cards since then"): Forge marks every such notice as
@@ -3906,6 +3907,7 @@ public class BridgeController extends PlayerControllerHuman {
             if (sa != null && RANDOM.contains(sa.getApi())) UndoSupport.barrier(getGame(), UndoSupport.RANDOM_RESULT);
         } finally {
             quietNote = false;
+            decider.rolling = null;
         }
     }
 

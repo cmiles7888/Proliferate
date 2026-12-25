@@ -161,6 +161,27 @@ export function extraTurnWords(s, me) {
     said: x ? `${mine ? 'You take' : `${x.player} takes`} ${n ? `${n} extra turns` : 'an extra turn'} after this one` : '' };
 }
 
+/** fb-0339: "turn" counts everybody's turns; the round is how often the table has gone around. */
+export const roundWords = s => s?.turn && s.round && (s.players || []).length > 1 ? { text: `Round ${s.round}`, title: `Turn ${s.turn} counts every player's turn. Round ${s.round}: how often the table has gone around.` } : null;
+
+/** fb-0214, fb-0218: "5/8 lands ready", "up to 7 mana" (the server's "manaReady": lands, artifacts and creatures that are untapped); null without lands and mana. */
+export function readyWords(p) {
+  const lands = (p?.battlefield || []).filter(isLand), up = lands.filter(c => !c.tapped).length, mana = p?.manaReady || 0;
+  if (!lands.length && !mana) return null;
+  return { up, lands: lands.length, mana, title: `${up} of your ${lands.length} lands ${up === 1 ? 'is' : 'are'} untapped.${mana ? ` Your untapped lands, artifacts and creatures can make up to ${mana} mana now.` : ''}` };
+}
+
+/** fb-0336: what a die or a coin showed, for the table: {n: the number on the die or '', what, card} from the server's line. */
+export function chanceWords(m) {
+  if (!m?.chance || !m.text) return null;
+  const card = m.card || '', line = String(m.text).split(/\r?\n/)[0].trim();
+  let what = card && line.startsWith(card) ? line.slice(card.length).replace(/^\s*[:\-\u2013\u2014]\s*/, '') : line;
+  what = what.replace(/\.$/, '');
+  what = what.charAt(0).toUpperCase() + what.slice(1);
+  const r = m.chance === 'die' ? /\brolled (\d+)$/.exec(what) : null;
+  return { die: m.chance === 'die', n: r ? r[1] : '', what, card };
+}
+
 /** Settings shared with the old /play client (same localStorage key, same shape). */
 export const DEFAULTS = {
   stops: {

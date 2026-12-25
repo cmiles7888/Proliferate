@@ -1234,6 +1234,11 @@ public class Decider {
     public void note(String type, String text) {
         // 0.3.3 (D44): coin flips are told together
         CoinFlips.Flip f = flipping;
+        if (rolling != null && f == null && "message".equals(type)) {   // fb-0336: the table shows a die for a moment
+            tellFlips();
+            say(type, text, "die", rolling);
+            return;
+        }
         if (f != null && "message".equals(type)) {
             if (!flips.fits(f)) tellFlips();
             flips.add(f, text);
@@ -1246,20 +1251,29 @@ public class Decider {
     /** 0.3.3 (D44): the coin flip whose result Forge is telling right now (BridgeController.notifyOfValue), or null. */
     volatile CoinFlips.Flip flipping = null;
     final CoinFlips flips = new CoinFlips();
+    /** fb-0336: the card whose die roll Forge is telling right now (BridgeController.notifyOfValue), or null. */
+    volatile String rolling = null;
     /** While "call the flip" is asked: the earlier flips are in the question, not told yet. */
     volatile boolean callingFlip = false;
 
     void tellFlips() {
-        String t = flips.take();
-        if (t != null) say("message", t);
+        String card = flips.card(), t = flips.take();
+        if (t != null) say("message", t, "coin", card);
     }
 
-    private void say(String type, String text) {
+    private void say(String type, String text) { say(type, text, null, null); }
+
+    /** chance ("die" / "coin"), card: what the dice or the coins said and for which card (a message everybody gets anyway). */
+    private void say(String type, String text, String chance, String card) {
         JsonObject msg = new JsonObject();
         msg.addProperty("type", type);
         text = SmartStops.cap(ViewJson.plain(text));  // Round 6: everything the player reads starts with a capital
         msg.addProperty("text", text);
         if (type.equals("error")) msg.addProperty("error", text);  // errors always carry "error" (see PROTOCOL.md)
+        if (chance != null) {
+            msg.addProperty("chance", chance);
+            if (card != null && !card.isEmpty()) msg.addProperty("card", card);
+        }
         send(msg);
     }
 
