@@ -24,10 +24,19 @@ const cases = {};
 cases['lands and mana'] = async b => {   // fb-0214, fb-0218
   for (const size of SIZES) for (const [pool, name] of [[{}, 'mana'], [{ R: 3, G: 12 }, 'mana-floating']]) {
     const t = await table(b, board((s, me) => { me.manaReady = 11; me.manaPool = pool; }), size);
-    if (name === 'mana-floating' && size[1] < 820) { eq(`${size}: floating mana has the room`, await t.p.evaluate(() => document.querySelector('.tw-ready').getClientRects().length), 0); await t.shot(name); await t.close(); continue; }
-    eq(`${size} ${name}: the line`, await t.p.evaluate(() => document.querySelector('.tw-ready')?.innerText.replace(/\s+/g, ' ').trim()), '4/7 lands ready up to 11 mana');
-    eq(`${size} ${name}: in the panel, nothing cut off`, await t.p.evaluate(() => { const r = document.querySelector('.tw-ready')?.getBoundingClientRect(), P = document.querySelector('.tw-me').getBoundingClientRect(), c = document.querySelector('.tw-me-cmd').getBoundingClientRect(); return !!r && r.bottom <= P.bottom && r.right <= c.x + 1; }), true);
+    if (name === 'mana-floating' && size[1] < 820) { eq(`${size}: floating mana has the room`, await t.p.evaluate(() => document.querySelector('.tw-landline').getClientRects().length), 0); await t.shot(name); await t.close(); continue; }
+    eq(`${size} ${name}: the line`, await t.p.evaluate(() => document.querySelector('.tw-landline')?.innerText.replace(/\s+/g, ' ').trim()), '4/7 lands ready up to 11 mana');
+    eq(`${size} ${name}: in the panel, nothing cut off`, await t.p.evaluate(() => { const r = document.querySelector('.tw-landline')?.getBoundingClientRect(), P = document.querySelector('.tw-me').getBoundingClientRect(), c = document.querySelector('.tw-me-cmd').getBoundingClientRect(); return !!r && r.bottom <= P.bottom && r.right <= c.x + 1; }), true);
     await t.shot(name); await t.close();
+  }
+};
+cases['the main button'] = async b => {   // the line about ready lands once shared its class name: "No attacks" stood small in the button's top left corner
+  for (const size of SIZES) {
+    const t = await table(b, fixture('attack'), size);
+    const at = await t.p.evaluate(() => { const b = document.querySelector('.tw-primary-btn.tw-ready'); if (!b) return 'missing';
+      const words = document.createRange(); words.selectNodeContents(b); const w = words.getBoundingClientRect(), r = b.getBoundingClientRect(), off = (a, z, c, d) => Math.abs((a + z) / 2 - (c + d) / 2) < 6;
+      return [off(w.left, w.right, r.left, r.right), off(w.top, w.bottom, r.top, r.bottom), getComputedStyle(b).color !== getComputedStyle(document.querySelector('.tw-dim')).color]; });
+    eq(`${size}: its words stand in the middle`, at, [true, true, true]); await t.shot('main-button'); await t.close();
   }
 };
 cases.round = async b => {   // fb-0339
