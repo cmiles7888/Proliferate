@@ -26,6 +26,9 @@ final class CoinFlips {
         byPlayer.computeIfAbsent(f.who(), k -> new int[2])[f.good() ? 0 : 1]++;
     }
 
+    /** The card the held flips are for. */
+    synchronized String card() { return card; }
+
     /** What to tell now, or null when nothing is held; the record starts again. */
     synchronized String take() {
         if (total == 0) return null;

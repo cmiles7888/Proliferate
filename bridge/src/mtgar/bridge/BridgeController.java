@@ -1167,7 +1167,13 @@ public class BridgeController extends PlayerControllerHuman {
     @Override
     public Card chooseSingleCardForZoneChange(ZoneType destination, List<ZoneType> origin, SpellAbility sa, forge.game.card.CardCollection fetchList,
                                               forge.game.player.DelayedReveal delayedReveal, String selectPrompt, boolean isOptional, Player chooser) {
-        if (!gone()) return searching(sa, true, () -> super.chooseSingleCardForZoneChange(destination, origin, sa, fetchList, delayedReveal, selectPrompt, isOptional, chooser));
+        while (!gone()) {
+            LibrarySearch s = isOptional ? LibrarySearch.of(sa, origin, selectPrompt, 1) : null;
+            if (s != null && fetchList.isEmpty() && delayedReveal != null) decider.note("message", s.nothingFits());
+            Card c = searching(sa, true, s, () -> super.chooseSingleCardForZoneChange(destination, origin, sa, fetchList, delayedReveal, selectPrompt, isOptional, chooser));
+            if (c != null || s == null || gone() || fetchList.isEmpty()) return c;
+            if (stopSearch(sa, s)) { stopped = sa; return null; }
+        }
         decider.checkGone();
         if (!isOptional) for (Card c : fetchList) if (c.getOwner() != null && !c.getOwner().hasLost()) return c;
         return null;
@@ -1181,12 +1187,40 @@ public class BridgeController extends PlayerControllerHuman {
                                                int min, int max, forge.game.player.DelayedReveal delayedReveal, String selectPrompt, Player chooser) {
         // "Select up to 3 cards" is Forge's sentence for every such search; here fewer is no use
         String ask = selectPrompt != null && ChoiceWords.allOrNothing(sa, false) != null ? selectPrompt.replace("Select up to ", "Select ") : selectPrompt;
-        return searching(sa, false, () -> super.chooseCardsForZoneChange(destination, origin, sa, fetchList, min, max, delayedReveal, ask, chooser));
+        while (true) {
+            LibrarySearch s = min == 0 && !gone() ? LibrarySearch.of(sa, origin, null, max) : null;
+            if (s != null && fetchList.isEmpty() && delayedReveal != null) decider.note("message", s.nothingFits());
+            List<Card> l = searching(sa, false, s, () -> super.chooseCardsForZoneChange(destination, origin, sa, fetchList, min, max, delayedReveal, ask, chooser));
+            if (l != null && !l.isEmpty() || s == null || gone() || fetchList.isEmpty() || stopSearch(sa, s)) return l;
+        }
     }
 
-    private <T> T searching(SpellAbility sa, boolean oneByOne, java.util.function.Supplier<T> ask) {
+    private <T> T searching(SpellAbility sa, boolean oneByOne, LibrarySearch s, java.util.function.Supplier<T> ask) {
         allOrNothing = ChoiceWords.allOrNothing(sa, oneByOne);
-        try { return ask.get(); } finally { allOrNothing = null; }
+        search = s;
+        try { return ask.get(); } finally { allOrNothing = null; search = null; }
+    }
+
+    /** 0.3.6: the search of a library that is open right now (its words for HeadlessGui), else null. */
+    volatile LibrarySearch search;
+    /** The search that was just stopped after our own question: Forge's "Cancel Search?" for it isn't asked too. */
+    private SpellAbility stopped;
+
+    /** "Find no card? Eldritch Evolution is used up and finds nothing.": the one question before a search ends early. */
+    private boolean stopSearch(SpellAbility sa, LibrarySearch s) {
+        return withSource(sa, () -> {
+            Decider.Options o = new Decider.Options();
+            JsonObject back = new JsonObject();   // Esc, Space and Enter are the safe answer
+            back.addProperty("button", "cancel");
+            o.add("Back to the cards", back);
+            o.add(s.stopLabel());
+            JsonObject extra = new JsonObject();
+            extra.addProperty("important", true);   // never answered for the player
+            extra.addProperty("defaultNo", true);
+            extra.addProperty("searchStop", true);
+            if (sa.getHostCard() != null) extra.add("source", ViewJson.card(sa.getHostCard(), player.getView()));
+            return decider.askOne("confirm", s.question(), o, extra) == 1;
+        });
     }
 
     @Override
@@ -1201,6 +1235,7 @@ public class BridgeController extends PlayerControllerHuman {
                                  List<String> options, Card cardToShow, Map<String, Object> params) {
         // 0.3.3 (E-1): "Cancel the search?", "Cancel choosing?" (all that Forge asks with these two): yes, No asks again
         if ((mode == forge.game.player.PlayerActionConfirmMode.ChangeZoneGeneral || mode == forge.game.player.PlayerActionConfirmMode.OptionalChoose) && gone()) return true;
+        if (sa != null && sa == stopped && mode == forge.game.player.PlayerActionConfirmMode.ChangeZoneGeneral && CastQuestions.cancelSearch(message)) { stopped = null; return true; }
         // 0.3.3 (row CA-13: declining Isochron Scepter's imprint was followed by "Cancel Search?")
         if (sa != null && sa == offered && mode == forge.game.player.PlayerActionConfirmMode.ChangeZoneGeneral && CastQuestions.cancelSearch(message)) return true;
         // 0.3.3 (rows CA-18, D35: "Search your graveyard?" with nothing there to return): see CastQuestions.zoneQuestion
@@ -3899,6 +3934,7 @@ public class BridgeController extends PlayerControllerHuman {
         }
         // 0.3.3 (row CA-26: demonstrate in a two-player game: "You picked Opponent", a choice nobody was asked for)
         quietNote = sa != null && sa.getApi() == forge.game.ability.ApiType.ChoosePlayer && sa == onlyChoiceFor;
+        if (sa != null && sa.getApi() == forge.game.ability.ApiType.RollDice && sa.getHostCard() != null) decider.rolling = sa.getHostCard().getDisplayName();   // fb-0336
         try {
             super.notifyOfValue(sa, target, value);
             // 0.3.3 (Vexing Puzzlebox tapped in a payment, Cancel: "You saw hidden cards since then"): Forge marks every such notice as
@@ -3906,6 +3942,7 @@ public class BridgeController extends PlayerControllerHuman {
             if (sa != null && RANDOM.contains(sa.getApi())) UndoSupport.barrier(getGame(), UndoSupport.RANDOM_RESULT);
         } finally {
             quietNote = false;
+            decider.rolling = null;
         }
     }
 

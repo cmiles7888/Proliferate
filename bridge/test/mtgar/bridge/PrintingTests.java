@@ -160,28 +160,58 @@ final class PrintingTests {
         Path dir = Files.createTempDirectory("printings");
         // Memnite with a number this version doesn't list; Mountains of two sets; the commander's printing
         Files.writeString(dir.resolve("you.txt"), "Commander\n1 Krenko, Mob Boss (FDN) 204\n\nDeck\n20 Mountain (BLB) 277\n20 Mountain (TRK) 315\n30 Memnite (SLD) 88888\n29 Molten Duplication (BIG) 44\n");
-        Files.writeString(dir.resolve("rival.txt"), "Commander\n1 Krenko, Mob Boss\n\nDeck\n99 Mountain\n");
+        Files.writeString(dir.resolve("rival.txt"), "Commander\n1 Zurgo Bellstriker\n\nDeck\n99 Mountain\n");
         Map<String, Set<String>> seen = new TreeMap<>();
         boolean[] token = { false };
+        List<String> rounds = new ArrayList<>();
+        Set<Integer> tried = new java.util.HashSet<>();   // the turns Krenko was cast in
         Bot you = new Bot(d -> {
-            JsonObject p = player(d.getAsJsonObject("state"), "You");
+            JsonObject p = player(d.getAsJsonObject("state"), "You"), st = d.getAsJsonObject("state");
+            if (is(d, "priority") && (!st.has("round") || st.get("round").getAsInt() != (st.get("turn").getAsInt() + 1) / 2)) rounds.add(st.get("turn") + ": " + st.get("round"));   // fb-0339
             for (String zone : new String[] {"hand", "battlefield", "graveyard", "command"}) if (p != null && p.has(zone)) for (JsonElement e : p.getAsJsonArray(zone)) {
                 JsonObject c = e.getAsJsonObject();
                 boolean tok = c.has("token") && c.get("token").getAsBoolean();
                 if (tok) token[0] = true;
                 seen.computeIfAbsent(zone + (tok ? " token " : " ") + ScriptPolicy.str(c, "name"), x -> new TreeSet<>()).add(ScriptPolicy.str(c, "set") + " " + ScriptPolicy.str(c, "collectorNumber"));
             }
-            if (token[0] || BoardsQaTests.turn(d) > 14) return concede();
-            if (is(d, "priority") && stackEmpty(d)) for (String s : new String[] {"Play Mountain", "Cast Memnite", "Cast Molten"}) if (opt(d, s) >= 0) return pick(d, opt(d, s));
+            if (seen.containsKey("battlefield token Memnite") && seen.containsKey("battlefield Krenko, Mob Boss") || BoardsQaTests.turn(d) > 14) return concede();
+            if (is(d, "priority") && stackEmpty(d)) for (String s : new String[] {"Play Mountain", "Cast Krenko", "Cast Memnite", "Cast Molten"}) {
+                if (s.equals("Cast Krenko") && (BoardsQaTests.count(d.getAsJsonObject("state"), "You", "battlefield", "Mountain") < 4 || !tried.add(BoardsQaTests.turn(d)))) continue;
+                if (opt(d, s) >= 0) return pick(d, opt(d, s));
+            }
             if (is(d, "target") && opt(d, "Memnite") >= 0) return pick(d, opt(d, "Memnite"));
             return null;
         });
-        QueueChannel[] pair = QueueChannel.pair();
+        // fb-0345, fb-0271: what the other player is shown of it (the stack uses the same picture, when somebody sees it there)
+        Map<String, Set<String>> rivals = new TreeMap<>();
+        Bot rival = new Bot(d -> null) {
+            @Override public synchronized JsonObject onMessage(JsonObject m) {
+                if (m.has("state")) {
+                    JsonObject s = m.getAsJsonObject("state"), p = player(s, "You");
+                    if (p != null) for (String zone : new String[] {"battlefield", "command"}) if (p.has(zone)) for (JsonElement e : p.getAsJsonArray(zone)) krenko(zone, e.getAsJsonObject());
+                    if (s.has("stack")) for (JsonElement e : s.getAsJsonArray("stack")) if (e.getAsJsonObject().has("source")) krenko("stack", e.getAsJsonObject().getAsJsonObject("source"));
+                }
+                return super.onMessage(m);
+            }
+            void krenko(String zone, JsonObject c) {
+                if ("Krenko, Mob Boss".equals(ScriptPolicy.str(c, "name"))) rivals.computeIfAbsent(zone, x -> new TreeSet<>()).add(ScriptPolicy.str(c, "set") + " " + ScriptPolicy.str(c, "collectorNumber"));
+            }
+        };
+        QueueChannel[] pair = QueueChannel.pair(), other = QueueChannel.pair();
         LiveTests.runClient(pair[1], you);
-        LiveGame.play(dir.toString(), new ArrayList<>(List.of(new LiveGame.Seat("You", "you.txt", pair[0]), new LiveGame.Seat("Rival", "rival.txt", null))), 7, null, forge.game.GameType.Commander, 0, 120);
+        LiveTests.runClient(other[1], rival);
+        LiveGame.play(dir.toString(), new ArrayList<>(List.of(new LiveGame.Seat("You", "you.txt", pair[0]), new LiveGame.Seat("Rival", "rival.txt", other[0]))), 7, null, forge.game.GameType.Commander, 0, 120);
         Thread.sleep(300);
         System.out.println("  " + seen);
         eq("the commander", String.valueOf(seen.get("command Krenko, Mob Boss")), "[FDN 204]");
+        eq("on the battlefield", String.valueOf(seen.get("battlefield Krenko, Mob Boss")), "[FDN 204]");
+        System.out.println("  the other player: " + rivals);
+        for (String z : new String[] {"command", "battlefield"}) eq("the other player's view, " + z, String.valueOf(rivals.get(z)), "[FDN 204]");
+        eq("two players: the round goes up every second turn", rounds.toString(), "[]");
+        // picked in the Commander box, not marked in the list (fb-0271): the printing comes with it
+        forge.deck.Deck picked = DeckImport.parse("picked", "1 Krenko, Mob Boss (FDN) 204\n99 Mountain\n", true, List.of("Krenko, Mob Boss")).deck();
+        var led = picked.get(forge.deck.DeckSection.Commander).toFlatList().get(0);
+        eq("picked in the box", led.getEdition() + " " + led.getCollectorNumber(), "FDN 204");
         for (String z : new String[] {"hand Memnite", "battlefield Memnite", "battlefield token Memnite"}) eq(z, String.valueOf(seen.get(z)), "[SLD 88888]");
         for (String z : new String[] {"hand Molten Duplication", "graveyard Molten Duplication"}) eq(z, String.valueOf(seen.get(z)), "[BIG 44]");
         Set<String> m = new TreeSet<>(seen.getOrDefault("hand Mountain", Set.of()));

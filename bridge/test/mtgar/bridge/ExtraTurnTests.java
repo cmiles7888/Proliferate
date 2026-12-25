@@ -34,7 +34,12 @@ final class ExtraTurnTests {
             check(seen.get(2).contains("You now=true next=null") && seen.get(2).stream().allMatch(x -> x.endsWith("next=null")), "turn 2 is the extra one, nothing waits: " + seen);
             check(seen.get(3) != null && seen.get(3).contains("Bob now=false next=null") && seen.get(3).stream().noneMatch(x -> x.contains("now=true")), "turn 3 is Bob's ordinary one: " + seen);
         }
+        System.out.println("  rounds " + ROUNDS);
+        check(java.util.Set.of(1).equals(ROUNDS.get(2)) && java.util.Set.of(1).equals(ROUNDS.get(3)) && java.util.Set.of(1).equals(ROUNDS.get(4)) && java.util.Set.of(2).equals(ROUNDS.get(5)), "an extra turn is no new round (fb-0339): " + ROUNDS);
     }
+
+    /** fb-0339: turn -> the rounds told in it. */
+    private static final Map<Integer, java.util.Set<Integer>> ROUNDS = new java.util.concurrent.ConcurrentSkipListMap<>();
 
     /** A player that notes what every message's view says. */
     private static Bot noting(Map<Integer, java.util.Set<String>> to, java.util.function.Function<JsonObject, JsonObject> brain) {
@@ -43,6 +48,7 @@ final class ExtraTurnTests {
             public synchronized JsonObject onMessage(JsonObject m) {
                 if (m.has("state")) {
                     JsonObject s = m.getAsJsonObject("state");
+                    if (s.has("round") && !"UNTAP".equals(ScriptPolicy.str(s, "phase"))) ROUNDS.computeIfAbsent(s.get("turn").getAsInt(), t -> java.util.concurrent.ConcurrentHashMap.newKeySet()).add(s.get("round").getAsInt());
                     to.computeIfAbsent(s.get("turn").getAsInt(), t -> java.util.concurrent.ConcurrentHashMap.newKeySet()).add(ScriptPolicy.str(s, "activePlayer") + " now=" + s.has("extraTurn") + " next=" + s.get("nextExtraTurn"));
                 }
                 return super.onMessage(m);

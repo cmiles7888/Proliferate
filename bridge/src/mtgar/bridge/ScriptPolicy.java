@@ -206,6 +206,7 @@ public class ScriptPolicy {
             for (int i = 0; i < min; i++) ids.add(i);
             return ids;
         }
+        if (d.has("searchStop")) return List.of(1);   // it chose no card: that is what it wants (going back would ask forever)
         for (String preferred : new String[] { "Keep", "Auto" }) {         // keep hand, auto-pay mana
             List<Integer> ids = resolve(new com.google.gson.JsonPrimitive(preferred), options);
             if (ids != null && min <= 1) return ids;

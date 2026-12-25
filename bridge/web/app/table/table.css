@@ -1592,6 +1592,11 @@ button.tw-stat:hover { border-color: var(--t-dim); }
   border: 1px solid rgba(244, 184, 96, .35); box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
 /* 0.3.6: what you can do about it (friends.js); your own seat played by the AI; somebody waits for you */
 .tw-waiting { width: max-content; max-width: min(calc(100% - 16px), 720px); box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; text-align: center; border-radius: 16px; }
+.tw-waitdock .tw-waiting { transform: none; max-width: none; padding: 0; justify-content: flex-start; gap: 8px; text-align: left; border: 0; border-radius: 0; background: none; box-shadow: none; }   /* in the action panel (friends.js place) */
+.tw-waitdock .tw-waiting > span:first-child { flex: 1 1 100%; padding-right: 84px; }   /* (Undo has the corner) */
+@media (max-height: 820px) { .tw-waitdock .tw-waiting { gap: 5px; } }
+.tw-waitdock .tw-wait-btns { justify-content: flex-start; }
+.tw-waitdock .tw-actions .tw-prompt { visibility: hidden; }
 .tw-waiting[hidden], .tw-wait-btns:empty { display: none; }
 .tw-wait-btns { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .tw-wait-b { pointer-events: auto; font: inherit; font-weight: 600; color: inherit; cursor: pointer; min-height: 28px; padding: 2px 11px; border-radius: 999px; border: 1px solid rgba(244, 184, 96, .45); background: rgba(244, 184, 96, .14); }
@@ -2324,3 +2329,21 @@ button.tw-stat[data-tip] { cursor: pointer; }
 .tw-fr-out { color: #ffb4bd; }
 .tw-touch .tw-fr-say, .tw-touch .tw-fr-b { min-height: 44px; font-size: 14.5px; }
 .tw-table.tw-m .tw-friends { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: 8px; right: 8px; width: auto; max-width: 440px; margin: 0 auto; }   /* where More was */
+
+/* 0.3.6, players' small wishes */
+.tw-toast.tw-chance { display: flex; align-items: center; gap: 12px; padding: 8px 20px 8px 12px; border-radius: 14px; border-color: var(--t-accent); font-size: 17px; text-align: left; }   /* fb-0336 */
+.tw-chance small { display: block; margin-top: 1px; color: var(--t-dim); font-size: 12px; font-weight: 400; }
+.tw-chance-pic { flex: none; width: 46px; height: 46px; fill: color-mix(in srgb, var(--t-accent) 16%, transparent); stroke: var(--t-accent); stroke-width: 2; stroke-linejoin: round; animation: tw-chance .55s var(--t-ease); }
+.tw-chance-pic text { fill: var(--t-ink); stroke: none; font-size: 20px; font-weight: 800; text-anchor: middle; }
+@keyframes tw-chance { from { rotate: -200deg; scale: .5; } }
+.tw-coin { stroke-width: 1.6; }
+@media (prefers-reduced-motion: reduce) { .tw-chance-pic { animation: none; } }
+.tw-table.tw-m .tw-round { display: none; }   /* fb-0339 */
+.tw-ready { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--t-dim); white-space: nowrap; }   /* fb-0214 */
+@media (max-height: 820px) { .tw-pool:has(.tw-poolx) .tw-ready { display: none; } }   /* floating mana has the room */
+.tw-ready b { color: var(--t-ink); font-size: 14px; }
+.tw-finder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }   /* fb-0277 */
+.tw-finder .tw-optfilter { flex: 1 1 240px; min-width: 0; }
+.tw-finder :is(.tw-optfilter, select) { box-sizing: border-box; height: 34px; padding: 4px 10px; border-radius: 6px; border: 1px solid rgba(226, 195, 138, .35); background: var(--t-bg1); color: var(--t-ink); font: inherit; }
+.tw-finder select { cursor: pointer; }
+.tw-finder-n { min-width: 62px; }

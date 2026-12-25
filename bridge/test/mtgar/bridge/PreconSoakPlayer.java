@@ -1167,6 +1167,7 @@ final class PreconSoakPlayer {
             for (JsonElement e : d.getAsJsonArray("autoOrder")) ao.add(e.getAsInt());
             if (ao.size() >= min) return choose(d, ao);
         }
+        if (d.has("searchStop")) return choose(d, List.of(1));
         if (kind.equals("confirm")) {
             boolean important = d.has("important") && d.get("important").getAsBoolean();
             boolean cmdMove = d.has("commanderMove");

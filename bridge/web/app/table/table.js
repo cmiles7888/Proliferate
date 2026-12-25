@@ -4,7 +4,7 @@
 // table shows the game and picks among the options Forge offers. Messages apply instantly; animations
 // catch up on their own queue and never hold a reply back.
 
-import { el, esc, icon, foldStack, extraTurnWords, sameCard, seenHidden, veil, nameOrBack, clamp, isLand, isCreature, isType, initials, loadSettings, saveSettings, PHASES, phaseIndex, reasonText, outHow, wonLine, drawText, cleanStackText, cleanForge, tidyDecision, fmtNum, poolHtml, appDialogOpen, windowKey, topWindow as findTop, taxTag, taxNext, unpackStack, sameGame } from './util.js';   // R14 table: fmtNum
+import { el, esc, icon, foldStack, extraTurnWords, sameCard, seenHidden, veil, nameOrBack, clamp, isLand, isCreature, isType, initials, loadSettings, saveSettings, PHASES, phaseIndex, reasonText, roundWords, readyWords, chanceWords, outHow, wonLine, drawText, cleanStackText, cleanForge, tidyDecision, fmtNum, poolHtml, appDialogOpen, windowKey, topWindow as findTop, taxTag, taxNext, unpackStack, sameGame } from './util.js';   // R14 table: fmtNum
 import { setGameServer } from './images.js';
 import { createAnimator } from './anim.js';
 import { createArrows } from './arrows.js';
@@ -1102,7 +1102,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       // R19 rules (#11): a calm note only you get ("Timely Ward is on top of your library: you'll draw it next turn")
       case 'info': if (m.text) ctx.tell(m.text); break;
       // soak B7 (0.2.4 audit): Forge's own notes ("Carol picked You", die rolls, votes, error dialogs): log + feed, no toast
-      case 'message': if (m.text) { addLog([{ text: m.text, hidden: true }], ctx.state); pushFeed(m.text); } break;
+      case 'message': if (m.chance) showChance(m); if (m.text) { addLog([{ text: m.text, hidden: true }], ctx.state); pushFeed(m.text); } break;
       case 'reveal': showReveal(m); break;               // R3: cards shown to you that need no answer
       case 'waiting': waitingNewGame = true; if (!gameOver) overOnArrival(); else if (resultPending) overBack(); break;   // 0.3.3: the result is saved now: a page that came in just before it shows it, or offers Rematch again
       // the answer to {"type":"resend"} when nothing is open for this seat: the game is simply busy elsewhere
@@ -1866,9 +1866,9 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const active = s.activePlayer, mine = active === ctx.me;
     $('.tw-turn-who').textContent = !active ? 'Game starting…' : mine && !ctx.watching ? (s.extraTurn ? 'Your extra turn' : 'Your turn') : `${active}'s ${s.extraTurn ? 'extra ' : ''}turn`;   // R18 watch: "Your AI's turn"
     // fb-0224: an extra turn, and one that waits (whose it is): on the top bar as long as it is so, and said once when it comes
-    const xt = extraTurnWords(s, ctx.watching ? null : ctx.me);
-    $('.tw-turn-num').innerHTML = s.turn ? `Turn ${s.turn}${xt.now ? `<b class="tw-xturn tw-xnow"> \u00b7 ${xt.now}</b>` : ''}${xt.next ? `<b class="tw-xturn tw-xnext"><i> \u00b7 </i>${esc(xt.next)}</b>` : ''}` : '';
-    $('.tw-turn').title = [xt.now && 'This is an extra turn', xt.said].filter(Boolean).join('. ');
+    const xt = extraTurnWords(s, ctx.watching ? null : ctx.me), rd = roundWords(s);
+    $('.tw-turn-num').innerHTML = s.turn ? `${rd ? `<span class="tw-round">${rd.text} \u00b7 </span>` : ''}Turn ${s.turn}${xt.now ? `<b class="tw-xturn tw-xnow"> \u00b7 ${xt.now}</b>` : ''}${xt.next ? `<b class="tw-xturn tw-xnext"><i> \u00b7 </i>${esc(xt.next)}</b>` : ''}` : '';
+    $('.tw-turn').title = [xt.now && 'This is an extra turn', xt.said, rd && rd.title.replace(/\.$/, '')].filter(Boolean).join('. ');
     if (!look.at) { if (xt.said && xt.said !== extraSaid) toast(`${xt.said}.`); extraSaid = xt.said; }
     const av = $('.tw-turn-av'); { const w = active ? (mine ? 'You' : active) : ''; if (av._who !== w) { av._who = w; av.innerHTML = w && (mine ? esc(initials(w)) : faceOf(w)); } } av.classList.toggle('tw-me-av', mine);
     root.classList.toggle('tw-myturn', mine);
@@ -3412,10 +3412,12 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (nd) { nd._card = seenCards.get(p.nextDraw.name) || { name: p.nextDraw.name, id: p.nextDraw.id }; ctx.bindInspect(nd); }
     }
     { const mid = $('.tw-mid'), zc = zoomChip(mid, ctx.me); if (!zc.parentNode) { zc.classList.add('tw-bzoom-me'); mid.append(zc); } }   // R23 table2: board overview (phones, crowded boards): in your battlefield's corner (your life row is full)
-    const poolEl = box.querySelector('.tw-pool'), psig = JSON.stringify(p.manaPool || {});
+    const poolEl = box.querySelector('.tw-pool'), rm = root.classList.contains('tw-m') ? null : readyWords(p), psig = JSON.stringify([p.manaPool || {}, rm]);   // (a phone counts on its stack of lands)
     if (poolEl._sig !== psig) {
       poolEl._sig = psig;
-      poolEl.innerHTML = poolHtml(p.manaPool) || '<span class="tw-dim">No floating mana</span>';
+      const pool = poolHtml(p.manaPool);
+      poolEl.innerHTML = (pool || rm ? pool : '<span class="tw-dim">No floating mana</span>')
+        + (rm ? `<span class="tw-ready" data-tip="${esc(rm.title)}"><span><b>${rm.up}</b>/${rm.lands} lands ready</span>${rm.mana ? `<span>up to <b>${fmtNum(rm.mana)}</b> mana</span>` : ''}</span>` : '');
     }
     renderCommandZone(box.querySelector('.tw-me-cmd'), p);
   }
@@ -4565,6 +4567,15 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     // 0.3.3 (hunt): two at most over your creatures; a red or yellow one is never dropped for a plain one
     const live = [...box.children].filter(x => !x.classList.contains('tw-out'));
     while (live.length > 2) { const i = Math.max(0, live.findIndex(x => !/\b(?:bad|warn|tw-notice)\b/.test(x.className))); live.splice(i, 1)[0].remove(); }
+  }
+  /** fb-0336: a die or a coin on the table for a moment: who, what it showed, for which card (the log keeps the line). */
+  function showChance(m) {
+    const w = chanceWords(m); if (!w) return;
+    toast(w.what, 'tw-chance', 3600);
+    const t = $('.tw-toasts').lastElementChild; if (!t) return;
+    t.innerHTML = (w.die ? `<svg class="tw-chance-pic" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 43 14v20L24 45 5 34V14z"/>${w.n ? `<text x="24" y="31">${esc(w.n)}</text>` : '<circle cx="24" cy="24" r="3"/>'}</svg>`
+      : '<svg class="tw-chance-pic tw-coin" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="15"/><path d="M24 15l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-2.9-5.4 2.9 1.1-6-4.5-4.2 6.1-.8z"/></svg>')
+      + `<span><b>${esc(ctx.touchText ? ctx.touchText(w.what) : w.what)}</b>${w.card ? `<small>${esc(w.card)}</small>` : ''}</span>`;
   }
   /** R2-6: after a click on a control (checkbox, select, button) the keyboard belongs to the table again. */
   function refocus() {
