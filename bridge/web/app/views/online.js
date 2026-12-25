@@ -887,7 +887,7 @@ export async function render(view, params = {}) {
   function paintGuest() {
     if (!alive || !gState || tab !== 'join' || !body.querySelector('#olGList')) return;
     const L = gState.lobby;
-    if (!L && gState.status === 'waiting') body.querySelector('#olGList').innerHTML = `<div class="notice"><span class="spinner"></span><div><b>The host is asked whether you may join.</b><br><span class="small">This table is open to anyone, so the host says yes to each new player. You go in by yourself.</span></div></div>`;
+    if (!L && gState.status === 'waiting') body.querySelector('#olGList').innerHTML = `<div class="notice"><span class="spinner"></span><div><b>${esc(gState.statusText || 'The host is asked whether you may join.')}</b><br><span class="small">This table is open to anyone, so the host says yes to each new player. You go in by yourself.</span></div></div>`;
     const st = body.querySelector('#olGStatus');
     st.textContent = gState.status === 'open' ? (L ? `Host: ${L.host}` : '') : gState.status === 'waiting' ? '' : gState.status === 'reconnecting' ? (gState.statusText || 'Reconnecting…') : 'Connecting…';
     if (L) {

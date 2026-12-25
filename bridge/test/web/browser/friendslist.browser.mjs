@@ -194,6 +194,7 @@ cases['the browser page at an open table'] = async b => {
   await p.goto(`${ORIGIN}/r/${ROOM}`); await p.fill('#name', 'Gus'); await p.click('#go'); await p.waitForSelector('#door:not([hidden])'); await sleep(200);
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'browser waits phone.png') });
   eq('waits, with words', [await p.locator('#lobby').isVisible(), /host is asked/.test(await p.locator('#door').textContent())], [false, true]);
+  ws0.send('{"type":"waiting","text":"Every seat is taken right now."}'); await sleep(150); eq('somebody else got the seat: said', await p.locator('#doorWhat').textContent(), 'Every seat is taken right now.');
   ws0.send(JSON.stringify({ type: 'lobby', room: ROOM, format: 'commander', host: 'Hana', name: 'Gus', key: 'KEY', protocol: 1, app: '0.3.6', chat: [], quick: true, seats: [{ seat: 1, kind: 'host', name: 'Hana' }, { seat: 2, kind: 'friend', name: 'Gus', you: true }] })); await p.waitForSelector('#seats .ol-row');
   eq('let in', [await p.locator('#door').isVisible(), await p.locator('#lobby').isVisible()], [false, true]); await close();
 };

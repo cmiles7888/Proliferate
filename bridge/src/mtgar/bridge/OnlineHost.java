@@ -1391,6 +1391,7 @@ final class OnlineHost {
         Room r = room;
         if (r == null) return;
         for (Guest g : r.guests.values()) if (g.lobby != null) g.lobby.sendJson(lobbyFor(r, g));
+        for (Visitor v : r.door.values()) v.session.doorWords(false);
         syncTable();
     }
 
@@ -1696,7 +1697,15 @@ final class OnlineHost {
             if (msg.has("hb")) pulse.on();
             String id = "link-" + randomId(9);
             r.door.put(id, new Visitor(id, CleanNames.clean(str(msg, "name").isBlank() ? "Friend" : str(msg, "name")), code, this, msg.deepCopy()));
-            sendJson(simple("waiting", "The host is asked whether you may join. One moment..."));
+            doorWords(true);
+        }
+        private boolean toldFull;
+        /** Somebody else got the last seat meanwhile: whoever still waits reads it, and doesn't look at a turning wheel for nothing. */
+        private void doorWords(boolean first) {
+            boolean full = seatsFree(r) < 1;
+            if (!first && full == toldFull) return;
+            toldFull = full;
+            sendJson(simple("waiting", full ? "Every seat is taken right now. You can wait for one, or try another table." : "The host is asked whether you may join."));
         }
 
         /** The name in this hello, with a number if somebody else in the room has it. */

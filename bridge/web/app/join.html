@@ -46,7 +46,7 @@
       <div class="ol-chat-log" id="chat"></div>
       <div class="ol-quick" id="quick"></div>
     </div>
-    <div id="door" class="notice" role="status" hidden><span class="spinner"></span><div><b>The host is asked whether you may join.</b><br><span class="small">This table is open to anyone, so the host says yes to each new player. Keep this page open.</span></div><button type="button" class="btn sm" id="doorNo">Stop waiting</button></div>
+    <div id="door" class="notice" role="status" hidden><span class="spinner"></span><div><b id="doorWhat">The host is asked whether you may join.</b><br><span class="small">This table is open to anyone, so the host says yes to each new player. Keep this page open.</span></div><button type="button" class="btn sm" id="doorNo">Stop waiting</button></div>
     <div id="err" style="margin-top:12px"></div>
   </section>
   <!-- (below the way in: most friends who open the link have no app, and one thing to press is enough) -->
@@ -145,7 +145,7 @@ function go(name, key, back = '') {
   $('#nameRow').hidden = $('#backRow').hidden = $('#codeRow').hidden = true; $('#lobby').hidden = false;
   lobby = connectLobby(url, { room: code, name, key, back,
     onStatus: (st, t) => { $('#status').textContent = st === 'waiting' ? '' : st === 'open' ? 'Connected' : t || (st === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'); },
-    onWaiting: () => { $('#lobby').hidden = true; $('#door').hidden = false; },
+    onWaiting: t => { if (t) $('#doorWhat').textContent = t; $('#lobby').hidden = true; $('#door').hidden = false; },
     onLobby: m => { $('#door').hidden = true; $('#lobby').hidden = false; if (wasPlaying && !m.started && closeTable) { closeTable(); note('#deckNote', '', 'Back in the room. Keep your deck or pick another one, then press I\'m ready.'); } wasPlaying = !!m.started; sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); if (!atHost) checkVersion(m.app); },
     onDeckOk: m => note('#deckNote', 'good', `${m.name}${m.commander ? ' · ' + m.commander : ''} · ${m.cards} cards${m.legality ? ' (not format-legal: ' + m.legality + ')' : ''}${m.banned ? '. ' + m.banned : ''}`),
     onDeckError: (t, maybe = []) => {

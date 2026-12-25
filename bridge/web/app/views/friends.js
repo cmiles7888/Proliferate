@@ -277,7 +277,7 @@ export function createFriends(o) {
     /** The host's view: who asks to join. door = with the link (from the room), F.knocks = from the open list. */
     door(v) {
       const l = [...((F && F.knocks) || []), ...(v.door || [])];
-      return l.map(p => row('fr-hot', 'new', esc(p.name), 'asks to join your table', btn('letIn', `${icon('check', 'sm')} Let in`, `${id(p)} ${v.free < 1 ? 'disabled title="Every seat is taken"' : ''}`, 'sm primary') + btn('letNo', 'No', id(p)) + (p.code ? btn('block', 'Block', id(p), 'sm ghost') : ''))).join('');
+      return l.map(p => row('fr-hot', 'new', esc(p.name), v.free < 1 ? 'asks to join, but every seat is taken' : 'asks to join your table', btn('letIn', `${icon('check', 'sm')} Let in`, `${id(p)} ${v.free < 1 ? 'disabled title="Every seat is taken"' : ''}`, 'sm primary') + btn('letNo', 'No', id(p)) + (p.code ? btn('block', 'Block', id(p), 'sm ghost') : ''))).join('');
     },
     /** The host's room: friends to invite with one click. */
     invites(v) {

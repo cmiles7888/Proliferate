@@ -65,6 +65,25 @@ final class JoinJourneyTests {
         }
     }
 
+    /** Two at the door of an open table, one seat: the other one reads that it is gone, and that it is free again. */
+    static void lastSeatGoneIsTold() throws Exception {
+        try (var p = new FriendsLinkTests.Party(1, 0, false)) {
+            p.on.host(OnlineTests.obj("{'name':'Hana','format':'commander','deck':{'random':true},'seats':[{'kind':'friend'}],'lan':true,'online':false,'open':true}"));
+            var ann = new FriendsLinkTests.Friend("Ann", p.url(false));
+            var ben = new FriendsLinkTests.Friend("Ben", p.url(false));
+            JsonObject a = ann.hello(""), b = ben.hello("");
+            check("waiting".equals(str(a, "type")) && str(b, "text").contains("host is asked"), "both wait at the door: " + a + " " + b);
+            var door = p.on.hostView().getAsJsonArray("door");
+            for (var d : door) if ("Ann".equals(str(d.getAsJsonObject(), "name"))) { JsonObject y = new JsonObject(); y.add("id", d.getAsJsonObject().get("id")); y.addProperty("ok", true); p.on.friendsApi("let", y); }
+            check(ann.lobby.nextOfType("lobby", 10000) != null, "Ann is in");
+            b = ben.lobby.nextOfType("waiting", 5000);
+            check(b != null && str(b, "text").contains("Every seat is taken"), "Ben reads that the seat is gone: " + b);
+            ann.lobby.send("{\"type\":\"leave\"}");
+            b = ben.lobby.nextOfType("waiting", 5000);
+            check(b != null && str(b, "text").contains("host is asked"), "and that one is free again: " + b);
+        }
+    }
+
     /** A list without the word "Commander": asked, not refused. The names of the ready-made decks. */
     static void deckWithoutHeadings() throws Exception {
         try (var p = new FriendsLinkTests.Party(1, 0, false)) {
