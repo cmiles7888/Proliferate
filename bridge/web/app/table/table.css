@@ -1110,6 +1110,7 @@ button.tw-stat:hover { border-color: var(--t-dim); }
      "CombatAttack"): each step keeps to its own box, the current one first */
   .tw-rail li { overflow: hidden; }
   .tw-rail li.tw-now { flex-shrink: 0; }
+  .tw-top:has(.tw-b-friends:not([hidden])) .tw-rail li:not(.tw-now) .tw-rail-l::before { content: attr(data-tiny); }   /* 0.3.6: one button more beside friends */
 }
 @media (max-width: 1180px) {   /* R6 QA: 1024 px wide: step names were drawn over each other */
   .tw-rail li { overflow: hidden; padding: 4px 1px 3px; flex: 0 1 auto; }   /* R17 mana: 1 px (was 2): the twelve names fit at 1024 px */
