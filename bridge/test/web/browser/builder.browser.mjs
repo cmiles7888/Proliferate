@@ -3,10 +3,12 @@
 //   PORT=18961 node bridge/test/web/browser/builder.browser.mjs [case ...]      exit code 0 = every case passed. Not part of run.mjs.
 // No shop is ever opened: /api/app/open-* is answered here.  Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import { createRequire } from 'node:module'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import { enoughMemory, tellCrash } from './fake.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), from = process.env.PLAYWRIGHT || path.resolve(here, '../../../../site/package.json');
 const { chromium } = createRequire(from)('playwright'), PORT = process.env.PORT || 18961, APP = `http://127.0.0.1:${PORT}/app/`, only = process.argv.slice(2);
 const cases = {}, OWNED = ['Sol Ring', 'Arcane Signet', 'Swords to Plowshares', 'Goblin Glasswright'];
 let bad = 0, good = 0;
+await enoughMemory();
 const chrome = await chromium.launch({ channel: process.env.CHANNEL || 'chrome', headless: true, args: ['--mute-audio'] });
 async function open({ w = 1920, h = 1080, phone = false, cards = false, prefs = false } = {}) {
   const c = await chrome.newContext(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36' } : { viewport: { width: w, height: h } });
@@ -16,7 +18,7 @@ async function open({ w = 1920, h = 1080, phone = false, cards = false, prefs = 
   if (!cards) await c.route('**/api/collection', r => r.fulfill({ json: { ok: true, owned: 0, names: 0 } }));
   if (!prefs) await c.route('**/api/prefs*', r => r.fulfill({ json: { ok: false } }));   // every case starts as somebody new
   await c.addInitScript(() => { try { localStorage.setItem('app.tourSeen', '1'); localStorage.setItem('app.walkthrough', '{"off":true}'); } catch { /* not yet */ } });
-  const p = t.p = await c.newPage();
+  const p = t.p = await c.newPage(); tellCrash(p);
   p.setDefaultTimeout(15000);
   p.on('pageerror', e => t.errs.push(String(e.stack || e).slice(0, 300)));
   p.on('request', r => { if (/\/api\/builder\//.test(r.url())) t.asked.push([r.url().replace(/.*builder\//, ''), r.postDataJSON?.() || null]); });
@@ -84,11 +86,11 @@ cases.numbers = async () => {   // every number on the way tiles follows the cho
   const t = await open({ cards: true }), { p } = t, tile = () => p.$eval('.dir[aria-pressed=true] .dn', e => e.textContent.replace(/\s+/g, ' ').trim()), settled = async () => { await p.waitForTimeout(200); await p.waitForFunction(() => document.querySelectorAll('.dn .mk').length > 2 && !document.querySelector('.dn .spinner')); };
   await t.home(); await t.pick('Krenko, Mob Boss'); await settled();
   const seen = { start: await tile() };
-  for (const [k, q] of [['stronger', '[data-a=br][data-v="3"]'], ['own cards', '[data-a=src][data-v="0"]'], ['high power', '[data-a=br][data-v="4"]']]) { await p.click(q); is(k + ': the old number is gone at once', await t.count('.dn .mk'), 0); await settled(); seen[k] = await tile(); }
+  for (const [k, q] of [['stronger', '[data-a=br][data-v="3"]'], ['high power', '[data-a=br][data-v="4"]'], ['own cards', '[data-a=src][data-v="0"]']]) { await p.click(q); is(k + ': the old number is gone at once', await t.count('.dn .mk'), 0); await settled(); seen[k] = await tile(); }
   is('every choice moved it', new Set(Object.values(seen)).size, 4);
-  const [yours, buy, cash, basic] = [/^(\d+) of 100 yours/, /(\d+) to buy/, /about \$(\d+)/, /(\d+) basic/].map(r => +(r.exec(seen['high power']) || [0, 0])[1]);
+  const [yours, buy, cash, basic] = [/^(\d+) of 100 yours/, /(\d+) to buy/, /about \$(\d+)/, /(\d+) basic/].map(r => +(r.exec(seen['own cards']) || [0, 0])[1]);
   is('all 100 are told', yours + buy + basic, 100); is('the line beside the button says the same', (await t.text('.gn')).startsWith(yours + ' yours'));
-  await t.build(); is('and so does the deck', await p.$$eval('.ow [data-a=hi]', l => l.map(e => e.textContent.replace(/\s+/g, ' ').trim())), [...(yours ? [yours + ' Yours'] : []), ...(basic ? [basic + ' Basic lands to add'] : []), buy ? buy + ' to buy' + (cash ? ', about $' + cash : '') : 'Nothing to buy']);
+  await t.build(); is('and so does the deck', await p.$$eval('.ow [data-a=hi]', l => l.map(e => e.textContent.replace(/ \(\d+ ha(s|ve) no price\)/, '').replace(/\s+/g, ' ').trim())), [...(yours ? [yours + ' Yours'] : []), ...(basic ? [basic + ' Basic lands to add'] : []), buy ? buy + ' to buy' + (cash ? ', about $' + cash : '') : 'Nothing to buy']);
   await p.click('[data-a=step][data-v="2"]'); await settled(); await p.route('**/api/builder/counts', async r => { await new Promise(s => setTimeout(s, 600)); await r.continue().catch(() => {}); });
   const h = await p.$eval('.dir', e => e.offsetHeight); await p.click('[data-a=br][data-v="2"]'); await p.waitForTimeout(80);
   is('it says that it counts, and nothing jumps', [/Counting/.test(await t.text('.dn')) || (await t.count('.dn .mk')) > 0, await p.$eval('.dir', e => e.offsetHeight)], [true, h]);
@@ -252,10 +254,12 @@ cases.owned = async () => {   // "Yours" only for what My Collection holds (the 
   await t.home();
   if (!await t.peek('p => p.isReady()') || !(await p.evaluate(async () => (await (await fetch('/api/collection')).json()).owned))) { console.log('  (skipped: My Collection is empty here)'); await t.end(); return; }
   await t.pick('Krenko, Mob Boss'); await t.build();
-  const names = new Set((await p.evaluate(async () => { const o = []; for (let i = 0; ; i += 500) { const r = await (await fetch(`/api/collection/cards?offset=${i}&limit=500`)).json(); o.push(...r.cards.map(c => c.name)); if (!r.cards.length || i + 500 >= r.names) return o; } })).map(n => n.split(' // ')[0]));
+  const all = await p.evaluate(async () => { const o = []; for (let i = 0; ; i += 500) { const r = await (await fetch(`/api/collection/cards?offset=${i}&limit=500`)).json(); o.push(...r.cards.map(c => ({ n: c.name.split(' // ')[0], free: c.free, decks: (c.decks || []).map(d => d.name) }))); if (!r.cards.length || i + 500 >= r.names) return o; } }), names = new Set(all.map(c => c.n));
   const said = await t.peek(`p => Object.keys(p.now().m).filter(n => p.ownOf(p.card(n)).k === 'yours')`), got = await t.peek(`p => Object.keys(p.now().m).filter(n => p.ownOf(p.card(n)).k === 'get')`);
   is('every "Yours" is in My Collection', said.filter(n => !names.has(n.split(' // ')[0])), []);
-  is('nothing owned is on the shopping list', got.filter(n => names.has(n.split(' // ')[0])), []);
+  const tied = got.map(n => [n, all.find(c => c.n === n.split(' // ')[0])]).filter(x => x[1]);   // owned, and still to buy: only when every copy lies in a deck nobody ticked, and then the page says which
+  is('nothing free is on the shopping list', tied.filter(([, c]) => c.free > 0 || !c.decks.length).map(x => x[0]), []);
+  is('to buy although owned: it says in which deck yours is', await t.peek(`(p, l) => l.map(n => p.ownOf(p.card(n)).away)`, tied.map(x => x[0])), tied.map(([, c]) => `Yours is in ${[...c.decks].sort((a, b) => a.localeCompare(b)).map(d => `"${d}"`).join(' and ')}, which stays whole.`));
   is('some are', said.length > 0);
   await p.click('[data-v="own:yours"]'); is('a click shows only those', await p.$$eval('#cols .r', l => l.length), await t.peek(`p => Object.keys(p.now().m).filter(n => { const o = p.ownOf(p.card(n)); return o.k === 'yours' || o.k === 'basic' && o.free > 0; }).length`));
   is('no errors', t.errs, []); await t.end();
@@ -324,6 +328,28 @@ cases.one = async () => {   // picture, price and link of a line are the same pr
   is('and the picture asked for is that one', await p.$$eval('#cols .cd', e => e.filter(x => !/\|\w+\|/.test(x.dataset.p)).length), 0);
   await t.end();
 };
+cases.limits = async () => {   // Advanced: every button of "Most for one card" is whole and can be pressed, in every window and with large letters
+  for (const size of ['', '130']) for (const [w, h] of [[1366, 700], [1600, 900], [1920, 1080]]) {
+    const t = await open({ w, h }), { p } = t, what = `${w} wide${size && ', 130 %'}`;
+    if (size) await p.addInitScript(() => localStorage.setItem('app.settings', '{"textSize":"130"}'));
+    await t.home(); await t.pick('Krenko, Mob Boss'); await t.build(); await p.click('.btn.adv'); await p.waitForSelector('[data-a=cap]'); await p.locator('[data-a=cap] >> nth=0').scrollIntoViewIfNeeded();
+    is('every price button, ' + what, await p.$$eval('[data-a=cap]', l => l.map(b => { const q = b.getBoundingClientRect(), at = x => b.contains(document.elementFromPoint(x, q.top + q.height / 2)); return at(q.left + 4) && at(q.right - 4) && q.right <= b.closest('.f3').getBoundingClientRect().right + 1 ? '' : b.textContent; }).filter(Boolean)), []);
+    await p.click('[data-a=cap][data-v="50"]'); is('pressed', await t.peek('p => p.S.cap'), 50); await t.end();
+  }
+};
+cases.honest = async () => {   // before prices: one sentence and the way to them, no "$0"; the way only asks; and two decks side by side outlive the page's own reload
+  const t = await open({ w: 1366, h: 700 }), { p } = t;
+  await p.route('**/api/builder/options', async r => { const o = await (await r.fetch()).json(); o.prices = false; delete o.pricesFrom; delete o.pricesComing; await r.fulfill({ json: o }); });
+  for (const x of ['commanders', 'build', 'ways', 'counts', 'adjust', 'compare']) await p.route('**/api/builder/' + x, async r => { const bare = v => { if (Array.isArray(v)) v.forEach(bare); else if (v && typeof v === 'object') { delete v.price; delete v.worth; Object.values(v).forEach(bare); } return v; }; await r.fulfill({ json: bare(await (await r.fetch()).json()) }); });
+  await t.home(); await t.pick('Krenko, Mob Boss'); await p.click('.dbpr [data-v="0"]'); await t.build(); await p.waitForTimeout(500);
+  const strip = await t.text('.strp'); is('the strip', [/prices are off/.test(strip), /without a price|\$/.test(strip)], [true, false]);
+  await p.click('.shopb'); await p.waitForSelector('#dbdlg[open]'); const shop = await t.text('#dbdlg'); is('the shopping list', [/cards? to buy, prices are off/.test(shop), /without a price|\$0/.test(shop)], [true, false]);
+  await p.click('#dbdlg [data-a=askprices]'); await p.waitForSelector('.dbpr'); is('"Switch on" asks, and switches nothing on', await p.evaluate(() => JSON.parse(localStorage.getItem('app.settings') || '{}').onlineInsights === true), false);
+  await p.click('[data-a=another]'); await p.waitForSelector('[data-a=cmpno]'); const both = await t.peek('p => [p.S.cmp.a.m, p.S.cmp.b.m]');
+  await p.waitForTimeout(600); await p.reload(); await p.waitForSelector('[data-a=cmpno]', { timeout: 60000 }); is('the same two decks after a reload', await t.peek('p => [p.S.cmp.a.m, p.S.cmp.b.m]'), both);
+  await p.click('[data-a=cmpyes]'); await p.waitForFunction(() => !document.querySelector('[data-a=cmpno]')); is('and the new one can be taken', (await t.sum()).vers, 2); await p.unrouteAll({ behavior: 'ignoreErrors' });
+  is('no errors', t.errs, []); await t.end();
+};
 cases.prices = async () => {   // somebody who never had a price list: asked once, "no" is kept, a failed try says so and can be repeated, then they appear by themselves
   const t = await open(), { p } = t, bar = () => p.$eval('.dbpr', e => e.textContent.replace(/\s+/g, ' ').trim()).catch(() => '');
   let mode = 'none', asks = [];
@@ -344,6 +370,39 @@ cases.prices = async () => {   // somebody who never had a price list: asked onc
   mode = 'coming'; await p.click('.dbpr [data-v="1"]'); await p.waitForFunction(() => /Getting today/.test(document.querySelector('.dbpr')?.textContent)); is('the button says it was asked for', asks[1].asked);
   mode = 'there'; await p.waitForFunction(() => !document.querySelector('.dbpr')); is('the first page is still there', await t.count('.dbk .ct:not(.ghostt)') > 5);
   is('no errors', t.errs, []); await t.end();
+};
+
+cases.small = async () => {   // 0.3.6 leftovers: the picture beside the list, a deck without Game Changers, the shopping list on a phone
+  const WHERE = process.env.SHOTS;
+  for (const [w, h] of [[1920, 950], [1366, 700]]) {
+    const t = await open({ w, h, cards: true }), { p } = t;
+    await p.route('**/api/collection', r => r.fulfill({ json: { ok: true, owned: 500, names: 400 } }));
+    await p.route('**/api/builder/commanders', async r => { const a = await r.fetch(), j = await a.json(); (j.items || j.list || j.commanders || []).forEach((c, i) => { c.yours = { have: 90 - i, exact: true }; }); r.fulfill({ json: j }); });
+    await t.home(); await p.click('[data-a=door][data-v=mine]'); await p.waitForSelector('.dbk .ct .l2 .n'); await p.waitForTimeout(400);
+    const n = await t.count('.dbk .grid .ct:not(.ghostt)');
+    for (const i of [0, 2, n - 1]) {
+      await p.mouse.move(w - 30, h / 2); await p.mouse.move(w - 60, h / 2 + 20); await p.hover(`.dbk .grid .ct:not(.ghostt) >> nth=${i}`); await p.waitForSelector('#dbprev:not([hidden])');
+      is(`${w}: card ${i}: no "of 100" is covered`, await p.evaluate(() => { const q = document.getElementById('dbprev').getBoundingClientRect(); return [...document.querySelectorAll('.dbk .ct .l2 .n')].filter(e => { const b = e.getBoundingClientRect(); return b.width && b.right > q.left && b.left < q.right && b.bottom > q.top && b.top < q.bottom; }).length; }), 0);
+      is(`${w}: and it is on the screen`, await p.evaluate(() => { const q = document.getElementById('dbprev').getBoundingClientRect(); return q.left >= 0 && q.top >= 0 && q.bottom <= innerHeight && q.width > 240; }));
+    }
+    if (WHERE) await p.screenshot({ path: `${WHERE}/builder-mine-${w}.png` });
+    is('no errors', t.errs, []); await t.end();
+  }
+  const g = await open({ w: 1366, h: 700 });
+  await g.home(); await g.pick('Yuma, Proud Protector'); await g.p.click('[data-a=br][data-v="3"]'); await g.p.click('[data-a=fine], [data-a=open][data-v=fine]'); await g.p.click('[data-a=gc][data-v="0"]');
+  is('without Game Changers: what that means', /mostly counts as Bracket 2/.test(await g.text('.lims')));
+  if (WHERE) { await g.p.waitForTimeout(700); await g.p.evaluate(() => document.querySelector('.lims').scrollIntoView({ block: 'center' })); await g.p.screenshot({ path: `${WHERE}/builder-gc-1366.png` }); }
+  await g.p.click('[data-a=gc][data-v="1"]'); is('with them: what they are', /official list/.test(await g.text('.lims'))); is('no errors', g.errs, []); await g.end();
+  const m = await open({ phone: true }), { p } = m;
+  await m.home(); await m.pick('Yuma, Proud Protector'); await m.build(); await p.evaluate(() => 0);
+  if (!await p.isVisible('[data-a=dlg][data-v=shop]')) await p.click('[data-a=open][data-v=more]');
+  await p.click('[data-a=dlg][data-v=shop]'); await p.click('#dbdlg .nmb >> nth=0'); await p.waitForSelector('#dbdlg .shc .cd');
+  is('phone: a tap shows the card, no shop opens', [m.stores.length, await m.count('#dbdlg .shc')], [0, 1]);
+  await p.waitForTimeout(1500); if (WHERE) await p.screenshot({ path: `${WHERE}/builder-shop-phone.png` });
+  await p.click('#dbdlg .nmb >> nth=1'); is('phone: one card at a time', await m.count('#dbdlg .shc'), 1);
+  await p.click('#dbdlg .shc a'); await p.waitForTimeout(300); is('phone: the button opens the shop', m.stores.length, 1);
+  await p.click('#dbdlg .nmb >> nth=1'); is('phone: a second tap closes it', await m.count('#dbdlg .shc'), 0);
+  is('no errors', m.errs, []); await m.end();
 };
 
 for (const [n, f] of Object.entries(cases)) {

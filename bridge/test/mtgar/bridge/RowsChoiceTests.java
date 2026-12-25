@@ -20,7 +20,7 @@ final class RowsChoiceTests {
         {"rowsWords", "always"}, {"rowsAutoOrder", "always"}, {"rowsVotes", "always"}, {"rowsJoinForces", "always"},
         {"rowsNamedChoices", "always"}, {"rowsThievery", "always"}, {"rowsDungeon", "always"}, {"rowsDamage", "always"},
         {"rowsSiege", "always"}, {"rowsBlockWhy", "always"}, {"rowsAttackAgain", "always"}, {"rowsOathbreaker", "always"},
-        {"rowsRepeatCaps", "always"}, {"rowsOwnEndlessLoop", "always"}, {"rowsOwnLoopNotice", "always"}, {"rowsCoinFlips", "always"}, {"rowsSticker", "always"},
+        {"rowsRepeatCaps", "always"}, {"rowsOwnEndlessLoop", "always"}, {"rowsOwnLoopNotice", "always"}, {"rowsCoinFlips", "always"}, {"rowsChance", "always"}, {"rowsSticker", "always"},
         {"rowsRepeatLibrary", "always"}, {"rowsRepeatStackDraws", "always"}, {"rowsNoOfferDredge", "always"}, {"rowsNoOfferUntapFirst", "always"}, {"rowsLifeFirst", "always"}, {"rowsLifeSetOff", "always"}, {"rowsLifeSaid", "always"}, {"rowsStackPack", "always"}, {"rowsConfirmText", "always"},
         {"rowsSmallWords", "always"}, {"rowsOpponentChose", "always"}, {"rowsOffers", "always"}, {"rowsPatchedScripts", "always"}, {"rowsTeamWords", "always"}, {"rowsRepeatSameCards", "always"}, {"rowsPackRejoin", "always"}, {"rowsOrderAbout", "always"}, {"rowsKeptOrder", "always"}, {"rowsManaRounds", "always"}, {"rowsEndlessCombat", "always"},
     };
@@ -62,6 +62,7 @@ final class RowsChoiceTests {
             case "rowsOwnEndlessLoop" -> ownEndlessLoop();
             case "rowsOwnLoopNotice" -> ownLoopNotice();
             case "rowsCoinFlips" -> coinFlips();
+            case "rowsChance" -> chance();
             case "rowsSticker" -> sticker();
             case "rowsRepeatLibrary" -> repeatLibrary();
             case "rowsRepeatStackDraws" -> repeatStackDraws();
@@ -1435,6 +1436,20 @@ final class RowsChoiceTests {
             first.add(auto == null ? "-" : ScriptPolicy.str(d.getAsJsonArray("options").get(auto.get(0).getAsInt()).getAsJsonObject().getAsJsonObject("card"), "name"));
         }
         return first;
+    }
+
+    /** fb-0336: what a die or a coin showed carries its card and "chance", for the picture on the table. */
+    static void chance() throws Exception {
+        Seat you = new Seat(1, d -> is(d, "target") && opt(d, "Bob") >= 0 ? pick(d, opt(d, "Bob")) : null, "Mana Clash", "Contact Other Plane"), bob = idle(1);
+        play(board(2, "p0hand=Mana Clash;Contact Other Plane", "p0battlefield=Mountain;" + many("Island", 4)), 60,
+                new S("You", you), new S("Bob", bob));
+        for (Seat s : List.of(you, bob)) {   // everybody sees it
+            List<JsonObject> said = s.kept.stream().filter(m -> m.has("chance")).toList();
+            System.out.println("  SHOW " + said);
+            check(said.stream().filter(m -> "coin".equals(ScriptPolicy.str(m, "chance")) && "Mana Clash".equals(ScriptPolicy.str(m, "card"))).count() == 1, "one line of coins for Mana Clash: " + said);
+            check(said.stream().filter(m -> "die".equals(ScriptPolicy.str(m, "chance")) && "Contact Other Plane".equals(ScriptPolicy.str(m, "card"))
+                    && ScriptPolicy.str(m, "text").matches("(?s).*rolled \\d+.*")).count() == 1, "one die for Contact Other Plane: " + said);
+        }
     }
 
     static void coinFlips() throws Exception {

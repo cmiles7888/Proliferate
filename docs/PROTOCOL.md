@@ -47,6 +47,8 @@ Forge decides every rule; the client only ever picks from the options Forge offe
 | `reveal` | Forge shows this player cards that need no answer (an opponent reveals, you look at a library) | `text, cards[], source?` |
 | `ended` | the game was ended from outside (app stop / new game / quit); the socket closes next (code 4001) | `reason` |
 | `notice` | smart stops: an opponent's spell/ability targets you or your things while the table is not stopping for you (see "Smart stops") | `text` |
+| `decision` with `search` | choosing from a library you are searching (0.3.6): the button `cancel` is "Find nothing" / "Take only these 2"; it is followed by one `confirm` with `searchStop`, whose first option (`cancel`) goes back to the cards | `search:true`, `searchStop:true` |
+| `message` | a line about something that just happened; with `chance` (`"die"` or `"coin"`) and `card` when it tells what a card's die or coin showed | `text, chance?, card?` |
 | `noDecision` | answer to `{"type":"resend"}` when no decision is open for this seat (QA round 3) | `seq, text` |
 
 `state` is what **this player may see**: their own hand; for the opponent only `handSize`; no library
@@ -55,7 +57,9 @@ Cards have a stable `id` for the whole game (use it to track 3D models; with sev
 see "Card numbers in a game with friends"), plus `name`, and for creatures
 `power`, `toughness`, `damage`, `summoningSick`, for planeswalkers `loyalty`, and `tapped`. Each player also has
 `manaPool` (floating mana, e.g. `{"G":1}`; `{}` when empty) and `counters` (player counters, e.g. `{"Rad":2}`,
-energy, experience...). Cards on the battlefield with counters have `counters` (e.g. `{"+1/+1":2}`).
+energy, experience...). `state.round` counts how often the table has gone around (`turn` counts every player's turn; an extra turn is
+no new round). Your own entry has `manaReady`: the most mana your untapped permanents can make now with one ability each (a tap, or a
+Treasure given up; nothing that asks for other cards); never sent about other players. Cards on the battlefield with counters have `counters` (e.g. `{"+1/+1":2}`).
 Each player has `command` (cards in the command zone: a commander waiting to be cast, emblems) and
 `commanderDamage` (combat damage this player took from each commander:
 `[{"commander":"The Wise Mothman","id":230,"owner":"You","damage":5}]`; 21 from one commander loses the game).

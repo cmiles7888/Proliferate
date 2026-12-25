@@ -233,6 +233,7 @@
 .dbk .fp .tick { padding: 1px 0; }
 .dbk .fp > .chs { min-height: 30px; }
 .dbk .ow .np { font-style: normal; font-weight: 400; opacity: .85; }
+@media (min-width: 761px) and (max-width: 1500px) { .dbk .bnm { display: none; } }   /* the strip stays one line; pointing at it says the name */
 .dbk .ow button:disabled { opacity: 1; cursor: default; background: none; }
 .dbk .sum { border: 1px solid rgba(226, 195, 138, .4); border-radius: 10px; padding: 9px 14px; display: flex; flex-direction: column; gap: 6px; }
 .dbk .sums { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; font-size: 14px; color: var(--ink-dim); }
@@ -395,6 +396,10 @@ dialog.dbk.modal .m-body { max-height: calc(100vh / var(--a11y-zoom, 1) - 170px)
 .dbk .shop .tick { flex-wrap: wrap; cursor: default; }
 .dbk .shop .tick a { color: var(--ink); text-decoration: none; min-width: 0; flex: 1; }
 .dbk .shop .tick a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.dbk .shop .tick .nmb { flex: 1; min-width: 0; min-height: 36px; text-align: left; color: var(--ink); }
+.dbk .shop .shc { flex: 1 1 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 8px 0 14px; }
+.dbk .shop .shc .cd { width: min(280px, 78%); }
+.dbk .shop .tick .shc .btn { flex: none; min-height: 44px; }
 .dbk .shop .tick small { flex: 1 1 100%; padding-left: 26px; }@media (min-width: 761px) {
   dialog.dbk.sh { width: min(940px, calc(100vw / var(--a11y-zoom, 1) - 40px)) !important; }
 }
@@ -851,3 +856,21 @@ dialog.dbk.modal .m-body, dialog.dbk.modal .m-body:focus-visible { outline: 0; b
 @media (min-width: 761px) { html[data-text-size="130"] .dbk .rh .srch { width: 150px; min-width: 0; } }
 @media (min-width: 761px) and (max-width: 1560px) { html[data-text-size="130"] .dbk .allt { grid-template-columns: 190px minmax(0, 1fr); } html[data-text-size="130"] .dbk .allt .tbs { grid-template-columns: repeat(2, minmax(0, 1fr)); } html[data-text-size="130"] .dbk .allt .tb .ka { height: 38px; } }
 @media (min-width: 761px) and (max-width: 1560px) { html[data-text-size="130"] .dbk .lvls { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* The limits at the end of "Advanced": every price button is whole, however wide the window and the letters are. */
+.dbk .ftin { container-type: inline-size; }
+.dbk .lim .seg button { white-space: nowrap; }
+.dbk .f3:has(.fp:nth-of-type(4)) .lim { flex-wrap: wrap; gap: 5px 10px; }
+.dbk .ftin .f3:has(.fp:nth-of-type(4)) .lim > b { flex: 1 1 100%; }
+@container (max-width: 1260px) {
+  .dbk .lim, .dbk .f3 .lim { flex-wrap: wrap; gap: 5px 10px; }
+  .dbk .ftin .lim > b, .dbk .lim > b { flex: 1 1 100%; }
+}
+@container (min-width: 520px) and (max-width: 1260px) {
+  .dbk .f3:has(.fp:nth-of-type(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 520px) and (max-width: 880px) {
+  .dbk .f3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dbk .f3:not(:has(.fp:nth-of-type(4))) .lims { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; gap: 9px 40px; }
+  .dbk .f3 .lim > b { flex: 1 1 100%; }
+}

@@ -23,7 +23,7 @@ export function render(view) {
       <section class="panel">
         <h2>${icon('keyboard')} Keyboard shortcuts</h2>
         <div class="keys">
-          <span><kbd>Alt</kbd> + <kbd>1</kbd>–<kbd>7</kbd></span><span>Go to Home, Play, Deck Library, Deck Lab, Settings, Support, About</span>
+          <span><kbd>Alt</kbd> + a number</span><span class="alt-nums">${[[1, 'Home'], [2, 'Play'], [0, 'Play with friends'], [3, 'Deck Library'], [8, 'My Collection'], [9, 'Deck Builder'], [4, 'Deck Lab'], [5, 'Settings'], [6, 'Support'], [7, 'About & Help']].map(([n, t]) => `<span><kbd>${n}</kbd> ${esc(t)}</span>`).join('')}</span>
           <span><kbd>/</kbd></span><span>Jump to the search box on this screen</span>
           <span><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd></span><span>Move between controls (focus is always visible)</span>
           <span><kbd>↑</kbd> <kbd>↓</kbd></span><span>Move through deck and precon lists; <kbd>←</kbd> <kbd>→</kbd> switch Deck Lab tabs</span>
@@ -77,8 +77,8 @@ export function render(view) {
     </section>
     <section class="panel">
       <h2>${icon('star')} Credits</h2>
-      <p><b>Original Proliferate by Smiles.</b> <span class="dim">Copyright © 2026 Smiles. Free software under the GNU GPL v3 or later; copies and changed versions must keep this line (see NOTICE.md in the source).</span></p>
-      <p class="dim">Rules engine and AI by the Forge project and its contributors. Many ideas for smarter AI opponents by RageOfAbyss. Card images from Scryfall. Interface, icons and logo drawn for Proliferate. Fonts are your system's own.</p>
+      <p><b>Original Proliferate by Smiles.</b> <span class="dim">Copyright © 2026 Smiles. Free software under the GNU GPL v3 or later; copies and changed versions must keep this line, say that they were changed, and use their own name and logo (see NOTICE.md in the source).</span></p>
+      <p class="dim">Rules engine and AI by the Forge project and its contributors. Original bridge between Forge and a web table by Tyler Domingue. Many ideas for smarter AI opponents by RageOfAbyss. Card images from Scryfall. Interface, icons and logo drawn for Proliferate. Fonts are your system's own.</p>
       <p class="dim">Original music and sound effects made for this app: the tracks <i>Clash of Banners</i> (games), <i>Gathering Light</i> (menus) and <i>Last Stand</i> (low life), and every game and interface sound, are made for Proliferate by the app's own scripts (tools/audio): the music is composed and synthesized from scratch, and the sound effects are built from public-domain (CC0) recordings by Kenney, Freesound contributors and VSCO 2 CE.</p>
       <div class="divider"></div>
       <h3>Legal</h3>

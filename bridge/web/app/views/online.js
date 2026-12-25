@@ -557,7 +557,7 @@ export async function render(view, params = {}) {
       if (v.open) return [says === 'listed' ? 'Your table is on the open list. Whoever wants to play asks you here.' : says || 'Your table goes on the open list…'];
       const asked = ((F.view && F.view.friends) || []).filter(p => p.invited === 'sent'), st = v.online && v.online.enabled ? v.online.status : 'off';
       if (asked.length && st === 'ready') return [`${is(asked, 'is', 'are')} invited. They join by themselves.`];
-      if (st === 'ready') return [copied === v.code ? 'Link copied. Send it to your friend.' : 'Copy this link and send it to your friend.', 'copy'];
+      if (st === 'ready') return [`${copied === v.code ? 'Link copied. Send it' : 'Copy this link and send it'} to your friend${free > 1 ? 's' : ''}.`, 'copy'];
       if (st === 'connecting') return ['Making your link…'];
       const lan = v.lan && v.lan.enabled && v.lan.invite, net = v.internet && v.internet.enabled && v.internet.invite;
       return [(st === 'error' ? "The online rooms can't be reached right now. " : '') + (net ? 'A friend can join with the internet invite below.' : lan ? 'A friend on the same Wi-Fi can join with the address below.' : st === 'error' ? 'It is tried again by itself.' : 'Turn on a way to join below.')];

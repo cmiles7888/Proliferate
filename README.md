@@ -114,8 +114,17 @@ don't want to share). Security problems: see
 ## License
 GPL-3.0-or-later (see `LICENSE`). Forge is GPL-3.0 and the bridge links Forge's Java classes directly, so the whole
 app is GPL-3.0; this repository is its complete source (the Forge engine is fetched at the commit in
-`engine/FORGE_COMMIT`). One additional term (GPL section 7(b), in [NOTICE.md](NOTICE.md)): copies and modified
-versions keep the attribution "Original Proliferate by Smiles".
+`engine/FORGE_COMMIT`). Additional terms (GPL section 7, in [NOTICE.md](NOTICE.md)): copies and modified versions keep
+the attribution "Original Proliferate by Smiles", say that they were changed, and use their own name and logo.
+
+## Building on Proliferate
+You're welcome to. Smarter AI, a tablet version, a fix for a card you love: that's how this gets better.
+
+- **Want it in the app?** Open an issue or a pull request here, or come to the [Discord](https://discord.gg/Yka6ZMcmhU).
+  Work that ends up in the app is credited by name.
+- **Want your own version?** Give it its own name and logo, keep the line "Original Proliferate by Smiles" in the credits
+  and in NOTICE.md, say what you changed, and share your source code under the GPL too.
+- **Please don't** change the name and the colors and call it your own work. The licence doesn't allow that.
 
 ## For developers
 Architecture: **Forge** (open-source rules engine) → thin **bridge server** (`bridge/`) → the app's web pages

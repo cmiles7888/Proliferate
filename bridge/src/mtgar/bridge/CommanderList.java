@@ -232,6 +232,7 @@ final class CommanderList {
             if (own) {
                 y.addProperty("owned", q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0);
                 y.add("yours", yours.tell(x, kinds, q, has.get(x)));
+                if (q.mine != null) q.mine.tellElsewhere(y, x.c);
                 if (q.mine != null && q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0) {   // the version the player has, and where it lies
                     q.mine.tell(y, x.c, 1, Double.NaN);
                     y.addProperty("mark", q.mine.onlyInDecks(x.c) ? "deck" : "yours");

@@ -663,6 +663,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; font-vari
 .step-grid label:hover { background: rgba(255,255,255,.06); }
 
 /* ---------------------------------------------------------------- support / about */
+.dollar { font-weight: 400; opacity: .7; }   /* 2026-12-25 owner: the small $ beside Support Proliferate */
 .support-hero {
   text-align: center; padding: 56px 40px; border-radius: var(--radius-lg);
   background: radial-gradient(500px 260px at 50% 0%, rgba(244,184,96,.22), transparent 70%), linear-gradient(180deg, #161f38, #0c1224);
@@ -874,6 +875,10 @@ a.mode:hover .go { transform: translateX(3px); color: var(--ink); }
 .mode.soon { opacity: .62; cursor: default; }
 .mode.soon .mode-status { color: var(--ink-dim); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; font-size: 11px; }
 .section-title > .dim { font-size: 13px; }
+
+.keys .alt-nums { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 4px 10px; }
+.home-ways { display: inline-flex; gap: 8px; margin: -6px auto -6px 18px; align-self: center; }   /* 0.3.6: Deck Builder and My Collection, on the decks' own line */
+html.phone .home-ways { display: none; }
 
 /* hero fan: real commander pictures when known (they replace the abstract card) */
 .hero-art .fan-card.has-art::before, .hero-art .fan-card.has-art::after { display: none; }

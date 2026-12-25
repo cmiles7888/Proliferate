@@ -344,6 +344,7 @@ public class LiveTests {
         run("seatComeback", only, OnlineSeatTests::seatComeback);
         run("seatRaces", only, OnlineSeatTests::seatRaces);
         run("deckWithoutHeadings", only, JoinJourneyTests::deckWithoutHeadings);
+        run("refusedDeckLeavesNone", only, JoinJourneyTests::refusedDeckLeavesNone);
         run("whoGoesFirstIsTold", only, JoinJourneyTests::whoGoesFirstIsTold);
         run("friendSettings", only, FriendsLinkTests::friendSettings);   // 0.3.6: play with friends, the connection (FriendsLinkTests.java)
         run("relayKeepsClicks", only, FriendsLinkTests::relayKeepsClicks);
@@ -549,6 +550,7 @@ public class LiveTests {
         for (String[] t : StopsUntargetedTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsUntargetedTests.run(t[0]));
         for (String[] t : Reports036Tests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> Reports036Tests.run(t[0]));
         for (String[] t : MassTriggerTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> MassTriggerTests.run(t[0]));   // 0.3.6: big piles of the same trigger
+        for (String[] t : SmallRulesTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> SmallRulesTests.run(t[0]));   // 0.3.6: small open player reports
         for (String[] t : NightBugTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> NightBugTests.run(t[0]));
         for (String[] t : BigBoardTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> BigBoardTests.run(t[0]));
         for (String[] t : HuntStopsTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntStopsTests.run(t[0]));
@@ -577,6 +579,7 @@ public class LiveTests {
         for (String[] t : RowsLogTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsLogTests.run(t[0]));
         for (String[] t : HiddenInfoTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HiddenInfoTests.run(t[0]));   // 0.3.3: what only one seat knows (needs Node)
         for (String[] t : LeakTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> LeakTests.run(t[0]));   // 0.3.6: raw messages against the true game
+        for (String[] t : SmallTableTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> SmallTableTests.run(t[0]));   // 0.3.6: players' small wishes
         for (String[] t : RowsViewTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsViewTests.run(t[0]));
         for (String[] t : RowsCancelLeakTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsCancelLeakTests.run(t[0]));
         for (String[] t : RowsEngineTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> RowsEngineTests.run(t[0]));

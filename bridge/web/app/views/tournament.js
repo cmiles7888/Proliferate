@@ -153,7 +153,7 @@ export async function render(view) {
           <label class="field" title="The same seed and decks draw the same pods">Seed<input type="number" id="seed" value="${o.seed}"></label>
         </div></details>
       <div class="est" style="margin-left:38px">${ok
-        ? `<b>${n} decks · ${o.rounds} rounds × ${pods.length} pod${pods.length === 1 ? '' : 's'} × ${gamesWord(o.gamesPerPod)}${o.finalTable && n > 4 ? ' + final table 3 games' : ''} = ${gamesWord(games)}</b><br>
+        ? `<b>${n} decks · ${o.rounds} round${+o.rounds === 1 ? '' : 's'} × ${pods.length} pod${pods.length === 1 ? '' : 's'} × ${gamesWord(o.gamesPerPod)}${o.finalTable && n > 4 ? ' + final table 3 games' : ''} = ${gamesWord(games)}</b><br>
            <span class="small dim">About <b style="color:var(--ink)">${minutes(secs)}</b> on this PC (${fromRuns ? `from your last ${fromRuns} ${own ? 'Strong AI ' : ''}test run${fromRuns === 1 ? '' : 's'}` : 'measured on a typical PC'}: about <b style="color:var(--ink)">${Math.round(perGame / Math.min(o.threads, 2))} s</b> per 4-player game with ${o.threads} at once; one long game can add a few minutes${o.strongAi && !own ? '; Strong AI takes longer than this' : ''}).</span>`
         : `<span class="small">${n === 5 ? 'Pick one more deck (or one fewer): 5 decks can\'t be split into pods of 3 or 4.' : `Pick at least ${MIN} decks to see how long it takes.`}</span>`}</div>
       <div class="row" style="margin:18px 0 0 38px"><button type="button" class="btn lg primary" id="start"${ok ? '' : ' disabled'}>${icon('flask')} Start tournament</button><span id="startErr" class="small" style="color:var(--bad)"></span></div>`;

@@ -55,7 +55,7 @@ export function renderTestChooser(body, { openName = '', onPick }) {
 
 const MAX_GAMES = 10000;   // the most the server runs in one test (TesterServer)
 const OPTS_KEY = 'stackwise.testOpts';
-const QUICK_GAMES = [1, 5, 10, 25];   // 0.3.2 (Savon): quick game counts next to "Games to run"
+const QUICK_GAMES = [1, 5, 10, 20, 25];   // 0.3.2 (Savon): quick game counts next to "Games to run"
 // QA3 N5: a round cap this low stops nearly every game as a draw before anyone can win (a saved cap of 2 gave 4
 // "instant draws" that looked like a real result). 0 = no cap. Commander games need more rounds than 1v1.
 const MIN_ROUNDS = { commander: 8, constructed: 6 };
