@@ -321,6 +321,462 @@ public final class SmartCasts {
             Time Stop
             Armed and Armored
             Marath, Will of the Wild
+            Acidic Soil
+            Act on Impulse
+            Adanto Vanguard
+            Aether Shockwave
+            Afterlife Insurance
+            Aggressive Mining
+            Akroma's Blessing
+            Akul the Unrepentant
+            Alrund, God of the Cosmos
+            Altar of the Wretched
+            Amoeboid Changeling
+            Angel's Trumpet
+            Animation Module
+            Aphetto Alchemist
+            Aquamoeba
+            Aquitect's Will
+            Araumi of the Dead Tide
+            Artificer's Intuition
+            Avacyn, Guardian Angel
+            Avarice Totem
+            Axis of Mortality
+            Bag of Holding
+            Balthor the Defiled
+            Bamboozling Beeble
+            Baron Helmut Zemo
+            Barrage of Expendables
+            Barrenton Medic
+            Basal Sliver
+            Basal Thrull
+            Bazaar Trader
+            Behold the Beyond
+            Birchlore Rangers
+            Blasting Station
+            Blazing Shoal
+            Blinkmoth Infusion
+            Blood Celebrant
+            Blood Vassal
+            Bloodflow Connoisseur
+            Bog Witch
+            Bond of Agony
+            Bonds of Mortality
+            Brand
+            Brave-Kin Duo
+            Breakthrough
+            Brutalizer Exarch
+            Burn at the Stake
+            Callous Oppressor
+            Calming Verse
+            Candelabra of Tawnos
+            Cartel Aristocrat
+            Cataclysm
+            Cephalid Broker
+            Cephalid Illusionist
+            Cerebral Vortex
+            Chamber of Manipulation
+            Chandra Ablaze
+            Chandra, Pyromaster
+            Chromatic Sphere
+            Cinderhaze Wretch
+            Claws of Gix
+            Coalhauler Swine
+            Compulsion
+            Conspiracy
+            Contagion
+            Contamination
+            Contingency Plan
+            Contraband Livestock
+            Corrupted Grafstone
+            Cranial Archive
+            Credit Voucher
+            Crush of Tentacles
+            Cryptic Gateway
+            Crystal Shard
+            Culling Dais
+            Cuombajj Witches
+            Curfew
+            Curse of Echoes
+            Cursecloth Wrappings
+            Cytoplast Manipulator
+            Dakra Mystic
+            Dangerous Wager
+            Daring Thief
+            Dark Privilege
+            Darkheart Sliver
+            Dazzling Reflection
+            Deadpool, Trading Card
+            Death Cloud
+            Debt of Loyalty
+            Deceiver of Form
+            Delif's Cone
+            Demonmail Hauberk
+            Descent of the Dragons
+            Desecration Elemental
+            Desolation
+            Destined Confrontation
+            Detritivore
+            Devouring Greed
+            Diabolic Revelation
+            Diamond Lion
+            Dimir Charm
+            Dimir Doppelganger
+            Dimir Machinations
+            Discontinuity
+            Disrupting Shoal
+            Distorting Lens
+            Divergent Equation
+            Divining Witch
+            Dizzy Spell
+            Doubling Cube
+            Dovin, Hand of Control
+            Dragon Throne of Tarkir
+            Dream Stalker
+            Dream's Grip
+            Drowned Rusalka
+            Dwarven Armorer
+            Dwarven Recruiter
+            Earthcraft
+            Ebonblade Reaper
+            Edge of Autumn
+            Emerald Charm
+            Empty City Ruse
+            Endless Horizons
+            Endless Whispers
+            Endling
+            Energy Arc
+            Energy Chamber
+            Enervate
+            Engineered Explosives
+            Ensnare
+            Ertai's Meddling
+            Experiment Kraj
+            Extract
+            Eye of Ojer Taq
+            Eye of the Storm
+            Fabrication Foundry
+            Fade Away
+            Faith's Shield
+            Fanatical Devotion
+            Faramir, Prince of Ithilien
+            Fascination
+            Fatestitcher
+            Feed the Pack
+            Field of Dreams
+            Fighting Chance
+            Firemind Vessel
+            Flesh Reaver
+            Flurry of Wings
+            Flux
+            Folio of Fancies
+            Food Chain
+            Force of Virtue
+            Fortitude
+            Fury Charm
+            Gaea's Blessing
+            Game of Chaos
+            Garth One-Eye
+            Generator Servant
+            Ghoulcaller's Chant
+            Gibbering Descent
+            Glare of Subdual
+            Glasses of Urza
+            Glissa Sunseeker
+            Goblin Bangchuckers
+            Goblin Diplomats
+            Gravepurge
+            Greenseeker
+            Grenzo, Dungeon Warden
+            Grid Monitor
+            Gustha's Scepter
+            Haunted Crossroads
+            Head Games
+            Heap Doll
+            Heart Warden
+            Heartwarming Redemption
+            Heritage Druid
+            Hew the Entwood
+            Hex Parasite
+            Hidden Strings
+            Hobbit's Sting
+            Homing Sliver
+            Ib Halfheart, Goblin Tactician
+            Ideas Unbound
+            Ill-Gotten Gains
+            Illusion of Choice
+            Imagecrafter
+            Infernal Tutor
+            Innocent Blood
+            Intervention Pact
+            Intimidation Bolt
+            Island Sanctuary
+            Jace, the Living Guildpact
+            Jade Monolith
+            Jalira, Master Polymorphist
+            Jandor's Saddlebags
+            Jester's Cap
+            Jetfire, Ingenious Scientist
+            Jhoira of the Ghitu
+            Jinxed Choker
+            Jinxed Idol
+            Jinxed Ring
+            Jolt
+            Journey of Discovery
+            Karn, Silver Golem
+            Kaya, Ghost Assassin
+            Kazuul's Toll Collector
+            Keeper of Progenitus
+            Kiku, Night's Flower
+            Kill Switch
+            Knacksaw Clique
+            Krosan Restorer
+            Lantern of Insight
+            Last-Ditch Effort
+            Legerdemain
+            Liar's Pendulum
+            Lieutenant Kirtar
+            Lim-D\u00fbl's Vault
+            Llanowar Druid
+            Lobelia Sackville-Baggins
+            Lotus Blossom
+            Magmatic Channeler
+            Magus of the Bazaar
+            Magus of the Jar
+            Mana Clash
+            Mana Short
+            Manabond
+            Manamorphose
+            March of the Drowned
+            Martyr of Sands
+            Martyr's Cause
+            Meltdown
+            Memory Jar
+            Memory's Journey
+            Mercadia's Downfall
+            Metalworker
+            Mind Games
+            Mind Slash
+            Mindlink Mech
+            Mindslaver
+            Minions' Murmurs
+            Mischievous Quanar
+            Mistbreath Elder
+            Mitotic Manipulation
+            Mogg Raider
+            Moment of Silence
+            Monitor Monitor
+            Morality Shift
+            Myojin of Life's Web
+            Myojin of Seeing Winds
+            Myr Landshaper
+            Mythos of Snapdax
+            Nahiri's Lithoforming
+            Nature's Chosen
+            Necrodominance
+            Necromancer's Stockpile
+            Need for Speed
+            Nemata, Grove Guardian
+            Nethergoyf
+            New Frontiers
+            Night Shift of the Living Dead
+            Nomads en-Kor
+            Nostalgic Dreams
+            Nullmage Advocate
+            Nullstone Gargoyle
+            Obeka, Brute Chronologist
+            Oblivion Crown
+            Oboro Breezecaller
+            Omnath, Locus of Mana
+            Omnibian
+            Ooze Flux
+            Opposition
+            Orcish Lumberjack
+            Ore-Rich Stalactite
+            Ormos, Archive Keeper
+            Orzhov Charm
+            Otherworld Atlas
+            Outrider en-Kor
+            Overeager Apprentice
+            Overmaster
+            Pact of the Titan
+            Panoptic Mirror
+            Paradigm Shift
+            Parallax Wave
+            Parallel Thoughts
+            Parker Luck
+            Patron of the Moon
+            Patron of the Orochi
+            Peacekeeper
+            Peek
+            Perplexing Chimera
+            Phelddagrif
+            Phyrexian Devourer
+            Phyrexian Negator
+            Phyrexian Soulgorger
+            Pili-Pala
+            Plague Reaver
+            Plaguemaw Beast
+            Plunge into Darkness
+            Polymorph
+            Price of Glory
+            Primal Adversary
+            Prismatic Ending
+            Prismite
+            Profaner of the Dead
+            Psychic Possession
+            Psychic Surgery
+            Psychic Vortex
+            Psychotic Episode
+            Puca's Mischief
+            Pulsemage Advocate
+            Puppet Strings
+            Puppet's Verdict
+            Puppeteer
+            Putrid Imp
+            Pyxis of Pandemonium
+            Quest for Pure Flame
+            Quicken
+            Quicksilver Elemental
+            Quirion Ranger
+            Raiding Schemes
+            Rally the Ancestors
+            Reality Spasm
+            Recall
+            Reckless Barbarian
+            Reprocess
+            Reset
+            Retraced Image
+            Retribution of the Ancients
+            Reverent Mantra
+            Ria Ivor, Bane of Bladehold
+            Rift Elemental
+            Righteous Aura
+            Rites of Refusal
+            Role Reversal
+            Rug of Smothering
+            Ruric Thar, the Unbowed
+            Saffi Eriksdotter
+            Sage of Hours
+            Saheeli's Lattice
+            Sanctum Prelate
+            Saproling Cluster
+            Sarulf, Realm Eater
+            Savage Beating
+            Scapegoat
+            Scapeshift
+            Scourge of Skola Vale
+            Scout's Warning
+            Scrounging Bandar
+            Scryb Ranger
+            Second Wind
+            See Beyond
+            Seedtime
+            Serum Powder
+            Setessan Tactics
+            Shaman en-Kor
+            Shapesharer
+            Shattered Perception
+            Sheltering Ancient
+            Shields of Velis Vel
+            Shinen of Life's Roar
+            Signal the Clans
+            Simic Manipulator
+            Skirge Familiar
+            Slaughter Pact
+            Sokrates, Athenian Teacher
+            Soldevi Adnate
+            Solidarity
+            Soratami Cloudskater
+            Soul Channeling
+            Soul Conduit
+            Soul's Grace
+            Soul's Might
+            Soulbright Flamekin
+            Soulgorger Orgg
+            Spark of Creativity
+            Spawning Pit
+            Spectral Adversary
+            Spellshock
+            Spellweaver Helix
+            Squandered Resources
+            Standstill
+            Static Orb
+            Steal Enchantment
+            Steel Golem
+            Storage Matrix
+            Strands of Night
+            Sultai Ascendancy
+            Summoner's Egg
+            Sunbird Standard
+            Sundial of the Infinite
+            Swashbuckler Extraordinaire
+            Synthesis Pod
+            Taigam's Scheming
+            Tainted Adversary
+            Tainted Aether
+            Tamiyo, Collector of Tales
+            Tectonic Break
+            Teferi's Veil
+            Tel-Jilad Stylus
+            Telepathy
+            The Enigma Jewel
+            The Kingpin of Crime
+            The Royal Scions
+            Thermopod
+            Thieves' Auction
+            Thought Courier
+            Thought Lash
+            Thoughtpicker Witch
+            Tidal Bore
+            Tidal Warrior
+            Tideforce Elemental
+            Timebender
+            Tinder Wall
+            Titans' Nest
+            Tolarian Winds
+            Trade Routes
+            Tranquil Frillback
+            Trickery Charm
+            Truce
+            Turbulent Dreams
+            Twiddle
+            Twitch
+            Unbender Tine
+            Uncage the Menagerie
+            Unfulfilled Desires
+            Unnatural Selection
+            Unspeakable Symbol
+            Urza's Bauble
+            Vedalken Squirrel-Whacker
+            Veil of Secrecy
+            Vexing Shusher
+            Vitalize
+            Voidmage Apprentice
+            Voidmage Prodigy
+            Volcano Hellion
+            Vona's Hunger
+            Walk the Aeons
+            War Tax
+            Warrior en-Kor
+            Weird Harvest
+            Whirlpool Warrior
+            Wild Guess
+            Winds of Change
+            Windshaper Planetar
+            Wings of Hubris
+            Winnowing
+            Winter Sky
+            Wirewood Symbiote
+            Wizard's Rockets
+            Words of Waste
+            Words of Wilding
+            Words of Wind
+            Words of Worship
+            Xenograft
+            Xenosquirrels
+            Yurlok of Scorch Thrash
+            Zombie Trailblazer
             """.strip().split("\n"));
 
     private SmartCasts() { }

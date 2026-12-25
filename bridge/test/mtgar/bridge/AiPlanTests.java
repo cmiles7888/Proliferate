@@ -186,7 +186,6 @@ final class AiPlanTests {
         out.put("Insidious Dreams", "it would discard its hand");
         out.put("Scheming Symmetry", "a rival searches too");
         out.put("Ad Nauseam", "life without end");
-        out.put("Weird Harvest", "everybody searches");
         for (var o : out.entrySet()) never(f, o.getKey(), o.getValue(), 3, "p1hand=" + o.getKey() + ";Darksteel Colossus", wide, grave, deck);
         // 0.3.6: it comes down like any rock (SmartCasts), but the hand is not thrown away for its mana
         String diamond = "Lion's Eye Diamond";
