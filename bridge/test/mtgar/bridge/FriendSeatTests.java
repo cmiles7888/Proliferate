@@ -18,6 +18,7 @@ import forge.game.player.Player;
  *   hostPassesFor  the host passes at 24 questions of every kind: the friend stays in the game, the game moves on, the friend plays on
  *   aiTakesSeat    away for too long: the AI plays that seat with everything it has, the friend comes back and plays on
  *   roomAgain      after a game everybody goes back to the room, takes another deck and plays again, same code
+ *   aiDecks        the AI seats play the decks the host chose, also one a friend offers
  *   aiAnyMoment    the host lets the AI play and gives the seat back, at 25 questions of every kind
  */
 public class FriendSeatTests {
@@ -189,6 +190,7 @@ public class FriendSeatTests {
         check("Opal Palace's Effect".equals(ViewJson.plain("Opal Palace (277)'s Effect")), "no number: " + ViewJson.plain("Opal Palace (277)'s Effect"));
         check("Ride the Avalanche's Effect (Ann's) targets your Insect Token".equals(ViewJson.plain("Ride the Avalanche (144)'s Effect (Ann's) targets your Insect Token")), "nor in a line of text");
         for (String n : List.of("Opal Palace", "B.F.M. (Big Furry Monster)", "Erase (Not the Urza's Legacy One)")) check(n.equals(ViewJson.plain(n)), n + " stays");
+        check("Single Combat".equals(CastWhy.stopper("Single Combat (38)'s Effect")) && "Rule of Law".equals(CastWhy.stopper("Rule of Law")), "what stops a spell is called by its card: " + CastWhy.stopper("Single Combat (38)'s Effect"));
     }
 
     /** 0.3.6 (FriendsSoak): whenever somebody has to decide, the others' last board has the same stack, turn and step. */
@@ -219,7 +221,80 @@ public class FriendSeatTests {
         check(old.isEmpty(), old.size() + " of " + looked[0] + " boards were old while somebody was asked, first: " + (old.isEmpty() ? "" : old.get(0)));
     }
 
+    /** 0.3.6 (FriendsSoak seed 63004): Ann kept seeing Tarmogoyf as 0/1 while Hana saw 6/7: sizes must be the same for everybody, too. */
+    static void othersSeeSizes() throws Exception {
+        String[] who = {"Ann", "Ben", "Cora"};
+        int[] looked = {0}, goyfs = {0};
+        List<String> old = new java.util.ArrayList<>();
+        String list = "4 Tarmogoyf\n4 Pyrogoyf\n4 Barrowgoyf\n4 Thought Scour\n4 Lightning Bolt\n4 Gitaxian Probe\n4 Mishra's Bauble\n4 Fatal Push\n4 Seal of Fire\n4 Disa the Restless\n14 Mana Confluence\n6 City of Brass\n";
+        for (int seed = 21; seed < 25; seed++) {
+            LeakTests.Truth t = new LeakTests.Truth();
+            java.util.Map<String, JsonObject> last = new java.util.HashMap<>();
+            List<LiveGame.Seat> seats = new java.util.ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                LeakTests.Wire w = new LeakTests.Wire(who[i], t, new LeakTests.Wild(seed * 10 + i));
+                w.look = m -> {
+                    if ("priority".equals(ScriptPolicy.str(m, "kind"))) try { Thread.sleep(90); } catch (InterruptedException e) { return; }
+                    if (m.has("state")) last.put(w.name, m.getAsJsonObject("state"));
+                    if (!"priority".equals(ScriptPolicy.str(m, "kind")) || last.size() < 3) return;
+                    String mine = sizes(last.get(w.name));
+                    if (mine.contains("goyf")) goyfs[0]++;
+                    for (var o : last.entrySet()) { looked[0]++; if (!mine.equals(sizes(o.getValue()))) old.add(w.name + " sees " + mine + ", " + o.getKey() + " sees " + sizes(o.getValue())); }
+                };
+                DeckImport.Result r = DeckImport.parse("sizes " + i, list, false);
+                seats.add(new LiveGame.Seat(who[i], "sizes" + i, w, r.deck() != null ? r.deck() : r.parsed()));
+            }
+            LiveGame.play(LiveTests.decksDir(), seats, seed, null, forge.game.GameType.Constructed, 20, 60);
+        }
+        System.out.println("  " + looked[0] + " boards looked at, " + goyfs[0] + " questions with a goyf on the table, " + old.size() + " with other sizes");
+        check(looked[0] > 300 && goyfs[0] > 50, "BOARD NOT REACHED: enough questions (" + looked[0] + ", " + goyfs[0] + " with a goyf)");
+        check(old.isEmpty(), old.size() + " of " + looked[0] + " boards showed other sizes, first: " + (old.isEmpty() ? "" : old.get(0)));
+    }
+
+    private static String sizes(JsonObject s) {
+        List<String> l = new java.util.ArrayList<>();
+        for (var p : s.getAsJsonArray("players")) for (var c : p.getAsJsonObject().getAsJsonArray("battlefield")) if (c.getAsJsonObject().has("power"))
+            l.add(ScriptPolicy.str(c.getAsJsonObject(), "name") + " " + c.getAsJsonObject().get("power") + "/" + c.getAsJsonObject().get("toughness"));
+        java.util.Collections.sort(l);
+        return l.toString();
+    }
+
     private static String shows(JsonObject s) { return "turn " + s.get("turn") + " " + s.get("phase") + ", stack " + s.getAsJsonArray("stack").size(); }
+
+    /** The AI seats play the decks the host chose: a precon, one of the host's own, one a friend offers. Without a commander or gone: said, or a random precon. */
+    static void aiDecks() throws Exception {
+        try (var p = new FriendsLinkTests.Party(1, 2, false)) {
+            StringBuilder list = new StringBuilder("Commander\n1 Krenko, Mob Boss\n\nDeck\n99 Mountain\n");
+            java.nio.file.Files.writeString(p.tmp.resolve("my-decks").resolve("Goblins at home.txt"), list.toString());
+            java.nio.file.Files.writeString(p.tmp.resolve("my-decks").resolve("Sixty.txt"), "Deck\n60 Mountain\n");
+            var gus = p.join("Gus", false);
+            String head = "{'name':'Hana','format':'commander','deck':{'random':true},'lan':true,'online':false,'seats':[{'kind':'friend'},";
+            JsonObject no = p.on.host(OnlineTests.obj(head + "{'kind':'ai','deck':{'file':'Sixty.txt'}},{'kind':'ai'}]}"));
+            check(!ok(no) && !no.has("code") && ScriptPolicy.str(no, "error").length() > 10, "a deck without a commander: said at once, the room stays: " + no);
+            check(p.on.hostView().getAsJsonArray("seats").size() == 4, "the room is as it was");
+            gus.lobby.send(OnlineTests.obj("{'type':'deck','forAi':true,'name':'Olivia for the AI','text':'Commander\\n1 Olivia Voldaren\\n\\nDeck\\n50 Swamp\\n49 Mountain'}"));
+            JsonObject yes = gus.lobby.nextOfType("deckOffered", 30000);
+            check(yes != null && yes.toString().contains("Olivia for the AI"), "Gus offers a deck: " + yes);
+            JsonObject seat = p.on.hostView().getAsJsonArray("seats").get(1).getAsJsonObject();
+            check("Olivia for the AI".equals(ScriptPolicy.str(seat, "offers")) && seat.get("ready").getAsBoolean() && !"Olivia for the AI".equals(ScriptPolicy.str(seat, "deck")), "his own deck and ready stay: " + seat);
+            JsonObject v = p.on.host(OnlineTests.obj(head + "{'kind':'ai','deck':{'file':'Goblins at home.txt'}},{'kind':'ai','deck':{'offered':'" + ScriptPolicy.str(seat, "id") + "'}}]}"));
+            var seats = v.getAsJsonArray("seats");
+            check(seats.get(2).toString().contains("Krenko") && seats.get(3).toString().contains("Olivia Voldaren"), "everybody reads what the AIs play: " + seats);
+            p.hostPasses = gus.passes = true;
+            p.start();
+            OnlineTests.waitFor(() -> gus.asked.get() > 1, 60000, "the game runs");
+            java.util.function.Function<String, String> plays = who -> {
+                for (Player x : player(p, "Gus").getGame().getRegisteredPlayers()) if (x.getName().equals(who)) return x.getRegisteredPlayer().getDeck().getName() + " / " + x.getCommanders();
+                return "no " + who;
+            };
+            String a = plays.apply(ScriptPolicy.str(seats.get(2).getAsJsonObject(), "name")), b = plays.apply(ScriptPolicy.str(seats.get(3).getAsJsonObject(), "name"));
+            check(a.contains("Krenko") && b.contains("Olivia"), "and that is what they play: " + a + ", " + b);
+        }
+        try (var p = new FriendsLinkTests.Party(1, 1, false)) {
+            JsonObject v = p.on.host(OnlineTests.obj("{'name':'Hana','format':'commander','deck':{'random':true},'lan':true,'online':false,'seats':[{'kind':'friend'},{'kind':'ai','deck':{'offered':'nobody'}}]}"));
+            check(v.getAsJsonArray("seats").get(2).toString().contains("Random precon"), "an offer of somebody who left: a random precon: " + v.getAsJsonArray("seats"));
+        }
+    }
 
     static void roomAgain() throws Exception {
         try (var p = new FriendsLinkTests.Party(2, 0, true)) {

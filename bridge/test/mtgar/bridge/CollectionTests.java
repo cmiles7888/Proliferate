@@ -134,6 +134,10 @@ public final class CollectionTests {
         same(r.ids.get(ID), "Aragorn, the Uniter|LTR|192", "a Scryfall ID is learned");
         r = read("m.csv", "\"Count\",\"Tradelist Count\",\"Name\",\"Edition\",\"Condition\",\"Language\",\"Foil\",\"Tags\",\"Last Modified\",\"Collector Number\",\"Alter\",\"Proxy\",\"Purchase Price\"\n"
                 + "\"3\",\"3\",\"Sol Ring\",\"cmr\",\"Near Mint\",\"English\",\"foil\",\"\",\"2026\",\"472\",\"False\",\"False\",\"\"\n\"1\",\"0\",\"Akoum Warrior // Akoum Teeth\",\"znr\",\"Played\",\"Japanese\",\"\",\"\",\"2026\",\"120\",\"True\",\"True\",\"1.00\"\n");
+        // the owner's own list, Dec 24 2026: everything but "Nonfoil" came in as foil
+        for (String w : new String[] {"Unspecified", "Nonfoil", "Finish not stated", "Borderless nonfoil", "Borderless nonfoil (unconfirmed)", "Showcase/full art; foil unspecified", "Full-art (unconfirmed); finish unspecified", "Shattered mirror nonfoil", "Non-Foil", "not foil", "Normal", "Regular", "Borderless", "Unknown", "No", "0", ""}) same(CollectionReader.finish(w, ""), "", "not foil: " + w);
+        for (String w : new String[] {"Foil", "foil", "Borderless foil", "Full-art foil", "Foil; art unconfirmed", "Double Rainbow Foil", "Surge", "Cold Foil", "Holofoil", "true", "Yes", "x", "1", "2", "Premium", "Foil (unconfirmed)"}) same(CollectionReader.finish(w, ""), "foil", "foil: " + w);
+        same(CollectionReader.finish("Foil Etched", ""), "etched", "etched");
         same(r.app, "Moxfield", "app");
         rows(r, "3 Sol Ring|CMR|472|foil|NM|", "1 Akoum Warrior|ZNR|120||PL|ja|altered, proxy");
         same(r.cards, 4, "the trade count isn't added");

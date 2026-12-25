@@ -169,6 +169,8 @@ final class FriendsSoak {
         final Random r;
         Mind(long seed) { super(seed); r = new Random(seed ^ 0x5eed); }
         @Override protected JsonObject decide(JsonObject d) {
+            // (a person who reads "Not enough mana" presses Cancel; the random player went Signet, back, Signet, back for the rest of the game)
+            if ("payMana".equals(str(d, "kind")) && d.has("canPay") && !d.get("canPay").getAsBoolean() && r.nextInt(4) > 0) return choose(d, List.of(0));
             if (!"priority".equals(str(d, "kind"))) return super.decide(d);
             if (d.has("undo") && d.get("undo").isJsonObject() && d.getAsJsonObject("undo").has("can") && d.getAsJsonObject("undo").get("can").getAsBoolean() && r.nextInt(15) == 0) {
                 JsonObject u = new JsonObject();
@@ -208,6 +210,8 @@ final class FriendsSoak {
         volatile boolean aiPlays, badNext, told;
         final Set<String> sent = ConcurrentHashMap.newKeySet();
         volatile JsonObject lastReply;
+        final java.util.ArrayDeque<String> talk = new java.util.ArrayDeque<>();   // the last questions with their answers (shown when a game doesn't end)
+        void talked(JsonObject q, JsonObject a) { synchronized (talk) { JsonObject o = q.deepCopy(); o.remove("state"); talk.add(cut(o.toString(), 900) + "  ->  " + a); if (talk.size() > 8) talk.poll(); } }
         LeakTests.Wire wire;
         volatile JsonObject sentState;                    // the newest board the game sent to this seat
         volatile String gameAsked = "", gameHeard = "";   // at the game's end of the line
@@ -223,6 +227,9 @@ final class FriendsSoak {
             return b.toString();
         }
 
+        /** As the page: one number for this join until the key is here (lobby.js). */
+        final String ask = java.util.UUID.randomUUID().toString();
+
         JsonObject hello() throws Exception {
             long t0 = System.currentTimeMillis();
             for (int i = 0; ; i++) try { lobby = OnlineTests.Ws.open(url); break; } catch (java.util.concurrent.CompletionException e) {
@@ -231,7 +238,7 @@ final class FriendsSoak {
                 System.err.println("the room didn't answer: " + url + " after " + (System.currentTimeMillis() - t0) + " ms, " + String.valueOf(e.getCause()).replace("Exception", " exc."));
             }
             for (int i = 0; ; i++) {
-            lobby.send(obj("{'type':'hello','room':'" + url.substring(url.length() - 6) + "','name':'" + name + "','v':1" + (key.isEmpty() ? "" : ",'key':'" + key + "'") + "}"));
+            lobby.send(obj("{'type':'hello','room':'" + url.substring(url.length() - 6) + "','name':'" + name + "','v':1" + (key.isEmpty() ? ",'ask':'" + ask + "'" : ",'key':'" + key + "'") + "}"));
             String t = lobby.next(12000);
             if (t != null || i > 3) return t == null ? new JsonObject() : JsonParser.parseString(t).getAsJsonObject();
             injected.merge("room silent, page tried again", 1, Integer::sum);
@@ -330,6 +337,7 @@ final class FriendsSoak {
             JsonObject before = lastReply;
             send(w, a);
             lastReply = a;
+            talked(q, a);
             answered++;
             lastAnswer = System.currentTimeMillis();
             int x = r.nextInt(120);
@@ -424,7 +432,10 @@ final class FriendsSoak {
     private static int nextPort = 30000 + (int) (ProcessHandle.current().pid() % 1500) * 12;
     /** Not from the range Windows gives to outgoing connections: a line to a port nobody listens on yet could take that port. */
     static int port() { while (true) { nextPort = nextPort > 48900 ? 30000 : nextPort + 1; try (var x = new java.net.ServerSocket(nextPort)) { return nextPort; } catch (java.io.IOException e) { /* taken */ } } }
-    static void relayUp() throws Exception { if (relayPort == 0) relayPort = port(); if (relay == null || !relay.isAlive()) relay = OnlineTests.startRelay(relayPort, "--rooms-per-ip", "400"); }
+    /** -Dsoak.relay=wss://...: every friend comes through that relay (one that is really on the internet); it is never stopped. */
+    static final String LIVE = System.getProperty("soak.relay", "");
+    static String relayUrl() { return LIVE.isEmpty() ? "ws://127.0.0.1:" + relayPort : LIVE; }
+    static void relayUp() throws Exception { if (!LIVE.isEmpty()) return; if (relayPort == 0) relayPort = port(); if (relay == null || !relay.isAlive()) relay = OnlineTests.startRelay(relayPort, "--rooms-per-ip", "400"); }
 
     static final class Room {
         final Random r;
@@ -452,14 +463,14 @@ final class FriendsSoak {
             host = new Page("Hana", false, true, seed * 100);
             all.add(host);
             boolean any = false;
-            for (int i = 0; i < f; i++) { boolean viaRelay = r.nextInt(2) == 0; any |= viaRelay; Page p = new Page(FRIENDS[i], viaRelay, false, seed * 100 + i + 1); friends.add(p); all.add(p); }
+            for (int i = 0; i < f; i++) { boolean viaRelay = r.nextInt(2) == 0 || !LIVE.isEmpty(); any |= viaRelay; Page p = new Page(FRIENDS[i], viaRelay, false, seed * 100 + i + 1); friends.add(p); all.add(p); }
             online = any;
             if (online) relayUp();
             Files.createDirectories(tmp.resolve("my-decks"));
             app = new AppServer(tmp.resolve("my-decks").toFile(), LiveTests.bridge.resolve("web"), wsPort);
             app.prefs = null;
             app.value.setRecords(tmp.resolve("rec.json"));
-            app.configureOnline(lan, "127.0.0.1", online ? "ws://127.0.0.1:" + relayPort : "");
+            app.configureOnline(lan, "127.0.0.1", online ? relayUrl() : "");
             on = app.online();
             JsonObject h = obj("{'name':'Hana','format':'" + (r.nextInt(8) == 0 ? "constructed" : "commander") + "','lan':true,'online':" + online + "}");
             h.add("deck", deck());
@@ -478,9 +489,17 @@ final class FriendsSoak {
             code = str(o, "code");
             if (online) relayReady();
             for (Page p : friends) {
-                p.url = p.relay ? "ws://127.0.0.1:" + relayPort + "/g/" + code : "ws://127.0.0.1:" + lan + "/r/" + code;
+                p.url = p.relay ? relayUrl() + "/g/" + code : "ws://127.0.0.1:" + lan + "/r/" + code;
                 JsonObject l = p.hello();
+                if ("lobby".equals(str(l, "type")) && r.nextInt(4) == 0) {   // the answer gets lost: the page never read it, and asks again
+                    injected.merge("lost answer to a join", 1, Integer::sum);
+                    String was = str(l, "you");
+                    if (r.nextBoolean()) p.lobby.abort();   // (else the first line still hangs)
+                    l = p.hello();
+                    if (!was.equals(str(l, "you"))) fail("a lost answer to a join costs the seat", p.name + ": " + l);
+                }
                 if (!"lobby".equals(str(l, "type"))) throw new Over(p.name + " can't join the room: " + l);
+                if (!p.name.equals(str(l, "name"))) fail("a friend got a second seat", p.name + " is " + str(l, "name"));
                 p.key = str(l, "key");
                 ready(p);
             }
@@ -519,10 +538,12 @@ final class FriendsSoak {
                 OnlineTests.Ws w = p.ws;
                 if (w == null || w.closeCode < 0 || p.away || p.dead || p.over != null || p.ended != null || p.stop) continue;
                 // a full PC now and then refuses a connection to itself ("game unreachable"): counted, no fault as long as the friend gets back
-                if (w.closeCode == 1011 && "game unreachable".equals(w.closeReason)) count("PC refused a line");
+                boolean blip = w.closeCode == 1012 && "host is back".equals(w.closeReason);   // (the host's line broke and is back: the page goes on at once)
+                if (blip) { count("host's line blipped"); add("details-" + seed + ".txt", p.says() + " host is back | " + String.join(" | ", lastLines.stream().filter(l -> l.contains("lost its link")).toList()) + "\n"); }
+                else if (w.closeCode == 1011 && "game unreachable".equals(w.closeReason)) count("PC refused a line");
                 else if (w.closeCode == 1011 || w.closeCode == 1001 || w.closeCode == 1000) { count("line died, page came back"); add("details-" + seed + ".txt", p.says() + " " + w.closeCode + " " + w.closeReason + "\n"); }
                 else fail("a player's line broke by itself (" + w.closeCode + ")", p.name + ": " + w.closeReason, table(), String.join(" | ", lastLines.stream().skip(Math.max(0, lastLines.size() - 5)).toList()));
-                Thread.sleep(1000);
+                Thread.sleep(blip ? 150 : 1000);
                 try { p.sit(); } catch (Over e) { throw e; } catch (Exception e) { throw new Over("test: " + e); }
             }
         }
@@ -769,7 +790,7 @@ final class FriendsSoak {
                     back(p, null);   // the phone wakes up: the page connects anew
                 }
                 case "relayRestart" -> {
-                    if (!online) { trouble("drop"); return; }
+                    if (!online || !LIVE.isEmpty()) { trouble("drop"); return; }
                     if (!freeze(12000)) { go(); return; }
                     count(what);
                     note("the relay restarts");
@@ -892,6 +913,8 @@ final class FriendsSoak {
         }
 
         String pick() { String t; do t = TROUBLE[r.nextInt(TROUBLE.length)]; while (t.equals("silentLong") && r.nextInt(3) > 0); return System.getProperty("soak.trouble", t); }
+        /** Somebody who is still asked. */
+        Page in() { for (Page p : all) if (!p.out && p.here()) return p; return host; }
         int answers() { int n = 0; for (Page p : all) n += p.answered; return n; }
 
         /** Everybody but one is out; every table must tell the same end. */
@@ -918,7 +941,7 @@ final class FriendsSoak {
                 String who = b + "turn " + g.getPhaseHandler().getTurn() + ", " + (answers() - asked) + " answers in 45 s";
                 System.err.println("no end: " + who);
                 if (who.contains("can't lose") || who.contains("doesn't matter")) { count("nobody could lose"); on.stopHosting("test over"); return; }
-                fail("the game doesn't end", who, table(), thread());
+                fail("the game doesn't end", who, table(), thread(), String.join("\n  ", in().talk));
                 throw new Over("no end");
             }
             await(() -> all.stream().allMatch(p -> p.over != null), 45000, "the end of the game doesn't reach everybody");
@@ -952,7 +975,7 @@ final class FriendsSoak {
                 for (Page p : friends) {
                     if (p.lobby.closeCode >= 0) lobbyBack(p);
                     JsonObject l;
-                    do { l = p.lobby.nextOfType("lobby", 10000); if (l == null) { fail("a friend doesn't read that the room is open again", p.name); throw new Over("no lobby"); } } while (l.get("started").getAsBoolean());
+                    do { l = p.lobby.nextOfType("lobby", 10000); if (l == null && p.lobby.closeCode >= 0) { lobbyBack(p); l = p.lobby.nextOfType("lobby", 10000); } if (l == null) { fail("a friend doesn't read that the room is open again", p.name); throw new Over("no lobby"); } } while (l.get("started").getAsBoolean());
                     ready(p);
                 }
                 start(false);

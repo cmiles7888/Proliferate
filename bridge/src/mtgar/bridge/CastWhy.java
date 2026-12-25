@@ -462,6 +462,32 @@ final class CastWhy {
         }
     }
 
+    /** What can never destroy a permanent by itself, whatever it is aimed at. */
+    private static final java.util.Set<ApiType> DESTROYS_NOTHING = java.util.EnumSet.of(ApiType.GainLife, ApiType.LoseLife, ApiType.Draw, ApiType.Scry, ApiType.Surveil,
+            ApiType.ChangeZone, ApiType.Tap, ApiType.Pump);
+
+    /**
+     * fb-0306 (Welding Jar: a stop for removal aimed at a commander that is no artifact): a regeneration that can't matter now. Nothing
+     * on the stack can destroy a permanent it could regenerate, or it is the last end step before your turn with nothing on the
+     * stack (the shield is gone by your turn). True only when that is sure, and when using it gives you nothing else (Disciple
+     * of the Vault). It stays offered at every stop you get anyway.
+     */
+    static boolean regeneratesNothing(SpellAbility sa, Player me) {
+        try {
+            if (sa.getApi() != ApiType.Regenerate || !sa.isActivatedAbility() || sa.getSubAbility() != null || sa.getPayCosts() == null) return false;
+            Card host = sa.getHostCard();
+            if (!sa.usesTargeting() && sa.hasParam("Defined") && !"Self".equals(sa.getParam("Defined"))) return false;
+            for (forge.game.spellability.SpellAbilityStackInstance si : me.getGame().getStack()) for (SpellAbility s = si.getSpellAbility(); s != null; s = s.getSubAbility()) {
+                if (DESTROYS_NOTHING.contains(s.getApi())) continue;
+                if (s.getApi() != ApiType.DealDamage && s.getApi() != ApiType.Destroy || !s.usesTargeting() || s.getTargets() == null || s.hasParam("Radiance")) return false;   // a wipe, a fight...: not looked at
+                for (Card c : s.getTargets().getTargetCards()) if (sa.usesTargeting() ? sa.canTarget(c) : c == host) return false;
+            }
+            return !rewarded(sa, host, me);
+        } catch (RuntimeException e) {
+            return false;   // unsure: it counts
+        }
+    }
+
     /** Everything it can target now (something, that is) is a card this player owns and controls, and none reacts to being targeted. */
     private static boolean allMine(SpellAbility sa, Player me) {
         List<forge.game.GameEntity> all = sa.getTargetRestrictions().getAllCandidates(sa);
@@ -578,11 +604,14 @@ final class CastWhy {
             for (StaticAbility st : ca.getStaticAbilities()) {
                 if (!st.checkConditions(StaticAbilityMode.CantBeCast)) continue;
                 if (StaticAbilityCantBeCast.applyCantBeCastAbility(st, spell, card, player))
-                    return ca == card ? ownRule(st) : ca.getName() + " stops you casting this right now";
+                    return ca == card ? ownRule(st) : stopper(ca.getName()) + " stops you casting this right now";
             }
         }
         return "Something stops you casting this right now";
     }
+
+    /** "Single Combat (38)'s Effect" (Forge's name for what a resolved card leaves behind) is Single Combat to a player. */
+    static String stopper(String name) { return ViewJson.plain(name).replaceFirst("'s (?:Effect|Emblem|Boon)$", ""); }
 
     /** 0.3.3 (CO-22: Rakdos, Lord of Riots only said "Its own rules stop you casting this right now"): with the rule quoted. */
     private static String ownRule(StaticAbility st) {

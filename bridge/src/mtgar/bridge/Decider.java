@@ -579,6 +579,7 @@ public class Decider {
             // on offer elsewhere in its round; with the offer on this very question, it says so
             boolean offer = q.has("loopOffer") || q.has("cycleOffer");
             if (q.has("cycleOffer") || !offer && cycle.offered()) return;   // a combo's offer comes with each question of its round: you have seen it many times
+            if (kind.equals("order") && !offer) return;   // fb-0321: the order of your triggers ends no loop, and the table often answers it for you
             loopKey = key;
             String line = "";
             for (String l : prompt.split("\n")) if (!l.isBlank()) line = l.trim();   // the question itself is the last line
@@ -730,9 +731,10 @@ public class Decider {
     /**
      * Round 10: tell the client an undo happened: {"type":"update","event":"Undo","undone":"Cast Lightning Bolt"} with the
      * restored state (the same priority question follows). 0.3.3: the other seats get the restored state too (they went on seeing
-     * the spell on the stack until something else happened), as "TakenBack" without what it was: that may be a face-down card.
+     * the spell on the stack until something else happened), as "TakenBack". 0.3.6: with who did it, and "what" only if all of them saw it
+     * (seen, UndoSupport): it may have been a face-down card.
      */
-    public void undone(String what) {
+    public void undone(String what, String seen) {
         JsonObject msg = new JsonObject();
         msg.addProperty("type", "update");
         msg.addProperty("event", "Undo");
@@ -743,7 +745,12 @@ public class Decider {
             pending.add(msg);
             flushPendingLocked(null);
         }
-        if (game != null) for (Decider d : otherSeats()) d.pushState("TakenBack");
+        if (game != null) for (Decider d : otherSeats()) {
+            JsonObject more = new JsonObject();
+            if (player != null) more.addProperty("player", player.getName());
+            if (seen != null) more.addProperty("what", seen);
+            d.pushState("TakenBack", more);
+        }
     }
 
     /** Like ask(), with extra fields on the decision message (e.g. "stop": why we asked). */
@@ -1300,6 +1307,9 @@ public class Decider {
         if (event instanceof GameEventTurnBegan tb && tb.turnOwner() != null && tb.turnOwner().getId() == player.getId()) {
             turnsTaken++;
         }
+        if (event instanceof GameEventTurnPhase tp && tp.phase() == forge.game.phase.PhaseType.COMBAT_DECLARE_BLOCKERS && game != null && watch == null && !hasConceded()) {
+            try { String why = NoBlock.why(game, player); if (why != null) note("notice", why); } catch (RuntimeException e) { /* only a hint */ }   // fb-0324
+        }
         // Simple updates (just "event" + state + log) and detailed ones for animations (see ViewJson.eventDetails).
         JsonObject details = ViewJson.eventDetails(game, event, player.getView());
         // Round 8 pacing: how long a person needs to see this opponent action (0 = none; see presentationMs). The pause
@@ -1554,12 +1564,15 @@ public class Decider {
     }
 
     /** R18 watch: send a fresh state now (game thread), as an update with this event name (e.g. "WatchSettings"). */
-    void pushState(String event) {
+    void pushState(String event) { pushState(event, null); }
+
+    private void pushState(String event, JsonObject more) {
         if (game == null || player == null) return;
         JsonObject msg = new JsonObject();
         msg.addProperty("type", "update");
         msg.addProperty("event", event);
         msg.addProperty("turn", game.getPhaseHandler().getTurn());
+        if (more != null) for (var e : more.entrySet()) msg.add(e.getKey(), e.getValue());
         synchronized (out) {
             addLogLocked(msg);
             pending.add(msg);
@@ -1607,6 +1620,8 @@ public class Decider {
             h = 31 * h + p.getLife();
             h = 31 * h + (p.hasLost() ? 1 : 0);
             for (forge.game.zone.ZoneType z : BOARD_ZONES) h = 31 * h + p.getCardsIn(z).size();
+            // (sizes too: a board built while the engine works them out anew shows Tarmogoyf as 0/1, and no event follows)
+            for (forge.game.card.Card c : p.getCreaturesInPlay()) h = 31 * (31 * h + c.getNetPower()) + c.getNetToughness();
         }
         return h == 0 ? 1 : h;
     }

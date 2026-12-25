@@ -1,5 +1,6 @@
 // Proliferate: a deck list editor with live checking through /api/check (did-you-mean fixes, commander choice).
 // Used by Play setup (pasted decks) and the Deck Lab. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
+import { foilName } from './printfacts.js';
 import { api, get } from './api.js';
 import { esc, icon, glyph, debounce, capFirst, toast } from './ui.js';
 import { legalInFor, legalInBody } from './legalin.js';   // fb-0024
@@ -135,13 +136,13 @@ export function makeDeckEditor(root, opts = {}) {
     statusEl.innerHTML = s;
   }
 
-  const change = l => import('./printings.js').then(m => m.changePrinting(ed, { name: l.name, set: l.set, number: l.number }, opts.saved)).catch(e => toast(e.message, 'bad'));
+  const change = l => import('./printings.js').then(m => m.changePrinting(ed, { name: l.name, set: l.set, number: l.number, finish: l.finish }, opts.saved)).catch(e => toast(e.message, 'bad'));
   ed.changePrinting = change;
   function drawLine() {
     if (view) return;
     const n = ta.value.slice(0, ta.selectionStart).split('\n').length;
     atLine = ed.fresh() ? ed.result.lines.find(l => l.line === n && l.ok && l.set) || null : null;
-    const html = atLine ? `<button type="button" class="btn sm">${glyph('cards', 'sm')} Change printing</button><span class="small"><b>${esc(atLine.name)}</b> <span class="dim">${esc(`${atLine.set} ${atLine.number}`)}</span></span>`
+    const html = atLine ? `<button type="button" class="btn sm">${glyph('cards', 'sm')} Change printing</button><span class="small"><b>${esc(atLine.name)}</b> <span class="dim">${esc(`${atLine.set} ${atLine.number}${foilName(atLine) ? ' · ' + foilName(atLine) : ''}`)}</span></span>`
       : opts.saved && ed.fresh() && ed.result.lines.some(l => l.set) ? '<span class="small dim">Click a card in the list to change its printing.</span>' : '';
     if (line.innerHTML !== html) line.innerHTML = html;
   }
@@ -203,7 +204,8 @@ export function makeDeckEditor(root, opts = {}) {
       } else if (r.legality && !r.lines.some(l => !l.ok) && r.ok) html += `<div class="problem soft legal">${icon('info', 'sm')}<span>${bannedOnly ? `Legality note: ${r.banned.length} banned card${r.banned.length === 1 ? '' : 's'} (${esc(r.banned.join(', '))}). The deck plays only with House rules › Allow banned cards.` : `Legality note (the deck still plays): ${esc(legalityText(r, format()))}`}</span><button type="button" class="m-note-btn" aria-expanded="false">Legality note</button></div>`;   // R30 screens: the button shows only in the folded list on a phone (mobile.css)
       // 0.2.4 import audit: cards Forge's AI never plays (AI:RemoveDeck:All) when it plays this list
       const skips = Array.isArray(r.aiSkips) ? r.aiSkips : [];
-      if (skips.length && !r.lines.some(l => !l.ok)) html += `<div class="problem soft ai-skips" title="${esc('In Deck Lab tests and as an opponent. Strong AI (slower) may still use them.')}">${icon('info', 'sm')}<span>You can play every card. When the AI plays this deck, it still leaves out ${skips.length === 1 ? 'one' : skips.length}: ${esc(skips.join(', '))}.</span></div>`;
+      // 0.3.6 (owner: "I don't want this kind of thing to pop up for people"): only in the Deck Lab, where it explains a test's result
+      if (skips.length && /^#\/lab/.test(location.hash) && !r.lines.some(l => !l.ok)) html += `<div class="problem soft ai-skips" title="${esc('In Deck Lab tests and as an opponent. Strong AI (slower) may still use them.')}">${icon('info', 'sm')}<span>You can play every card. When the AI plays this deck, it still leaves out ${skips.length === 1 ? 'one' : skips.length}: ${esc(skips.join(', '))}.</span></div>`;
       // R10 formats: Brawl / Oathbreaker say what the format asks and whether the list meets it
       if (r.formatNote && !r.lines.some(l => !l.ok)) html += `<div class="problem soft ${r.formatLegal ? 'good' : ''}">${icon(r.formatLegal ? 'check' : 'info', 'sm')}<span>${esc(r.formatNote)}</span></div>`;
       // R15 shell-polish: Oathbreaker boxes list the deck's own planeswalkers / signature spells (server: oathbreakers,

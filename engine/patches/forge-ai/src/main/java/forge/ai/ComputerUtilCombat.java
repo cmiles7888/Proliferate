@@ -2182,7 +2182,7 @@ public class ComputerUtilCombat {
 
                 if (dmgCanDeal < dmgToBlocker) {
                     // can't kill so just put the lowest legal amount
-                    dmgToBlocker = Math.min(blocker.getLethalDamage(), dmgCanDeal);
+                    dmgToBlocker = Math.min(combatant.hasKeyword(Keyword.DEATHTOUCH) && blocker.isCreature() ? 1 : blocker.getLethalDamage(), dmgCanDeal); // Proliferate (RageOfAbyss): one deathtouch damage is lethal, indestructible or not
                 }
 
                 final int remainingDmg = dmgCanDeal - dmgToBlocker;
@@ -2205,7 +2205,7 @@ public class ComputerUtilCombat {
                     dmgCanDeal -= dmgToKill;
                 } else {
                     // if it can't be killed choose the minimum damage
-                    int dmg = Math.min(b.getLethalDamage(), dmgCanDeal);
+                    int dmg = Math.min(hasTrample && isAttacking && combatant.hasKeyword(Keyword.DEATHTOUCH) && b.isCreature() ? 1 : b.getLethalDamage(), dmgCanDeal);
                     damageMap.put(b, dmg);
                     dmgCanDeal -= dmg;
                     if (dmgCanDeal <= 0) {

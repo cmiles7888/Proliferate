@@ -485,6 +485,41 @@ public class FriendsLinkTests {
         }
     }
 
+    /** 0.3.6: the host's line to the relay breaks for a moment, as it does now and then on the internet: the friend plays on within a second or so. */
+    static void hostBlip() throws Exception {
+        try (Party p = new Party(1, 0, true)) {
+            Friend g = p.join("Gus", true);
+            p.start();
+            OnlineTests.waitFor(() -> g.asked.get() >= 2, 90000, "Gus plays");
+            Thread.sleep(5500);   // (a line that breaks right after it opened is no blip)
+            for (int i = 0; i < 2 && !g.over; i++) {
+                g.quiet = true;
+                int n = g.asked.get();
+                OnlineTests.waitFor(() -> g.asked.get() > n || g.over, 60000, "a question is open for Gus");
+                if (g.over) break;
+                var rf = OnlineHost.class.getDeclaredField("room"); rf.setAccessible(true);
+                OnlineHost.RelayLink link = ((OnlineHost.Room) rf.get(p.on)).relay;
+                var wf = OnlineHost.RelayLink.class.getDeclaredField("ws"); wf.setAccessible(true);
+                Net.WebSocket line = (Net.WebSocket) wf.get(link);
+                long t0 = System.currentTimeMillis();
+                line.abort();
+                link.onError(line, new java.io.IOException("Received fatal alert: bad_record_mac"));
+                check(g.ws.waitClosed(4000), "Gus hears of it");
+                long gone = System.currentTimeMillis() - t0;
+                check(g.ws.closeCode == 1012 && "host is back".equals(g.ws.closeReason), "only once the host is there again: " + g.ws.closeCode + " " + g.ws.closeReason);
+                g.rejoined = false;
+                g.quiet = false;
+                int now = g.asked.get();
+                g.sit();   // (the page: at once)
+                OnlineTests.waitFor(() -> g.rejoined, 5000, () -> "back in his seat at the first try: " + g.error);
+                System.out.println("  the host's line broke: back at the relay after " + gone + " ms, Gus in his seat after " + (System.currentTimeMillis() - t0) + " ms");
+                check(gone < 2500, "back at once: " + gone + " ms");
+                OnlineTests.waitFor(() -> g.asked.get() > now || g.over, 60000, "his question is asked again");
+                Thread.sleep(5500);
+            }
+        }
+    }
+
     static void relayAfterRestart() throws Exception {
         int port = OnlineTests.freePort();
         Process relay = OnlineTests.startRelay(port);
@@ -503,7 +538,7 @@ public class FriendsLinkTests {
             OnlineTests.Ws again = OnlineTests.Ws.open(base + "/host");   // the host's old link died without a word
             again.send("HRST234:" + "k".repeat(24));
             check("KRST234".equals(again.next(5000)), "the host's new link takes the room over");
-            check(gus.waitClosed(5000) && gus.closeCode == 1012, "the friend connects again: the new link doesn't know him: " + gus.closeCode);
+            check(gus.waitClosed(5000) && gus.closeCode == 1012 && "host is back".equals(gus.closeReason), "the friend connects again: the new link doesn't know him: " + gus.closeCode + " " + gus.closeReason);
         } finally {
             relay.destroy();
             relay.waitFor(5, TimeUnit.SECONDS);

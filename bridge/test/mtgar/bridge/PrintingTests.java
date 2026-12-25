@@ -51,9 +51,14 @@ final class PrintingTests {
         LiveGame.initForge();
         eq("Moxfield", has("1 Sol Ring (C21) 263", "Sol Ring"), "{C21 263=1}");
         eq("Moxfield, foil", has("1 Sol Ring (C21) 263 *F*", "Sol Ring"), "{C21 263=1}");
+        eq("surge foil", has("1 Sol Ring (C21) 263 *SF*", "Sol Ring"), "{C21 263=1}");
+        eq("surge foil is said as foil", Printings.finishOf("1 Sol Ring (C21) 263 *SF*") + "," + Printings.finishOf("1 Sol Ring (C21) 263 *E*") + "," + Printings.finishOf("1 Sol Ring (C21) 263 *CMDR*"), "foil,etched,");
         eq("Archidekt", has("1x Sol Ring (c21) 263 *F* [Ramp]", "Sol Ring"), "{C21 263=1}");
         eq("two printings of a basic", has("3 Forest (MH3) 319\n4 Forest (BLB) 278", "Forest"), "{BLB 278=4, MH3 319=3}");
         eq("Scryfall's code for a set Forge calls MPS_GRN", has("1 Garruk, Apex Predator (MED) WS5", "Garruk, Apex Predator"), "{MPS_WAR WS5=1}");
+        // fb-0158: Secret Lair by number, as Moxfield and Archidekt write it
+        eq("Secret Lair", has("1 Lightning Bolt (SLD) 83", "Lightning Bolt") + has("1x Lightning Bolt (sld) 675 *F*", "Lightning Bolt") + has("1 Command Tower [SLD] 710", "Command Tower"), "{SLD 83=1}{SLD 675=1}{SLD 710=1}");
+        eq("Secret Lair with a star or a foil sign", has("1 Griselbrand (SLD) 160\u2605", "Griselbrand") + has("1 Propaganda (SLD) 381\u2607", "Propaganda"), "{SLD 160\u2605=1}{SLD 381\u2607=1}");
         eq("a number this version doesn't list", has("1 Sol Ring (SLD) 88889", "Sol Ring"), "{SLD 88889=1}");
         eq("that number is another card's: the set's own", has("1 Sol Ring (C21) 1", "Sol Ring"), "{C21 263=1}");
         eq("an unknown set: the usual one", has("1 Sol Ring (QQQ) 5", "Sol Ring"), has("1 Sol Ring", "Sol Ring"));
@@ -81,7 +86,16 @@ final class PrintingTests {
             {"1 Sol Ring # mine", "Sol Ring", "1 Sol Ring (CMR) 472 # mine"},
             {"1 Sol Ring|C21|1", "Sol Ring", "1 Sol Ring|CMR|[472]"},
         };
-        for (String[] x : t) eq(x[0], Printings.lineWith(x[0], x[1], "CMR", "472"), x[2]);
+        for (String[] x : t) eq(x[0], Printings.lineWith(x[0], x[1], "CMR", "472", null), x[2]);
+        String[][] f = {{"1 Sol Ring", "1 Sol Ring (CMR) 472 *F*", "1 Sol Ring (CMR) 472"}, {"1 Sol Ring (C21) 263 *F* *CMDR*", "1 Sol Ring (CMR) 472 *F* *CMDR*", "1 Sol Ring (CMR) 472 *CMDR*"},
+                {"1 Sol Ring (C21) 263 [Ramp]", "1 Sol Ring (CMR) 472 *F* [Ramp]", "1 Sol Ring (CMR) 472 [Ramp]"}, {"1 Sol Ring|C21|[263]", "1 Sol Ring+|CMR|[472]", "1 Sol Ring|CMR|[472]"}};
+        eq("etched", Printings.lineWith("1 Sol Ring (C21) 263 *F*", "Sol Ring", "CMR", "472", "etched"), "1 Sol Ring (CMR) 472 *E*");
+        for (String[] x : f) {
+            eq(x[0] + ", foil", Printings.lineWith(x[0], "Sol Ring", "CMR", "472", "foil"), x[1]);
+            eq(x[0] + ", foil twice", Printings.lineWith(x[1], "Sol Ring", "CMR", "472", "foil"), x[1]);
+            eq(x[0] + ", not foil", Printings.lineWith(x[1], "Sol Ring", "CMR", "472", ""), x[2]);
+            check(DeckImport.parse("list", x[1], true).lines().get(0).getAsJsonObject().has("finish") && !DeckImport.parse("list", x[2], true).lines().get(0).getAsJsonObject().has("finish"), "read back: " + x[1]);
+        }
         JsonObject q = new JsonObject();
         q.addProperty("text", "Deck\r\n10 Forest\r\n1 Sol Ring\r\n");
         JsonArray l = new JsonArray(); l.add(2);

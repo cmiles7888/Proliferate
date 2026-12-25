@@ -713,7 +713,7 @@ final class RowsStopsTests {
                 used[0]++;
                 return BoardsQaTests.pick(d, BoardsQaTests.opt(d, card));
             }
-            for (String o : new String[] { "Pest", "Forest" }) if ((BoardsQaTests.is(d, "target") || BoardsQaTests.is(d, "choose") || BoardsQaTests.is(d, "select")) && BoardsQaTests.opt(d, o) >= 0) return BoardsQaTests.pick(d, BoardsQaTests.opt(d, o));
+            for (String o : new String[] { "Pest", "Forest", "Food" }) if ((BoardsQaTests.is(d, "target") || BoardsQaTests.is(d, "choose") || BoardsQaTests.is(d, "select")) && BoardsQaTests.opt(d, o) >= 0) return BoardsQaTests.pick(d, BoardsQaTests.opt(d, o));
             return null;
         });
         HuntStopsTests.go(HuntStopsTests.board(4, lines), null, forge.game.GameType.Constructed, 5, you, HuntStopsTests.bot(), HuntStopsTests.bot(), HuntStopsTests.bot());
@@ -742,6 +742,11 @@ final class RowsStopsTests {
         theirTurns("Kiora's Follower used each turn", "Kiora's Follower", true, "{}", false, liege);
         List<String> kept = theirTurns("Kiora's Follower kept", "Kiora's Follower", false, "{}", false, liege);
         LiveTests.check(kept.size() == 1 && kept.get(0).startsWith("T2 UPKEEP") && kept.get(0).contains("Kiora's Follower"), "passed once, not asked again until it changes: " + kept);
+        // fb-0313: Ragost untaps by his own trigger at each end step after you gained life (Sun Droplet here), so each turn is a use of its own
+        String foods = "p0battlefield=Ragost, Deft Gastronaut;Sun Droplet|Counters:CHARGE=9;" + "Mountain;".repeat(4) + "T:c_a_food_sac;".repeat(4).replaceAll(";$", "");
+        theirTurns("Ragost used each turn", "Ragost", true, "{}", false, foods);
+        List<String> ragost = theirTurns("Ragost kept", "Ragost", false, "{}", false, foods);
+        LiveTests.check(ragost.stream().filter(x -> x.contains("Ragost")).count() == 1 && ragost.get(0).startsWith("T2 UPKEEP"), "Ragost: passed once, not asked again until he was used: " + ragost);
         String[][] quiet = {   // title, your battlefield, extra settings
             { "a Seer and a creature worth keeping", "Viscera Seer;Grizzly Bears", "{}" },
             { "a Seer and Pests you had in your own turn", "Viscera Seer;T:bg_1_1_pest_lifegain;T:bg_1_1_pest_lifegain", "{}" },
@@ -749,6 +754,8 @@ final class RowsStopsTests {
             { "an outlet that costs mana", "Beledros Witherbloom;Erebos, Bleak-Hearted;Swamp|Tapped;Swamp|Tapped", "{}" },
             { "Kiora's Follower with nothing tapped", "Murkfiend Liege;Kiora's Follower;Forest", "{}" },
             { "Kiora's Follower, untapped in your own turn only", "Kiora's Follower;Forest|Tapped", "{}" },
+            { "Ragost without mana", "Ragost, Deft Gastronaut;T:c_a_food_sac;Mountain|Tapped", "{}" },
+            { "Ragost without a Food", "Ragost, Deft Gastronaut;Mountain;Mountain", "{}" },
             { "the stop before your turn switched off", "Beledros Witherbloom;Viscera Seer", "{'stopBeforeMyTurn':false}" },
             { "End turn", "Beledros Witherbloom;Viscera Seer", "{}" },
         };

@@ -519,7 +519,7 @@ public final class AppServer {
                 if (!e.isJsonObject()) continue;
                 JsonObject o = e.getAsJsonObject();
                 b.append("- ").append(str(o, "player")).append(" on turn ").append(str(o, "turn"));
-                String why = str(o, "reason"), how = str(o, "how");
+                String why = LogWords.outReason(str(o, "reason")), how = str(o, "how");
                 if (!why.isEmpty()) b.append(": ").append(why);
                 String mate = str(o, "teammate");   // 0.3.3 (D218)
                 if (!mate.isEmpty()) b.append(" (").append(mate).append(how.equals("conceded") ? " conceded" : " drew from an empty library").append(")");
@@ -1565,6 +1565,13 @@ public final class AppServer {
         return w != null && w.aiPlays(token);
     }
 
+    /** 0.3.6: something for the host's own table: what a friend says. */
+    void tellHost(JsonObject m) {
+        GameSession s = game;
+        WebSocketServer w = s == null || s.tokens == null ? null : s.ws;
+        if (w != null) w.tellHost(m);
+    }
+
     /** 0.3.6: the online link of the friends' game is down or up again (OnlineHost). */
     void linkDown(boolean down) {
         GameSession s = game;
@@ -1743,6 +1750,9 @@ public final class AppServer {
                     List<String> deckNames = new ArrayList<>();   // R10 value pack: file the game in records.json
                     for (Deck dk : decks) deckNames.add(dk.getName());
                     // R18 watch: a watched game is not yours: never recorded
+                    com.google.gson.JsonArray friends = new com.google.gson.JsonArray();   // 0.3.6: which seats were people
+                    for (int i = 1; i < names.size() && i < remotes.size(); i++) if (remotes.get(i) != null) friends.add(names.get(i));
+                    if (!friends.isEmpty()) result.add("friends", friends);
                     if (!practice && !watch) value.recordGame(names, deckNames, humanSpec, fspec != null ? fspec.commanderDecks() : format == GameType.Commander, result, seed + n - 1, setup,
                             stopped, outBeforeStop, gameStartedAt);
                     endedAt = System.currentTimeMillis();

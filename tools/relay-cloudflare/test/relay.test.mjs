@@ -9,7 +9,7 @@ import { ready, start } from './serve.mjs';
 const PORT = 27900, HTTP = 'http://127.0.0.1:' + PORT, WS = 'ws://127.0.0.1:' + PORT;
 let mf;
 const state = async () => (await fetch(HTTP + '/test/state')).json();
-before(async () => { mf = start({ port: PORT, header: 'X-Forwarded-For', probe: true }); await ready(mf, PORT); });
+before(async () => { mf = start({ port: PORT, header: 'X-Forwarded-For', probe: true, talk: 'one, two,three', talkRest: '4000' }); await ready(mf, PORT); });
 after(() => mf.dispose());
 
 test('sleep: nobody loses the link, the numbers go on, both directions work, the host is answered while it sleeps', async () => {
@@ -29,7 +29,22 @@ test('sleep: nobody loses the link, the numbers go on, both directions work, the
   g2.ws.close();                                           // a goodbye that wakes it
   assert.equal(await h.next(), 'C2');
   h.ws.terminate();
-  assert.equal(await g.closed(), 1012);
+  assert.equal(await g.closed(3000), 0, 'a few seconds long its friends keep their links');
+  assert.equal(await g.closed(8000), 1012); assert.equal(g.reason, 'host reconnecting');
+});
+
+test('the host\'s line breaks for a moment: its friends keep theirs, and are told as soon as it is back', async () => {
+  const h = await host(WS, 'BLP234', '10.0.9.1'), a = await open(WS, '/g/BLP234', '10.0.9.2'), b = await open(WS, '/g/BLP234', '10.0.9.3');
+  a.send('hello'); b.send('hello'); await sleep(200);        // (as every page does; one that never spoke hears of its end late)
+  h.ws.terminate(); await sleep(1500);
+  a.send('click'); assert.equal(await open(WS, '/g/BLP234', '10.0.9.4'), null, 'nobody new meanwhile');
+  assert.deepEqual([a.code, b.code], [0, 0]);
+  const h2 = await host(WS, 'BLP234', '10.0.9.1');
+  assert.deepEqual([await a.closed(1000), a.reason, await b.closed(1000), b.reason], [1012, 'host is back', 1012, 'host is back']);
+  const again = await open(WS, '/g/BLP234', '10.0.9.2');
+  assert.equal(await h2.next(), 'O3', 'a number nobody had'); again.send('x'); assert.equal(await h2.next(), 'M3:x');
+  await sleep(6500); assert.equal(again.code, 0, 'the old clock cuts nobody');
+  h2.ws.close(1000, 'closed'); assert.equal(await again.closed(1000), 1001, 'a room its host closes is no blip');
 });
 
 test('restart: all links drop; the room is kept for its host (with the key), friends are told to wait and are not blocked', async () => {
@@ -43,6 +58,40 @@ test('restart: all links drop; the room is kept for its host (with the key), fri
   const h2 = await host(WS, 'RST234', '10.0.1.1'), g2 = await open(WS, '/g/RST234', '10.0.1.2');
   assert.match(await h2.next(), /^O\d+$/);
   h2.ws.close(); g2.ws.close();
+});
+
+test('Talk on Discord: every table its own voice room, the same for all its friends, after New code and after a restart', async () => {
+  const go = async (code, ip) => { const r = await fetch(HTTP + '/talk/' + code, { redirect: 'manual', headers: { 'X-Forwarded-For': ip } }); return r.status === 302 ? r.headers.get('location').replace('https://discord.gg/', '') : r.status; };
+  const a = await host(WS, 'TLKA23', '10.0.7.1'), b = await host(WS, 'TLKB23', '10.0.7.2');
+  assert.equal(await go('TLKA23', '10.0.7.9'), 'one'); assert.equal(await go('tlkb23', '10.0.7.9'), 'two');
+  assert.equal(await go('TLKA23', '10.0.7.8'), 'one', 'every friend the same');
+  const a2 = await host(WS, 'TLKC23', '10.0.7.1');
+  assert.equal(await go('TLKC23', '10.0.7.8'), 'one', 'a new code: the same table');
+  await fetch(HTTP + '/test/abort').catch(() => {}); await sleep(500);
+  assert.equal(await go('TLKB23', '10.0.7.9'), 'two', 'after a restart too');
+  const c = await host(WS, 'TLKD23', '10.0.7.3'), d = await host(WS, 'TLKE23', '10.0.7.4');
+  assert.equal(await go('TLKD23', '10.0.7.9'), 'three'); assert.equal(await go('TLKE23', '10.0.7.9'), 503, 'all taken');
+  assert.equal(await go('NOPE23', '10.0.7.9'), 404);
+  // all taken, but nobody is at the oldest tables any more (the restart cut their hosts): they give their rooms away, the longest unasked first
+  const at = [await open(WS, '/g/TLKD23', '10.0.7.9')], f = await host(WS, 'TLKF23', '10.0.7.5'); assert.ok(at[0]);
+  await sleep(4300);
+  assert.equal(await go('TLKE23', '10.0.7.9'), 'one'); assert.equal(await go('TLKF23', '10.0.7.9'), 'two');
+  at.push(await open(WS, '/g/TLKE23', '10.0.7.9'), await open(WS, '/g/TLKF23', '10.0.7.9')); assert.ok(at[1] && at[2]);
+  await sleep(4300);
+  const e = await host(WS, 'TLKG23', '10.0.7.6');
+  assert.equal(await go('TLKG23', '10.0.7.9'), 503, 'every room has a table with a friend at it: nobody loses theirs');
+  // given back: the one that has been free the longest comes first (the last table may still be talking in the other)
+  f.ws.close(1000, 'closed'); await sleep(200); d.ws.close(1000, 'closed'); await sleep(200);
+  assert.equal(await go('TLKG23', '10.0.7.9'), 'two');
+  e.ws.close();
+  for (const h of [a, b, a2, c, d]) h.ws.close();
+});
+
+test('a room its host closes is gone at once and leaves its place; a lost link keeps it', async () => {
+  const open = async (code, how) => { const h = await host(WS, code, '10.0.8.1'); how === 'closed' ? h.ws.close(1000, 'closed') : how === 'lost' ? h.ws.terminate() : 0; await sleep(150); return h; };
+  for (const c of ['CLSA23', 'CLSB23', 'CLSC23', 'CLSD23', 'CLSE23']) await open(c, 'closed');
+  for (const c of ['LSTA23', 'LSTB23', 'LSTC23']) await open(c, 'lost');
+  await assert.rejects(open('LSTD23'), 'three lost ones still count');
 });
 
 test('slow friends are cut, the room and the others go on', async () => {

@@ -1,13 +1,13 @@
 {
-  // Proliferate's online relay for "Play with friends". See README.md. Nothing here belongs to an account; the names are placeholders.
+  // Proliferate's online relay for "Play with friends". See README.md. A copy of this project needs its own name and address here.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "proliferate-relay",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
-  "workers_dev": true,        // reachable at https://proliferate-relay.<account>.workers.dev for a first test; false once the own address works
+  "workers_dev": false,       // only the address below; true gives https://proliferate-relay.<account>.workers.dev for a test
   "preview_urls": false,
   // The relay's own address. Cloudflare makes the DNS record and the certificate itself when this is deployed.
-  // "routes": [{ "pattern": "relay.example.org", "custom_domain": true }, { "pattern": "play.example.org", "custom_domain": true }],
+  "routes": [{ "pattern": "relay.proliferatemtg.com", "custom_domain": true }],
   "assets": { "directory": "./public", "binding": "ASSETS", "html_handling": "none", "not_found_handling": "none" },
   "durable_objects": {
     "bindings": [{ "name": "RELAY", "class_name": "Relay" }],
@@ -21,6 +21,7 @@
     "ROOM_MB": "3072",        // each room may pass this much in its life, then it closes (as Relay.java --room-mb)
     "IP_MB_DAY": "6144",      // each address a day (--ip-mb-day)
     "ROOMS_PER_IP": "3",      // rooms one address may hold (--rooms-per-ip)
+    "TALK_LINKS": "jnW5Vs77UW,3t7BtgCP8X,YVYB5Hbznh,x4GPmEU8ck,5YUUYsAJqJ,Yz8meGSKJt,a8S9VtNHbv,hr9ZF7CHm9,SV5mUMJHqD,RaPk5TeZA2,fpyrPbP7WP,ySz9UhFfsZ",         // "Talk on Discord": the invite codes of the voice rooms, with commas (discord.gg/<code>); empty = no voice rooms
     "LOCATION": "enam"        // where the rooms live: enam = eastern North America, weur = western Europe
   }
 }

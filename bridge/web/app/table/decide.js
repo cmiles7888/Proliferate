@@ -1116,9 +1116,11 @@ export function createDecider(ctx) {
     const R = root.getBoundingClientRect();
     let cx = ev.clientX, cy = ev.clientY;
     if (!cx && !cy) { const r = cardEl(cardId)?.getBoundingClientRect(); if (r) { cx = r.right; cy = r.top + r.height / 2; } }
-    const x = Math.max(8, Math.min(R.width - m.offsetWidth - 8, cx - R.left + 6));
-    const y = Math.max(8, Math.min(R.height - m.offsetHeight - 8, cy - R.top - m.offsetHeight / 2));
-    m.style.translate = `${x}px ${y}px`;
+    // fb-0300: Settings > Text size zooms the menu (a11y.css), its size and this distance with it: at 115 % and 130 % only a strip was on screen
+    const z = parseFloat(globalThis.getComputedStyle?.(m).zoom) || 1, w = m.offsetWidth * z, h = m.offsetHeight * z;
+    const x = Math.max(8, Math.min(R.width - w - 8, cx - R.left + 6));
+    const y = Math.max(8, Math.min(R.height - h - 8, cy - R.top - h / 2));
+    m.style.translate = `${x / z}px ${y / z}px`;
   }
   function closeMenu() { els.menu.hidden = true; }
 
@@ -1833,6 +1835,10 @@ export function createDecider(ctx) {
     const g = d.options.find(o => o.card.id === id)?.card?.goadedBy;
     return Array.isArray(g) && g.length ? `Goaded by ${g.join(' and ')}` : 'Must attack if able';
   }
+  /** fb-0244: the card that keeps this creature from attacking x (from anybody without x), "" when the server names none. */
+  function barredBy(d, id, x) {
+    return (d.cantAttack || []).find(e => e.id === id && (x == null || e.defender === x))?.by || '';
+  }
   /** "Toxrill is goaded by Corvina, so it attacks Ashling" (or "can't attack Corvina"). */
   function elsewhereNote(d, ids, x, to) {
     ids = [].concat(ids);
@@ -1842,7 +1848,8 @@ export function createDecider(ctx) {
     for (const c of cards) count.set(c.name || 'It', (count.get(c.name || 'It') || 0) + 1);
     const names = [...count].map(([n, k]) => k > 1 ? `${n} ×${k}` : n);
     const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
-    return `${list} ${g ? `${many ? 'are' : 'is'} goaded by ${x}` : `can't attack ${x}`}, so ${many ? 'they attack' : 'it attacks'} ${to}`;
+    const by = g ? '' : barredBy(d, ids[0], x);
+    return `${list} ${g ? `${many ? 'are' : 'is'} goaded by ${x}` : `can't attack ${x}${by ? ` (${by})` : ''}`}, so ${many ? 'they attack' : 'it attacks'} ${to}`;
   }
   /** A red (attack) / blue (block) count above the yellow ×N of a stack, with a − that takes one back. */
   function stackBadges(eligible, chosen, kind) {
@@ -2110,13 +2117,15 @@ export function createDecider(ctx) {
       if (mine && isCreature(c)) {
         const why = c.tapped ? 'is tapped' : c.sick || c.summoningSick ? 'came in this turn (summoning sickness)'
           : (c.keywords || []).some(k => /defender/i.test(String(k))) ? 'has defender' : null;
-        ctx.toast(why ? `${c.name} ${why}: it can't attack.` : `${c.name} can't attack right now.`);
+        const by = why ? '' : barredBy(d, cardId);
+        ctx.toast(why ? `${c.name} ${why}: it can't attack.` : by ? `${c.name} can't attack: ${by}.` : `${c.name} can't attack right now.`);
       }
       return;
     }
     // R18 attack: a must-attack creature goes where its requirement is met (goaded by the aimed player: to another player)
     const pick = id => bestOpt(d, id, defender) || d.options.find(o => o.card.id === id && o.defender === defender) || d.options.find(o => o.card.id === id);
-    const say = (id, o) => { if (o.defender !== defender && o.mustAttack) ctx.toast(elsewhereNote(d, id, defender, o.defender)); };
+    // fb-0244: one that can't attack the player you aimed at went to another one without a word
+    const say = (id, o) => { if (o.defender !== defender) ctx.toast(elsewhereNote(d, id, defender, o.defender), '', 5000); };
     splitCard = candidates.length > 2 ? cardId : null;
     const was = new Map(atk);
     tookOut = null;
@@ -2466,7 +2475,7 @@ export function createDecider(ctx) {
   /** R31 (m17): an attacker dropped on a player's chip: that player is the one it attacks (as a chip tap, then the creature). */
   function dropAttack(cardId, name) {
     const d = ctx.decision; if (!d || d.kind !== 'attack' || !name) return;
-    if (!d.options.some(o => o.card?.id === cardId && o.defender === name)) { ctx.toast(`It can't attack ${name}`); return; }
+    if (!d.options.some(o => o.card?.id === cardId && o.defender === name)) { const by = barredBy(d, cardId, name); ctx.toast(`It can't attack ${name}${by ? ` (${by})` : ''}`); return; }
     onPlayerClick(name);
     if (ctx.decision === d) onCardClick(cardId);
   }

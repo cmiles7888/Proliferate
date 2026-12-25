@@ -501,9 +501,10 @@ html.phone .supporter-toggle { text-align: left; max-width: 340px; }
 html.phone .supporter-toggle > input { flex: none; }
 /* Play with friends lobby: a friend with two chips ("Not ready", "Home network") squeezed the name to two lines and cut
    the deck to "Choosing a d...": with two or more chips they go under the name */
+html.phone .ol-row { flex-wrap: wrap; row-gap: 6px; }
 html.phone .ol-row:has(> .ol-badges > :nth-child(2)) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px; }
 html.phone .ol-row:has(> .ol-badges > :nth-child(2)) > .ol-badges { grid-column: 2; grid-row: 2; justify-content: flex-start; }
-html.phone .ol-row:has(> .ol-badges > :nth-child(2)) > .btn { grid-column: 3; grid-row: 1; }
+html.phone .ol-row > .ol-acts { grid-column: 1 / -1; flex: 1 1 100%; justify-content: flex-start; }
 /* Play at 360 px: "Watch AI play it" broke onto two lines in the start bar, and Variant's "Team battle" too */
 @media (max-width: 380px) {
   html.phone .start-bar .btn.lg { white-space: nowrap; padding-left: 10px; padding-right: 10px; gap: 6px; font-size: 14.5px; }
@@ -579,6 +580,13 @@ html.touch .settings .linklike[data-reset]::after { content: ""; position: absol
    like everything above: the desktop gets none of it. */
 html:not(.phone) .ph-only { display: none !important; }   /* phone-only elements the views add (class ph-only) */
 .m-pick-field, .m-ed { display: none; }
+/* 0.3.6 (owner: a picked deck "stays elongated"): a chosen deck is one row; "Change" opens the list again (common/picker.js) */
+html:not(.phone) .pick-folded > .m-pick-field { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: rgba(255, 255, 255, .04); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+html:not(.phone) .pick-folded > .m-pick-field:hover { background: rgba(255, 255, 255, .08); }
+html:not(.phone) .pick-folded > .m-pick-field .name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+html:not(.phone) .pick-folded > .m-pick-field .m-pick-go { flex: none; color: var(--accent); font-size: 13px; font-weight: 650; }
+html:not(.phone) .pick-folded > .search, html:not(.phone) .pick-folded > .list { display: none; }
 
 /* ---------------------------------------------------------------- M01 / m02 / m08: a phone on its side */
 /* a compact title row (the upright app bar: Back + the screen's name) instead of the desktop page heading */
@@ -815,6 +823,10 @@ html.phone .ol-startrow {
 html.phone .ol-startrow > .spacer { display: none; }
 html.phone .ol-startrow > #olStart, html.phone .ol-startrow > #olBack { flex: 1 1 auto; }
 html.phone .ol-startrow > #olClose { flex: 0 0 auto; }
+html.phone .ol-startrow > p { display: none; }   /* 0.3.6: the bar has room for the deck and the buttons, not for a text beside them */
+html.phone .ol-startrow { flex-wrap: wrap; }
+html.phone .ol-startrow #olMyDeckF { flex: 1 1 100%; order: -1; min-width: 0; }
+html.phone .ol-startrow #olMyDeckF select { width: 100%; }
 html.phone.m-kbd .ol-startrow { position: static; margin-top: 12px !important; }
 
 /* ---------------------------------------------------------------- m08: finger-sized targets */

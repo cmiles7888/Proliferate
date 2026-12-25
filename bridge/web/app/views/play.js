@@ -7,7 +7,7 @@ import { h, esc, icon, deckTitle, isDeckFile, errorNotice, toast, confirmDialog,
 import { deckMeta, fillDeckMeta, belongsTo, keepPlayBox } from '../common/decksave.js';
 import { deckTile, keepTiles, tileBracket } from '../common/decktile.js';
 import { makePicker } from '../common/picker.js';
-import { savedDeckView, deckItems, goneLine, skipsLine, isGone } from '../common/saveddeck.js';
+import { savedDeckView, deckItems, goneLine, isGone } from '../common/saveddeck.js';
 import { makeDeckEditor } from '../common/deckeditor.js';
 import { startGame, gameState } from '../common/game.js';
 import { resumeButton } from './home.js';
@@ -321,7 +321,7 @@ export async function render(view, params = {}) {
   const youPrecon = makePicker(preconPane.querySelector('.precon-list'), preconItems,
     { selected: st.precon, placeholder: `Search ${precons.length} precons…`, label: 'Precons', maxHeight: 360, choose: `Choose a precon (${precons.length})`,
       onPick: v => { st.precon = v; persist(); summary(); } });
-  wireColourFilter(preconPane, want => youPrecon.setItems(preconItems.filter(p => [...want].every(c => (p.colors || '').includes(c)))));
+  wireColourFilter(preconPane, want => { youPrecon.setItems(preconItems.filter(p => [...want].every(c => (p.colors || '').includes(c)))); youPrecon.open(); });
 
   const youMine = mineGrid.input;
   function setYouMode(m, focus = false) {
@@ -411,24 +411,10 @@ export async function render(view, params = {}) {
           <div data-o="paste" hidden></div>
         </div>`);
       box.appendChild(el);
-      // 0.2.4 import audit: one line under the picked precon naming the cards Forge's AI never plays (AI:RemoveDeck:All)
       el.querySelector('[data-rename]').onclick = () => renameOpp(i);
       el.querySelector('[data-pic]').onclick = () => pickPic(i);
-      const skipNote = document.createElement('div');
-      skipNote.className = 'small dim ai-skips';
-      skipNote.dataset.o = 'precon';   // shown with the precon picker only (setMode)
-      el.querySelector('[data-o="precon"]').after(skipNote);
-      const showSkips = v => {
-        skipNote.textContent = '';
-        if (!v) return;
-        api.deckFile('precon:' + v).then(f => {
-          if (o.precon !== v || !f) return;
-          skipNote.textContent = skipsLine(AI_NAMES[i], f.aiSkips);
-        }).catch(() => {});
-      };
       const oppPicker = makePicker(el.querySelector('[data-o="precon"]'), preconItems, { selected: o.precon, placeholder: 'Search precons…', label: `Precon for ${AI_NAMES[i]}`, maxHeight: 190, choose: `Choose a precon for ${AI_NAMES[i]}`,
-        onPick: v => { o.precon = v; persist(); summary(); showSkips(v); } });
-      if (o.mode === 'precon') showSkips(o.precon);
+        onPick: v => { o.precon = v; persist(); summary(); } });
       const sel = el.querySelector('[data-style]');
       const about = () => { sel.title = `AI personality: ${(styles.find(x => x.id === sel.value) || {}).about || ''}`; };
       sel.onchange = () => { st.styles[i] = sel.value; about(); persist(); summary(); };

@@ -17,8 +17,7 @@ final class OptimizerTests {
 
     static forge.deck.Deck firesongDeck() throws Exception {
         if (CurveStats.appDir == null) CurveStats.appDir = LiveTests.bridge.resolve("web").resolve("app");
-        File f = LiveTests.bridge.resolve("..").resolve("my-decks").resolve("firesong-v6b.txt").toFile();
-        LiveTests.check(f.isFile(), "my-decks/firesong-v6b.txt exists");
+        File f = LiveTests.privateDeck("firesong-v6b.txt");
         DeckImport.Result r = DeckImport.read(f, true);
         forge.deck.Deck deck = r.deck() != null ? r.deck() : r.parsed();
         LiveTests.check(deck != null, "deck read: " + r.problems());
@@ -32,8 +31,7 @@ final class OptimizerTests {
 
     static JsonObject firesong(String style) throws Exception {
         if (CurveStats.appDir == null) CurveStats.appDir = LiveTests.bridge.resolve("web").resolve("app");
-        File f = LiveTests.bridge.resolve("..").resolve("my-decks").resolve("firesong-v6b.txt").toFile();
-        LiveTests.check(f.isFile(), "my-decks/firesong-v6b.txt exists");
+        File f = LiveTests.privateDeck("firesong-v6b.txt");
         DeckImport.Result r = DeckImport.read(f, true);
         forge.deck.Deck deck = r.deck() != null ? r.deck() : r.parsed();
         LiveTests.check(deck != null, "deck read: " + r.problems());

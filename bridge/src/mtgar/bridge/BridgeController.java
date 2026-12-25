@@ -90,7 +90,7 @@ public class BridgeController extends PlayerControllerHuman {
         if (choice == Decider.SANDBOX) { askAfterSandbox = true; return null; }   // R10 goldfish: Forge asks again on the new board
         if (choice != Decider.UNDO) return choice;
         String undone = undo.undo();
-        if (undone != null) { decider.undone(undone); askAfterUndo = true; }
+        if (undone != null) { decider.undone(undone, undo.undoneSeen()); askAfterUndo = true; }
         else decider.note("error", "Could not undo: " + undo.whyNot());
         return null;
     }
@@ -521,7 +521,7 @@ public class BridgeController extends PlayerControllerHuman {
         if (ok && heldStop && chosenSa.isManaAbility()) decider.stops.rearmHold();
         String back = ok ? null : undo.takeBackCancelled();   // 0.3.3 (E-8): Cancel takes back what was paid too
         if (back != null) {
-            decider.undone(back);
+            decider.undone(back, null);
             if (!decider.stops.enabled()) askAfterUndo = true;   // (smart stops: askAfterCancel)
         }
         if (ok) decider.rememberTargets(chosenSa);   // R14 engine: tell the player if it later fizzles / had no targets
@@ -1473,6 +1473,7 @@ public class BridgeController extends PlayerControllerHuman {
             }
             if (spentDie(sa)) continue;   // 0.3.3 (F-3)
             hasActions = true;
+            if ((lastChance || !game.getStack().isEmpty()) && CastWhy.regeneratesNothing(sa, player)) continue;   // fb-0306
             if (mayBePayable(p)) couldPay = true;   // 0.3.3: threats stop unless every action is surely unpayable
             Card host = sa.getHostCard();
             boolean permanentAbility = !sa.isSpell() && !sa.isLandAbility() && host != null
@@ -3304,6 +3305,9 @@ public class BridgeController extends PlayerControllerHuman {
         why.addProperty("stop", "Declare attackers (" + LogWords.turnOf(player) + "): "   // 0.3.3 (G-15)
                 + (player.isControlled() ? player.getName() + " has" : "you have") + " creatures that can attack");
 
+        com.google.gson.JsonArray cant = cantAttack(attacker, combat);
+        if (cant.size() > 0) why.add("cantAttack", cant);
+
         // 0.3.3 (D31's twin, Master Warcraft: you declare another player's attack): whose creatures, and why
         String forOther = attacker == player ? "" : ChoiceWords.declareFor(attacker.getName(), "attack", ChoiceWords.declareSource(getGame(), "DeclaresAttackers", player));
         if (attacker != player) {
@@ -3351,6 +3355,32 @@ public class BridgeController extends PlayerControllerHuman {
                 return;
             }
         }
+    }
+
+    /**
+     * 0.3.6 (fb-0244: "my creatures were not allowed to attack a player, but nothing in play was blocking them"): which creature can't
+     * attack whom because of a card's rule, and that card's name. It can be a spell of an earlier turn that is no longer in play.
+     */
+    private com.google.gson.JsonArray cantAttack(Player attacker, Combat combat) {
+        com.google.gson.JsonArray out = new com.google.gson.JsonArray();
+        try {
+            for (Card c : attacker.getCreaturesInPlay()) for (GameEntity d : combat.getDefenders()) {
+                if (CombatUtil.getCantAttackReason(c, d) != CombatUtil.CantAttackReason.STATIC_ABILITY) continue;
+                forge.game.staticability.StaticAbility rule = forge.game.staticability.StaticAbilityCantAttackBlock.findCantAttackAbility(c, d);
+                Card host = rule == null ? null : rule.getHostCard();
+                if (host == null || host == c || host.isFaceDown()) continue;   // its own text (defender) is on the card
+                JsonObject o = new JsonObject();
+                o.addProperty("id", Ids.of(c, me()));
+                o.addProperty("name", c.getName());
+                o.addProperty("defender", defenderName(combat, d, me()));
+                o.addProperty("by", host.isInPlay() ? (host.getController() == player ? "your " : host.getController().getName() + "'s ") + host.getName()
+                        : host.getEffectSource() != null ? host.getEffectSource().getName() : host.getName());
+                out.add(o);
+            }
+        } catch (RuntimeException e) {
+            // only words
+        }
+        return out;
     }
 
     /**
@@ -3833,7 +3863,7 @@ public class BridgeController extends PlayerControllerHuman {
      * says no while a "must be blocked if able" attacker is unblocked, so with Canopy Stalker attacking none of your creatures
      * could block anything else. validateBlocks still refuses the finished blocks when such an attacker is left unblocked.
      */
-    private static boolean mayBlock(Card attacker, Card blocker, Combat combat) {
+    static boolean mayBlock(Card attacker, Card blocker, Combat combat) {
         return CombatUtil.canBeBlocked(attacker, combat, blocker.getController()) && CombatUtil.canBlock(blocker, combat)
                 && CombatUtil.canBlock(attacker, blocker);
     }

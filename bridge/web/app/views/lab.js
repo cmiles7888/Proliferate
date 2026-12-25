@@ -6,7 +6,7 @@ import { makeDeckEditor, deckCards, deckCount, markCommanders, textWithCommander
 import { lookupMany, primaryType, isLand, typeLine, peekCard } from '../common/cards.js';
 import { cardImage } from '../common/images.js';
 import { barChart, hBars } from '../common/charts.js';
-import { saveDeckFlow, setDeckMeta, picsOf, fileHolds, keepPlayBox } from '../common/decksave.js';
+import { saveDeckFlow, constructed, setDeckMeta, picsOf, fileHolds, keepPlayBox } from '../common/decksave.js';
 import { renderTest, renderTestChooser, unseenResults } from './labtest.js';   // R14 final: + the deck choice for Test vs AI; R18 lab: + unseenResults
 import { renderCards } from './labcards.js';   // fb-0136: the "Cards" tab
 import { renderCurve } from './labcurve.js';   // R10 real curve: the "Real curve" tab
@@ -439,6 +439,7 @@ export async function render(view, params) {
    * the Atraxa deck as having no commander. Other formats leave the known commander as it is.
    */
   function cmdMeta(meta, r) {
+    meta = { ...meta, sixty: !((r && r.commanders) || []).length && constructed(r) };
     if (!hasCommander(state.format)) return meta;
     const c = (r && r.commanders) || [];
     return { ...meta, commander: c[0] || null, commanders: c, pics: picsOf(r, c) };
@@ -591,7 +592,7 @@ export async function render(view, params) {
     if (cmds) for (const n of r.commanders) {
       const c = overview.cards.get(n) || peekCard(n) || { name: n };
       const box = h(`<div class="commander"></div>`);
-      box.appendChild(cardImage({ name: n, set: c.set, art: c.art, typeLine: c.found ? typeLine(c) : '' }, { width: 170 }));
+      box.appendChild(cardImage({ name: n, set: c.set, art: c.art, ...picsOf(r, [n])[n], typeLine: c.found ? typeLine(c) : '' }, { width: 170 }));   // fb-0271: the printing written in the list
       box.insertAdjacentHTML('beforeend', `<div class="meta"><b>${esc(n)}</b>${c.found ? `${pips(c.identity || c.colors)} <span class="dim small">${esc(typeLine(c))}</span><p>${manaText(c.oracleText)}</p>` : ''}</div>`);
       cmds.appendChild(box);
     }
@@ -787,7 +788,7 @@ export async function render(view, params) {
           <span class="rg-res ${esc(g.result)}">${RES[g.result] || esc(g.result)}</span>
           <span class="rg-main"><span>${g.houseRules ? '<span class="hr-badge" title="Played with House rules › Allow banned cards: not counted in the win–loss record">House rules</span> ' : ''}${(g.allies || []).length ? `with ${g.allies.map(seat).join(', ')} ` : ''}vs ${(g.opponents || []).map(seat).join(', ')}</span>
             <span class="tiny dim">${esc(g.how || '')}${/\(turn \d+\)/.test(g.how || '') ? '' : ` · turn ${g.turns || '?'}`} · ${esc(g.formatLabel || (g.format === 'constructed' ? 'Constructed' : 'Commander'))}${g.startingLife && !g.formatLabel && g.startingLife !== (g.format === 'constructed' ? 20 : 40) ? ` · ${g.startingLife} life` : ''} · ${g.at ? timeAgo(g.at) : esc(g.date || '')}</span></span>
-        </li>`).join('')}</ol>${recent.data.total > rows.length ? `<p class="tiny dim">The last ${rows.length} of ${recent.data.total} games.</p>` : ''}${t.houseRules ? `<p class="tiny dim">${t.houseRules} house-rules game${t.houseRules === 1 ? '' : 's'} (banned cards allowed) ${t.houseRules === 1 ? 'is' : 'are'} not counted in the record.</p>` : ''}`
+        </li>`).join('')}</ol>${recent.data.total > rows.length ? `<p class="tiny dim">The last ${rows.length} of ${recent.data.total} games.</p>` : ''}<p class="small"><a href="#/numbers">All your numbers ›</a></p>${t.houseRules ? `<p class="tiny dim">${t.houseRules} house-rules game${t.houseRules === 1 ? '' : 's'} (banned cards allowed) ${t.houseRules === 1 ? 'is' : 'are'} not counted in the record.</p>` : ''}`
         : `<p class="small dim">No finished games with this deck yet. Wins, losses and draws are kept for every game you finish (concede counts as a loss).</p>`}`;
   }
   const onRecords = () => { recent.file = undefined; drawRecent(); };
@@ -852,7 +853,7 @@ export async function render(view, params) {
     if (hand.fresh) { hb.classList.add('deal'); hand.fresh = false; }
     hand.hand.forEach((n, i) => {
       const c = peekCard(n) || {};
-      const el = cardImage({ name: n, set: c.set, art: c.art, typeLine: c.found ? typeLine(c) : '' });
+      const el = cardImage({ name: n, set: c.set, art: c.art, ...picsOf(ed.result, [n])[n], typeLine: c.found ? typeLine(c) : '' });
       el.style.animationDelay = (i * 45) + 'ms';
       el.tabIndex = 0;
       el.setAttribute('role', 'button');

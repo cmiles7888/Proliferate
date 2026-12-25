@@ -115,6 +115,9 @@ public class WebSocketServer {
         return true;
     }
 
+    /** 0.3.6: a message for the host's own table (a friend's page gets it from OnlineHost). */
+    void tellHost(JsonObject m) { for (Seat s : seats.values()) if (!s.presetToken) s.tell(m); }
+
     private static JsonObject seatAi(Seat s) {
         JsonObject m = new JsonObject();
         m.addProperty("type", "seatAi");
@@ -1071,6 +1074,16 @@ public class WebSocketServer {
             com.google.gson.JsonArray ais = new com.google.gson.JsonArray();   // 0.3.6: who the AI plays for now
             for (Seat s : seats.values()) if (s.ai) ais.add(seatAi(s));
             if (ais.size() > 0) welcome.add("seatAi", ais);
+            if (seats.values().stream().anyMatch(s -> s.presetToken)) {   // 0.3.6: the people at a friends' table: quick phrases, Mute, Remove
+                com.google.gson.JsonArray people = new com.google.gson.JsonArray();
+                for (Seat s : seats.values()) {
+                    JsonObject p = new JsonObject();
+                    p.addProperty("seat", s.number);
+                    p.addProperty("name", s.name);
+                    people.add(p);
+                }
+                welcome.add("people", people);
+            }
             if (rejoin) {
                 welcome.addProperty("rejoined", true);
                 JsonObject board = seat.boardForJoin();   // 0.3.3 (J-18)

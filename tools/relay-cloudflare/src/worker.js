@@ -5,10 +5,16 @@
 //
 //   GET /host        WebSocket of a host          GET /health   "ok"
 //   GET /g/<CODE>    WebSocket of a friend        GET /<CODE>   the join page for a friend's browser (a static file, see scripts/)
+//   GET /talk/<CODE>  "Talk on Discord": on to the voice room this table has (TALK_LINKS: one Discord invite for each voice room)
 import { address } from './address.js';
 export { Relay } from './relay.js';
 
 const text = (status, t) => new Response(t + '\n', { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+
+/** A plain page for a person (the button opens a new tab). */
+const page = (status, head, t) => new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${head}</title>
+<body style="margin:0;min-height:100vh;display:grid;place-content:center;padding:24px;background:#0b1020;color:#e8ecf6;font:18px/1.5 system-ui,sans-serif;text-align:center"><h1 style="font-size:26px;margin:0 0 8px">${head}</h1><p style="margin:0">${t}</p></body></html>`,
+  { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" } });
 
 export default {
   async fetch(request, env) {
@@ -21,6 +27,18 @@ export default {
       const to = new Request(request);
       to.headers.set('x-relay-ip', address(request.headers, env.CLIENT_IP_HEADER));   // (always written here: a client can't choose it)
       return env.RELAY.getByName('relay', { locationHint: env.LOCATION || undefined }).fetch(to);
+    }
+    if (/^\/talk\/[A-Za-z0-9]{6}$/.test(path)) {
+      const links = (env.TALK_LINKS || '').split(',').map(s => s.trim()).filter(s => /^[A-Za-z0-9-]{2,40}$/.test(s));
+      if (!links.length) return page(503, 'No voice rooms yet', 'The voice rooms on Discord are not open yet. Your game goes on as before.');
+      const to = new Request(request);
+      to.headers.set('x-relay-ip', address(request.headers, env.CLIENT_IP_HEADER));
+      to.headers.set('x-relay-tables', String(links.length));
+      const r = await env.RELAY.getByName('relay', { locationHint: env.LOCATION || undefined }).fetch(to);
+      if (r.status === 404) return page(404, 'This game room is closed', 'Ask your host for a new link.');
+      if (r.status === 503) return page(503, 'Every voice room is taken', 'Try again in a few minutes, or start a call of your own. Your game goes on as before.');
+      if (!r.ok) return page(r.status, 'Too many tries', 'Wait a few minutes, then press the button again.');
+      return new Response(null, { status: 302, headers: { Location: 'https://discord.gg/' + links[Number(await r.text()) - 1], 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
     }
     if (/^\/[A-Za-z0-9]{6}\/?$/.test(path)) return env.ASSETS.fetch(new Request(new URL('/app/join.html', request.url)));
     return text(404, 'not found');

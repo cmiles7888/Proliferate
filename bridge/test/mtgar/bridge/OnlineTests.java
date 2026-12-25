@@ -272,11 +272,21 @@ final class OnlineTests {
             Ws guest3 = Ws.open(base + "/g/ABC234");
             check(host.next(5000).startsWith("O"), "a third guest connects");
             host.abort();
-            check(guest3.waitClosed(5000) && guest3.closeCode == 1012, "the host's link dropped: guests are told to reconnect (1012): " + guest3.closeCode);
+            check(!guest3.waitClosed(3000), "the host's link dropped: for a few seconds its guests keep theirs");
+            check(guest3.waitClosed(8000) && guest3.closeCode == 1012 && "host reconnecting".equals(guest3.closeReason), "then they are told to reconnect (1012): " + guest3.closeCode + " " + guest3.closeReason);
             Ws back = Ws.open(base + "/host");
             back.send("HABC234:" + "k".repeat(24));
             check("KABC234".equals(back.next(5000)), "the host takes its room back with its key");
-            check(Ws.tryOpen(base + "/g/ABC234") != null, "friends can connect again");
+            Ws guest4 = Ws.tryOpen(base + "/g/ABC234");
+            check(guest4 != null, "friends can connect again");
+            back.abort();   // 0.3.6: the host's line breaks for a moment
+            Thread.sleep(300);
+            guest4.send("click");   // (nobody there to hear it: no reason to lose the line)
+            Ws back2 = Ws.open(base + "/host");
+            back2.send("HABC234:" + "k".repeat(24));
+            check("KABC234".equals(back2.next(5000)), "the host is back at once");
+            check(guest4.waitClosed(2000) && guest4.closeCode == 1012 && "host is back".equals(guest4.closeReason), "and its guest hears just that: " + guest4.closeCode + " " + guest4.closeReason);
+            check(Ws.tryOpen(base + "/g/ABC234") != null && back2.next(5000).startsWith("O"), "he is through to the host again");
         } finally {
             p.destroy();
             p.waitFor(5, TimeUnit.SECONDS);
@@ -344,6 +354,12 @@ final class OnlineTests {
             String gone = null;
             for (int i = 0; i < 6000 && gone == null; i++) { String t = b.next(2000); if (t == null) break; if (t.equals("C" + open2.substring(1))) gone = t; }
             check(gone != null, "the host hears the flooding guest leave");
+            b.ws.sendClose(1000, "closed");   // 0.3.6: a room closed on purpose leaves its place at once
+            check(b.waitClosed(5000), "room 2 is closed by its host");
+            Thread.sleep(300);
+            Ws d = Ws.open(base + "/host");
+            d.send("HLIM006:" + key);
+            check("KLIM006".equals(d.next(5000)), "and another one may open in its place");
         } finally {
             p.destroy();
             p.waitFor(5, TimeUnit.SECONDS);
@@ -484,6 +500,8 @@ final class OnlineTests {
             // (2, 4, 8 s...) put the 3rd attempt at 14 s; the message says what the host saw
             waitFor(() -> "ready".equals(on.hostView().getAsJsonObject("online").get("status").getAsString()), 45000,
                     () -> "relay ready: " + on.hostView().getAsJsonObject("online"));
+            String talk = "http://127.0.0.1:" + relayPort + "/talk/" + code;   // 0.3.6 "Talk on Discord"
+            check(talk.equals(ScriptPolicy.str(on.hostView(), "talk")), "the host has the link to this table's voice room: " + on.hostView().get("talk"));
             String lanBase = "ws://127.0.0.1:" + lan, http = "http://127.0.0.1:" + lan;
 
             // --- the gate
@@ -543,6 +561,7 @@ final class OnlineTests {
             JsonObject lob = gus.nextOfType("lobby", 5000);
             check(lob != null && "Gus".equals(ScriptPolicy.str(lob, "name")) && lob.has("key") && !lob.toString().contains("token"), "Gus is in the lobby (no seat tokens in it): " + lob);
             check(lob.get("protocol").getAsInt() == OnlineHost.PROTOCOL && lob.has("app"), "the lobby tells the friend the host's protocol and app version");
+            check(talk.equals(ScriptPolicy.str(lob, "talk")), "and the same voice room: " + lob.get("talk"));
             check("1.2.3".equals(ScriptPolicy.str(hostSeat(on, "Gus"), "app")), "the host sees Gus's app version");
             gus.send(obj("{'type':'deck','name':'Bad','text':'1 Notacard Xyzzy\\n'}"));
             check(gus.nextOfType("deckError", 8000) != null, "a deck with an unknown card is refused");

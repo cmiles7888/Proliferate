@@ -213,14 +213,15 @@ final class BuilderPool {
     }
 
     /**
-     * Worked out once, then kept. Never computeIfAbsent here: it holds a lock while it works, the work needs cards(), and somebody
-     * who has that lock (known(), asks()) may be waiting for this one: both would wait forever. Twice the work at worst.
+     * The kept answer, or work it out and keep it. Not computeIfAbsent: that holds a part of the map while it works, and the work needs cards()
+     * (this class's lock), while known() and asks() hold that lock and come in here. Two pages asking at the start then waited for each other for
+     * ever (Dec 24, 2026: "Build" while the page was still getting ready). Two at once now both work it out, and the first answer counts.
      */
-    private static <T> T once(Map<String, T> kept, String k, java.util.function.Function<String, T> work) {
-        T v = kept.get(k);
+    static <V> V once(Map<String, V> kept, String key, java.util.function.Function<String, V> work) {
+        V v = kept.get(key);
         if (v != null) return v;
-        T made = work.apply(k), first = kept.putIfAbsent(k, made);
-        return first != null ? first : made;
+        V mine = work.apply(key), first = kept.putIfAbsent(key, mine);
+        return first != null ? first : mine;
     }
 
     /** The cards that match a pattern; worked out once per pattern (a few hundredths of a second), then kept. */

@@ -74,7 +74,8 @@ final class CardLookup {
         }
         // distance from the query to every name (fast enough: ~30k short names)
         List<String[]> scored = new ArrayList<>();   // {key, distance}
-        if (exact == null && !k.isEmpty()) {
+        // no name is near 200 letters: a whole pasted page on one line is no typo, and comparing it with every card took minutes (Dec 24, 2026)
+        if (exact == null && !k.isEmpty() && k.length() <= 200) {
             for (String other : keys) {
                 scored.add(new String[] {other, String.valueOf(distance(k, other))});
             }

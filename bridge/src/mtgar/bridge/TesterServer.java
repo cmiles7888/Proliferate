@@ -697,7 +697,10 @@ public final class TesterServer {
             return out;
         }
         File f = new File(myDecks, name);
-        if (!f.getCanonicalFile().getParentFile().equals(myDecks.getCanonicalFile()) || !f.isFile()) {
+        boolean ours;
+        try { ours = f.getCanonicalFile().getParentFile().equals(myDecks.getCanonicalFile()) && f.isFile(); }
+        catch (IOException e) { ours = false; }   // a name Windows cannot have ("a:b")
+        if (!ours) {
             out.addProperty("error", "no such deck file: " + name);
             return out;
         }

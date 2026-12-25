@@ -37,7 +37,7 @@ export function mountAudioControls(host, opts = {}) {
     const tracks = await musicTracks().catch(() => []);
     box.classList.toggle('sw-muted', !!a.muted);
     box.innerHTML = `
-      ${SLIDERS.map(([k, label]) => `<label class="sw-row"><span>${label}</span><input type="range" min="0" max="100" step="1" value="${Math.round(a[k] * 100)}" data-vol="${k}" aria-label="${label} volume"><output>${Math.round(a[k] * 100)}%</output></label>`).join('')}
+      ${SLIDERS.map(([k, name]) => [k, k === 'master' && a.withFriends ? 'Master, with friends' : name]).map(([k, label]) => `<label class="sw-row"><span>${label}</span><input type="range" min="0" max="100" step="1" value="${Math.round(a[k] * 100)}" data-vol="${k}" aria-label="${label} volume"><output>${Math.round(a[k] * 100)}%</output></label>`).join('')}
       <div class="sw-line">
         <label class="sw-chk"><input type="checkbox" data-mute ${a.muted ? 'checked' : ''}> Mute all sound${document.documentElement.classList.contains('touch') ? '' : ' <small style="opacity:.7">(Shift+M)</small>'}</label><!-- R23 shell2: no keyboard hint on a touch screen -->
         <button type="button" class="${opts.btnClass || 'btn'}" data-test>Test sound</button>
@@ -52,7 +52,7 @@ export function mountAudioControls(host, opts = {}) {
         <label class="sw-chk"><input type="checkbox" data-heart ${a.heartbeat ? 'checked' : ''}> Heartbeat when my life is low</label>
         <label class="sw-chk"><input type="checkbox" data-bgmute ${a.muteInBackground !== false ? 'checked' : ''}> Silent when Proliferate is in the background</label>
       </div>
-      <p class="sw-note">${isUnlocked() ? '' : document.documentElement.classList.contains('touch') ? 'Sound starts after your first tap. ' : 'Sound starts after your first click or key press (browser rule). '}Above 50% is a boost. Original music and sound effects made for this app.
+      <p class="sw-note">${a.withFriends ? '' : `Games with friends have a master volume of their own (${Math.round(a.friendsMaster * 100)}%), so you can hear each other: change it at the table. `}${isUnlocked() ? '' : document.documentElement.classList.contains('touch') ? 'Sound starts after your first tap. ' : 'Sound starts after your first click or key press (browser rule). '}Above 50% is a boost. Original music and sound effects made for this app.
         <button type="button" class="${opts.linkClass || 'linklike'}" data-reset style="background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;padding:0">Reset sound settings</button></p>`;
     box.querySelectorAll('[data-vol]').forEach(inp => {
       inp.oninput = () => {

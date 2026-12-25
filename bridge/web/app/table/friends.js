@@ -2,6 +2,12 @@
 // the AI on a friend's seat. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 // Nobody ever loses by time: everything here is said or offered, and only a click does something.
 
+import { QUICK_CHAT, muted, talk } from '../common/lobby.js';
+import { icon } from './util.js';
+
+const sound = () => import('../common/audio.js');   // (when it is needed: the page's checks run without a browser)
+const SPEAKER = '<svg class="tw-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.5zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/></svg>';
+
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /**
@@ -88,7 +94,7 @@ export function createFriends(o) {
 
   /** Somebody waits for you: a sound, a glow around your question, and the tab's title when you look at something else. */
   function nudged(m) {
-    if (!ctx.decision) return;
+    if (!ctx.decision || m.by && muted.has(m.by)) return;
     o.chime?.();
     toast(m.by ? `${m.by} is waiting for you.` : "It's your move. The others are waiting for you.", '', 5000);
     root.classList.remove('tw-nudged'); void root.offsetWidth; root.classList.add('tw-nudged');
@@ -132,10 +138,88 @@ export function createFriends(o) {
   const goBack = () => { if (mine && mine.why === 'away' && !document.hidden) takeBack(); };
   document.addEventListener('visibilitychange', goBack, { signal });
 
+  // ------------------------------------------------------------------ the friends at this table: a quick word, Mute, and (host) Remove
+  let people = [], panel = null;
+  const say = text => isRemote ? send({ type: 'chat', text }) : post('/api/online/chat', { text }).catch(e => toast(e.message, 'bad'));
+  /** Who sits here besides you. The button is only there when somebody does. */
+  function sitting(list) {
+    people = (list || []).filter(p => p.name !== ctx.me);
+    const bar = root.querySelector('.tw-topbtns');
+    let b = root.querySelector('.tw-b-friends');
+    if (!people.length) { b?.remove(); root.querySelector('.tw-b-sound')?.remove(); closePanel(); return; }
+    sound().then(a => a.audioWithFriends(true)).catch(() => {});
+    if (b || !bar) return;
+    b = el('button', 'tw-ibtn tw-b-friends', icon('chat'));
+    b.type = 'button'; b.title = talk.link ? 'Talk to your friends' : 'Say something to your friends'; b.setAttribute('aria-label', 'Friends'); b.setAttribute('aria-expanded', 'false');
+    b.onclick = () => { if (panel && !panel.classList.contains('tw-soundbox')) closePanel(); else openPanel(); };   // (the click goes on: on a phone it closes the More menu)
+    bar.insertBefore(b, bar.querySelector('.tw-b-log'));
+    // 0.3.6 (owner): the sound of the game over a friend's voice: one click, no settings
+    const v = el('button', 'tw-ibtn tw-b-sound', SPEAKER);
+    v.type = 'button'; v.title = 'How loud the game is. It starts low with friends, so you can hear each other.'; v.setAttribute('aria-label', 'Game volume'); v.setAttribute('aria-expanded', 'false');
+    v.onclick = () => { if (panel?.classList.contains('tw-soundbox')) closePanel(); else openSound(); };
+    bar.insertBefore(v, b.nextSibling);
+    ctx.refold?.();
+    document.addEventListener('pointerdown', e => { if (panel && !e.target.closest?.('.tw-friends, .tw-b-friends, .tw-b-sound')) closePanel(); }, { capture: true, signal });
+    addEventListener('keydown', e => { if (e.key === 'Escape' && panel) { e.preventDefault(); e.stopImmediatePropagation(); closePanel(); } }, { capture: true, signal });
+  }
+  async function openSound() {
+    const { getAudio, setAudio } = await sound();
+    closePanel();
+    panel = root.appendChild(el('div', 'tw-friends tw-soundbox'));
+    panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Game volume');
+    root.querySelector('.tw-b-sound')?.setAttribute('aria-expanded', 'true');
+    const a = getAudio(), row = panel.appendChild(el('label', 'tw-sound-row', '<span>Game volume</span><input type="range" min="0" max="100" step="1"><output></output>'));
+    const range = row.querySelector('input'), out = row.querySelector('output'), off = panel.appendChild(el('button', 'tw-fr-say'));
+    const paint = () => { const s = getAudio(); out.textContent = Math.round(s.master * 100) + '%'; off.textContent = s.muted ? 'Sound on' : 'Mute the game'; off.setAttribute('aria-pressed', String(!!s.muted)); };
+    range.value = String(Math.round(a.master * 100)); range.setAttribute('aria-label', 'Game volume');
+    range.oninput = () => { setAudio({ master: Number(range.value) / 100, ...(getAudio().muted ? { muted: false } : {}) }); paint(); };
+    off.type = 'button'; off.onclick = () => { setAudio({ muted: !getAudio().muted }); paint(); };
+    panel.appendChild(el('p', 'tw-sound-note', 'Music and game sounds together, for games with friends. Your games against the AI keep their own volume.'));
+    paint(); range.focus();
+  }
+  function closePanel() { panel?.remove(); panel = null; root.querySelector('.tw-b-sound')?.setAttribute('aria-expanded', 'false'); root.querySelector('.tw-b-friends')?.setAttribute('aria-expanded', 'false'); }
+  function openPanel() {
+    closePanel();
+    panel = root.appendChild(el('div', 'tw-friends'));
+    panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Friends');
+    root.querySelector('.tw-b-friends')?.setAttribute('aria-expanded', 'true');
+    if (talk.link) { const v = panel.appendChild(el('button', 'tw-fr-say tw-fr-talk', 'Talk on Discord')); v.type = 'button'; v.title = talk.tip; v.onclick = () => { talk.open(); closePanel(); }; }
+    const words = panel.appendChild(el('div', 'tw-fr-words'));
+    for (const q of QUICK_CHAT) { const b = words.appendChild(el('button', 'tw-fr-say')); b.type = 'button'; b.textContent = q; b.onclick = () => { say(q); closePanel(); }; }
+    for (const p of people) {
+      const row = panel.appendChild(el('div', 'tw-fr-row')), name = row.appendChild(el('span', 'tw-fr-name')); name.textContent = p.name;
+      const mute = row.appendChild(el('button', 'tw-fr-b')); mute.type = 'button';
+      const paint = () => { const on = muted.has(p.name); mute.textContent = on ? 'Muted' : 'Mute'; mute.setAttribute('aria-pressed', String(on)); mute.title = on ? 'Show what they say again' : "Hide what they say. They don't notice."; };
+      mute.onclick = () => { muted.set(p.name, !muted.has(p.name)); paint(); };
+      paint();
+      if (isRemote) continue;
+      const out = row.appendChild(el('button', 'tw-fr-b tw-fr-out')); out.type = 'button'; out.textContent = 'Remove';
+      out.onclick = async () => {
+        if (!out.dataset.sure) { out.dataset.sure = '1'; out.textContent = 'Sure? They lose the game'; return; }
+        out.disabled = true;
+        try {
+          const r = await post('/api/online/kick', { seat: String(p.seat) });
+          if (!r || r.ok === false) throw new Error((r && r.error) || 'That did not work. Try again.');
+          people = people.filter(x => x !== p); toast(`${p.name} is out. "New code" in the room keeps them from coming back.`, '', 7000); closePanel(); sitting(people);
+        } catch (e) { toast(e.message, 'bad'); out.disabled = false; }
+      };
+    }
+  }
+
   return {
     waiting, nudged, seatAi,
-    /** A new connection: who the AI plays for now. */
-    welcome(m) { ais.clear(); mine = null; asked = false; root.querySelector('.tw-aiseat')?.remove(); for (const a of m.seatAi || []) seatAi(a, true); },
+    /** You don't want to read what this person says. */
+    mutes: name => muted.has(name),
+    /** The result screen: one word to the others. */
+    goodGame(box) {
+      if (!people.length || !box) return;
+      const b = el('button', 'tw-btn tw-over-gg'); b.type = 'button'; b.textContent = 'Say good game';
+      b.onclick = () => { b.disabled = true; b.textContent = 'Said'; say('Good game'); };
+      box.appendChild(b);
+    },
+    closePanel,
+    /** A new connection: who the AI plays for now, who is here. */
+    welcome(m) { sitting(m.people); ais.clear(); mine = null; asked = false; root.querySelector('.tw-aiseat')?.remove(); for (const a of m.seatAi || []) seatAi(a, true); },
     passed(m) { o.dropQuestion?.(); toast(m.text || 'Your host passed for you this once.', '', 5000); },
     playedByAi: name => [...ais.values()].includes(name),
     get away() { return !!mine; },

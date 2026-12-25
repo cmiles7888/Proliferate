@@ -39,6 +39,7 @@ import forge.deck.io.DeckSerializer;
  * Cached answers (my decks in memory, precons in precon-brackets.json) are keyed by the list date and
  * BracketAnalyzer.RULES_VERSION, so answers worked out under older bracket rules are redone.
  *   GET  /api/records            ?deck=<key>&limit=<n> -> {"ok","total","records":[newest first],"summary"}
+ *   GET  /api/records/numbers    ?days=30 -> what your games add up to (RecordNumbers)
  *   GET  /api/records/summary    {"ok","decks":{"file:x.txt":{"wins","losses","draws","games","lastAt"}},"total"}
  *   GET  /api/ai/styles          the AI personalities this Forge has (AiStyles)
  * Records live in records.json next to prefs.json (RecordsStore); a --quiet test server keeps none unless --records
@@ -86,6 +87,12 @@ final class ValuePack {
                 RecordsStore r = records;
                 if (r == null) return off();
                 return r.summary();
+            }
+            case "/api/records/numbers": {   // 0.3.6: Your numbers
+                RecordsStore r = records;
+                if (r == null) return off();
+                String days = AppServer.query(ex, "days");
+                return r.numbers(days.matches("[1-9]\\d{0,3}") ? System.currentTimeMillis() - Long.parseLong(days) * 86_400_000L : 0);
             }
             case "/api/records": {
                 RecordsStore r = records;
@@ -554,6 +561,7 @@ final class ValuePack {
             o.addProperty("deck", deckNames.get(i));
             String style = setup == null ? "" : setup.style(names.get(i));
             if (!style.isEmpty()) o.addProperty("style", style);
+            if (result.has("friends") && result.getAsJsonArray("friends").contains(new com.google.gson.JsonPrimitive(names.get(i)))) o.addProperty("friend", true);   // 0.3.6: a person, not an AI
             // 0.3.3 (D224: your ally was listed among your opponents): Team battle and Archenemy say who is on which team
             boolean ally = teams.has(you) && teams.has(names.get(i)) && teams.get(you).equals(teams.get(names.get(i)));
             (ally ? allies : opps).add(o);
@@ -562,6 +570,10 @@ final class ValuePack {
         if (!allies.isEmpty()) rec.add("allies", allies);
         rec.addProperty("result", res);
         rec.addProperty("turns", result.has("turns") ? result.get("turns").getAsInt() : 0);
+        // 0.3.6 (Your numbers): your own turns, and whether you began
+        JsonObject mine = result.has("playerStats") && result.get("playerStats").isJsonObject() ? result.getAsJsonObject("playerStats").getAsJsonObject(you) : null;
+        if (mine != null && mine.has("turns") && mine.get("turns").getAsInt() > 0) rec.add("yourTurns", mine.get("turns"));
+        if (result.has("firstPlayer") && allies.isEmpty()) rec.addProperty("wentFirst", you.equals(result.get("firstPlayer").getAsString()));
         rec.addProperty("how", how);
         // 0.3.3: a game you left after you were out was still being played: Forge names every survivor a winner, so no name
         if (winner != null && (!stopped || winner.equals(you))) rec.addProperty("winner", winner);

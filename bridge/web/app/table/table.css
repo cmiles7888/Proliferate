@@ -315,6 +315,12 @@
    look is unchanged; badges that sit on top (sword, xN, -) keep their own clicks. Desktop rows (no wrapping there). */
 .tw-table:not(.tw-m) .tw-row.tw-squeezed > .tw-card { pointer-events: none; }
 .tw-table:not(.tw-m) .tw-row.tw-squeezed > .tw-card > .tw-countb { pointer-events: auto; }
+/* fb-0303 (a pile of attacking Tribbles looked like one): cards that overlap hide the middle of the one before, and its ×N with it.
+   There the number is small and starts at the left edge, the strip that stays in sight. */
+.tw-table:not(.tw-m) .tw-row.tw-squeezed > .tw-card:not(:last-child) > .tw-countb { left: -2px; translate: none; min-width: 0; padding: 0 .2em; border-width: 1px; line-height: calc(1.65em - 2px); font-size: clamp(10.5px, calc(var(--cw, 80px) * .16), 14px); letter-spacing: -.02em; }
+.tw-countb i { font-style: normal; }
+.tw-table:not(.tw-m) .tw-row.tw-squeezed.tw-slim > .tw-card:not(:last-child) > .tw-countb { font-size: 10.5px; padding: 0 1px; border-width: 0; line-height: 1.65em; letter-spacing: -.07em; }
+.tw-table:not(.tw-m) .tw-row.tw-squeezed.tw-slim > .tw-card:not(:last-child) > .tw-countb i { display: none; }
 .tw-table:not(.tw-m) .tw-row.tw-squeezed > .tw-card::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 100%; pointer-events: auto; }
 .tw-table:not(.tw-m) .tw-row.tw-squeezed > .tw-card:not(:last-child)::before { width: calc(100% + 6px - var(--ov, 0px)); }
 .tw-table:not(.tw-m) .tw-oppfield .tw-row.tw-squeezed > .tw-card:not(:last-child)::before { width: calc(100% + 4px - var(--ov, 0px)); }
@@ -916,6 +922,7 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-over-stats div { padding: 10px 6px; border-radius: 12px; background: var(--t-bg1); border: 1px solid var(--t-line); display: flex; flex-direction: column; }
 .tw-over-stats b { font-size: 24px; font-variant-numeric: tabular-nums; }
 .tw-over-stats span { color: var(--t-dim); font-size: 11.5px; }
+.tw-over-num { margin: -4px 0 14px; color: var(--t-ink); font-weight: 600; }   /* 0.3.6: the deck's record after this game */
 .tw-over-elim { list-style: none; padding: 0; margin: 0 0 16px; color: var(--t-dim); font-size: 12.5px; line-height: 1.7; }
 .tw-over-elim-h { margin: 0 0 2px; font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--t-dim); }   /* R15 table-polish (N13) */
 /* R17 mana (owner: "Look at the board and Exit sit higher than Rematch; make it symmetrical"): one row of equal columns,
@@ -969,6 +976,20 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-b-concede span { font-size: 11.5px; }
 .tw-b-concede:hover:not(:disabled) { color: var(--t-bad); border-color: color-mix(in srgb, var(--t-bad) 60%, var(--t-line)); }
 .tw-b-exit.tw-armed { color: var(--t-bad); border-color: var(--t-bad); }
+/* 0.3.6: cards you look at: big, in the middle, until you close them */
+.tw-look { position: absolute; inset: 0; z-index: 71; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; background: rgba(4, 6, 10, .6); }
+.tw-look[hidden] { display: none; }
+.tw-look-box { width: min(1180px, 94%); max-height: 92%; box-sizing: border-box; display: flex; flex-direction: column; padding: 18px 22px 16px; border-radius: 18px; border: 1px solid var(--t-line); box-shadow: var(--t-shadow); background: linear-gradient(var(--t-panel), var(--t-panel)), var(--t-bg1); animation: tw-dlgin var(--t-med) var(--t-ease); }
+.tw-look-box:has([data-n="1"]), .tw-look-box:has([data-n="2"]) { width: min(680px, 94%); }
+.tw-look-box header { flex: none; display: flex; gap: 14px; align-items: center; }
+.tw-look-src { --cw: 54px; } .tw-look-src:empty { display: none; }
+.tw-look-box header p { margin: 6px 0 0; font-size: 17px; font-weight: 650; }
+.tw-look-box .tw-why { display: inline-flex; gap: 5px; align-items: center; color: var(--t-info); background: color-mix(in srgb, var(--t-info) 16%, transparent); }
+.tw-look-grid { --cw: clamp(120px, min(15vw, 27vh), 220px); flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.tw-look-grid[data-n="1"], .tw-look-grid[data-n="2"] { --cw: clamp(150px, min(38vw, 42vh), 300px); }
+.tw-look-grid[data-n="9"] { --cw: clamp(100px, min(11vw, 23vh), 170px); }
+.tw-look-box footer { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 13px; }
+.tw-look-ok { min-width: 150px; min-height: 44px; font-size: 15px; font-weight: 700; background: var(--t-accent); color: var(--t-accent-ink); border-color: transparent; }
 .tw-ask { position: absolute; inset: 0; z-index: 97; display: grid; place-items: center; background: rgba(4, 6, 10, .55); }
 .tw-ask-box { width: min(420px, 92%); padding: 20px 22px 16px; border-radius: 16px; border: 1px solid var(--t-line); box-shadow: var(--t-shadow); background: linear-gradient(var(--t-panel), var(--t-panel)), var(--t-bg1); animation: tw-dlgin var(--t-med) var(--t-ease); }
 .tw-ask-box h3 { margin: 0 0 6px; font-size: 18px; display: flex; gap: 8px; align-items: center; }
@@ -2251,3 +2272,21 @@ button.tw-stat[data-tip] { cursor: pointer; }
 /* 0.3.3 (J-36): phone: the arrow at the end of a long row glows when a card you can choose lies behind it */
 .tw-table.tw-p2 .tw-row.tw-p2-rscroll.tw-lit-r:has(.tw-choosable, .tw-targetable)::after,
 .tw-table.tw-p2 .tw-row.tw-p2-rscroll.tw-lit-l:has(.tw-choosable, .tw-targetable)::before { opacity: 1; color: var(--t-target); border-color: var(--t-target); box-shadow: 0 0 10px var(--t-target); }
+
+/* 0.3.6: the friends at your table (friends.js): a quick word, Mute, and for the host Remove. Only there when friends play. */
+.tw-friends { position: absolute; top: 56px; right: 8px; z-index: 97; width: 330px; max-width: calc(100% - 16px); max-height: calc(100% - 64px); overflow-y: auto; box-sizing: border-box; padding: 12px;
+  border-radius: 14px; background: var(--t-bg1); border: 1px solid var(--t-line); box-shadow: 0 14px 40px rgba(0, 0, 0, .5); color: var(--t-ink); }
+.tw-sound-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 42px; gap: 10px; align-items: center; margin-bottom: 10px; font-weight: 650; }
+.tw-sound-row input { width: 100%; accent-color: var(--t-accent); } .tw-sound-row output { text-align: right; font-variant-numeric: tabular-nums; }
+.tw-soundbox .tw-fr-say { width: 100%; } .tw-sound-note { margin: 10px 0 0; font-size: 12px; line-height: 1.4; color: var(--t-dim); }
+.tw-touch .tw-sound-row input { height: 44px; }
+.tw-fr-words { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tw-fr-say, .tw-fr-b { font: inherit; font-size: 13.5px; font-weight: 600; color: inherit; cursor: pointer; min-height: 36px; padding: 4px 10px; border-radius: 9px; border: 1px solid var(--t-line); background: rgba(255, 255, 255, .05); }
+.tw-fr-talk { width: 100%; margin-bottom: 8px; border-color: var(--t-accent); }
+.tw-fr-say:hover, .tw-fr-b:hover:not(:disabled) { background: rgba(255, 255, 255, .12); }
+.tw-fr-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--t-line); }
+.tw-fr-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+.tw-fr-b[aria-pressed="true"] { color: var(--t-dim); border-style: dashed; }
+.tw-fr-out { color: #ffb4bd; }
+.tw-touch .tw-fr-say, .tw-touch .tw-fr-b { min-height: 44px; font-size: 14.5px; }
+.tw-table.tw-m .tw-friends { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: 8px; right: 8px; width: auto; max-width: 440px; margin: 0 auto; }   /* where More was */

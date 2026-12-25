@@ -16,12 +16,16 @@ const KEY = 'app.audio';
 // loud). 0.3.3 (a viewer: "painfully loud on first launch"): every slider started at 100%, the boost, and the buses
 // multiply (master x effects = four times the old full level). They start at 50% now: exactly the old 100%, no boost.
 // Only settings never changed follow the defaults (save() keeps the differences), so a level a player chose stays.
-export const AUDIO_DEFAULTS = Object.freeze({ master: 0.5, music: 0.5, effects: 0.5, ui: 0.5, muted: false, track: 'auto', heartbeat: false, muteInBackground: true });
+// 0.3.6 (owner, first game with a friend on Discord: "to hear his voice ... I had to drop it all the way down to 5%"): a game with
+// friends has a master volume of its own, and it starts at 5%. The volume of games against the AI is left alone.
+export const AUDIO_DEFAULTS = Object.freeze({ master: 0.5, friendsMaster: 0.05, music: 0.5, effects: 0.5, ui: 0.5, muted: false, track: 'auto', heartbeat: false, muteInBackground: true });
 const OLD_DEFAULTS = { master: 0.8, music: 0.35, effects: 0.7, ui: 0.4 };   // before the boost (saved settings without "vol2")
 const VOLS = ['master', 'music', 'effects', 'ui'];
 const BASE = new URL('../assets/', import.meta.url).href;
 
 let settings = load();
+let withPeople = (() => { try { return sessionStorage.getItem('app.audio.friends') === '1'; } catch { return false; } })();   // (a reload in the middle of a game)
+const masterNow = () => (withPeople ? settings.friendsMaster : settings.master);
 let ctx = null, buses = null, unlocked = false;
 let sfxManifest = null, musicManifest = null, manifestP = null;
 const buffers = new Map();      // url -> AudioBuffer | Promise
@@ -50,7 +54,7 @@ function save() {
     if (Object.keys(diff).length) localStorage.setItem(KEY, JSON.stringify({ ...diff, vol2: 1 })); else localStorage.removeItem(KEY);
   } catch { /* private mode */ }
   applyVolumes();
-  window.dispatchEvent(new CustomEvent('stackwise-audio', { detail: { ...settings } }));
+  window.dispatchEvent(new CustomEvent('stackwise-audio', { detail: getAudio() }));
 }
 function note(entry) {
   log.push({ t: Math.round(performance.now()), ...entry });
@@ -84,7 +88,7 @@ function applyVolumes() {
   if (!buses) return;
   const t = ctx.currentTime;
   const set = (node, v) => node.gain.setTargetAtTime(v, t, 0.05);
-  set(buses.master, settings.muted || hiddenMute() ? 0 : curve(settings.master));
+  set(buses.master, settings.muted || hiddenMute() ? 0 : curve(masterNow()));
   set(buses.music, curve(settings.music));
   set(buses.effects, Math.min(1, curve(settings.effects)));      // up to 100%: into the compressor, as before
   set(buses.effectsBoost, Math.max(1, curve(settings.effects))); // above 100%: after it, so the boost is heard
@@ -124,8 +128,8 @@ const preloadCommon = () => preload(['ui_click', 'ui_hover', 'draw', 'resolve', 
 // 2026-12-18 perf (muted: ~53 MB of decoded audio and a 320-460 ms frame at game start for nothing): while muted, or
 // with the volume that matters at 0, the music is not fetched / decoded and the common sounds are not preloaded. They
 // load when sound comes back on (soundsOn); the first sound after that may come a moment late.
-const musicOff = () => settings.muted || curve(settings.master) === 0 || curve(settings.music) === 0;
-const effectsOff = () => settings.muted || curve(settings.master) === 0 || (curve(settings.effects) === 0 && curve(settings.ui) === 0);
+const musicOff = () => settings.muted || curve(masterNow()) === 0 || curve(settings.music) === 0;
+const effectsOff = () => settings.muted || curve(masterNow()) === 0 || (curve(settings.effects) === 0 && curve(settings.ui) === 0);
 /** After a settings change: what was off and is on now starts loading (and the scene's music starts). */
 function soundsOn(musicWasOff, effectsWereOff) {
   if (!unlocked) return;
@@ -214,7 +218,7 @@ export function play(name, opts = {}) {
   }
   lastOnBus.set(bus, now);
   lastCategory.set(cat, now); lastPlayed.set(name, now);
-  const silent = !ctx || settings.muted || curve(settings.master) === 0 || curve(settings[bus]) === 0;
+  const silent = !ctx || settings.muted || curve(masterNow()) === 0 || curve(settings[bus]) === 0;
   note({ name, bus, gain: opts.gain || 0, silent: silent || undefined, ctx: ctx ? ctx.state : 'none' });
   if (!ctx || !unlocked || settings.muted) return !!ctx;
   manifests().then(() => {
@@ -354,8 +358,21 @@ function releaseTrack(key) {
 }
 
 // ---------------------------------------------------------------- settings API
-export const getAudio = () => ({ ...settings });
+/** The settings as they are heard now: master = the one that counts here. */
+export const getAudio = () => ({ ...settings, master: masterNow(), withFriends: withPeople });
+/** You are in a room or at a table with other people, or not any more (views/online.js, table/friends.js): which master volume counts. */
+export function audioWithFriends(on) {
+  on = !!on;
+  if (on === withPeople) return false;
+  const mOff = musicOff(), eOff = effectsOff();
+  withPeople = on;
+  try { if (on) sessionStorage.setItem('app.audio.friends', '1'); else sessionStorage.removeItem('app.audio.friends'); } catch { /* private mode */ }
+  applyVolumes(); soundsOn(mOff, eOff);
+  window.dispatchEvent(new CustomEvent('stackwise-audio', { detail: getAudio() }));
+  return true;
+}
 export function setAudio(patch) {
+  if (withPeople && 'master' in patch) { const { master, ...rest } = patch; patch = { ...rest, friendsMaster: master }; }
   const trackChanged = 'track' in patch && patch.track !== settings.track;
   const mOff = musicOff(), eOff = effectsOff();
   settings = { ...settings, ...patch };

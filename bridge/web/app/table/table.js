@@ -12,6 +12,7 @@ import { questionKey } from './util.js';   // 0.3.3 (J-32)
 import { createFriends } from './friends.js';   // 0.3.6
 import { canUnpack, readPacked } from '../common/packed.js';   // 0.3.6
 import { createPulse } from '../common/pulse.js';   // 0.3.6
+import { hostIsBack } from '../common/lobby.js';   // 0.3.6
 import { createOpenWatch, createJoinKey, longWait } from './openwatch.js';   // 0.3.3 (J-38)
 import { createRowGuide } from './rowguide.js';   // 0.3.3 (J-36)
 import { reducedMotion } from './commander-fx.js';
@@ -103,6 +104,7 @@ const TEMPLATE = `
 <div class="tw-toasts" aria-live="polite"></div>
 <div class="tw-over" hidden></div>
 <div class="tw-outbar" hidden role="status"></div>
+<div class="tw-look" hidden></div>
 <div class="tw-ask" hidden></div>
 <div class="tw-replaced" hidden role="alertdialog" aria-label="This game is open in another window"><div class="tw-replaced-box">${icon('eye')}<h2>This game is open in another window</h2><p class="tw-dim">Only one window can hold your seat. The game keeps going there.</p><button class="tw-primary-btn tw-ready tw-playhere">Play here instead</button></div></div>
 <div class="tw-sr" aria-live="polite"></div>`;
@@ -231,6 +233,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       b.setAttribute('role', 'menuitem');
       moreMenu.append(b);
     }
+    const talk = moreMenu.querySelector('.tw-b-friends'); if (talk) moreMenu.prepend(talk);   // (first: far from Concede and Leave)
   }
   function unfoldTop() {
     const bar = $('.tw-topbtns');
@@ -652,14 +655,17 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (ended) return;
       if (gameOver) { overLost(); return; }   // 0.3.3 (hunt): a short network drop on the result screen ended Rematch for good
       if (welcomedAt && Date.now() - welcomedAt > 20000) retry = 0;   // it was a healthy connection: start the backoff over
+      const fine = welcomedAt && Date.now() - welcomedAt > 5000;
       welcomedAt = 0;
+      // 0.3.6: the host's line broke for a moment and is back already: go on there at once, without a word (if that fails, the usual way)
+      if (fine && hostIsBack(ev)) { blip = true; reconnectTimer = setTimeout(() => { reconnectTimer = 0; connect(); }, 50 + Math.random() * 200); return; }
       if (ev?.code === 1012) hostGone = true;   // the relay is there, the host is not
       scheduleReconnect();
     };
     if (packs) readPacked(my, { onText: take, onClose: my.onclose, onBad: drop });
   }
   /** 0.3.6: a friend's table while the way to the host is down: what happened, as far as this page can know, and that nothing is lost. */
-  let hostGone = false, awayTimer = 0;
+  let hostGone = false, awayTimer = 0, blip = false;
   signal.addEventListener('abort', () => clearTimeout(awayTimer));
   function showAway(on) {
     clearTimeout(awayTimer);
@@ -669,9 +675,9 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (signal.aborted || ended || gameOver) return;
       w = w || root.appendChild(el('div', 'tw-conceding tw-hostaway'));
       w.setAttribute('role', 'status');
-      w.textContent = navigator.onLine === false ? 'You are offline. Your seat is kept for a few minutes; this page goes back by itself.'
-        : hostGone ? "Your host's PC doesn't answer. It may be asleep, offline or closed. Your seat is kept; this page keeps trying."
-        : "The connection to your host is down. Your seat is kept; this page keeps trying.";
+      w.textContent = navigator.onLine === false ? 'You are offline. Check your Wi-Fi. Your seat is kept; this page goes back by itself.'
+        : hostGone ? "Your host's PC doesn't answer. Ask them whether it is asleep or Proliferate is closed. Your seat is kept; this page keeps trying."
+        : "The connection to your host is down. Your seat is kept; this page keeps trying. If it takes long, ask your host whether their PC is on.";
     }, 4000);
   }
   let failedTries = 0, everWelcomed = false, firstTries = 0;
@@ -688,6 +694,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     }
     const delay = Math.min(gameOver ? 4000 : 15000, 1000 * 2 ** retry);
     retry = Math.min(retry + 1, 6);
+    blip = false;
     if (!outage && !gameOver) toast('Connection lost, reconnecting…', 'bad');
     if (isRemote && !outage && !gameOver) showAway(true);
     outage = true;
@@ -804,7 +811,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const again = againBtn();
     if (again) { again.disabled = true; again.textContent = 'Game closed'; again.title = text; }
     const note = $('.tw-over .tw-over-note');
-    if (note) note.textContent = text + ' Start a new game from Home.';
+    if (note) note.textContent = isRemote ? text + ' Exit takes you back to the room page.' : text + ' Start a new game from Home.';
   }
   /** R2-12: {"type":"ended"} from the server, or a stopped game found after reconnect attempts. */
   function showEnded(m = {}) {
@@ -825,8 +832,12 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       <div class="tw-over-btns"><button class="tw-btn tw-over-board">${icon('eye')} View board</button><button class="tw-btn tw-over-exit">${icon('exit')} Home</button><button class="tw-primary-btn tw-ready tw-over-new">New game</button></div>
     </div>`;
     over.hidden = false;
+    if (isRemote) {   // 0.3.6: a friend starts nothing here
+      over.querySelector('.tw-over-new').remove(); over.querySelector('.tw-over-exit').innerHTML = `${icon('exit')} Exit`;   // (their page has no Home)
+      over.querySelector('p').textContent = /\bask\b/i.test(why) ? why : `${why} If you want to play on, ask your host to open a new room and send you its link.`;
+    }
     over.querySelector('.tw-over-exit').onclick = () => exit();
-    over.querySelector('.tw-over-new').onclick = () => { exit(); setTimeout(() => { if (location.hash.startsWith('#/home') || !location.hash) location.hash = '#/play'; }, 50); };
+    if (!isRemote) over.querySelector('.tw-over-new').onclick = () => { exit(); setTimeout(() => { if (location.hash.startsWith('#/home') || !location.hash) location.hash = '#/play'; }, 50); };
     over.querySelector('.tw-over-board').onclick = () => {
       const peek = over.classList.toggle('tw-peek');
       over.querySelector('.tw-over-board').innerHTML = peek ? `${icon('eye')} Show message` : `${icon('eye')} View board`;
@@ -984,7 +995,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         if (m.state) { restoreLog(m.state); applyState(m.state); if ((m.state.turn || 0) > 0) completeLog().then(overOnArrival); }
         // R2-25: plain start-of-game copy
         showAway(false);
-        toast(m.rejoined || outage ? 'Reconnected' : `Shuffling… you're seat ${m.seat || 1}`);
+        if (blip && !outage) blip = false; else toast(m.rejoined || outage ? 'Reconnected' : `Shuffling… you're seat ${m.seat || 1}`);
         if ((m.rejoined || outage) && !ctx.decision) setTimeout(quietResend, 1200);
         outage = false;
         if (ctx.state) renderTop(ctx.state);
@@ -1054,7 +1065,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       case 'seatAi': friends.seatAi(m); break;           // ... the AI plays a friend's seat, or not any more
       case 'passedFor': friends.passed(m); break;        // ... the host passed for you, this once
       case 'waitingFor': withFriends = true; showWaiting(m); break;          // R10 online: another human is deciding (or reconnecting)
-      case 'chat': if (m.text) { addLog([{ text: `${m.from || 'Friend'}: ${m.text}`, hidden: true }], ctx.state); toast(`${m.from || 'Friend'}: ${m.text}`); } break;
+      case 'chat': if (m.text && !friends.mutes?.(m.from)) { addLog([{ text: `${m.from || 'Friend'}: ${m.text}`, hidden: true }], ctx.state); toast(`${m.from || 'Friend'}: ${m.text}`); } break;
       case 'notice': showNotice(m); break;               // a targeted spell you could not answer (server, Dec 10)
       // R19 rules (#11): a calm note only you get ("Timely Ward is on top of your library: you'll draw it next turn")
       case 'info': if (m.text) ctx.tell(m.text); break;
@@ -1119,6 +1130,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     feed.length = 0; feedUnread = 0; awayBase = null; veiled.clear(); hits.length = 0; diedIds.clear(); renderFeed(); $('.tw-away').hidden = true;
     $('.tw-outbar').hidden = true; $('.tw-ask').hidden = true;
     revealQueue.length = 0; nextReveal();
+    lookQueue.length = 0; nextLook();
     capUnglow(); clearTimeout(capFadeT); clearTimeout(capSafeT); $('.tw-ticker').hidden = true; root.classList.remove('tw-tk-on'); midCap.clear(); capStack.clear(); capLeft = [];   // R9
     Object.assign(ctx.metrics, { clicks: 0, actions: 0, asked: 0, autoAnswered: 0, autoPassed: 0, started: Date.now() });
     clearLog();
@@ -1237,7 +1249,12 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     for (const u of evs) {
       if (u.event === 'DamageDealt' && !gameOver) recap.damage(u, s);    // R10: biggest hits
       // 0.3.3: another player took something back: said without what it was (it may be a face-down card), the name only if it is sent
-      if (u.event === 'TakenBack') addLog([{ text: u.player && typeof u.player === 'string' ? `${u.player} took back their last action.` : 'The last action was taken back.', quiet: true }], s, u.turn);
+      // 0.3.6: "what" = everybody saw it (the server checks); then it is worth a short word, a spell has just left the stack
+      if (u.event === 'TakenBack') {
+        const by = typeof u.player === 'string' && u.player, said = by && typeof u.what === 'string' && u.what ? `${by} took back: ${u.what}` : '';
+        addLog([{ text: said || (by ? `${by} took back their last action.` : 'The last action was taken back.'), quiet: true }], s, u.turn);
+        if (said) toast(said);
+      }
       if (u.event === 'Undo') {                                          // R10: Undo for misclicks (server took it back)
         toast(u.undone ? `Undone: ${u.undone}` : 'Undone');
         addLog([{ text: `Undo: ${u.undone || 'your last action'} was taken back`, quiet: true }], s, u.turn);
@@ -1673,9 +1690,41 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     addLog([{ text: `${text}${names.length && !names.every(n => text.includes(n)) ? ': ' + names.join(', ') : ''}`, hidden: true }], ctx.state);
     pushFeed(`${text}${names.every(n => text.includes(n)) ? '' : short}`, 'info', { reveal: true });
     say(`${text}${short}`);
+    if (m.look && list.length) { lookQueue.push({ text, cards: list, source: src, alone: !!m.alone }); if ($('.tw-look').hidden) nextLook(); else lookMore(); return; }
     revealQueue.push({ text, cards: list, source: src });
     if (revealQueue.length > 6) revealQueue.splice(0, revealQueue.length - 6);
     if ($('.tw-reveal').hidden) nextReveal();
+  }
+  /**
+   * 0.3.6 (owner, first game with a friend: "it auto-timed out before I had a chance to even see what that card was"): cards
+   * you look at (the top of a library, a hand) are shown big in the middle, and stay until you press the button.
+   */
+  const lookQueue = [];
+  let lookPaused = false;
+  function nextLook() {
+    const box = $('.tw-look'), r = lookQueue.shift();
+    inspect.hide();
+    if (!r) { box.hidden = true; box.innerHTML = ''; if (lookPaused) { lookPaused = false; pace.release(); } refocus(); return; }
+    const n = r.cards.length;
+    box.innerHTML = `<div class="tw-look-box" role="dialog" aria-modal="true" aria-label="${esc(r.text)}">
+      <header><div class="tw-look-src"></div><div><span class="tw-why">${icon('eye')} You're looking at ${n === 1 ? 'a card' : n + ' cards'}</span><p>${esc(r.text)}</p></div></header>
+      <div class="tw-tiles tw-look-grid" data-n="${Math.min(n, 9)}"></div>
+      <footer><span class="tw-dim">${lookQueue.length ? `${lookQueue.length} more to look at` : 'Take your time: this stays open until you close it.'}</span><button type="button" class="tw-btn tw-look-ok">${lookQueue.length ? 'Next' : 'Done looking'}</button></footer></div>`;
+    if (r.source) { const t = el('div', 'tw-src-tile'); t.append(cards.copy(r.source)); box.querySelector('.tw-look-src').append(t); }
+    for (const c of r.cards) { const t = el('div', 'tw-tile'); t.append(cards.copy(c)); box.querySelector('.tw-look-grid').append(t); }
+    box.hidden = false;
+    box._at = Date.now();
+    if (r.alone && !lookPaused) lookPaused = pace.pauseForBackground() === true;   // alone against the AI the game waits too
+    box.querySelector('.tw-look-ok').onclick = closeLook;
+    box.focus?.();
+  }
+  function lookMore() { const f = $('.tw-look footer'); if (f) { f.firstElementChild.textContent = `${lookQueue.length} more to look at`; f.lastElementChild.textContent = 'Next'; } }
+  /** The button or Esc. Not within the first moment: a click or key meant for the table would close it unread. */
+  function closeLook() {
+    const box = $('.tw-look');
+    if (box.hidden) return false;
+    if (Date.now() - box._at > 500) nextLook();
+    return true;
   }
   function nextReveal() {
     const box = $('.tw-reveal');
@@ -2553,7 +2602,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     if (!b) { b = el('button', 'tw-countb'); e.append(b); }
     const untapped = members.filter(c => !c.tapped).length;
     const sig = n > 1 ? (paying && untapped < n ? `${fmtNum(untapped)}/${fmtNum(n)}` : `×${fmtNum(n)}`) : '−';   // R14 table: ×12,345
-    if (b.textContent !== sig) b.textContent = sig;
+    if (b.textContent !== sig) b.innerHTML = sig[0] === '×' ? `<i>×</i>${sig.slice(1)}` : sig;   // (numbers only; the × goes where strips are thin, fb-0303)
     b.title = n > 1 ? (paying ? `${untapped} of ${n} untapped` : n > SPREAD_MAX ? `${n} identical: too many to spread out` : `${n} identical: click to spread them out`) : 'Stack them again';
     b.setAttribute('aria-label', n > 1 ? `${n} identical ${members[0].name || 'cards'}${n > SPREAD_MAX ? '' : ': spread them out'}` : 'Stack them again');
     b.classList.toggle('tw-countb-open', n <= 1);
@@ -2882,6 +2931,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       root.style.setProperty('--toast-top', toastTop);
       root.style.setProperty('--toast-left', toastLeft);
     }
+    const slim = (r, strip) => { const on = !small && strip < 26; if (r.classList.contains('tw-slim') !== on) r.classList.toggle('tw-slim', on); };   // fb-0303: little of each card in sight
     for (const [r, total, count, avail] of jobs) {
       const gap = 6;
       // 2026-12-18 (QA: crowded opponents' rows spilled past their panel, over the next player's commander box): on a
@@ -2903,6 +2953,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
             r.style.height = cwS < base ? Math.round(base * CH + 8) + 'px' : '';
             r._ov = v; r.style.setProperty('--ov', v);
           }
+          slim(r, cwS + g - parseFloat(v));
         } else if (r._cwK) { r.style.setProperty('--cw', base + 'px'); r.style.height = ''; }
         if (r.classList.contains('tw-tight') !== tight) r.classList.toggle('tw-tight', tight);
         r._cwK = key;
@@ -2915,6 +2966,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (pmin) r.classList.toggle('tw-p2-rscroll', over > 0 && over + gap > vmax);
       if (r._ov !== v) { r._ov = v; r.style.setProperty('--ov', v); }   // R14 table perf: write only what changed
       r.classList.toggle('tw-squeezed', over > 0);
+      slim(r, over > 0 && r._cw ? r._cw + gap - parseFloat(v) : Infinity);
     }
     // R23 table2: on a phone, a board whose cards are hard to read offers its overview (the magnifier chip, table.css)
     if (small) for (const f of [myF, ...oppFs]) {
@@ -3462,14 +3514,14 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         stackEls.set(it.id, w);
       }
       const cardE = it.spell && src.id != null ? cards.get(Object.assign({}, src)) : (w._copy && w._copyName === src.name ? w._copy : (w._copy = cards.copy(src), w._copyName = src.name, w._copy));
-      const sig = [it.text, it.controller, i === 0, ctx.settings.stops.yieldTo.includes(src.name), ctx.isOut()].join('|');
+      const sig = [it.text, it.controller, i === 0, ctx.settings.stops.yieldTo.includes(src.name), ctx.isOut(), !!it.noTargetLeft].join('|');
       if (w._sig !== sig || w.firstChild !== cardE) {
         w._sig = sig;
         w.classList.toggle('tw-top-item', i === 0);
         w.classList.toggle('tw-mine', it.controller === ctx.me);
         w.classList.toggle('tw-ability', !it.spell);         // N20: the source's P/T is not the ability's
         const yielded = ctx.settings.stops.yieldTo.includes(src.name);
-        const txt = el('div', 'tw-sitem-txt', `<b>${esc(it.spell ? (it.controller === ctx.me && !ctx.watching ? 'You' : it.controller) : (it.controller === ctx.me && !ctx.watching ? 'Your' : it.controller + '’s'))}</b>${it.spell ? ' <span class="tw-chip">Spell</span>' : ' <span class="tw-chip">Ability</span>'}<p>${esc(cleanStackText(it.text, src.name).replace(/\s*\[Added once:[^\]]*\]/gi, ''))}</p>`);   // R19 table: every item names its kind (Spell / Ability / Casting); no Forge "[Added once: The Eldest Reborn]" tag
+        const txt = el('div', 'tw-sitem-txt', `<b>${esc(it.spell ? (it.controller === ctx.me && !ctx.watching ? 'You' : it.controller) : (it.controller === ctx.me && !ctx.watching ? 'Your' : it.controller + '’s'))}</b>${it.spell ? ' <span class="tw-chip">Spell</span>' : ' <span class="tw-chip">Ability</span>'}${it.noTargetLeft ? ' <span class="tw-chip tw-chip-warn" title="What it targeted is no longer there, so it does nothing when it would resolve">No target left</span>' : ''}<p>${esc(cleanStackText(it.text, src.name).replace(/\s*\[Added once:[^\]]*\]/gi, ''))}</p>`);   // R19 table: every item names its kind (Spell / Ability / Casting); no Forge "[Added once: The Eldest Reborn]" tag
         if (it.controller !== ctx.me && src.name && !ctx.isOut()) {      // N21: no stop buttons while watching
           // R19 table: one short label (720p cut the card's name to "Always let Austere C…"); the tooltip names the card
           const y = el('button', 'tw-yieldbtn' + (yielded ? ' tw-on' : ''), yielded ? `${icon('check')} Always resolves` : 'Always resolve');
@@ -4436,7 +4488,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       <p class="tw-dim">The table stops only when something matters to you, and then shows everything you could do — even things it is not sure you can afford.</p>
       ${chk('stopWhenTargeted', 'Something targets me or my things')}
       ${chk('stopWhenAttacked', 'I am attacked')}
-      ${chk('stopOnMassEffects', 'An opponent casts something that hits everyone', 'Board wipes, "each player sacrifices"…')}
+      ${chk('stopOnMassEffects', 'An opponent casts something that hits everyone', 'Board wipes, "each player sacrifices"… Only when you hold something you could answer with')}
       ${chk('stopBeforeMyTurn', 'End step of the player before me', 'The usual moment for instant-speed plays')}
       ${chk('stopOnEveryOpponentSpell', 'Every opponent spell', 'Full control: many more stops')}
       ${chk('endTurnInterrupts', '"End turn" still stops if I am targeted or attacked, or for a spell that hits everyone')}
@@ -4559,6 +4611,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         <div title="Routine questions this window answered for you"><b>${mt.autoAnswered}</b><span>Auto-answers</span></div>
       </div>
       ${seatStats.length > 1 ? `<p class="tw-dim tw-over-seats">Turns taken: ${seatStats.map(([n, v]) => `<b>${esc(n === ctx.me ? 'You' : n)}</b> ${v.turns}`).join(' · ')}</p>` : ''}
+      <p class="tw-dim tw-over-num" aria-live="polite" hidden></p>
       ${sandbox.overHtml(m)}
       ${recap.html(m.state || ctx.state, ctx.me)}
       ${supportNote(m, ctx.me)}
@@ -4567,6 +4620,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       <div class="tw-over-btns"><button class="tw-btn tw-over-board">${icon('eye')} View board</button><button class="tw-btn tw-over-exit">${icon('exit')} Exit</button>${canSaveLog ? `<button class="tw-btn tw-over-log" title="Save the whole game as a text file (to read later or give to an AI)">${icon('download')} Save log</button>` : ''}<button class="tw-primary-btn tw-ready tw-over-again">Rematch</button></div>
     </div>`;
     over.hidden = false;
+    if (!isRemote && !m.practiceGame && !m.houseRules) numbersLine(over.querySelector('.tw-over-num'));
     bindSupportNote(over);   // R10: the occasional support line after a win (supportnote.js)
     over.querySelector('.tw-over-again').onclick = () => { send({ type: 'newGame' }); over.querySelector('.tw-over-note').textContent = ''; over.querySelector('.tw-over-again').textContent = 'Starting…'; over.querySelector('.tw-over-again').disabled = true; };
     showWaiting(null);
@@ -4586,6 +4640,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       };
       over.querySelector('.tw-over-btns').insertBefore(b, over.querySelector('.tw-over-again'));
     }
+    friends.closePanel(); friends.goodGame(over.querySelector('.tw-over-btns'));
     over.querySelector('.tw-over-exit').onclick = () => exit();
     const saveLog = over.querySelector('.tw-over-log');
     if (saveLog) saveLog.onclick = () => downloadGameLog();
@@ -4594,6 +4649,11 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       const peek = over.classList.toggle('tw-peek');
       over.querySelector('.tw-over-board').innerHTML = peek ? `${icon('eye')} Show result` : `${icon('eye')} View board`;
     };
+  }
+  /** 0.3.6 (Your numbers): what this game did to the deck's record, once the server has it on file. */
+  function numbersLine(p) {
+    const since = Date.now();
+    import('../common/numbers.js').then(n => n.resultLine(since)).then(text => { if (text && p.isConnected) { p.textContent = text; p.hidden = false; } }).catch(() => { /* no line */ });
   }
   /** 0.3.3: the result takes the keyboard (Tab started behind it): the box itself has the focus, so Tab goes to its buttons, and a
    *  Space still meant for the game never starts the next one (seen in a real game when Rematch had the focus). Esc leaves. */
@@ -4792,6 +4852,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     else if (ctx.decision.kind === 'target') toast('Click a highlighted target (Tab moves the arrow, Space picks it) · Esc cancels');
   }
   function escape() {
+    if (closeLook()) return;
     // R15 live-practice: an open question's footer promises "Esc Don't cast" / "Esc Cancel": a reveal panel left open beside
     // the stack (Chandra's exiled card) used to take the first Esc, so the question needed two
     // R22 mobileux: a phone's long-press preview covers the whole screen: Back / Esc closes it first (it used to cancel the question under it)

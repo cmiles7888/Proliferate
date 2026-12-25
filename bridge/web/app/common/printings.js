@@ -4,7 +4,7 @@
 import { api, get, post } from './api.js';
 import { h, esc, icon, toast, debounce } from './ui.js';
 import { scryJson, exactUrl } from './images.js';
-import { TAGS, slim, mergePrints, searchPrints, samePrint, rememberForeign } from './printfacts.js';
+import { TAGS, slim, mergePrints, searchPrints, inDeck, foilOf, rememberForeign, rememberFoil } from './printfacts.js';
 import { stillHolds, deckReplaced } from './decksave.js';
 
 const CSS = `
@@ -22,7 +22,7 @@ dialog.modal.pr-dlg[open], .pr-dlg > .pr-in { display: flex; flex-direction: col
 .pr-note:empty { display: none; }
 .pr-more { grid-column: 1 / -1; padding: 8px 4px; font-size: 13.5px; color: var(--ink-dim); }
 .pr-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 12px -8px 0; padding: 4px 8px 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 10px 8px; align-content: start; align-items: start; }
-.pr-c { display: block; min-width: 0; padding: 4px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 330px; border-radius: 12px; scroll-margin: 12px; }
+.pr-c { display: block; width: 100%; min-width: 0; padding: 4px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 330px; border-radius: 12px; scroll-margin: 12px; }
 .pr-c .card-img { display: block; --w: 196px; width: 100%; height: auto; aspect-ratio: 63 / 88; }
 .pr-c:hover .card-img { box-shadow: 0 0 0 2px var(--line-strong), 0 14px 30px -12px rgba(0, 0, 0, .8); }
 .pr-c:focus-visible { outline: none; }
@@ -31,6 +31,11 @@ dialog.modal.pr-dlg[open], .pr-dlg > .pr-in { display: flex; flex-direction: col
 .pr-c b { display: block; margin-top: 8px; font-size: 14px; line-height: 1.25; }
 .pr-c .pr-s { display: block; font-size: 13px; color: var(--ink-dim); }
 .pr-c .pr-now { color: var(--accent); font-weight: 700; }
+.pr-foil { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 8px 0 4px; font-size: 13.5px; color: var(--ink-dim); cursor: pointer; }
+.pr-foil:has(input:checked) { color: var(--ink); }
+.pr-foils { display: flex; flex-wrap: wrap; }
+.pr-foil input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+html.phone .pr-foil { min-height: 44px; }
 .pr-dlg .m-foot { align-items: center; }
 .pr-all { margin-right: auto; display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
 .pr-all input { width: 18px; height: 18px; accent-color: var(--accent); }
@@ -50,7 +55,7 @@ html.phone.landscape .pr-grid { margin-top: 4px; }
 html.phone.landscape .pr-top input[type=search] { min-height: 38px; height: 38px; }`;
 
 // ------------------------------------------------------------------ what Scryfall adds, kept for a day
-const KEEP = 'stackwise.img.prints.v1', DAY = 864e5, LIMIT = 4000;   // (stackwise.img.*: a cache, never mirrored: prefsync.js)
+const KEEP = 'stackwise.img.prints.v3', DAY = 864e5, LIMIT = 4000;   // (stackwise.img.*: a cache, never mirrored: prefsync.js)
 const seen = new Map();   // name -> {at, list}
 try { for (const [k, v] of JSON.parse(localStorage.getItem(KEEP) || '[]')) seen.set(k, v); } catch { /* none */ }
 function keep(name, list) {
@@ -77,8 +82,8 @@ async function fromScryfall(name, onPage, alive) {
 
 // ------------------------------------------------------------------ the window
 /**
- * Choose a printing. card = {name, set, number}, copies = how many of it the deck line has.
- * Resolves {print, copies (0 = all), all (every saved deck too)}, or null when it is closed.
+ * Choose a printing. card = {name, set, number, finish}, copies = how many of it the deck line has.
+ * Resolves {print, foil (its name, finish and print, or null), copies (0 = all), all (every saved deck too)}, or null when it is closed.
  */
 export function openPrintings(card, copies = 1) {
   if (!document.getElementById('pr-css')) document.head.append(Object.assign(document.createElement('style'), { id: 'pr-css', textContent: CSS }));
@@ -109,7 +114,7 @@ export function openPrintings(card, copies = 1) {
     if (p.url) { c.asked = true; put(p.url); }
     else if (settled) { c.asked = true; exactUrl({ name: card.name, set: p.set, collectorNumber: p.number, art: p.art }).then(put); }   // else its address is on the way
   }
-  const isNow = p => samePrint(p, card);
+  const isNow = p => inDeck(p, card);
   const cells = new Map();   // set|number -> cell: a filter only hides and shows, pictures stay
   function cell(p) {
     const k = p.scry + '|' + p.number;
@@ -117,6 +122,9 @@ export function openPrintings(card, copies = 1) {
     if (!c) {
       c = h('<button type="button" class="pr-c" role="option" tabindex="-1"><span class="card-img"><span class="frame"><span class="t"></span><span class="art-ph skeleton"></span></span></span><b></b><span class="pr-s"></span><span class="pr-s pr-w"></span></button>');
       c.querySelector('.t').textContent = card.name;
+      // Foil is only said, never drawn: one box for each kind of foil this card was made in; ticking it takes the card that way
+      c.box = h('<div role="none"><div class="pr-foils" role="group"></div></div>');
+      c.box.prepend(c);
       cells.set(k, c);
       near.observe(c);
     }
@@ -124,11 +132,19 @@ export function openPrintings(card, copies = 1) {
     c.setAttribute('aria-selected', String(isNow(p)));
     c.querySelector('b').textContent = p.setName;
     c.querySelector('.pr-s').textContent = [p.code, p.year, '#' + p.number].filter(Boolean).join(' · ');
-    const w = [...(p.tags || []), p.lang].filter(Boolean).join(' · ');
+    const on = foilOf(p, card), box = c.box.lastElementChild;
+    box.setAttribute('aria-label', `Foil, ${p.setName} ${p.number}`);
+    box.replaceChildren(...p.foils.map(f => {
+      const l = h(`<label class="pr-foil"><input type="checkbox" tabindex="-1"${f === on ? ' checked' : ''}${!p.regular && p.foils.length === 1 ? ' disabled' : ''}><span>${esc(f.name)}</span></label>`);
+      l.firstChild.addEventListener('change', e => choose(p, e.target.checked || !p.regular ? f : null));
+      return l;
+    }));
+    const w = [...(p.tags || []).filter(t => t !== 'Foil only'), p.lang].filter(Boolean).join(' · ');
     c.querySelector('.pr-w').innerHTML = (isNow(p) ? '<span class="pr-now">In your deck</span>' + (w ? ' · ' : '') : '') + esc(w);
     if (c.inView) picture(c);
-    return c;
+    return c.box;
   }
+  const tabTo = (c, on) => { [c, ...c.box.querySelectorAll('input')].forEach(x => { x.tabIndex = on ? 0 : -1; }); };   // one card at a time with Tab, its foils after it
   function draw() {
     const all = searchPrints(prints, q.value, tag);
     // what the deck has now stands first until something is searched
@@ -136,31 +152,32 @@ export function openPrintings(card, copies = 1) {
     const at = grid.scrollTop;
     grid.replaceChildren(...shown.map(cell));
     if (!shown.length) grid.append(h(`<div class="empty small" style="grid-column:1/-1">No printing matches “${esc(q.value.trim() || tag)}”.</div>`));
-    else shown.forEach((p, i) => { cells.get(p.scry + '|' + p.number).tabIndex = i ? -1 : 0; });
+    else shown.forEach((p, i) => { tabTo(cells.get(p.scry + '|' + p.number), !i); });
     if (unknown && shown.length) grid.append(h(`<div class="pr-more">${unknown === 1 ? 'One newer printing is' : unknown + ' newer printings are'} not in the game yet.</div>`));
     grid.scrollTop = at;
   }
   function tags() {
-    const have = TAGS.filter(t => prints.some(p => (p.tags || []).includes(t)) && !prints.every(p => (p.tags || []).includes(t)));
+    const have = TAGS.filter(t => t !== 'Foil only' && prints.some(p => (p.tags || []).includes(t)) && !prints.every(p => (p.tags || []).includes(t)));
     if (tag && !have.includes(tag)) tag = '';
     $('.pr-tags').innerHTML = have.map(t => `<button type="button" class="btn sm" data-tag="${esc(t)}" aria-pressed="${t === tag}">${esc(t)}</button>`).join('');
   }
   function offline() { note.textContent = 'No internet connection: pictures you have not seen before are missing. You can still choose.'; }
   function take(list) {
     ({ prints, unknown } = mergePrints(own.prints, list, own));
-    $('h2 small').textContent = `${prints.length} printing${prints.length === 1 ? '' : 's'}`;
+    const n = searchPrints(prints, '').length;
+    $('h2 small').textContent = `${n} printing${n === 1 ? '' : 's'}`;
     tags(); draw();
   }
-  const choose = p => { result = { print: p, copies: +($('.pr-copies') || { value: 0 }).value, all: $('.pr-all input').checked }; d.close(); };
+  const choose = (p, foil) => { result = { print: foil ? foil.print : p, foil, copies: +($('.pr-copies') || { value: 0 }).value, all: $('.pr-all input').checked }; d.close(); };
 
-  grid.addEventListener('click', e => { const c = e.target.closest('.pr-c'); if (c) choose(c.print); });
+  grid.addEventListener('click', e => { const c = e.target.closest('.pr-c'); if (c) choose(c.print, foilOf(c.print, card)); });
   $('.pr-tags').addEventListener('click', e => { const b = e.target.closest('[data-tag]'); if (b) { tag = tag === b.dataset.tag ? '' : b.dataset.tag; tags(); grid.scrollTop = 0; draw(); $(`[data-tag="${b.dataset.tag}"]`)?.focus(); } });
   $('[data-close]').onclick = () => d.close();
   d.addEventListener('click', e => { if (e.target === d) d.close(); });
   const search = debounce(() => { if (open) { grid.scrollTop = 0; draw(); } }, 90);
   q.addEventListener('input', search);
   q.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); if (own && (q.value.trim() || tag)) { draw(); if (shown[0]) choose(shown[0]); } }
+    if (e.key === 'Enter') { e.preventDefault(); if (own && (q.value.trim() || tag)) { draw(); if (shown[0]) choose(shown[0], foilOf(shown[0], card, q.value)); } }
     else if (e.key === 'ArrowDown') { e.preventDefault(); grid.querySelector('.pr-c')?.focus(); }
   });
   grid.addEventListener('keydown', e => {
@@ -172,7 +189,7 @@ export function openPrintings(card, copies = 1) {
     e.preventDefault();
     if (e.key === 'ArrowUp' && to < 0) { q.focus(); return; }
     const c = all[Math.max(0, Math.min(all.length - 1, to))];
-    all[i].tabIndex = -1; c.tabIndex = 0; c.focus();
+    tabTo(all[i], false); tabTo(c, true); c.focus();
   });
   const away = () => d.close();
   window.addEventListener('hashchange', away);
@@ -214,16 +231,17 @@ export async function changePrinting(ed, card, saved = null) {
 }
 async function change(ed, card, saved) {
   if (!ed.fresh()) await ed.check();
-  const lines = ((ed.result && ed.result.lines) || []).filter(l => l.ok && l.name === card.name && (card.set == null || l.set === card.set && l.number === card.number));
+  const lines = ((ed.result && ed.result.lines) || []).filter(l => l.ok && l.name === card.name && (card.set == null || l.set === card.set && l.number === card.number && (l.finish || '') === (card.finish || '')));
   if (!lines.length) return;
-  const was = ed.text(), now = { name: card.name, set: card.set ?? lines[0].set, number: card.number ?? lines[0].number };
+  const was = ed.text(), now = { name: card.name, set: card.set ?? lines[0].set, number: card.number ?? lines[0].number, finish: (card.set == null ? lines[0] : card).finish || '' };
   const r = await openPrintings(now, lines.reduce((n, l) => n + (l.count || 1), 0));
   if (!r) return;
-  const p = r.print, what = `${p.setName} (${p.code}) ${p.number}`;
+  const p = r.print, what = `${p.setName} (${p.code}) ${p.number}${r.foil ? ', ' + r.foil.name.toLowerCase() : ''}`, finish = r.foil ? r.foil.finish : '';
   if (p.lang) rememberForeign(p.scry, p.number);
+  if (r.foil && r.foil.finish === 'foil' && r.foil.name !== 'Foil') rememberFoil(p.scry, p.number, r.foil.name);
   try {
     // also the one it has by itself: written down, a later version can't show another one
-    const a0 = await post('/api/deck/printings/set', { text: was, lines: lines.map(l => l.line), code: p.code, number: p.number, copies: r.copies });
+    const a0 = await post('/api/deck/printings/set', { text: was, lines: lines.map(l => l.line), code: p.code, number: p.number, copies: r.copies, finish });
     if (!a0 || a0.ok === false) throw new Error((a0 && a0.error) || 'That did not work. Try again.');
     if (ed.text() !== was) { toast('The list changed meanwhile. Choose the printing again.', 'bad'); return; }
     const text = a0.text;
@@ -235,7 +253,7 @@ async function change(ed, card, saved) {
       return;
     }
     const file = saved && saved.file(), base = saved && saved.base(), held = !!file && await stillHolds(file, base);
-    const a = await post('/api/deck/printings/all', { name: card.name, code: p.code, number: p.number });
+    const a = await post('/api/deck/printings/all', { name: card.name, code: p.code, number: p.number, finish });
     if (!a || a.ok === false) throw new Error((a && a.error) || 'That did not work. Try again.');
     put(text);
     const refresh = async files => { for (const f of files) { const t = await api.deckFile(f).catch(() => null); if (t && !t.error) { deckReplaced(f, t.text); if (held && f === file) saved.rebase(t.text); } } };

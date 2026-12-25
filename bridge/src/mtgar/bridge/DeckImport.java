@@ -27,7 +27,7 @@ import forge.model.FModel;
  *   1 The Wise Mothman (PIP) 4      <- count, name, optional (SET) and collector number
  *   Deck
  *   1x Sol Ring [Ramp]              <- "1x", Archidekt [categories] ("[Commander]" marks the commander)
- *   1 Arcane Signet *CMDR*          <- "*CMDR*" also marks a commander (Moxfield); *F* (foil) is ignored
+ *   1 Arcane Signet *CMDR*          <- "*CMDR*" also marks a commander (Moxfield); *F* (foil) is only noted
  *
  * Without headers, a blank line starts the sideboard (MTGO/MTGGoldfish style); in a Commander deck with no
  * commander marked, a 1-2 card sideboard is taken as the commander(s) (that's how MTGO exports put it).
@@ -390,6 +390,7 @@ public final class DeckImport {
             // [categories], ^tags^, <variants>, # comments go
             if (rest.contains("*CMDR*") || ARCHIDEKT_CMD.matcher(rest).matches()   // 0.2.4 import audit (A2)
                     || rest.matches(".*\\s#\\s*!\\s*[Cc]ommander.*")) target = DeckSection.Commander;
+            String finish = Printings.finishOf(rest);   // only said ("Foil"), never drawn
             rest = rest.replaceAll("\\*[A-Za-z][A-Za-z-]*\\*", "").replaceAll("\\^[^^]*\\^", "").replaceAll("<[^>]*>", "")
                     .replaceAll("\\s+#.*$", "").trim();
             rest = rest.replaceAll("\\s*\\[[^\\]]*[a-z ][^\\]]*\\]\\s*$", "").trim();   // Archidekt [Category] (not [SET])
@@ -451,6 +452,7 @@ public final class DeckImport {
             info.addProperty("set", card.getEdition());   // the printing, for its picture (common/printings.js changes it)
             info.addProperty("number", card.getCollectorNumber());
             info.addProperty("art", card.getArtIndex());
+            if (!finish.isEmpty() || card.isFoil()) info.addProperty("finish", finish.isEmpty() ? "foil" : finish);
             if (!sawHeader && target == DeckSection.Main) {   // R15 screens-firstrun: sorted into sections below
                 loose.add(new Object[] {block, card, count, info});
                 blockHasCards = true;

@@ -96,7 +96,9 @@ a day: look at the first real day in the dashboard. <https://developers.cloudfla
 <https://developers.cloudflare.com/durable-objects/platform/limits/>, <https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/>,
 <https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/>
 
-## Putting it online (not done yet)
+## Putting it online
+
+Online since Dec 24, 2026 at `relay.proliferatemtg.com` (free plan). For a copy of this project, or an update (steps 2 and 3):
 
 1. In `wrangler.jsonc` set the real address in `routes` and `workers_dev` to false.
 2. `npm run check`, then `wrangler login` (the owner approves in the browser) and `wrangler deploy`. Cloudflare makes the DNS record and the certificate.
