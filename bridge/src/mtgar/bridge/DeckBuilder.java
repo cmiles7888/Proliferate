@@ -490,7 +490,11 @@ final class DeckBuilder {
         return out;
     }
 
-    static String many(String type) { return type.contains(" and ") ? many(BuilderPool.both(type).get(0)) + " and " + many(BuilderPool.both(type).get(1)) : type.endsWith("f") ? type.substring(0, type.length() - 1) + "ves" : type.endsWith("man") && !type.equals("Human") && !type.equals("Shaman") ? type.substring(0, type.length() - 2) + "en" : type.matches(".*(?:s|x|ch|sh|Hero)") ? type + "es" : type.endsWith("y") && !type.matches(".*[aeiou]y") ? type.substring(0, type.length() - 1) + "ies" : type + "s"; }
+    /** Creature types that are the same for one and for many, as Magic's own cards write them, and the few with a plural of their own. */
+    private static final Set<String> SAME = Set.of("Merfolk", "Eldrazi", "Treefolk", "Moonfolk", "Kithkin", "Myr", "Samurai", "Vedalken", "Kor", "Kirin", "Aetherborn", "Fish", "Jellyfish", "Starfish",
+            "Astartes", "Kavu", "Nephilim", "Gith", "Soltari", "Thalakos", "Dauthi", "Viashino", "Naga", "Sheep", "Bison", "Squid", "Kree", "Ferengi", "Surrakar", "Spawn", "Aenar");
+    private static final java.util.Map<String, String> OWN = java.util.Map.of("Homunculus", "Homunculi", "Cyclops", "Cyclopes", "Mouse", "Mice", "Ox", "Oxen", "Fungus", "Fungi", "Pegasus", "Pegasi", "Inhuman", "Inhumans", "Primarch", "Primarchs", "Elk", "Elk");
+    static String many(String type) { return SAME.contains(type) ? type : OWN.containsKey(type) ? OWN.get(type) : type.contains(" and ") ? many(BuilderPool.both(type).get(0)) + " and " + many(BuilderPool.both(type).get(1)) : type.endsWith("f") ? type.substring(0, type.length() - 1) + "ves" : type.endsWith("man") && !type.equals("Human") && !type.equals("Shaman") ? type.substring(0, type.length() - 2) + "en" : type.matches(".*(?:s|x|ch|sh|Hero)") ? type + "es" : type.endsWith("y") && !type.matches(".*[aeiou]y") ? type.substring(0, type.length() - 1) + "ies" : type + "s"; }
 
     /** The creature type a tribal deck of this commander would play: one its text names, else its own with the most support. */
     static String tribeOf(List<BuilderPool.Card> commanders, BuilderPool.Wants w, int mask) {

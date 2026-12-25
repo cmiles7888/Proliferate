@@ -894,3 +894,10 @@ What the page draws with: every card also has `mana` ("{2}{G}"), `type`, `colors
 product number of the version the price is for), `pair:true` (this commander may have a second one). `options` has `types [{id,name,n}]` as soon as it is
 `ready` (n = commanders that suit) and `pricesFrom`. `commanders` takes `have:true` (only commanders the player owns), gives `mine` (how many those are)
 and `mark`, `from`, `where` for them. `ways` has `good[]`: up to nine style ids that suit this commander, the best first.
+`tcg` and the price belong to ONE printing: `priceSet`, `priceNumber` (and `borderless:true`) name it, so that picture, price and shop link show the same
+card. They are missing while the price list on this PC is from before 0.3.6.
+
+### POST /api/app/open-store
+The Deck Builder's shopping list. `{store:"tcgplayer", url}` (only TCGplayer's mass entry page) or `{store:"cardkingdom", c}` (the list; their page takes it
+as a form). Opens a one-time page of this server (`GET /api/app/out?id=`) in the default browser, which goes on to the shop with the list filled in.
+`{ok:false}` = not a PC window or not allowed: the page opens it itself. Only the card names and counts leave the PC, when the player presses the button.

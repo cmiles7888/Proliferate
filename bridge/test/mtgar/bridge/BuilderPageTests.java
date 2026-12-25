@@ -129,8 +129,8 @@ public final class BuilderPageTests {
         check("what the builder picks by itself is green", list(o, "cards").stream().allMatch(c -> s(c, "name").equals(avacyn) || s(c, "ci").replace("G", "").isEmpty()), list(o, "cards").stream().filter(c -> !s(c, "ci").replace("G", "").isEmpty()).map(c -> s(c, "name")).toList());
         JsonObject deck = new JsonObject();
         for (JsonObject c : list(o, "cards")) if (!s(c, "name").equals(avacyn)) deck.addProperty(s(c, "name"), c.get("count").getAsInt());
-        check("add it by hand", call("cuts", "{" + maular + ",'deck':" + deck + ",'add':'" + avacyn + "'}").has("cuts"), "");
-        check("not Serra Angel", call("cuts", "{" + maular + ",'deck':" + deck + ",'add':'" + serra + "'}").has("error"), "");
+        check("add it by hand", call("cuts", with(maular, deck, ",'add':'" + avacyn + "'")).has("cuts"), "");
+        check("not Serra Angel", call("cuts", with(maular, deck, ",'add':'" + serra + "'")).has("error"), "");
         check("found by name", list(call("cards", "{" + maular + ",'text':'avacyn, ang'}"), "cards").stream().anyMatch(c -> s(c, "name").equals(avacyn)), "");
         check("not for Krenko", list(call("cards", "{'commander':'Krenko, Mob Boss','text':'avacyn, ang'}"), "cards").isEmpty(), "");
     }

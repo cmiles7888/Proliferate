@@ -731,7 +731,7 @@ dialog.dbk.modal .m-body, dialog.dbk.modal .m-body:focus-visible { outline: 0; b
 @media (max-width: 760px) { .dbk .ow .shopb { margin: 8px 0 2px; } }
 .dbk > .body { display: contents; }
 .dbk .fin span { display: inline-block; }
-@media (min-width: 761px) { .dbk .grid.pairg { max-height: calc(100vh - 250px); } html[data-text-size] .dbk .grid.pairg { max-height: calc((100vh - 250px) / var(--a11y-zoom)); } }
+@media (min-width: 761px) { .dbk .grid.pairg { max-height: calc(100vh - 250px); } html[data-text-size] .dbk .grid.pairg { max-height: calc(100vh / var(--a11y-zoom) - 250px); } }
 .dbk .top .sk { margin-left: auto; }
 @media (max-width: 1560px) and (min-width: 761px) { .dbk .howto { display: none; } .dbk .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); } }
 @media (max-width: 1100px) and (min-width: 761px) { .dbk .two { grid-template-columns: minmax(0, 1fr); } }
@@ -744,3 +744,4 @@ dialog.dbk.modal .m-body, dialog.dbk.modal .m-body:focus-visible { outline: 0; b
 .dbk .at .mk { margin-right: 5px; }
 @media (max-width: 760px) { dialog.modal.dbk.w { width: 100%; max-width: 100%; } .dbk .db1 .seg button { padding-left: 4px; padding-right: 4px; } }
 @media (max-width: 760px) { .dbk .doors.tabs { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; } .dbk .doors.tabs button { flex: 0 1 auto; font-size: 14px; } }
+@media (min-width: 761px) and (max-width: 1400px) { .dbk .grid.pairg { max-height: calc(100vh - 274px); } }

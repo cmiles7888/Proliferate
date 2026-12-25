@@ -8,12 +8,13 @@ const { chromium } = createRequire(from)('playwright'), PORT = process.env.PORT 
 const cases = {}, OWNED = ['Sol Ring', 'Arcane Signet', 'Swords to Plowshares', 'Goblin Glasswright'];
 let bad = 0, good = 0;
 const chrome = await chromium.launch({ channel: process.env.CHANNEL || 'chrome', headless: true, args: ['--mute-audio'] });
-async function open({ w = 1920, h = 1080, phone = false, cards = false } = {}) {
+async function open({ w = 1920, h = 1080, phone = false, cards = false, prefs = false } = {}) {
   const c = await chrome.newContext(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36' } : { viewport: { width: w, height: h } });
   await c.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://127.0.0.1:${PORT}` });
   const t = { stores: [], errs: [], asked: [] };
   await c.route('**/api/app/open-*', r => { t.stores.push(r.request().postDataJSON()); r.fulfill({ json: { ok: true } }); });
   if (!cards) await c.route('**/api/collection', r => r.fulfill({ json: { ok: true, owned: 0, names: 0 } }));
+  if (!prefs) await c.route('**/api/prefs*', r => r.fulfill({ json: { ok: false } }));   // every case starts as somebody new
   await c.addInitScript(() => { try { localStorage.setItem('app.tourSeen', '1'); localStorage.setItem('app.walkthrough', '{"off":true}'); } catch { /* not yet */ } });
   const p = t.p = await c.newPage();
   p.setDefaultTimeout(15000);
@@ -52,6 +53,15 @@ cases.beginner = async () => {   // nobody's cards, a few clicks, a deck; everyt
   await p.goto('about:blank'); await p.goto(APP + '#/home'); await p.click('.nav [data-route=builder]'); await p.waitForSelector('#cols .r');
   is('and after coming back from another screen', (await t.sum()).m, s.m);
   is('no errors', t.errs, []); await t.end();
+};
+cases.kept = async () => {   // the app closed and opened again with an empty browser profile: the deck comes back from the server's copy of the settings
+  let t = await open({ prefs: true }), { p } = t;
+  await t.home(); if (await t.count('[data-a=restart]')) { await p.click('[data-a=restart]'); await p.waitForSelector('.s1g'); }
+  await t.pick('Atraxa, Praetors\' Voice'); await t.build(); const m = (await t.sum()).m;
+  is('small enough to be kept', await t.peek('p => new Promise(r => setTimeout(() => r(localStorage.getItem("stackwise.builder").length < 200000), 700))'));
+  await p.goto('about:blank'); await p.waitForTimeout(700); await t.end();
+  t = await open({ prefs: true }); p = t.p; await p.goto(APP + '#/builder'); await p.waitForSelector('#cols .r', { timeout: 30000 });
+  is('the same deck', (await t.sum()).m, m); is('no errors', t.errs, []); await t.end();
 };
 cases.back = async () => {   // Back goes one step back and forward again; the menu leads to the start; nothing is lost
   const t = await open(), { p } = t, step = () => t.peek('p => p.S.step');

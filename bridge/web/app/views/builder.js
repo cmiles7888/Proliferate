@@ -26,7 +26,7 @@ const S0 = { step: 1, door: 'help', kinds: [], cols: [], easy: false, q: '', kq:
   decks: {}, note: '', back: null, shop: {}, vers: [], cur: 0, group: 'job', show: 'list', pin: null, hover: null, hi: null, cmp: null, add: null, cuts: null, swap: false, keep: [], out: [], prints: {}, undo: [], say: '', saved: false, file: null, base: null, name: '', tick: {}, busy: '' };
 const S = structuredClone(S0);
 const KEPT = ['step', 'door', 'kinds', 'cols', 'easy', 'q', 'own', 'page', 'cmd', 'second', 'dir', 'src', 'amt', 'br', 'fine', 'slots', 'adj', 'must', 'never', 'cap', 'gc', 'decks', 'vers', 'cur', 'group', 'show', 'keep', 'out', 'prints', 'saved', 'file', 'base', 'name', 'tick'];
-const STORE = 'db.state.v1';
+const STORE = 'stackwise.builder';   // mirrored to the server's prefs.json like every setting (common/prefsync.js): it outlives the browser's own storage
 /** Every card the page has heard of: name -> what the server said about it last. */
 const K = new Map();
 const FACTS = ['n', 'm', 'v', 'y', 'ci', 'c', 'p', 'pid', 'pile', 'why', 'gc', 'mk', 'at', 'have', 'free', 'set', 'number', 'finish', 'pair', 'from', 'ps', 'pn', 'bare'];
@@ -157,7 +157,7 @@ const ownOf = c => {
   return { k: 'get', w: 'To get', at: priceOf(c.n) == null ? 'price not known' : 'about ' + money(priceOf(c.n)) };
 };
 const kindOf = id => KIND[id];
-const kname = k => k.startsWith('t:') ? (types.find(t => t.id === k.slice(2)) || { name: k.slice(2) + 's' }).name : KIND[k] ? KIND[k].n : k;
+const kname = k => k.startsWith('t:') ? (types.find(t => t.id === k.slice(2)) || { name: { Elf: 'Elves', Merfolk: 'Merfolk', Eldrazi: 'Eldrazi' }[k.slice(2)] || k.slice(2) + 's' }).name : KIND[k] ? KIND[k].n : k;
 const nums = () => {
   const three = at === 3 && now(), a = three ? countsOf(now().m, pileOf) : (autos() || {}), low = {}, key = p => p === 'plan' || p === 'win' ? 'fun' : p, lead = leads(three ? now() : null).length || 1;
   for (const n of new Set([...S.must, ...(three ? S.keep : [])])) if (!leads(three ? now() : null).includes(n)) { const p = key(pileOf(n, three)); low[p] = (low[p] || 0) + 1; }
@@ -264,7 +264,7 @@ let waitTimer = 0;
 async function boot(alive) {
   try {
     const mine = collection();
-    const tick = () => { if (!alive() || ready) return; const b = $('.dbbar i'); if (b) b.style.width = Math.min(96, (Date.now() - startedAt) / 150) + '%'; waitTimer = setTimeout(tick, 400); };
+    const tick = () => { if (!alive() || ready) return; const b = $('.dbbar i'); if (b) b.style.width = Math.round(98 * (1 - Math.exp((startedAt - Date.now()) / 9000))) + '%'; waitTimer = setTimeout(tick, 400); };
     waitTimer = setTimeout(tick, 100);
     await start(() => draw());
     await mine;
@@ -384,7 +384,7 @@ function step1() {
     : `<p class="hint">You have no cards in My Collection yet. Add them there and this list shows what you can build with them. Until then you can pick any commander.</p><a class="btn sm" href="#/collection">${ic('collection')} Add my cards</a>`}</section>`;
   const n = G.total, wait = !ready, said = !G.got ? 'Commanders' : n ? `<b>${n.toLocaleString('en-US')}</b> commander${n === 1 ? ' fits' : 's fit'}` : 'No commander fits all of that';
   const note = !G.exact && n ? `None is only ${S.cols.map(x => COLOUR[x].toLowerCase()).join(' and ')}; these have it with other colours.` : '';
-  const right = S.open === 'kinds' ? allKinds('kind') : S.open === 'types' ? allTypes() : wait ? `<div class="dbready" data-k="ready"><h2>Getting the cards ready</h2><p>The first time after a start, the builder reads every Magic card there is. That takes about 15 seconds. You can already choose at the left.</p><div class="dbbar"><i style="width:4%"></i></div></div>`
+  const right = S.open === 'kinds' ? allKinds('kind') : S.open === 'types' ? allTypes() : wait ? `<div class="dbready" data-k="ready"><h2>Getting the cards ready</h2><p>The first time after a start, the builder reads every Magic card there is. That takes 15 to 30 seconds, only once. You can already choose ${phone() ? 'here' : 'at the left'}.</p><div class="dbbar"><i style="width:4%"></i></div></div>`
     : `<div class="rh" data-k="rh"><h2 aria-live="polite">${said}</h2><span class="dim">${note}</span><span class="grow"></span>${S.kinds.length || S.cols.length || S.easy || S.q || S.own ? `<button type="button" class="btn ghost sm" data-k="clr" ${act('clear')}>Clear choices</button>` : ''}<button type="button" class="btn sm" data-k="sur" ${act('surprise')} ${n ? '' : 'disabled'} title="Picks one of the best that fit">${ic('shuffle')} Surprise me</button></div>
     <div class="grid" id="grid" data-keep></div><div class="pager" id="pager" data-keep></div>`;
   return `<div class="doors tabs" data-k="doors" role="tablist">${doors.map(([d, t]) => `<button type="button" role="tab" ${act('door', d)} aria-selected="${S.door === d}">${t}</button>`).join('')}${S.back ? `<p class="tell" data-k="tellb">Everything is cleared. <button type="button" class="lnk" ${act('bringback')}>Bring it back</button></p>` : `<p class="tell" data-k="tell">Your commander leads the deck and decides its colours. ${S.door === 'help' ? 'Click what sounds fun, then pick one on the right.' : 'Pick one on the right.'}</p>`}</div>
