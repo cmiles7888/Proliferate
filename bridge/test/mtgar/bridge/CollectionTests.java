@@ -45,6 +45,10 @@ public final class CollectionTests {
         ALL.put("collectionStorage", CollectionTests::storage);
         ALL.put("collectionExport", CollectionTests::export);
         ALL.put("collectionCalls", CollectionTests::calls);
+        ALL.put("collectionFind", CollectionTests::find);
+        ALL.put("collectionGroups", CollectionTests::groups);
+        ALL.put("collectionSameDeck", CollectionTests::sameDeck);
+        ALL.put("collectionOldFile", CollectionTests::oldFile);
         ALL.put("collectionRandom", CollectionTests::random);
         ALL.put("collectionSpeed", CollectionTests::speed);
     }
@@ -692,6 +696,132 @@ public final class CollectionTests {
         } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
     }
 
+    // ------------------------------------------------------------------ filters, order, groups
+
+    /** Card facts made up here: name -> identity, types, creature types, mana value, lead, role, rules text. */
+    private static CollectionFind.Facts fact(String n) {
+        return switch (n) {
+            case "Sol Ring" -> f("", "Artifact", "", 1, "", "ramp", "{t}: add {c}{c}.");
+            case "Krenko, Mob Boss" -> f("R", "Creature", "Goblin Warrior", 4, "commander", "", "create a number of 1/1 red goblin creature tokens");
+            case "Reanimate" -> f("B", "Sorcery", "", 1, "", "", "put target creature card from a graveyard onto the battlefield under your control.");
+            default -> !n.startsWith("Plain Card ") ? null : Integer.parseInt(n.substring(11)) % 2 == 0 ? f("W", "Creature", "Angel", Integer.parseInt(n.substring(11)) % 9, "", "", "flying")
+                    : f("WU", "Artifact Creature", "Golem", 3, "", "draw", "when this enters, draw a card.");
+        };
+    }
+    private static CollectionFind.Facts f(String ci, String types, String subs, int mv, String lead, String role, String text) {
+        return new CollectionFind.Facts(CollectionFind.mask(ci), List.of(types.split(" ")), subs.isEmpty() ? List.of() : List.of(subs.split(" ")), mv, lead, role.isEmpty() ? java.util.Set.of() : java.util.Set.of(role), (types + " " + subs).toLowerCase(), text);
+    }
+    private static CollectionApi findApi(Map<String, String> files) throws Exception {
+        CollectionApi a = api(tmp(), files);
+        a.facts = CollectionTests::fact;
+        a.price = n -> n.equals("Sol Ring") ? Double.valueOf(1.5) : n.startsWith("Krenko") ? Double.valueOf(12) : null;
+        return a;
+    }
+    private static String names(JsonObject o) {
+        List<String> l = new ArrayList<>();
+        check(o.get("ok").getAsBoolean(), "" + o.get("error"));
+        for (JsonElement e : o.getAsJsonArray("cards")) l.add(e.getAsJsonObject().get("name").getAsString() + "x" + e.getAsJsonObject().get("count"));
+        return String.join(", ", l);
+    }
+    private static String facet(JsonObject o, String k) { return o.getAsJsonObject("facets").getAsJsonArray(k).toString().replace("\"", ""); }
+
+    static void find() throws Exception {
+        CollectionApi a = findApi(new HashMap<>(Map.of("Krenko.txt", "Commander\n1 Krenko, Mob Boss\n\nDeck\n1 Sol Ring\n1 Plain Card 2\n")));
+        call(a, "import", "{'text':'Quantity,Name,Set Code,Collector Number,Foil,Folder\\n2,Sol Ring,CMR,472,,Trade\\n1,Sol Ring,LEA,270,foil,\\n1,Krenko^ Mob Boss,,,,\\n1,Reanimate,,,,\\n6,Plain Card 2,,,,\\n1,Plain Card 3,,,,\\n'}".replace("Krenko^ Mob Boss", "\\\"Krenko, Mob Boss\\\""));
+        same(names(call(a, "cards", "{}")), "Krenko, Mob Bossx1, Plain Card 2x6, Plain Card 3x1, Reanimatex1, Sol Ringx3", "all");
+        same(names(call(a, "cards", "{'f':{'lead':true}}")), "Krenko, Mob Bossx1", "commanders");
+        same(names(call(a, "cards", "{'f':'{\\\"colors\\\":\\\"W\\\"}'}")), "Plain Card 2x6, Sol Ringx3", "fits a white deck, the filter as text (GET)");
+        same(names(call(a, "cards", "{'f':{'colors':'WU','exact':true}}")), "Plain Card 3x1", "exactly white and blue");
+        same(names(call(a, "cards", "{'f':{'types':['Artifact'],'subs':['Golem']}}")), "Plain Card 3x1", "filters add up");
+        same(names(call(a, "cards", "{'f':{'types':['Artifact','Sorcery']}}")), "Plain Card 3x1, Reanimatex1, Sol Ringx3", "inside one filter any is enough");
+        same(names(call(a, "cards", "{'f':{'roles':['ramp','draw']}}")), "Plain Card 3x1, Sol Ringx3", "what it does");
+        same(names(call(a, "cards", "{'f':{'mv':['1']}}")) + " | " + names(call(a, "cards", "{'f':{'copies':5}}")) + " | " + names(call(a, "cards", "{'f':{'from':2,'to':20}}")), "Reanimatex1, Sol Ringx3 | Plain Card 2x6 | Krenko, Mob Bossx1", "mana value, copies, price");
+        // set, foil and place belong to a copy: there is a foil Sol Ring and one from CMR, but no foil one from CMR
+        same(names(call(a, "cards", "{'f':{'foil':true}}")) + " | " + names(call(a, "cards", "{'f':{'foil':true,'sets':['CMR']}}")) + " | " + names(call(a, "cards", "{'f':{'sets':['CMR']},'place':'binder:Trade'}")), "Sol Ringx1 |  | Sol Ringx2", "one copy must fit all of them");
+        same(names(call(a, "cards", "{'q':'graveyard onto the battle'}")) + " | " + names(call(a, "cards", "{'q':'goblin creature'}")) + " | " + names(call(a, "cards", "{'q':'sol'}")), "Reanimatex1 | Krenko, Mob Bossx1 | Sol Ringx3", "rules text, type line, name");
+        JsonObject o = call(a, "cards", "{'f':{'types':['Creature']},'facets':'1'}");
+        same(facet(o, "types") + facet(o, "lead") + facet(o, "copies"), "[[Artifact,2],[Creature,3],[Sorcery,1]][[yes,1]][[2,1],[5,1]]", "how many each value would leave: its own filter aside, the others count");
+        same(names(call(a, "cards", "{'sort':'price'}")).split(", Plain")[0] + " | " + names(call(a, "cards", "{'sort':'count'}")).split(", ")[0] + " | " + names(call(a, "cards", "{'sort':'name','dir':'back'}")).split(", ")[0], "Krenko, Mob Bossx1, Sol Ringx3 | Plain Card 2x6 | Sol Ringx3", "order");
+        o = call(a, "cards", "{'group':'type'}");
+        same(o.get("groups").toString().replace("\"", ""), "[{key:0,label:Creatures,names:3,copies:8,value:12.0},{key:5,label:Sorceries,names:1,copies:1},{key:6,label:Artifacts,names:1,copies:3,value:4.5}]", "groups with their own numbers");
+        same(names(call(a, "cards", "{'group':'type','offset':3,'limit':1}")), "Reanimatex1", "a page in the middle");
+        o = call(a, "cards", "{'group':'set','sort':'name'}");
+        same(o.get("names") + " " + o.get("rows"), "5 6", "a card from two sets stands in both");
+        call(a, "deck/own", "{'file':'Krenko.txt','answer':'in'}");
+        o = call(a, "cards", "{'group':'deck'}");
+        same(o.getAsJsonArray("groups").toString().replaceAll(".*label\":\"([^\"]*)\",\"names\":3.*", "$1") + " " + o.getAsJsonArray("groups").size(), "Krenko 2", "by deck");
+        Thread.sleep(1100);
+        call(a, "add", "{'name':'Reanimate'}");
+        same(names(call(a, "cards", "{'sort':'new'}")).split(", ")[0], "Reanimatex2", "newest first");
+        same(call(a, "cards", "{'only':'names','f':{'types':['Artifact']}}").get("all").toString(), "[\"Plain Card 3\",\"Sol Ring\"]", "all of them, to choose");
+        check(call(a, "cards", "{'f':'nonsense'}").has("error"), "a broken filter is said, not a crash");
+    }
+
+    static void groups() throws Exception {
+        CollectionApi a = findApi(new HashMap<>(Map.of("Krenko.txt", "Commander\n1 Krenko, Mob Boss\n\nDeck\n1 Sol Ring\n1 Plain Card 2\n")));
+        call(a, "import", "{'text':'4 Sol Ring\\n1 Krenko, Mob Boss\\n1 Reanimate\\n3 Plain Card 2\\n'}");
+        call(a, "deck/own", "{'file':'Krenko.txt','answer':'in'}");
+        int owned = call(a, "", "{}").get("owned").getAsInt();
+        JsonObject o = call(a, "group", "{'names':['Sol Ring','Reanimate','Krenko, Mob Boss'],'to':' Lend  to Sam '}");
+        same(o.get("text").getAsString() + " " + o.get("owned") + " " + o.get("inDecks"), "Put 4 cards in \"Lend to Sam\". 1 is only in decks and stays there. " + owned + " 3", "many at once; the deck keeps its cards");
+        same(names(call(a, "cards", "{'place':'binder:Lend to Sam'}")), "Reanimatex1, Sol Ringx3", "there they are");
+        same(call(a, "group", "{'names':['Sol Ring'],'to':'Trade','each':'one','place':'binder:Lend to Sam'}").get("text").getAsString(), "Put 1 card in \"Trade\".", "one of each");
+        check(call(a, "group", "{'names':['Plain Card 2'],'to':'Trade','place':'binder:Lend to Sam'}").has("error"), "only what is shown moves");
+        call(a, "undo", "{'last':true,'confirm':true}");
+        same(names(call(a, "cards", "{'place':'binder:Lend to Sam'}")), "Reanimatex1, Sol Ringx3", "one step back for all of them");
+        call(a, "group", "{'parts':[{'names':['Plain Card 2']},{'names':['Sol Ring'],'place':'binder:Nowhere'}],'to':'Trade'}");
+        same(names(call(a, "cards", "{'place':'binder:Trade'}")), "Plain Card 2x2", "chosen in two views: each with its own copies");
+        call(a, "undo", "{'last':true,'confirm':true}");
+        call(a, "group/rename", "{'from':'Lend to Sam','to':'Sam'}");
+        same(names(call(a, "cards", "{'place':'binder:Sam'}")), "Reanimatex1, Sol Ringx3", "a new name");
+        call(a, "group/rename", "{'from':'Sam','to':''}");
+        same(call(a, "", "{}").get("owned") + " " + call(a, "", "{}").getAsJsonArray("binders").size(), owned + " 1", "the group is gone, no card is");
+        check(call(a, "group", "{'names':[],'to':'x'}").has("error") && call(a, "group/rename", "{'from':'Nobody','to':'x'}").has("error"), "nothing chosen, no such group");
+    }
+
+    /** A deck that came inside a collection file and is saved in the app too is one deck. */
+    static void sameDeck() throws Exception {
+        Map<String, String> files = new HashMap<>(Map.of("Goblins!.txt", deck(0, true), "Other.txt", deck(500, true)));
+        CollectionApi a = findApi(files);
+        a.same.files = () -> List.copyOf(files.keySet());
+        List<String> asked = new ArrayList<>();
+        a.same.bracket = d -> { asked.add("" + d.keySet()); return JsonParser.parseString("{'ok':true,'bracket':3,'name':'Clash','label':'x','gameChangers':[],'fastMana':[],'rules':'r'}".replace('\'', '"')).getAsJsonObject(); };
+        call(a, "import", "{'files':[{'name':'mb.csv','text':" + q("Binder Name,Binder Type,Name,Quantity\n" + deck(0, false).lines().filter(l -> l.matches("\\d+ .+")).map(l -> "Red,deck,\"" + l.substring(l.indexOf(' ') + 1) + "\"," + l.substring(0, l.indexOf(' ')) + "\n").collect(java.util.stream.Collectors.joining())) + "}]}");
+        JsonObject d = call(a, "decks", "{}").getAsJsonArray("decks").get(0).getAsJsonObject();
+        check(d.has("match"), "no list found for it: " + d + " " + CollectionImport.alike(db(), a.now().decks.values().iterator().next().wants, a.same.wants("Goblins!.txt")));
+        same(d.get("name").getAsString() + " " + d.get("file").getAsString() + "/" + d.get("match").getAsString(), "Red /Goblins!.txt", "found by its cards; the saved collection isn't changed for it");
+        check(asked.isEmpty(), "its bracket is the file's, asked for nowhere else: " + asked);
+        JsonObject h = call(a, "have", "{}").getAsJsonObject("decks");
+        same(h.getAsJsonObject("Goblins!.txt").get("have") + " of " + h.getAsJsonObject("Goblins!.txt").get("of"), "100 of 100", "all of it is owned");
+        same(call(a, "about", "{'file':'Other.txt'}").getAsJsonArray("places").toString().replaceAll(",\"cards\":\\[[^\\]]*\\]", "").replace("\"", ""), "[{deck:1,name:Red,count:4},{missing:true,count:62}]", "where its cards lie; basic lands aside");
+        check(h.getAsJsonObject("Other.txt").get("have").getAsInt() < 100, "the other one: " + h);
+        same(call(a, "about", "{'file':'Goblins!.txt'}").get("deck"), d.get("id"), "asked by its file it is the owned deck");
+        files.remove("Goblins!.txt");
+        d = call(a, "decks", "{}").getAsJsonArray("decks").get(0).getAsJsonObject();
+        same(d.has("match") + " " + d.getAsJsonObject("bracket").get("bracket"), "false 3", "saved nowhere: the bracket of its own list");
+        JsonObject w = CollectionDecks.words(JsonParser.parseString("{'style':{'label':'Tokens','blurb':'Go wide.'},'rings':[{'id':'draw','word':'Low'},{'id':'ramp','word':'Strong'},{'id':'wipes','word':'Strong'},{'id':'lands','word':'OK'},{'id':'synergy','word':'Low'}]}".replace('\'', '"')).getAsJsonObject());
+        same(w.get("text").getAsString(), "Go wide. Strong on ramp and board wipes. Low on card draw.", "how it plays, in the Optimize tab's words");
+    }
+
+    /** A file as 0.3.6's first test version wrote it (no "added"): it loads unchanged, and nothing of it is lost by the next save. */
+    static void oldFile() throws Exception {
+        String old = "{\"state\":{\"version\":1,\"rev\":7,\"nextId\":3,\"cards\":[[\"Sol Ring\",\"CMR\",\"472\",\"\",\"NM\",\"en\",\"\",1,\"\",\"Trade\",0,0,3],[\"Sol Ring\",\"\",\"\",\"foil\",\"\",\"\",\"signed\",0,\"abc\",\"Trade\",2,0,1],[\"Krenko, Mob Boss\",\"\",\"\",\"\",\"\",\"\",\"\",0,\"\",\"\",2,2,1]],"
+                + "\"decks\":[{\"id\":2,\"name\":\"Goblins\",\"file\":\"Goblins.txt\",\"precon\":\"\",\"locked\":false,\"how\":\"in\",\"by\":\"you\",\"likely\":\"in\",\"source\":\"\",\"have\":1,\"of\":2,\"same\":0,\"at\":1766500000000,\"wants\":[[\"Krenko, Mob Boss\",\"\",\"\",\"\",\"\",\"\",\"\",0,\"\",1,1],[\"Sol Ring\",\"\",\"\",\"\",\"\",\"\",\"\",0,\"\",0,1]]}],"
+                + "\"imports\":[{\"file\":\"a.csv\",\"cards\":4,\"at\":1766500000000}],\"problems\":[{\"id\":1,\"text\":\"1 Nobody\",\"count\":1,\"kind\":\"unknown\",\"reason\":\"x\"}],\"ids\":{\"abc\":\"Sol Ring|CMR|472\"}},\"log\":[]}";
+        Path dir = tmp(), f = Files.createDirectories(dir.resolve("collection")).resolve("collection.json.gz");
+        try (var z = new java.util.zip.GZIPOutputStream(Files.newOutputStream(f))) { z.write(old.getBytes(StandardCharsets.UTF_8)); }
+        CollectionApi a = api(dir, Map.of());
+        JsonObject was = JsonParser.parseString(old).getAsJsonObject().getAsJsonObject("state"), now = a.now().json();
+        check(now.remove("added") != null, "the new part");
+        same(now, was, "read as it was");
+        call(a, "add", "{'name':'Reanimate'}");
+        CollectionState s = new CollectionStore(dir.resolve("collection")).state();
+        same(s.owned("Sol Ring") + " " + s.free("Sol Ring") + " " + s.decks.get(2).name + " " + s.problems.size() + " " + s.imports.size() + " " + s.added.keySet(), "4 3 Goblins 1 1 [Reanimate]", "after the next save");
+        was = JsonParser.parseString(s.json().toString()).getAsJsonObject();
+        was.addProperty("added", "nonsense");
+        check(CollectionState.read(was).same(s), "a broken part of no weight is no reason to refuse the file");
+    }
+
     // ------------------------------------------------------------------ 40,000 cards, 80 decks
 
     static void speed() throws Exception {
@@ -719,6 +849,12 @@ public final class CollectionTests {
         call(a, "", "{}");
         call(a, "decks", "{}");
         long page = ms(t);
+        a.facts = CollectionTests::fact;
+        t = System.nanoTime();
+        for (int i = 0; i < 20; i++) call(a, "cards", "{'q':'card " + i + "','group':'type','sort':'value','facets':'1','f':{'types':['Creature'],'colors':'W'}}");
+        long filter = ms(t) / 20;
+        System.out.println("  filter + group + counts over 3,000 names, 40,000 cards: " + filter + " ms");
+        check(filter < 150, "filters too slow: " + filter);
         t = System.nanoTime();
         JsonObject again = call(a, "import", "{\"text\":" + q(b + "1,Sol Ring,CMR,472,,,\n") + ",\"mode\":\"replace\"}");
         long rep = ms(t);

@@ -1,10 +1,16 @@
 // Proliferate: My Collection. The cards you own on paper: import, search, where each one is, the decks you own. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import { get, post, decks as myDecks } from '../common/api.js';
-import { esc, h, icon, toast, dialog, confirmDialog, debounce, deckTitle, isDeckFile, errorNotice } from '../common/ui.js';
+import { esc, h, icon, pips, toast, dialog, confirmDialog, promptDialog, debounce, deckTitle, isDeckFile, errorNotice } from '../common/ui.js';
 import { cardImage } from '../common/images.js';
-import { num, cards, newImport, takeQuestions, importBody, chosen, deckQuestion, windowOf, pagesOf, whereText, versionText } from '../common/collection.js';
+import { num, cards, newImport, takeQuestions, importBody, chosen, deckQuestion, windowOf, whereText, versionText } from '../common/collection.js';
+import { SORTS, GROUPS, newView, readView, saveView, askFor, chips, drop, hiddenFilters, rowsOf, startsClosed, dollars, scope, parts } from '../common/cardfind.js';
+import { drawFilters, pickGroup } from '../common/cardfilters.js';
+import { deckTile, ensureExtras, openDeck } from '../common/decktile.js';
+import { askDeckInfo, deckInfoHtml, fillDeckInfo, placesHtml } from '../common/deckinfo.js';
+import { deckMeta, fillDeckMeta } from '../common/decksave.js';
 import { change, changed, did, undoLast, ownDeck, lockDeck, releaseDeck } from '../common/owned.js';
 
+const VIEW_KEY = 'stackwise.collectionView';
 const ROW = 46, PAGE = 200, MAX = 11.5e6;   // a request holds 16 MB, a file grows by a third on its way
 const touch = () => document.documentElement.classList.contains('touch');
 const phone = () => document.documentElement.classList.contains('phone');
@@ -20,7 +26,7 @@ async function read(path, wait) {
   }
 }
 
-export async function render(view) {
+export async function render(view, params = {}) {
   let alive = true, sum = null, screen = '';
   view.classList.add('col');
   const here = () => alive && view.isConnected;
@@ -186,37 +192,153 @@ export async function render(view) {
   }
 
   // ---------------------------------------------------------------- the collection
-  let list = null, sel = null, tab = 'cards';
+  let list = null, sel = null, tab = 'cards', facets = null, prices = true, chosenCards = null;   // chosenCards: Map name -> which copies, while cards are being chosen
+  const v = readView(localStorage.getItem(VIEW_KEY));   // search, filters, order, groups; the next visit starts with them, without the search
+  let filtersOpen = !phone() && localStorage.getItem(VIEW_KEY + 'Filters') === '1';
+  const keepView = () => localStorage.setItem(VIEW_KEY, saveView(v));
   function main() {
     screen = 'main';
-    const keep = list && { q: list.q, place: list.place, sort: list.sort };
-    view.innerHTML = `<div class="page-head col-head"><div><div class="eyebrow">My Collection</div><h1></h1><p></p></div>
-        <div class="actions"><button type="button" class="btn ghost" data-undo hidden>${icon('undo', 'sm')} Undo</button><a class="btn" href="#/builder?door=mine" title="See which decks your cards can make">${icon('bolt', 'sm')} Build a deck</a><button type="button" class="btn" data-add>${icon('plus', 'sm')} Add a card</button><button type="button" class="btn primary" data-import>${icon('import', 'sm')} Import</button>
+    chosenCards = null;
+    const o = l => l.map(([k, t]) => `<option value="${k}">${t}</option>`).join('');
+    const tools = `<label class="col-sel"><span class="m-only">Show</span><select data-place aria-label="Which cards"></select></label>
+            <div class="col-sel col-sorts"><label><span>Sort</span><select data-sort aria-label="Sort">${o(SORTS)}</select></label><button type="button" class="btn icon ghost" data-dir></button></div>
+            <label class="col-sel"><span>Groups</span><select data-group aria-label="Group the list">${o(GROUPS)}</select></label>`;
+    view.innerHTML = `<div class="page-head col-head"><div><div class="eyebrow">My Collection</div><div class="col-h"><h1></h1>
+          <div class="seg col-tabs" role="group" aria-label="Show"><button type="button" data-tab="cards">Cards</button><button type="button" data-tab="decks">Decks <span class="col-n"></span></button></div></div><p></p></div>
+        <div class="actions"><button type="button" class="btn ghost" data-undo hidden aria-label="Undo">${icon('undo', 'sm')}${phone() ? '' : ' Undo'}</button>${phone() ? '' : `<a class="btn" href="#/builder?door=mine" title="See which decks your cards can make">${icon('bolt', 'sm')} Build a deck</a>`}<button type="button" class="btn" data-add>${icon('plus', 'sm')} Add${phone() ? '' : ' a card'}</button><button type="button" class="btn primary" data-import>${icon('import', 'sm')} Import</button>
           <div class="col-more"><button type="button" class="btn icon" data-more aria-haspopup="menu" aria-expanded="false" aria-label="More">•••</button></div></div></div>
       <div class="col-top"></div>
-      <div class="seg col-tabs" role="group" aria-label="Show"><button type="button" data-tab="cards">Cards</button><button type="button" data-tab="decks">Decks I own</button></div>
       <div class="col-grid" data-tab="${tab}">
-        <section class="panel col-list"><div class="col-bar"><div class="search">${icon('search', 'sm')}<input type="search" placeholder="Search your cards${touch() ? '' : '  ( / )'}" aria-label="Search your cards"></div>
-            <select data-place aria-label="Which cards"></select><select data-sort aria-label="Sort"><option value="name">By name</option><option value="count">Most copies first</option></select></div>
-          <div class="col-count small dim" aria-live="polite"></div>
-          <div class="col-scroll" tabindex="0" role="listbox" aria-label="Your cards"><div class="col-tall"></div></div></section>
-        <section class="panel col-detail" hidden></section>
+        <aside class="panel col-filters" aria-label="Filters" hidden></aside>
+        <section class="panel col-list"><div class="col-bar"><div class="search">${icon('search', 'sm')}<input type="search" placeholder="Name, type or rules text${touch() ? '' : '  ( / )'}" aria-label="Search your cards"></div>
+            <button type="button" class="btn col-lead" data-lead title="Only cards that can lead a Commander deck, partners and Backgrounds too">${icon('crown', 'sm')} Commanders</button>
+            <button type="button" class="btn" data-filters aria-expanded="false">More filters</button>${phone() ? '' : tools}</div>
+          <div class="col-line"><span class="col-count small dim" aria-live="polite"></span><div class="col-chips"></div><span class="spacer"></span><span class="col-grouptools"></span><button type="button" class="btn sm ghost" data-choose>Choose cards</button></div>
+          <div class="col-scroll" tabindex="0" role="listbox" aria-label="Your cards"><div class="col-tall"></div></div>
+          <div class="col-chosen" hidden></div></section>
         <section class="panel col-decks"></section>
+        <section class="panel col-detail" hidden></section>
       </div>${picker}`;
+    const phoneTools = phone() ? h(`<div class="col-tools">${tools}</div>`) : null;
     wirePicker(view);
+    const $ = s => view.querySelector(s) || phoneTools && phoneTools.querySelector(s);
     view.querySelector('.col-detail').onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); close(); view.querySelector('.col-scroll').focus(); } };
-    view.querySelector('[data-add]').onclick = () => open('add');
-    view.querySelector('[data-import]').onclick = importDialog;
-    view.querySelector('[data-undo]').onclick = undoNow;
-    view.querySelector('[data-more]').onclick = e => moreMenu(e.currentTarget);
-    view.querySelectorAll('[data-tab]').forEach(b => { if (b.tagName === 'BUTTON') b.onclick = () => { tab = b.dataset.tab; view.querySelector('.col-grid').dataset.tab = tab; tabs(); if (list) list.draw(); }; });
-    tabs();
-    list = cardList(keep || { q: '', place: '', sort: 'name' });
+    $('[data-add]').onclick = () => open('add');
+    $('[data-import]').onclick = importDialog;
+    $('[data-undo]').onclick = undoNow;
+    $('[data-more]').onclick = e => moreMenu(e.currentTarget);
+    view.querySelectorAll('.col-tabs button').forEach(b => { b.onclick = () => show2(b.dataset.tab); });
     sel = null;
+    tools2 = { place: $('[data-place]'), sort: $('[data-sort]'), group: $('[data-group]'), dir: $('[data-dir]'), own: phoneTools };
+    tools2.place.onchange = () => { v.place = tools2.place.value; look(); };
+    tools2.sort.onchange = () => { v.sort = tools2.sort.value; v.dir = ''; look(); };
+    tools2.group.onchange = () => { v.group = tools2.group.value; look(); };
+    tools2.dir.onclick = () => { v.dir = v.dir ? '' : 'back'; look(); };
+    $('[data-lead]').onclick = () => { if (v.f.lead) delete v.f.lead; else v.f.lead = true; look(); };
+    $('[data-filters]').onclick = () => openFilters(!filtersOpen);
+    $('[data-choose]').onclick = () => choosing(!chosenCards);
+    list = cardList();
     head();
+    paintBar();
+    show2(tab);
+    openFilters(filtersOpen);
     refreshDecks();
   }
-  const tabs = () => view.querySelectorAll('.col-tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === tab));
+  let tools2 = null;
+  /** Cards or decks. */
+  function show2(t) {
+    if (sel && (t === 'decks') !== /^(deck|list)$/.test(sel.kind) && !/^(add|fix)$/.test(sel.kind)) close();
+    tab = t;
+    view.querySelector('.col-grid').dataset.tab = tab;
+    view.querySelectorAll('.col-tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === tab));
+    if (tab === 'decks') firstDeck();
+    else if (list) list.draw();
+  }
+  /** Another question: the list from its top. */
+  function look() {
+    keepView();
+    if (sel && sel.auto) sel = null;   // the first card was open by itself: the first of the new list takes its place
+    list.reload(true);
+    paintBar();
+  }
+  const placeName = p => p.startsWith('binder:') ? p.slice(7) || 'In no group' : p.startsWith('deck:') ? ((sum.decks || []).find(d => 'deck:' + d.id === p) || {}).name : { free: 'Free cards', decks: 'In a deck', open: 'In decks I may take apart', notsure: 'Version not sure' }[p];
+  const setNames = new Map();
+  function paintBar() {
+    const $ = s => view.querySelector(s), n = hiddenFilters(v);
+    tools2.sort.value = v.sort;
+    tools2.group.value = v.group;
+    tools2.dir.innerHTML = `<span aria-hidden="true">${v.dir ? '↑' : '↓'}</span>`;
+    tools2.dir.title = tools2.dir.ariaLabel = v.dir ? 'Turned round. Click for the usual order' : 'Turn the order round';
+    $('[data-lead]').setAttribute('aria-pressed', !!v.f.lead);
+    const b = $('[data-filters]');
+    b.innerHTML = `${phone() ? 'Sort and filter' : 'More filters'}${n ? ` <b class="col-n">${n}</b>` : ''}`;
+    b.setAttribute('aria-expanded', filtersOpen);
+    const box = $('.col-chips'), l = chips(v, c => setNames.get(c) || c, placeName);
+    box.replaceChildren(...l.map(c => { const x = h(`<button type="button" class="chip col-chip" aria-label="Take off: ${esc(c.text)}"><span>${esc(c.text)}</span>${icon('close', 'sm')}</button>`); x.onclick = () => { drop(v, c.key); tools2.place.value = v.place; look(); }; return x; }));
+    if (l.length > 1) { const x = h('<button type="button" class="btn sm ghost">Clear all</button>'); x.onclick = () => { v.f = {}; v.place = ''; tools2.place.value = ''; look(); }; box.append(x); }
+    const g = $('.col-grouptools');
+    g.replaceChildren();
+    if (v.place.startsWith('binder:') && v.place.length > 7) {
+      const name = v.place.slice(7), ren = h('<button type="button" class="btn sm ghost">Rename the group</button>'), del = h('<button type="button" class="btn sm ghost">Dissolve it</button>');
+      ren.onclick = async () => { const to = await promptDialog('Rename the group', 'Its name', name, 'Rename'); if (to && to.trim() && to.trim() !== name) try { const r = await change('group/rename', { from: name, to }); v.place = 'binder:' + to.trim().replace(/\s+/g, ' '); keepView(); did(r.text); } catch (e) { toast(e.message, 'bad'); } };
+      del.onclick = async () => { if (await confirmDialog(`Dissolve “${name}”?`, 'The group goes away. Its cards stay yours and are in no group then.', 'Dissolve')) try { const r = await change('group/rename', { from: name, to: '' }); v.place = ''; keepView(); did(r.text); } catch (e) { toast(e.message, 'bad'); } };
+      g.append(ren, del);
+    }
+    paintFilters();
+  }
+  function openFilters(on) {
+    filtersOpen = on;
+    if (!phone()) localStorage.setItem(VIEW_KEY + 'Filters', on ? '1' : '');
+    view.querySelector('.col-grid').classList.toggle('filters', on);
+    view.querySelector('.col-filters').hidden = !on;
+    view.querySelector('[data-filters]').setAttribute('aria-expanded', on);
+    if (on && !facets) list.reload(); else paintFilters();
+  }
+  function paintFilters() {
+    const box = view.querySelector('.col-filters');
+    if (!filtersOpen || !facets) return;
+    drawFilters(box, { view: v, facets, prices, total: Math.max(0, list.names), onChange: look, onClose: () => { openFilters(false); view.querySelector('[data-filters]').focus(); } });
+    if (tools2.own) box.querySelector('.cf-own').append(tools2.own);
+    if (phone()) box.querySelector('.cf-head [data-close]').dataset.backHere = '';
+  }
+
+  // ---------------------------------------------------------------- choosing cards: put many in a group at once
+  function choosing(on) {
+    chosenCards = on ? new Map() : null;
+    view.querySelector('.col-list').classList.toggle('choosing', on);
+    const b = view.querySelector('[data-choose]');
+    b.textContent = on ? 'Stop choosing' : 'Choose cards';
+    b.setAttribute('aria-pressed', on);
+    if (on && phone()) close();
+    paintChosen();
+    list.draw(true);
+  }
+  function paintChosen() {
+    const box = view.querySelector('.col-chosen');
+    box.hidden = !chosenCards;
+    if (!chosenCards) return;
+    const n = chosenCards.size, inGroup = v.place.startsWith('binder:') && v.place.length > 7;
+    box.innerHTML = `<b>${n ? `${num(n)} chosen` : 'Click the cards you want'}</b><button type="button" class="btn sm ghost" data-all>Choose all ${num(Math.max(0, list.names))}</button>${n ? '<button type="button" class="btn sm ghost" data-none>Choose none</button>' : ''}<span class="spacer"></span>${inGroup ? `<button type="button" class="btn sm" data-out ${n ? '' : 'disabled'}>Take out of the group</button>` : ''}<button type="button" class="btn sm primary" data-put ${n ? '' : 'disabled'}>Put in a group…</button>`;
+    const on = (s, f) => { const b = box.querySelector(s); if (b) b.onclick = f; };
+    on('[data-all]', async () => {
+      try { const r = await read(askFor(v, 0, 1, { only: 'names' })), s = scope(v); if (!chosenCards) return; for (const c of r.all) chosenCards.set(c, s); } catch (e) { toast(e.message, 'bad'); }
+      paintChosen(); list.draw(true);
+    });
+    on('[data-none]', () => { chosenCards.clear(); paintChosen(); list.draw(true); });
+    on('[data-put]', () => putInGroup(chosenCards));
+    on('[data-out]', () => move(chosenCards, { to: '', each: '' }));
+  }
+  async function putInGroup(what) {
+    const r = await pickGroup(what.size, sum.binders.filter(b => b.name), [...what.values()].some(s => s !== scope(newView())) ? 'All free copies shown here' : '');
+    if (r) move(what, r);
+  }
+  async function move(what, r) {
+    try {
+      const x = await change('group', { ...r, parts: parts(what) });
+      if (what === chosenCards) { chosenCards.clear(); paintChosen(); }
+      did(x.text);
+    } catch (e) { toast(e.message, 'bad', 8000); }
+  }
   function head() {
     const $ = s => view.querySelector(s);
     $('.col-head h1').textContent = cards(sum.owned);
@@ -224,19 +346,23 @@ export async function render(view) {
     const u = $('[data-undo]');
     u.hidden = !(sum.undoLast && sum.undoLast.ok);
     u.title = sum.undoLast && sum.undoLast.what ? `Take back: ${sum.undoLast.what}` : 'Take back the last change';
-    const place = $('[data-place]'), now = list ? list.place : '';
-    const o = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
+    const place = tools2.place, o = (x, t) => `<option value="${esc(x)}">${esc(t)}</option>`, some = sum.binders.some(b => b.name);
     place.innerHTML = o('', 'All cards') + o('free', 'Free cards') + (sum.ownedDecks ? o('decks', 'In a deck') : '') + (sum.decks || []).filter(d => !d.locked).slice(0, 1).map(() => o('open', 'In decks I may take apart')).join('') + (sum.notSure ? o('notsure', 'Version not sure') : '')
-      + (sum.binders.some(b => b.name) ? `<optgroup label="Binders">${sum.binders.map(b => o('binder:' + b.name, `${b.name || 'No binder'} (${num(b.cards)})`)).join('')}</optgroup>` : '')
+      + (some ? `<optgroup label="My groups">${sum.binders.map(b => o('binder:' + b.name, `${b.name || 'In no group'} (${num(b.cards)})`)).join('')}</optgroup>` : '')
       + ((sum.decks || []).length ? `<optgroup label="Decks">${sum.decks.map(d => o('deck:' + d.id, d.name)).join('')}</optgroup>` : '');
-    place.value = now;
-    if (place.value !== now && list) { place.value = ''; list.place = ''; }
+    place.value = v.place;
+    if (place.value !== v.place && (!v.place.startsWith('deck:') || sum.decks)) {   // that group or deck is gone (the decks come a moment later)
+      v.place = place.value = '';
+      keepView();
+      if (list && list.names >= 0) { list.reload(true); paintBar(); }
+    }
+    $('.col-tabs .col-n').textContent = sum.ownedDecks ? num(sum.ownedDecks) : '';
     const top = $('.col-top');
     top.replaceChildren();
     if (sum.notice) top.append(h(`<div class="notice warn">${icon('warn')}<div>${esc(sum.notice)}</div></div>`));
     const ask = (sum.decks || []).filter(d => d.how === 'ask');
     if (ask.length) {
-      const q = questionCard(deckQuestion(ask[0]), undefined, async v => { try { did((await change('deck/answer', { deck: ask[0].id, answer: v })).text); } catch (e) { toast(e.message, 'bad'); } });
+      const q = questionCard(deckQuestion(ask[0]), undefined, async x => { try { did((await change('deck/answer', { deck: ask[0].id, answer: x })).text); } catch (e) { toast(e.message, 'bad'); } });
       if (ask.length > 1) q.querySelector('p').append(` ${ask.length - 1} more after this one.`);
       top.append(q);
     }
@@ -247,51 +373,89 @@ export async function render(view) {
     }
   }
 
-  /** The long list: only the rows on the screen exist, the rest is fetched 200 at a time while scrolling. */
-  function cardList(start) {
+  /** The long list: only the rows on the screen exist, the rest is fetched 200 at a time while scrolling. Its groups are headers a row high. */
+  function cardList() {
     const box = view.querySelector('.col-scroll'), tall = view.querySelector('.col-tall'), count = view.querySelector('.col-count');
-    const q = view.querySelector('.col-bar input'), place = view.querySelector('[data-place]'), sort = view.querySelector('[data-sort]');
-    const me = { ...start, total: -1, at: -1, pages: new Map(), run: 0, draw, reload, row };
-    q.value = me.q;
-    sort.value = me.sort;
-    const rowH = () => ROW;
+    const q = view.querySelector('.col-bar input');
+    // total: cards in the list (one in two groups counts twice), names: different ones; at: the row of the open card; lines: headers and rows
+    const me = { total: -1, names: -1, at: -1, pages: new Map(), groups: null, closed: new Set(), lines: rowsOf(null, null, 0), run: 0, draw, reload, row };
+    let grouped = '';   // the grouping the closed ones belong to
+    q.value = v.q;
     function row(i) { const p = me.pages.get(Math.floor(i / PAGE)); return p && p.rows ? p.rows[i % PAGE] : null; }
+    const relay = () => { me.lines = rowsOf(me.groups, me.closed, Math.max(0, me.total)); tall.style.height = me.lines.count * ROW + 'px'; };
     async function fetchPage(p) {
       if (me.pages.has(p)) return;
       const slot = { rows: null }, run = me.run;
       me.pages.set(p, slot);
       try {
-        const r = await get(`/api/collection/cards?q=${encodeURIComponent(me.q)}&place=${encodeURIComponent(me.place)}&sort=${me.sort}&offset=${p * PAGE}&limit=${PAGE}`);
+        const r = await read(askFor(v, p * PAGE, PAGE, p ? {} : { facets: 1 }), i => { if (run === me.run) count.textContent = `Loading the card list… ${i + 1}s`; });
         if (run !== me.run || !here()) return;
         slot.rows = r.cards || [];
         const first = me.total < 0;
-        me.total = r.names;
-        tall.style.height = me.total * rowH() + 'px';
-        count.textContent = me.total ? `${num(r.names)} different card${r.names === 1 ? '' : 's'}, ${num(r.copies)} cop${r.copies === 1 ? 'y' : 'ies'}` : '';
-        if (first && me.total && !sel && !phone()) pick(0, true);
+        me.total = r.rows ?? r.names;
+        me.names = r.names;
+        if (!p) {
+          me.groups = r.groups || null;
+          if (grouped !== v.group) { grouped = v.group; me.closed = startsClosed(me.groups) || new Set(); }
+          facets = r.facets || null;
+          prices = r.prices;
+          for (const [c, , t] of facets && facets.sets || []) setNames.set(c, t);
+          count.textContent = r.names ? `${num(r.names)} different card${r.names === 1 ? '' : 's'}, ${num(r.copies)} cop${r.copies === 1 ? 'y' : 'ies'}${r.value ? `, about ${dollars(r.value)}` : ''}` : '';
+          paintBar();
+          if (chosenCards) paintChosen();
+        }
+        relay();
+        if (first && !sel && !phone() && tab === 'cards') { if (me.total && me.lines.lineOf(0) >= 0) pick(0, true); else close(); }
         draw();
       } catch (e) { me.pages.delete(p); if (run === me.run && here() && me.total < 0) count.textContent = e.message; }
     }
-    function draw() {
+    function draw(fresh) {
       if (!here()) return;
-      if (me.total === 0) { tall.innerHTML = `<div class="col-nothing dim">${me.q ? `You have no card called “${esc(me.q)}”.<br><button type="button" class="btn sm" data-new>Add it</button>` : 'Nothing here.'}</div>`; const b = tall.querySelector('[data-new]'); if (b) b.onclick = () => open('add', me.q); return; }
-      const { from, to } = windowOf(box.scrollTop, box.clientHeight || 600, rowH(), Math.max(0, me.total));
-      for (const p of me.total < 0 ? [0] : pagesOf(from, to, PAGE)) fetchPage(p);
-      const had = new Map([...tall.children].filter(c => c.dataset.i).map(c => [c.dataset.i + '|' + (c.dataset.name || ''), c])), next = [];
-      for (let i = from; i < to; i++) {
-        const c = row(i), k = i + '|' + (c ? c.name : '');
+      if (fresh) tall.replaceChildren();
+      if (me.total === 0) {
+        const some = chips(v).length;
+        tall.innerHTML = `<div class="col-nothing dim">${v.q ? `You have no card with “${esc(v.q)}” in it${some ? ' here' : ''}.` : some ? 'No card fits all of these.' : 'Nothing here.'}<br>${some ? '<button type="button" class="btn sm" data-off>Clear the filters</button>' : v.q ? '<button type="button" class="btn sm" data-new>Add it</button>' : ''}</div>`;
+        const b = tall.querySelector('[data-new]'), off = tall.querySelector('[data-off]');
+        if (b) b.onclick = () => open('add', v.q);
+        if (off) off.onclick = () => { v.f = {}; v.place = ''; tools2.place.value = ''; look(); };
+        return;
+      }
+      const { from, to } = windowOf(box.scrollTop, box.clientHeight || 600, ROW, me.lines.count), lines = [];
+      for (let i = from; i < to; i++) lines.push([i, me.lines.at(i)]);
+      if (me.total < 0) fetchPage(0);
+      for (const p of new Set(lines.filter(l => l[1].row !== undefined).map(l => Math.floor(l[1].row / PAGE)))) fetchPage(p);   // a closed group between two open ones is not fetched
+      const had = new Map([...tall.children].filter(c => c.dataset.k).map(c => [c.dataset.k, c])), next = [];
+      for (const [i, l] of lines) {
+        const c = l.group && l.row === undefined ? null : row(l.row), on = c && chosenCards && chosenCards.has(c.name);
+        const k = l.row === undefined ? `${i}|g|${l.group.key}|${l.closed}` : `${i}|${c ? c.name : ''}|${on ? 1 : ''}`;
         let el = had.get(k);
         if (!el) {
-          el = document.createElement('div');
-          el.className = 'col-row' + (c ? '' : ' wait');
-          el.dataset.i = i;
-          el.id = 'colrow' + i;
-          el.setAttribute('role', 'option');
-          el.style.transform = `translateY(${i * rowH()}px)`;
-          if (c) { el.dataset.name = c.name; el.innerHTML = `<b class="n">${num(c.owned)}</b><span class="nm">${esc(c.name)}</span><span class="wh${c.free ? '' : ' none'}">${esc(whereText(c))}</span>`; }
+          el = document.createElement(l.row === undefined ? 'button' : 'div');
+          el.dataset.k = k;
+          el.style.transform = `translateY(${i * ROW}px)`;
+          if (l.row === undefined) {
+            el.type = 'button';
+            el.className = 'col-row col-ghead';
+            el.tabIndex = -1;
+            el.dataset.g = l.group.key;
+            el.setAttribute('aria-expanded', !l.closed);
+            el.innerHTML = `${icon('chev', 'sm')}<b>${esc(l.group.label)}</b><span>${cards(l.group.copies)}${l.group.copies !== l.group.names ? `<i class="df">, ${num(l.group.names)} different</i>` : ''}</span><span class="val">${dollars(l.group.value)}</span>`;
+          } else {
+            el.className = 'col-row' + (c ? '' : ' wait');
+            el.dataset.i = l.row;
+            el.id = 'colrow' + l.row;
+            el.setAttribute('role', 'option');
+            if (c) {
+              el.dataset.name = c.name;
+              el.innerHTML = `${chosenCards ? `<span class="tick" aria-hidden="true">${on ? '✓' : ''}</span>` : ''}<b class="n">${num(c.count ?? c.owned)}</b><span class="nm">${esc(c.name)}</span><span class="pp">${c.colors !== undefined ? pips(c.colors) : ''}</span><span class="ty">${esc(c.type || '')}</span><span class="mv" title="Mana value">${c.mv ?? ''}</span><span class="usd">${dollars(c.usd)}</span><span class="wh${c.free ? '' : ' none'}">${esc(whereText(c))}</span>`;
+            }
+          }
         }
-        el.classList.toggle('sel', i === me.at);
-        el.setAttribute('aria-selected', i === me.at);
+        if (l.row !== undefined) {
+          const is = chosenCards ? !!on : l.row === me.at;
+          el.classList.toggle('sel', is);
+          el.setAttribute('aria-selected', is);
+        }
         next.push(el);
       }
       const keep = new Set(next);
@@ -301,8 +465,24 @@ export async function render(view) {
     function reload(top = false) {
       me.run++;
       me.pages.clear();
-      if (top) { box.scrollTop = 0; me.at = -1; me.total = -1; }
+      if (top) { box.scrollTop = 0; me.at = -1; me.total = -1; me.groups = null; me.lines = rowsOf(null, null, 0); }
       tall.replaceChildren();
+      fetchPage(0);
+      draw();
+    }
+    function fold(key) {
+      if (me.closed.has(key)) me.closed.delete(key); else me.closed.add(key);
+      relay();
+      draw(true);
+    }
+    let lastTick = -1;
+    async function tick(i, shift) {
+      const c = row(i);
+      if (!c) return;
+      const on = !chosenCards.has(c.name), s = scope(v);
+      for (let k = shift && lastTick >= 0 ? Math.min(i, lastTick) : i; k <= (shift && lastTick >= 0 ? Math.max(i, lastTick) : i); k++) { const x = row(k); if (x) { if (on) chosenCards.set(x.name, s); else chosenCards.delete(x.name); } }
+      lastTick = i;
+      paintChosen();
       draw();
     }
     function pick(i, quiet) {
@@ -315,21 +495,30 @@ export async function render(view) {
     }
     let raf = 0;
     box.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); }, { passive: true });
-    box.addEventListener('click', e => { const r = e.target.closest('.col-row'); if (r) pick(+r.dataset.i); });
+    box.addEventListener('click', e => { const g = e.target.closest('.col-ghead'), r = e.target.closest('.col-row'); if (g) { fold(g.dataset.g); box.focus({ preventScroll: true }); } else if (r && r.dataset.i) { if (chosenCards) tick(+r.dataset.i, e.shiftKey); else pick(+r.dataset.i); } });
+    // the keyboard goes over headers and cards alike; on a header Enter, Right and Left open and close it
+    let line = -1;
     box.addEventListener('keydown', e => {
+      if (e.target !== box) return;
       const by = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10, Home: -1e9, End: 1e9 }[e.key];
-      if (!by || me.total < 1) return;
+      if (me.total < 1) return;
+      if (me.at >= 0 && me.lines.lineOf(me.at) >= 0 && (line < 0 || me.lines.at(line).row !== undefined)) line = me.lines.lineOf(me.at);
+      const now = line >= 0 && line < me.lines.count ? me.lines.at(line) : null;
+      if (now && now.row === undefined && (e.key === 'Enter' || e.key === ' ' || e.key === (now.closed ? 'ArrowRight' : 'ArrowLeft'))) { e.preventDefault(); fold(now.group.key); mark(); return; }
+      if (now && now.row !== undefined && chosenCards && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); tick(now.row, e.shiftKey); return; }
+      if (!by) return;
       e.preventDefault();
-      const i = Math.max(0, Math.min(me.total - 1, me.at + by)), top = i * rowH();
-      if (top < box.scrollTop) box.scrollTop = top; else if (top + rowH() > box.scrollTop + box.clientHeight) box.scrollTop = top + rowH() - box.clientHeight;
-      me.at = i;
+      line = Math.max(0, Math.min(me.lines.count - 1, line + by));
+      const top = line * ROW, l = me.lines.at(line);
+      if (top < box.scrollTop) box.scrollTop = top; else if (top + ROW > box.scrollTop + box.clientHeight) box.scrollTop = top + ROW - box.clientHeight;
+      me.at = l.row ?? -1;
       draw();
-      later(i);
+      mark();
+      if (l.row !== undefined && !chosenCards) later(l.row);
     });
+    const mark = () => { for (const c of tall.querySelectorAll('.col-row')) c.classList.toggle('cur', c.style.transform === `translateY(${line * ROW}px)`); };
     const later = debounce(i => { if (me.at === i) pick(i); }, 140);
-    q.oninput = debounce(() => { me.q = q.value.trim(); reload(true); }, 120);
-    place.onchange = () => { me.place = place.value; reload(true); };
-    sort.onchange = () => { me.sort = sort.value; reload(true); };
+    q.oninput = debounce(() => { v.q = q.value.trim(); if (sel && sel.auto) sel = null; reload(true); }, 160);
     me.watch = new ResizeObserver(() => draw());
     me.watch.observe(box);
     draw();
@@ -340,11 +529,12 @@ export async function render(view) {
   function open(kind, what, quiet) {
     const p = view.querySelector('.col-detail');
     if (!p) return;
-    sel = { kind, what };
+    sel = { kind, what, auto: kind === 'card' && !!quiet };
     view.querySelector('.col-grid').classList.add('open');
     p.hidden = false;
     p.dataset.kind = kind;
-    ({ card: cardPanel, deck: deckPanel, add: addPanel, fix: fixPanel })[kind](p, what, quiet);
+    if (!quiet && filtersOpen && !phone() && getComputedStyle(p).display === 'none') openFilters(false);
+    ({ card: cardPanel, deck: deckPanel, list: listPanel, add: addPanel, fix: fixPanel })[kind](p, what, quiet);
   }
   function close() {
     const p = view.querySelector('.col-detail');
@@ -353,6 +543,7 @@ export async function render(view) {
     p.innerHTML = '';
     view.querySelector('.col-grid').classList.remove('open');
     if (list) { list.at = -1; list.draw(); }
+    markDeck();
   }
   const closeBtn = '<button type="button" class="btn icon sm ghost col-x" aria-label="Close">✕</button>';
   const still = (kind, what) => here() && sel && sel.kind === kind && sel.what === what;
@@ -364,7 +555,7 @@ export async function render(view) {
     const best = c.places.find(x => x.set && x.number && x.deck === undefined) || c.places.find(x => x.set && x.number) || {};
     const dup = c.places.length > 6;
     p.innerHTML = `${closeBtn}<div class="col-card"><div class="col-pic"></div><div class="col-facts2"><h2></h2><p class="col-say"></p>
-        <div class="row"><button type="button" class="btn sm" data-plus>${icon('plus', 'sm')} One more</button><button type="button" class="btn sm" data-minus ${c.free ? '' : 'disabled title="Its copies are all in decks"'}>One less</button></div>
+        <div class="row"><button type="button" class="btn sm" data-plus>${icon('plus', 'sm')} One more</button><button type="button" class="btn sm" data-minus ${c.free ? '' : 'disabled title="Its copies are all in decks"'}>One less</button>${c.free ? '<button type="button" class="btn sm" data-into>Put in a group</button>' : ''}</div>
         <ul class="col-places ${dup ? 'many' : ''}">${c.places.map(x => `<li><b>${x.count}</b><span>${x.deck ? `<button type="button" class="linkish" data-deck="${x.deck}">${esc(x.deckName)}</button>${x.locked ? '' : ' (may be taken apart)'}` : esc(x.binder || 'Free')}<small>${esc(versionText(x))}</small></span></li>`).join('')}</ul>
         ${c.missingIn.length ? `<p class="small col-lack">${c.missingIn.map(m => `${esc(m.deckName)} needs ${m.count} more`).join('. ')}.</p>` : ''}</div></div>`;
     p.querySelector('h2').textContent = c.name;
@@ -375,33 +566,50 @@ export async function render(view) {
     wireClose(p);
     p.querySelector('[data-plus]').onclick = () => run('add', { name: c.name, count: 1, ...(best.set && !best.notSure ? { set: best.set, number: best.number } : {}) }, `Added one ${c.name}.`);
     p.querySelector('[data-minus]').onclick = () => run('remove', { name: c.name, count: 1 }, `Took out one ${c.name}.`);
-    p.querySelectorAll('[data-deck]').forEach(b => { b.onclick = () => open('deck', +b.dataset.deck); });
+    const into = p.querySelector('[data-into]');
+    if (into) into.onclick = () => putInGroup(new Map([[c.name, scope(newView())]]));
+    p.querySelectorAll('[data-deck]').forEach(b => { b.onclick = () => { show2('decks'); open('deck', +b.dataset.deck); }; });
   }
   async function run(route, body, text) { try { await change(route, body); did(text); } catch (e) { toast(e.message, 'bad', 8000); } }
   function wireClose(p) { const x = p.querySelector('.col-x'); if (x) { x.onclick = close; if (phone()) x.dataset.backHere = ''; } }
 
+  /** A deck owned on paper: what the library says about it, and what My Collection adds: what is missing, lock, the count. */
   async function deckPanel(p, id) {
-    let d;
-    try { d = await read('/deck?deck=' + id); } catch (e) { if (still('deck', id)) close(); return; }
+    let d, r;
+    try { [d, r] = await Promise.all([read('/deck?deck=' + id), askDeckInfo({ deck: id }), ensureExtras()]); } catch (e) { if (still('deck', id)) close(); return; }
     if (!still('deck', id)) return;
-    const miss = d.missingCards || [];
-    p.innerHTML = `${closeBtn}<h2></h2><p class="dim">${esc(d.commanders.join(' + ') || '')}${d.commanders.length ? '. ' : ''}${cards(d.size)}.</p>
-      <p>${esc(d.text)}</p>
-      <div class="row">${lockBtn(d)}</div>
+    markDeck();
+    const miss = d.missingCards || [], file = d.match || '', info = file ? { ...deckMeta(file), name: deckTitle(file) } : {};
+    p.innerHTML = `${closeBtn}${deckInfoHtml(r, info, file ? deckTitle(file) : d.name)}
+      <p>${file && deckTitle(file) !== d.name ? `Called “${esc(d.name)}” in your list. ` : ''}${d.how === 'ask' ? '' : esc(d.text)}</p>
+      <div class="row">${lockBtn(d)}<button type="button" class="btn sm" data-show>Show its cards</button><button type="button" class="btn sm" data-lab>Open in Deck Lab</button></div>
       ${d.listChanged ? `<div class="notice"><div>You changed this deck's list in Proliferate. Is the paper deck the same now?<div class="row" style="margin-top:8px"><button type="button" class="btn sm" data-update>Yes, use the new list</button></div></div></div>` : ''}
       ${miss.length ? `<h3>Missing</h3><ul class="col-lines">${miss.map(m => `<li><span>${m.count > 1 ? m.count + ' ' : ''}${esc(m.name)}</span><small>${m.free ? 'You have one free.' : m.alsoIn.length ? `In ${esc(m.alsoIn.join(', '))}.` : 'You have no copy.'}</small></li>`).join('')}</ul><div class="row"><button type="button" class="btn sm" data-fill>${miss.every(m => m.free >= m.count) ? 'Put them in the deck' : 'I do have these'}</button></div>` : ''}
       ${d.how !== 'ask' ? `<details class="col-how"><summary>Is the count wrong?</summary><p class="small">${d.how === 'in' ? 'This deck is counted as part of your list.' : 'This deck is counted on top of your list.'}</p><button type="button" class="btn sm" data-answer="${d.how === 'in' ? 'out' : 'in'}">${d.how === 'in' ? 'No, it is on top of my list' : 'No, its cards are in my list already'}</button></details>` : ''}
-      <div class="row col-end">${d.file && !d.fileGone ? '<button type="button" class="btn sm ghost" data-lab>Open in Deck Lab</button>' : ''}<button type="button" class="btn sm ghost" data-show>Show its cards</button><button type="button" class="btn sm ghost" data-release>Not a paper deck any more…</button></div>`;
-    p.querySelector('h2').textContent = d.name;
+      <div class="row col-end"><button type="button" class="btn sm ghost" data-release>Not a paper deck any more…</button></div>`;
+    fillDeckInfo(p, r, info);
     wireClose(p);
     wireLock(p, d);
     const on = (s, f) => { const b = p.querySelector(s); if (b) b.onclick = f; };
     on('[data-update]', async () => { try { did((await change('deck/update', { deck: id })).text); } catch (e) { toast(e.message, 'bad', 9000); } });
     on('[data-fill]', () => run('deck/fill', { deck: id }, `“${d.name}” is complete.`));
     on('[data-answer]', async e => { try { did((await change('deck/answer', { deck: id, answer: e.currentTarget.dataset.answer })).text); } catch (x) { toast(x.message, 'bad'); } });
-    on('[data-lab]', () => import('./home.js').then(x => x.openInLab({ file: d.file, name: deckTitle(d.file) })));
-    on('[data-show]', () => { tab = 'cards'; view.querySelector('.col-grid').dataset.tab = tab; tabs(); view.querySelector('[data-place]').value = 'deck:' + id; list.place = 'deck:' + id; if (phone()) close(); list.reload(true); });
+    on('[data-lab]', () => openDeck(tileDeck(d)));
+    on('[data-show]', () => { Object.assign(v, newView(), { place: 'deck:' + id, sort: v.sort }); tools2.place.value = v.place; view.querySelector('.col-bar input').value = ''; close(); show2('cards'); look(); });
     on('[data-release]', async () => { if (await releaseDeck(d)) close(); });
+  }
+  /** A deck saved in the app only: the same facts, where its cards lie, and one click to say it is built. */
+  async function listPanel(p, file) {
+    let r;
+    try { [r] = await Promise.all([askDeckInfo({ file }), ensureExtras()]); } catch (e) { if (still('list', file)) { p.innerHTML = closeBtn + errorNotice(e); wireClose(p); } return; }
+    if (!still('list', file)) return;
+    markDeck();
+    const info = { ...deckMeta(file), name: deckTitle(file) };
+    p.innerHTML = `${closeBtn}${deckInfoHtml(r, info)}<div class="row"><button type="button" class="btn sm" data-own2>${icon('collection', 'sm')} I own this deck</button><button type="button" class="btn sm" data-lab>Open in Deck Lab</button></div>${placesHtml(r)}`;
+    fillDeckInfo(p, r, info);
+    wireClose(p);
+    p.querySelector('[data-own2]').onclick = async () => { const d = await ownDeck({ file }); if (d && still('list', file)) open('deck', d.id); };
+    p.querySelector('[data-lab]').onclick = () => openDeck({ file, name: deckTitle(file) });
   }
   const lockBtn = d => `<button type="button" class="btn sm col-lock" data-lock="${d.id}" aria-pressed="${d.locked}" title="${d.locked ? 'Its cards are never offered for another deck' : 'Its cards may go into new decks'}">${icon(d.locked ? 'lock' : 'unlock', 'sm')} ${d.locked ? 'Locked' : 'May be taken apart'}</button>`;
   const wireLock = (root, d) => { const b = root.querySelector(`[data-lock="${d.id}"]`); if (b) b.onclick = e => { e.stopPropagation(); lockDeck(d, !d.locked); }; };
@@ -474,34 +682,44 @@ export async function render(view) {
     p.querySelector('[data-all]').onclick = async () => { if (await confirmDialog('Clear this list?', 'These lines are left out of your collection. Your cards stay as they are.', 'Clear')) run('problems/dismiss', { all: true }, 'The list is clear.'); };
   }
 
-  // ---------------------------------------------------------------- decks owned on paper
+  // ---------------------------------------------------------------- decks: the ones owned on paper, then the ones that are only in the app; the library's tiles
+  const tileDeck = d => d.match ? { file: d.match, name: deckTitle(d.match) } : { name: d.name, own: d.id, commanders: d.commanders, colors: d.colors, cards: d.size, ...(d.precon ? { precon: d.precon } : {}) };
+  let library = [], fillRun = 0;
   async function refreshDecks() {
     let r;
-    try { r = await read('/decks'); } catch { return; }
+    try { let all; [r, all] = await Promise.all([read('/decks'), myDecks().catch(() => ({}))]); library = (all.mine || []).filter(isDeckFile); } catch { return; }
     if (!here() || screen !== 'main') return;
     sum.decks = r.decks;
     head();
-    const p = view.querySelector('.col-decks');
-    p.innerHTML = `<div class="panel-title"><h2>Decks I own</h2><button type="button" class="btn sm" data-mark>${icon('plus', 'sm')} Mark a deck</button></div>
-      ${r.decks.length ? '<ul class="col-dl"></ul>' : '<p class="dim">Mark the decks you have on paper. Their cards count as taken, so you always see what is free.</p>'}`;
+    paintBar();
+    const p = view.querySelector('.col-decks'), mine = new Set(r.decks.map(d => d.match)), rest = library.filter(f => !mine.has(f)), top = p.scrollTop;
+    p.innerHTML = `<div class="panel-title"><h2>Your paper decks</h2><button type="button" class="btn sm" data-mark>${icon('plus', 'sm')} Mark a deck</button></div>
+      ${r.decks.length ? '<div class="dgrid" data-own-decks></div>' : '<p class="dim">Mark the decks you have on paper. Their cards count as taken, so you always see what is free.</p>'}
+      ${rest.length ? '<h2 class="col-h2">Decks only in the app</h2><div class="dgrid" data-app-decks></div>' : ''}`;
     p.querySelector('[data-mark]').onclick = pickDecks;
-    const ul = p.querySelector('.col-dl');
-    if (ul) for (const d of r.decks) {
-      const li = h(`<li><button type="button" class="col-dn"><b></b><small></small></button>${lockBtn(d)}</li>`);
-      li.querySelector('b').textContent = d.name;
-      li.querySelector('small').textContent = d.how === 'ask' ? 'Has a question for you' : [cards(d.size), d.missing ? `${d.missing} missing` : ''].filter(Boolean).join(', ');
-      li.querySelector('.col-dn').onclick = () => open('deck', d.id);
-      wireLock(li, d);
-      ul.append(li);
-    }
+    const own = p.querySelector('[data-own-decks]'), app = p.querySelector('[data-app-decks]');
+    const put = (grid, key, d, label, run) => { const t = deckTile(d, { own: true, paper: !d.file, label, onOpen: run }); t.dataset.deck = key; grid.append(t); };
+    for (const d of r.decks) put(own, 'deck' + d.id, tileDeck(d), x => `${x.name}, on paper`, () => open('deck', d.id));
+    const one = f => put(app, 'list' + f, f, x => x.name, () => open('list', f));
+    for (const f of rest) one(f);
+    p.scrollTop = top;
+    ensureExtras(true);
+    markDeck();
+    if (tab === 'decks') firstDeck();
+    const my = ++fillRun;   // commander and colors of decks nobody has looked at yet
+    fillDeckMeta(library, f => { const old = [...p.querySelectorAll('.dtile')].find(t => t.dataset.file === f); if (!old) return; const d = r.decks.find(x => x.match === f), t = deckTile(f, { own: true, onOpen: () => d ? open('deck', d.id) : open('list', f) }); t.dataset.deck = old.dataset.deck; old.replaceWith(t); markDeck(); }, () => here() && my === fillRun);
   }
+  /** The tile of the open deck is marked. */
+  function markDeck() { const k = sel ? sel.kind + sel.what : ''; view.querySelectorAll('.col-decks .dtile').forEach(t => t.classList.toggle('open', t.dataset.deck === k)); }
+  /** On a big window the first deck is open, as the first card is. */
+  function firstDeck() { if (sel || phone() || !sum.decks) return; if (sum.decks.length) open('deck', sum.decks[0].id); else { const f = library[0]; if (f) open('list', f); } }
 
   /** Tick the decks owned on paper: My Decks first, every precon below, by typing. */
   async function pickDecks() {
     let all, own;
     try { [all, own] = await Promise.all([myDecks(), read('/decks')]); } catch (e) { toast(e.message, 'bad'); return; }
     if (!here()) return;
-    const files = new Set(own.decks.map(d => d.file)), precons = new Set(own.decks.map(d => d.precon));
+    const files = new Set(own.decks.flatMap(d => [d.file, d.match])), precons = new Set(own.decks.map(d => d.precon));
     const mine = (all.mine || []).filter(isDeckFile).filter(f => !files.has(f)).map(f => ({ file: f, name: deckTitle(f) })), pre = (all.precons || []).map(p => p.name || p).filter(n => !precons.has(n)).map(n => ({ precon: n, name: n }));
     const picked = new Map(), id = d => d.file || 'precon:' + d.precon;
     const r = await dialog({
@@ -576,7 +794,7 @@ export async function render(view) {
   function moreMenu(btn) {
     const old = view.querySelector('.col-menu');
     if (old) { old.remove(); return; }
-    const items = [['Save as CSV', () => save('csv')], ['Save as text', () => save('text')], ...(sum.undoImport && sum.undoImport.ok ? [['Take back the last import…', undoImport]] : []), ['Earlier backups…', backups]];
+    const items = [...(phone() ? [['Build a deck from my cards', () => { location.hash = '#/builder?door=mine'; }]] : []), ['Save as CSV', () => save('csv')], ['Save as text', () => save('text')], ...(sum.undoImport && sum.undoImport.ok ? [['Take back the last import…', undoImport]] : []), ['Earlier backups…', backups]];
     const m = h(`<div class="col-menu" role="menu">${items.map(([t], i) => `<button type="button" role="menuitem" data-i="${i}">${esc(t)}</button>`).join('')}</div>`);
     btn.parentNode.append(m);
     btn.setAttribute('aria-expanded', 'true');
@@ -601,9 +819,12 @@ export async function render(view) {
     head();
     list.reload();
     refreshDecks();
-    if (sel && sel.kind !== 'add') open(sel.kind, sel.what, true);
+    if (sel && sel.kind !== 'add' && (sel.kind !== 'card' || !phone() || !view.querySelector('.col-detail').hidden)) open(sel.kind, sel.what, sel.auto);
   };
   window.addEventListener('collection-changed', onChange);
+  const onDecks = () => { if (screen === 'main') refreshDecks(); };   // a deck saved, renamed or deleted from a tile's menu
+  window.addEventListener('decks-changed', onDecks);
   await load();
-  return () => { alive = false; window.removeEventListener('collection-changed', onChange); for (const [k, f] of Object.entries(drag)) window.removeEventListener(k, f); if (list && list.watch) list.watch.disconnect(); };
+  if (params.deck && screen === 'main') { show2('decks'); open('deck', +params.deck); }
+  return () => { alive = false; window.removeEventListener('collection-changed', onChange); window.removeEventListener('decks-changed', onDecks); for (const [k, f] of Object.entries(drag)) window.removeEventListener(k, f); if (list && list.watch) list.watch.disconnect(); };
 }
