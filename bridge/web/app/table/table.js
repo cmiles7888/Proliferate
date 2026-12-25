@@ -3402,10 +3402,12 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (nd) { nd._card = seenCards.get(p.nextDraw.name) || { name: p.nextDraw.name, id: p.nextDraw.id }; ctx.bindInspect(nd); }
     }
     { const mid = $('.tw-mid'), zc = zoomChip(mid, ctx.me); if (!zc.parentNode) { zc.classList.add('tw-bzoom-me'); mid.append(zc); } }   // R23 table2: board overview (phones, crowded boards): in your battlefield's corner (your life row is full)
-    const poolEl = box.querySelector('.tw-pool'), psig = JSON.stringify(p.manaPool || {});
+    const poolEl = box.querySelector('.tw-pool'), rm = root.classList.contains('tw-m') ? null : readyWords(p), psig = JSON.stringify([p.manaPool || {}, rm]);   // (a phone counts on its stack of lands)
     if (poolEl._sig !== psig) {
       poolEl._sig = psig;
-      poolEl.innerHTML = poolHtml(p.manaPool) || '<span class="tw-dim">No floating mana</span>';
+      const pool = poolHtml(p.manaPool);
+      poolEl.innerHTML = (pool || rm ? pool : '<span class="tw-dim">No floating mana</span>')
+        + (rm ? `<span class="tw-ready" data-tip="${esc(rm.title)}"><span><b>${rm.up}</b>/${rm.lands} lands ready</span>${rm.mana ? `<span>up to <b>${fmtNum(rm.mana)}</b> mana</span>` : ''}</span>` : '');
     }
     renderCommandZone(box.querySelector('.tw-me-cmd'), p);
   }

@@ -2318,3 +2318,6 @@ button.tw-stat[data-tip] { cursor: pointer; }
 @keyframes tw-chance { from { rotate: -200deg; scale: .5; } }
 .tw-coin { stroke-width: 1.6; }
 @media (prefers-reduced-motion: reduce) { .tw-chance-pic { animation: none; } }
+.tw-ready { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--t-dim); white-space: nowrap; }   /* fb-0214 */
+@media (max-height: 820px) { .tw-pool:has(.tw-poolx) .tw-ready { display: none; } }   /* floating mana has the room */
+.tw-ready b { color: var(--t-ink); font-size: 14px; }

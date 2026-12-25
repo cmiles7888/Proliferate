@@ -117,6 +117,7 @@ public final class ViewJson {
             if (p == viewer) pj.add("mayPlay", mayPlay(game, viewer, pv));   // R15 final-table (acceptance F4)
             if (p != viewer) CardMarks.addTopCard(pj, p, pv);   // 0.3.3 (B90): "topCard"
             CardMarks.addProtection(pj, p);   // 0.3.3 (D27): "preventNext", "lifeCant", "keywords"
+            if (p == viewer) ReadyMana.addTo(p, pj);   // fb-0214, fb-0218: "manaReady"
             if (p == viewer) KnownTop.addTo(game, viewer, pj);   // R19 rules (#11): "nextDraw" while your top card is known to you
             pj.add("counters", counters(p));   // player counters, e.g. {"RAD":2} (rad, energy, experience...)
             pj.add("status", PlayerStatus.of(game, p, pv));   // Round 10: monarch, initiative, ring, speed... (PlayerStatus)
