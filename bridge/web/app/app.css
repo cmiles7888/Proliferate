@@ -663,6 +663,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; font-vari
 .step-grid label:hover { background: rgba(255,255,255,.06); }
 
 /* ---------------------------------------------------------------- support / about */
+.dollar { font-weight: 400; opacity: .7; }   /* 2026-12-25 owner: the small $ beside Support Proliferate */
 .support-hero {
   text-align: center; padding: 56px 40px; border-radius: var(--radius-lg);
   background: radial-gradient(500px 260px at 50% 0%, rgba(244,184,96,.22), transparent 70%), linear-gradient(180deg, #161f38, #0c1224);
