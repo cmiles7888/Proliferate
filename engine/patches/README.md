@@ -21,6 +21,11 @@ Copied over a fresh Forge checkout (the commit in `engine/FORGE_COMMIT`) before 
   sub-ability now has `StackDescription$ None` (both of them for Their Number Is Legion); nothing else is changed. Test: `rowsCastStackText`.
 - `cardsfolder/g/gleeful_demolition.txt` (0.3.3): "creature three ... tokens" is "create three ... tokens", in all three texts. Test: `rowsCastStackText`.
 
+- `forge-ai/.../ability/PumpAi.java`, `ComputerUtilCost.java`, `ability/ChangeZoneAllAi.java`, `forge-game/.../player/Player.java` (0.3.6, from whole games
+  the AI played alone): Slobad's indestructible only for an own artifact in danger (`aiSlobad`), a small token given up for a card (`aiTokenForCard`), Soul-Guide
+  Lantern kept until it answers something (`aiLantern`), the game can be copied after the monarchy changed hands (`aiCopyAfterMonarch`). The attack that kills a
+  rival for sure and mana kept for spells are in `AiAttackController.java`, `AiController.java` and `FlatMonteCarloPicker.java` (`aiFinish`, `aiUpkeepMana`).
+
 Card, token and edition files here are never replaced by a card update (0.3.3, `OurCards.java`): `setup` lists them in
 `forge-run/res/proliferate-cards.json`. When it overwrites such a file it adds the old version's hash to
 `tools/release/card-files-before.txt`; commit that (a card no other text of was ever shipped: `# new: path`; `packed-check` stops
