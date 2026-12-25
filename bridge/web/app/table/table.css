@@ -2322,3 +2322,8 @@ button.tw-stat[data-tip] { cursor: pointer; }
 .tw-ready { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--t-dim); white-space: nowrap; }   /* fb-0214 */
 @media (max-height: 820px) { .tw-pool:has(.tw-poolx) .tw-ready { display: none; } }   /* floating mana has the room */
 .tw-ready b { color: var(--t-ink); font-size: 14px; }
+.tw-finder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }   /* fb-0277 */
+.tw-finder .tw-optfilter { flex: 1 1 240px; min-width: 0; }
+.tw-finder :is(.tw-optfilter, select) { box-sizing: border-box; height: 34px; padding: 4px 10px; border-radius: 6px; border: 1px solid rgba(226, 195, 138, .35); background: var(--t-bg1); color: var(--t-ink); font: inherit; }
+.tw-finder select { cursor: pointer; }
+.tw-finder-n { min-width: 62px; }
