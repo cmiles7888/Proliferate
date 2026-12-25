@@ -335,6 +335,11 @@ public class LiveTests {
         run("onlineRelay", only, OnlineTests::relay);
         run("friendOverLimit", only, FriendLimitTests::friendOverLimit);   // 0.3.3: an answer over the host's message limit
         run("friendConcedesOverLimit", only, FriendLimitTests::friendConcedesOverLimit);
+        run("emptySeats", only, JoinJourneyTests::emptySeats);   // 0.3.6: the ways into a friend's room, played through (JoinJourneyTests.java)
+        run("roomForOneMore", only, JoinJourneyTests::roomForOneMore);
+        run("lastSeatGoneIsTold", only, JoinJourneyTests::lastSeatGoneIsTold);
+        run("deckWithoutHeadings", only, JoinJourneyTests::deckWithoutHeadings);
+        run("whoGoesFirstIsTold", only, JoinJourneyTests::whoGoesFirstIsTold);
         run("friendSettings", only, FriendsLinkTests::friendSettings);   // 0.3.6: play with friends, the connection (FriendsLinkTests.java)
         run("relayKeepsClicks", only, FriendsLinkTests::relayKeepsClicks);
         run("friendCutSeatWaits", only, FriendsLinkTests::friendCutSeatWaits);
@@ -537,6 +542,7 @@ public class LiveTests {
         for (String[] t : StopsUntargetedTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsUntargetedTests.run(t[0]));
         for (String[] t : Reports036Tests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> Reports036Tests.run(t[0]));
         for (String[] t : NightBugTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> NightBugTests.run(t[0]));
+        for (String[] t : BigBoardTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> BigBoardTests.run(t[0]));
         for (String[] t : HuntStopsTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntStopsTests.run(t[0]));
         for (String[] t : LethalDoubtTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> LethalDoubtTests.run(t[0]));
         for (String[] t : HuntCombatTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntCombatTests.run(t[0]));
@@ -548,6 +554,7 @@ public class LiveTests {
         run("mulliganFreeFirst", only, FreeMulliganTests::freeFirst);   // fb-0242
         for (String[] t : AiChoiceTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiChoiceTests.run(t[0]));
         for (String[] t : AiPlanTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiPlanTests.run(t[0]));
+        for (String[] t : AiCastTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiCastTests.run(t[0]));
         for (String[] t : AiTimingTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiTimingTests.run(t[0]));
         for (String[] t : AiTargetTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiTargetTests.run(t[0]));
         for (String[] t : HuntCardsTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntCardsTests.run(t[0]));

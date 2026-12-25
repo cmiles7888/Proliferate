@@ -223,6 +223,12 @@ public class ChangeZoneAllAi extends SpellAbilityAi {
                 } else {
                     return new AiAbilityDecision(0, AiPlayDecision.CantPlaySa);
                 }
+            } else if (destination.equals(ZoneType.Exile) && !sa.isSpell() && sa.getParamOrDefault("ChangeType", "").endsWith("OppOwn")
+                    && abCost != null && abCost.hasSpecificCostType(forge.game.cost.CostSacrifice.class)
+                    && forge.ai.SmartAi.on(ai, forge.ai.SmartAi.YARD)) {
+                // Soul-Guide Lantern: kept until it answers something, or a graveyard has grown worth it
+                final boolean now = answersYardUse(ai) || ai.getOpponents().anyMatch(o -> fullYard(ai, o));
+                return now ? new AiAbilityDecision(100, AiPlayDecision.WillPlay) : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
             } else if (destination.equals(ZoneType.Library) && "Card.YouOwn".equals(sa.getParam("ChangeType"))) {
                 boolean result = (ai.getCardsIn(ZoneType.Graveyard).size() > ai.getCardsIn(ZoneType.Library).size())
                         && !ComputerUtil.isPlayingReanimator(ai);
@@ -407,6 +413,29 @@ public class ChangeZoneAllAi extends SpellAbilityAi {
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
 
+
+    /** Proliferate: a rival's spell or ability on the stack is aimed at a card in a rival's graveyard. */
+    private static boolean answersYardUse(final Player ai) {
+        final Game game = ai.getGame();
+        final SpellAbility top = game.getStack().isEmpty() ? null : game.getStack().peekAbility();
+        if (top == null || !top.getActivatingPlayer().isOpponentOf(ai)) {
+            return false;
+        }
+        for (final Card c : top.getTargets().getTargetCards()) {
+            if (c.isInZone(ZoneType.Graveyard) && c.getOwner().isOpponentOf(ai)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Proliferate: at least six cards that aren't lands, three of them creatures or castable from there. */
+    private static boolean fullYard(final Player ai, final Player opp) {
+        final CardCollection yard = CardLists.filter(opp.getCardsIn(ZoneType.Graveyard), c -> !c.isLand());
+        return yard.size() >= 6 && CardLists.count(yard, c -> c.isCreature() || c.isPlaneswalker() || c.hasKeyword(Keyword.FLASHBACK)
+                || c.hasKeyword(Keyword.ESCAPE) || c.hasKeyword(Keyword.UNEARTH) || c.hasKeyword(Keyword.DREDGE)
+                || c.hasKeyword(Keyword.JUMP_START) || c.hasKeyword(Keyword.RETRACE) || c.hasKeyword(Keyword.DISTURB)) >= 3;
+    }
 
     /**
      * Exiling (or shuffling away) an opponent's graveyard is a card or a mana spent for nothing while it holds only a

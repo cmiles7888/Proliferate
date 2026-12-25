@@ -1031,6 +1031,12 @@ public class AiController {
     }
 
     private AiPlayDecision canPlayAndPayFor(final SpellAbility sa) {
+        try (Alike.Scope thought = Alike.scope()) { // Proliferate (fb-0331): nothing changes in the game while this is thought about
+            return canPlayAndPayFor0(sa);
+        }
+    }
+
+    private AiPlayDecision canPlayAndPayFor0(final SpellAbility sa) {
         AITimeoutTracker.check();
         final Card host = sa.getHostCard();
 
@@ -1231,9 +1237,12 @@ public class AiController {
 
             final Boolean overload = SmartOverload.decide(player, sa);
             final Boolean blink = overload != null ? overload : SmartBlink.decideSelf(player, sa);
-            final Boolean smart = blink != null ? blink : SmartPlan.decide(player, sa);
+            final Boolean outlet = blink != null ? blink : SmartOutlet.decide(player, sa);
+            final Boolean spell = outlet != null ? outlet : SmartSpells.decide(player, sa);
+            final Boolean redirect = spell != null ? spell : SmartRedirect.decide(player, sa);
+            final Boolean smart = redirect != null ? redirect : SmartPlan.decide(player, sa);
             final AiAbilityDecision apiDecision = smart != null ? null : SpellApiToAi.Converter.get(sa).canPlayWithSubs(player, sa);
-            boolean canPlay = smart != null ? smart : apiDecision.willingToPlay();
+            boolean canPlay = smart != null ? smart : apiDecision.willingToPlay() || SmartAny.decide(player, sa);
 
             // remove added extra
             Sentry.removeExtra("Card");
@@ -1342,7 +1351,7 @@ public class AiController {
             if (!sa.isLandAbility() && sa.isSpell() && LegalityGuard.etbWithoutTarget(player, card)) {
                 return AiPlayDecision.BadEtbEffects; // Journey to Nowhere, Oblivion Ring, Necromancy ... with nothing to aim at
             }
-            if (!sa.isLandAbility() && !checkETBEffects(card, sa, null)) {
+            if (!sa.isLandAbility() && !checkETBEffects(card, sa, null) && !SmartAny.comesDown(player, sa, card)) {
                 return AiPlayDecision.BadEtbEffects;
             }
         }
@@ -2650,7 +2659,8 @@ public class AiController {
                     && !ComputerUtilAbility.isCommanderCastFromCommandZone(spellAbility)
                     && !("Scapeshift".equals(h.getName()) && RampPlan.valakutAccessible(player) && RampPlan.scapeshiftLethal(player))
                     && !(SmartAi.on(player, SmartAi.BLINK) && SmartBlink.mayPlay(player, spellAbility))
-                    && !SmartPlan.frees(player, spellAbility))
+                    && !SmartPlan.frees(player, spellAbility)
+                    && !SmartCasts.ignoresMark(player, spellAbility))
                     || ("Scapeshift".equals(h.getName()) && RampPlan.scapeshiftMustWait(player))
                     || (ComboAssembly.deadOnArrival(player, spellAbility) && vetoed(spellAbility, "dead-on-arrival"))
                     || (flatMc && LoopRunner.held(player, spellAbility) && vetoed(spellAbility, "held-for-loop"))
@@ -2782,6 +2792,11 @@ public class AiController {
             // apply to every AI profile, not only FlatMC. A spell that is only castable then ("cast only during your upkeep") or
             // is marked MustCastInUpkeep stays (FlatMonteCarloPicker.mustBeCastNow).
             saList.removeIf(sa -> FlatMonteCarloPicker.shouldDeferEarlySpell(player, sa));
+        }
+
+        if (!mustRespond && game.getStack().isEmpty() && game.getPhaseHandler().isPlayerTurn(player) && game.getPhaseHandler().getPhase().isBefore(PhaseType.MAIN2)
+                && saList.stream().anyMatch(sa -> FlatMonteCarloPicker.isManaSink(player, sa)) && FlatMonteCarloPicker.wantsManaForSpells(player)) {
+            saList.removeIf(sa -> FlatMonteCarloPicker.isManaSink(player, sa));   // Proliferate: many spells wait for the second main phase
         }
 
         List<SpellAbility> planarRolls = Lists.newArrayList();
@@ -3776,7 +3791,11 @@ public class AiController {
         t.start();
         try {
             // wait only for what is left of the shared deadline (not a fresh full timeout per call)
-            return future.get(Math.max(0, deadlineNanos - System.nanoTime()), TimeUnit.NANOSECONDS);
+            final List<SpellAbility> found = future.get(Math.max(0, deadlineNanos - System.nanoTime()), TimeUnit.NANOSECONDS);
+            if (!found.isEmpty() && System.nanoTime() - deadlineNanos >= 0) {
+                found.removeIf(sa -> !loopApproved(sa)); // Proliferate: it stopped at the deadline by itself: the same look as when it came late
+            }
+            return found;
         } catch (InterruptedException | ExecutionException | TimeoutException e) {
             e.printStackTrace();
             if (e instanceof TimeoutException) {

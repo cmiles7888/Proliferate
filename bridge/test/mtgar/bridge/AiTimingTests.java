@@ -153,6 +153,8 @@ final class AiTimingTests {
             @Override public boolean canPlay() {
                 if (over) return false;
                 if (!"Game AI Eval".equals(Thread.currentThread().getName())) return true; // the game thread only collects it
+                // only while it is looked at as a play itself: the engine also asks a land's abilities while it works out the mana for the Bears
+                if (!StackWalker.getInstance().walk(f -> f.skip(1).findFirst()).map(f -> f.getMethodName().startsWith("canPlayAndPayFor")).orElse(false)) return true;
                 if (!started) { started = true; first.run(); }
                 while (true) {
                     try { forge.util.AITimeoutTracker.check(); }
@@ -210,7 +212,7 @@ final class AiTimingTests {
             hand.add(bears);
             int now = round;
             Thread game = Thread.currentThread();
-            Runnable first = () -> { if (now == 1) hand.remove(bears); };
+            Runnable first = () -> { if (now == 1) { hand.remove(bears); ai.getZone(forge.game.zone.ZoneType.Graveyard).add(bears); } };
             // the game thread is interrupted while it waits a moment longer for the plays
             Runnable late = () -> {
                 if (now != 2) return;

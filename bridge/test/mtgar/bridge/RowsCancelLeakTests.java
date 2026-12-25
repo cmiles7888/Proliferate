@@ -318,7 +318,8 @@ final class RowsCancelLeakTests {
             RowsViewTests.reached(up.onStack, "the spell was still on the stack");
             check(up.bob.equals(List.of("Library", "On the stack with its id", "Library")), "face up: where it was while it was cast, then as before: " + up.bob);
             check(up.you.get(up.you.size() - 1).startsWith("Hand"), "it is back in your hand: " + up.you);
-            check(up.undone && up.after.isEmpty(), "from the Undo on Bob is sent its name nowhere: " + up.after);
+            // 0.3.6: he saw it on the stack, so the note about the Undo may say which spell it was; nothing else may (Decider.undone)
+            check(up.undone && up.after.stream().allMatch(a -> a.equals("what at TakenBack: \"Cast " + ARNO + "\"")), "from the Undo on Bob is sent its name nowhere else: " + up.after);
         });
         // something done AFTER the face-down cast: Undo puts the whole game back, with the face-down card in it
         all.at("face down, a land tapped over it, both undone", () -> {

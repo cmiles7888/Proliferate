@@ -1517,7 +1517,8 @@ export function createDialogs(ctx) {
       if (short) ok.dataset.why = `${short.card?.name || 'The creature in front'} needs its ${short.lethal} damage first`; else delete ok.dataset.why;
       list.querySelectorAll('.tw-amt').forEach(r => {
         const id = Number(r.dataset.oid), o = targets.find(x => x.id === id), v = amt[id];
-        r.querySelector('.tw-amt-v').textContent = v;
+        const field = r.querySelector('.tw-amt-v');
+        if (Number(field.value) !== v || (field.value === '' && field !== document.activeElement)) field.value = v;   // an emptied field stays empty while a number is typed
         const lethal = lethalOf(o) != null && v >= lethalOf(o);
         r.classList.toggle('tw-lethal', lethal);
         const bar = r.querySelector('.tw-amt-fill');
@@ -1549,10 +1550,16 @@ export function createDialogs(ctx) {
       r.append(art);
       r.insertAdjacentHTML('beforeend', `<div class="tw-amt-mid"><div class="tw-amt-name">${esc(nameOf(o) || (manaSym ? capFirst(String(o.label).trim().toLowerCase()) : shortLabel(String(o.label).replace(/,\s*lethal \d+\s*$/i, ''))))}${lethalOf(o) != null ? ` <span class="tw-chip">Lethal ${o.lethal}</span>` : ''}${o.min != null ? ` <span class="tw-dim">Min ${o.min}${o.max != null ? ', max ' + o.max : ''}</span>` : ''}</div>
         <div class="tw-amt-bar"><i class="tw-amt-fill"></i>${lethalPos != null ? `<b class="tw-amt-mark" style="left:${lethalPos}%" title="Lethal"></b>` : ''}</div></div>
-        <div class="tw-amt-ctl"><button class="tw-dec" title="One less">−</button><span class="tw-amt-v">0</span><button class="tw-inc" title="One more">+</button><button class="tw-rest" title="Put everything still left here">Rest</button>${lethalOf(o) != null ? '<button class="tw-leth" title="Assign exactly lethal">Lethal</button>' : ''}<span class="tw-amt-skull" title="Lethal damage">${icon('warn')} Dies</span></div>`);
+        <div class="tw-amt-ctl"><button class="tw-dec" title="One less">−</button><input class="tw-amt-v" type="number" inputmode="numeric" min="0" value="0" title="Type a number" aria-label="How many"><button class="tw-inc" title="One more">+</button><button class="tw-rest" title="Put everything still left here">Rest</button>${lethalOf(o) != null ? '<button class="tw-leth" title="Assign exactly lethal">Lethal</button>' : ''}<span class="tw-amt-skull" title="Lethal damage">${icon('warn')} Dies</span></div>`);
       const set = v => { const lo = floor(o), hi = o.max ?? d.total; amt[o.id] = Math.max(lo, Math.min(hi, v, amt[o.id] + d.total - used())); refresh(); };
       const first = () => { if (o.after) for (const x of above(o)) if (amt[x.id] < x.lethal) amt[x.id] += Math.min(x.lethal - amt[x.id], d.total - used()); };
       r.querySelector('.tw-dec').onclick = () => { amt[o.id] = Math.max(floor(o), amt[o.id] - 1); refresh(); };
+      // fb-0275: 400 mana from Klauth in two colours took hundreds of clicks: the number can be typed
+      const field = r.querySelector('.tw-amt-v');
+      field.onfocus = () => field.select();
+      field.oninput = () => { const v = Math.floor(Number(field.value)) || 0; if (v > 0) first(); set(v); };
+      field.onblur = refresh;
+      field.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (!ok.disabled && !ok.classList.contains('tw-arming')) ok.click(); } };
       r.querySelector('.tw-inc').onclick = () => { first(); set(amt[o.id] + 1); };
       r.querySelector('.tw-rest').onclick = () => { first(); set(amt[o.id] + d.total - used()); };   // 0.3.3 (table audit): dividing 50 one at a time
       const lb = r.querySelector('.tw-leth'); if (lb) lb.onclick = () => { first(); set(o.lethal); };

@@ -160,6 +160,10 @@ export function renderOptimize(body, ctx) {
   const allKept = () => { const v = readJson('stackwise.labKeep', {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
   // the commanders the list itself names count too (ed.commanders holds only picked ones); a deck without one goes by its name
   const keepKey = () => { const c = (ed.result && ed.result.commanders) || ed.commanders || []; return c.length ? JSON.stringify([...c].sort()) : 'deck:' + ctx.name(); };
+  // 0.3.6 (fb-0229, "it cuts the card it just added"): the cards of the versions saved from here, for each commander and style (the newest 40)
+  const addedKey = () => keepKey() + ' ' + (goal.style || 'auto');
+  const allAdded = () => { const v = readJson('stackwise.labAdded', {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+  const saveAdded = (key, names) => { const { [key]: old, ...rest } = allAdded(); writeJson('stackwise.labAdded', Object.fromEntries([...Object.entries(rest), [key, [...new Set([...[].concat(old || []), ...names])].slice(-200)]].slice(-40))); };
   const goal = { ...lastGoal, keep: [].concat(allKept()[keepKey()] || []) };
   const saveKept = names => { const { [keepKey()]: _, ...rest } = allKept(); writeJson('stackwise.labKeep', Object.fromEntries([...Object.entries(rest), ...(names.length ? [[keepKey(), names]] : [])].slice(-40))); setGoal({ keep: names }); };
   if (!document.getElementById(STYLE_ID)) {
@@ -239,7 +243,7 @@ export function renderOptimize(body, ctx) {
     draw();
     let r;
     try {
-      r = await post('/api/curve/optimize/plan', { ...deckBody(), style: goal.style || 'auto', bracket: goal.bracket, budget: goal.budget, keep: goal.keep, ...(goal.lands ? { lands: true } : {}) });
+      r = await post('/api/curve/optimize/plan', { ...deckBody(), style: goal.style || 'auto', bracket: goal.bracket, budget: goal.budget, keep: goal.keep, added: [].concat(allAdded()[addedKey()] || []), ...(goal.lands ? { lands: true } : {}) });
     } catch (e) { r = { ok: false, error: e.message }; }
     if (!alive || my !== seq) return;
     planBusy = false;
@@ -630,7 +634,7 @@ export function renderOptimize(body, ctx) {
     // name box is open can't change it
     const p = shownPlan();
     if (!p) return;
-    const text = upgradedText(p);
+    const text = upgradedText(p), addedTo = addedKey();
     // 0.3.3 (optimize audit): a card the app doesn't recognise was dropped from the saved version (100 typed, 99 saved);
     // "Test it" already refuses such a list, Save now does too
     const r0 = ed.ok() ? ed.result : await ed.check();
@@ -645,7 +649,7 @@ export function renderOptimize(body, ctx) {
       const n = i === 1 ? name : `${name} (${i})`;
       let r;
       try { r = await api.saveDeck(n, text, false); } catch (e) { toast(e.message, 'bad', 7000); return; }
-      if (r && r.ok !== false && !r.error) { toast(`Saved as “${n}”, a new deck. The original is unchanged.`, 'good', 6000); return; }
+      if (r && r.ok !== false && !r.error) { saveAdded(addedTo, (p.adds || []).map(c => c.name)); toast(`Saved as “${n}”, a new deck. The original is unchanged.`, 'good', 6000); return; }
       if (!(r && (r.exists || /exist/i.test(r.error || '')))) { toast((r && r.error) || 'Saving failed.', 'bad', 7000); return; }
     }
     toast('Could not find a free name; try another one.', 'warn');

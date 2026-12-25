@@ -128,6 +128,7 @@ final class LeakTests {
             for (Card c : game.getCardsInGame()) for (Wire w : seats) {
                 PlayerView me = w.view();
                 if (me == null || dark(c, me)) { if (me != null && c.isInZone(ZoneType.Exile)) w.dark.add(c.getId()); continue; }
+                w.dark.remove(c.getId());   // (exiled face down, and now this seat may look at it: not out of sight when it is played from there)
                 if (!w.knows.contains(c.getName())) w.knows.add(c.getName());
                 if (c.getPaperCard() != null) w.knows.add(c.getPaperCard().getName());
                 if (c.getAlternateState() != null) w.knows.add(c.getAlternateState().getName());

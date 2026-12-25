@@ -186,9 +186,12 @@ final class AiPlanTests {
         out.put("Insidious Dreams", "it would discard its hand");
         out.put("Scheming Symmetry", "a rival searches too");
         out.put("Ad Nauseam", "life without end");
-        out.put("Lion's Eye Diamond", "it would discard its hand");
-        out.put("Weird Harvest", "everybody searches");
         for (var o : out.entrySet()) never(f, o.getKey(), o.getValue(), 3, "p1hand=" + o.getKey() + ";Darksteel Colossus", wide, grave, deck);
+        // 0.3.6: it comes down like any rock (SmartCasts), but the hand is not thrown away for its mana
+        String diamond = "Lion's Eye Diamond";
+        AiChoiceTests.Seat d = AiChoiceTests.board(2, 3, null, "p1hand=" + diamond + ";Griselbrand", wide, deck);
+        f.check(d.cast("Opponent", diamond).size() == 1 && d.on("Opponent", diamond) == 1 && BoardsQaTests.count(d.seen, "Opponent", "graveyard", "Griselbrand") == 0,
+                diamond + " is cast and kept, Griselbrand stays in the hand: " + d.log);
         f.done();
     }
 

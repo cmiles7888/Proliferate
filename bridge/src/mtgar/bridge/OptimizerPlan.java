@@ -132,6 +132,7 @@ final class OptimizerPlan {
         Set<String> pairMissing = Set.of();       // lower-case names that would complete a two-card Spellbook combo
         Set<String> comboKeep = new HashSet<>();  // lower-case pieces of the two-card combos already in the deck
         Set<String> keep = Set.of();              // 0.3.3 (fb-0066): lower-case names the player keeps: never cut, whatever the reason
+        Set<String> added = Set.of();             // 0.3.6 (fb-0229): lower-case names an earlier plan put in: not cut again as "off plan" or to make room
     }
 
     static JsonObject plan(Deck deck, BracketAnalyzer.Data data, String styleId, Integer bracket, Double budget) {
@@ -145,7 +146,14 @@ final class OptimizerPlan {
 
     /** 0.3.4 (fb-0106): landsOnly = swap lands for lands and nothing else, at the deck's own bracket (see landPlan). */
     static JsonObject plan(Deck deck, BracketAnalyzer.Data data, String styleId, Integer bracket, Double budget, List<String> keep, boolean landsOnly) {
+        return plan(deck, data, styleId, bracket, budget, keep, List.of(), landsOnly);
+    }
+
+    /** 0.3.6 (fb-0229, "it cuts the card it just added"): added = the cards an earlier plan for the same goal put in. Only a rule of the bracket or the colours takes one out again. */
+    static JsonObject plan(Deck deck, BracketAnalyzer.Data data, String styleId, Integer bracket, Double budget, List<String> keep, List<String> added, boolean landsOnly) {
         Ctx c = setup(deck, data, styleId, landsOnly ? null : bracket, budget);
+        c.added = new HashSet<>();
+        for (String k : added) c.added.add(BracketAnalyzer.norm(k));
         c.keep = new HashSet<>();
         for (String k : keep) c.keep.add(BracketAnalyzer.norm(k));
         JsonObject out = new JsonObject();
@@ -365,7 +373,7 @@ final class OptimizerPlan {
         d.bands = c.bands; d.bracketNow = c.bracketNow; d.target = target; d.gcInDeck = c.gcInDeck; d.gcAfter = c.gcInDeck.size();
         JsonObject cb = c.base.getAsJsonObject("bracket");
         d.fastAfter = cb.has("fastMana") ? cb.getAsJsonArray("fastMana").size() : 0;
-        d.style2 = c.style2; d.pairMissing = c.pairMissing; d.comboKeep = c.comboKeep; d.keep = c.keep;
+        d.style2 = c.style2; d.pairMissing = c.pairMissing; d.comboKeep = c.comboKeep; d.keep = c.keep; d.added = c.added;
         d.scores = c.scores; d.plans = c.plans; d.comboRel = c.comboRel; d.start = c.start; d.costs = c.costs;
         for (JsonElement e : c.base.getAsJsonArray("rings")) {
             JsonObject r = e.getAsJsonObject();
@@ -628,7 +636,7 @@ final class OptimizerPlan {
     }
 
     /** The part of wanted() that holds even in room()'s last resort: a card the player keeps; a working combo at Bracket 4-5. */
-    private static boolean comboPiece(Ctx c, String n) { return named(c.keep, n) || c.target >= 4 && named(c.comboKeep, n); }
+    private static boolean comboPiece(Ctx c, String n) { return named(c.keep, n) || named(c.added, n) || c.target >= 4 && named(c.comboKeep, n); }
 
     private static void styleCuts(Ctx c) {
         int k = 0;
@@ -1222,7 +1230,7 @@ final class OptimizerPlan {
 
         /** May one copy of this land leave at all? Never a kept one, a Game Changer (the bracket stays) or one of the last basics. */
         boolean canGo(Ctx c, String n) {
-            return !named(c.keep, n) && !c.gcInDeck.contains(n) && !c.picked.contains(n) && !c.basics.contains(n) && (!BASICS.contains(n) || basics > fewest);
+            return !named(c.keep, n) && !named(c.added, n) && !c.gcInDeck.contains(n) && !c.picked.contains(n) && !c.basics.contains(n) && (!BASICS.contains(n) || basics > fewest);
         }
 
         /** With this land out and one that makes `in` instead, has every colour it made still enough? */

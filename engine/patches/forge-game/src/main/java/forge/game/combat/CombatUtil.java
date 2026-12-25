@@ -57,6 +57,10 @@ import java.util.Map;
 public class CombatUtil {
 
     public static FCollectionView<GameEntity> getAllPossibleDefenders(final Player playerWhoAttacks) {
+        return playerWhoAttacks.getGame().inThought("defenders " + playerWhoAttacks.getId(), () -> possibleDefenders(playerWhoAttacks)); // fb-0331
+    }
+
+    private static FCollectionView<GameEntity> possibleDefenders(final Player playerWhoAttacks) {
         // Opponents, opposing planeswalkers, and any battle you don't protect
         final FCollection<GameEntity> defenders = new FCollection<>();
         for (final Player defender : playerWhoAttacks.getOpponents()) {
@@ -552,8 +556,7 @@ public class CombatUtil {
 
         boolean cantBlockAlone = blocker.hasKeyword("CARDNAME can't attack or block alone.") || blocker.hasKeyword("CARDNAME can't block alone.");
 
-        final List<Card> list = blocker.getController().getCreaturesInPlay();
-        return list.size() >= 2 || !cantBlockAlone;
+        return !cantBlockAlone || blocker.getController().getCreaturesInPlay().size() >= 2;
     }
 
     public static boolean canBlockMoreCreatures(final Card blocker, final CardCollectionView blockedBy) {
@@ -831,7 +834,10 @@ public class CombatUtil {
             return false;
         }
 
-        final CardCollectionView attackers = combat.getAttackers();
+        // Proliferate (fb-0331): while the AI thinks about a big board, only the few creatures that have to be blocked are looked at
+        final Game game = blocker.getGame();
+        final CardCollectionView attackers = !game.isBigThought() ? combat.getAttackers()
+                : CardLists.filter(game.inThought("lures", () -> CardLists.filter(game.getCardsIn(ZoneType.Battlefield), CombatUtil::hasLure)), combat::isAttacking);
 
         final CardCollection requirementCards = new CardCollection();
         final Player defender = blocker.getController();
@@ -887,7 +893,7 @@ public class CombatUtil {
 
         // a creature that can't block alone is not required to block if no other creature can block with it
         if ((blocker.hasKeyword("CARDNAME can't attack or block alone.") || blocker.hasKeyword("CARDNAME can't block alone."))
-                && blocker.getController().getCreaturesInPlay().stream().noneMatch(c -> c != blocker && canBlockAtLeastOne(c, attackers))) {
+                && blocker.getController().getCreaturesInPlay().stream().noneMatch(c -> c != blocker && canBlockAtLeastOne(c, combat.getAttackers()))) {
             return false;
         }
 

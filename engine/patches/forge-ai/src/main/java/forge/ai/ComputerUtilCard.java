@@ -644,7 +644,10 @@ public class ComputerUtilCard {
         if (Iterables.isEmpty(list)) {
             return null;
         }
-        return Aggregates.itemWithMax(list, c -> evaluateRemovalTargetPriority(ai, c));
+        try (Alike.Scope thought = Alike.scope()) { // Proliferate (fb-0331): of 1,000 alike tokens one is weighed
+            final Map<Player, Integer> boards = new HashMap<>();
+            return Aggregates.itemWithMax(Alike.some(list, 1), c -> evaluateRemovalTargetPriority(ai, c, boards));
+        }
     }
 
     /** An effect that changes the whole board for everyone (Doran, the Siege Tower): removing it matters more than its stats. */
@@ -725,7 +728,7 @@ public class ComputerUtilCard {
         return most;
     }
 
-    private static int evaluateRemovalTargetPriority(final Player ai, final Card c) {
+    private static int evaluateRemovalTargetPriority(final Player ai, final Card c, final Map<Player, Integer> boards) {
         int value;
         if (c.isCreature()) {
             value = evaluateCreature(c) + removalEffectBonus(c);
@@ -748,7 +751,7 @@ public class ComputerUtilCard {
         }
 
         if (c.getController().isOpponentOf(ai)) {
-            value += ComputerUtil.evaluateBoardPosition(ai, c.getController()) / 4;
+            value += boards.computeIfAbsent(c.getController(), p -> ComputerUtil.evaluateBoardPosition(ai, p)) / 4;
         }
         return value;
     }
@@ -2294,7 +2297,7 @@ public class ComputerUtilCard {
 
     /** The cards without the opposing creatures that are harmless (see isHarmlessCreature). */
     public static CardCollection withoutHarmlessCreatures(final Player ai, final CardCollection cards) {
-        return CardLists.filter(cards, c -> !isHarmlessCreature(ai, c));
+        return CardLists.filter(cards, c -> !Alike.answer("harmless " + ai.getId(), c, () -> isHarmlessCreature(ai, c)));
     }
 
     public static boolean hasActiveUndyingOrPersist(final Card c) {

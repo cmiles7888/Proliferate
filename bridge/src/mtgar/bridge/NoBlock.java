@@ -23,6 +23,11 @@ final class NoBlock {
 
     /** Why nothing of yours can block this attack, or null: something can, you have no creatures, or you aren't attacked. */
     static String why(Game game, Player me) {
+        boolean first = Game.beginThought();   // fb-0331: a thousand tokens on either side
+        try { return ask(game, me); } finally { if (first) Game.endThought(); }
+    }
+
+    private static String ask(Game game, Player me) {
         Combat combat = game.getCombat();
         if (combat == null || me.hasLost()) return null;
         List<Card> attackers = new ArrayList<>(), ready = new ArrayList<>(), able = new ArrayList<>();
@@ -30,7 +35,9 @@ final class NoBlock {
         List<Card> mine = new ArrayList<>();
         for (Card c : me.getCreaturesInPlay()) mine.add(c);
         if (attackers.isEmpty() || mine.isEmpty()) return null;
-        for (Card c : mine) for (Card a : combat.getAttackers()) if (BridgeController.mayBlock(a, c, combat)) return null;
+        List<Card> all = new ArrayList<>(combat.getAttackers());
+        BridgeController.PairAsk may = new BridgeController.PairAsk((long) all.size() * mine.size() >= 2000, combat);   // fb-0331
+        for (Card c : mine) for (Card a : all) if (may.block(a, c)) return null;
         for (Card c : mine) if (!c.isTapped()) ready.add(c);
         if (ready.isEmpty()) return mine.size() == 1 ? mine.get(0).getName() + " is tapped, so it can't block." : "Your creatures are all tapped, so none of them can block.";
         for (Card c : ready) if (CombatUtil.canBlock(c, combat)) able.add(c);
@@ -42,7 +49,7 @@ final class NoBlock {
             String name = a.isFaceDown() ? "a face-down creature" : a.getName();
             why.add(!CombatUtil.canBeBlocked(a, combat, me) ? name + " can't be blocked" : !catches && a.hasKeyword(Keyword.FLYING) ? name + " has flying" : name + " can't be blocked by them");
         }
-        List<String> all = new ArrayList<>(why);
-        return "None of your creatures can block: " + String.join(", ", all.subList(0, Math.min(3, all.size()))) + (all.size() > 3 ? " and " + (all.size() - 3) + " more" : "") + ".";
+        List<String> said = new ArrayList<>(why);
+        return "None of your creatures can block: " + String.join(", ", said.subList(0, Math.min(3, said.size()))) + (said.size() > 3 ? " and " + (said.size() - 3) + " more" : "") + ".";
     }
 }

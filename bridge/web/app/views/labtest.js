@@ -7,7 +7,7 @@ import { lineChart } from '../common/charts.js';
 import { deckTile, keepTiles } from '../common/decktile.js';   // R14 final: the deck choice before a test
 import { fillDeckMeta } from '../common/decksave.js';
 import { makePicker } from '../common/picker.js';
-import { deckItems, goneLine, skipsLine, savedDeckView } from '../common/saveddeck.js';
+import { deckItems, goneLine, savedDeckView } from '../common/saveddeck.js';
 import * as nudge from '../common/supportnudge.js';   // 2026-12-17: a finished test counts as using the app (Home's quiet support line)
 import { bindWatchButton, noCommanderText } from './labwatch.js';   // R18 watch: "Watch a game" next to Run test
 // R15 final-shell: "1 games ended early" and friends
@@ -167,26 +167,19 @@ export function renderTest(body, ctx) {
       const gone = sel.value || !(String(o.opps[i]).startsWith('precon:') ? precons.length : loaded) ? '' : deckTitle(String(o.opps[i]).replace(/^precon:/, ''));
       if (!sel.value) sel.value = 'random';
       if (gone) { sel.value = 'random'; o.opps[i] = 'random'; save(); }
-      // 0.2.4 import audit: under a chosen precon, the cards Forge's AI never plays (AI:RemoveDeck:All), as Play setup shows
-      const skipNote = document.createElement('div');
-      skipNote.className = 'small dim ai-skips';
+      const goneNote = document.createElement('div');
+      goneNote.className = 'small dim';
       const noteBox = document.createElement('div'), notes = savedDeckView(noteBox, { format: ctx.format, notesOnly: true });
-      const showSkips = () => {
+      const showNotes = () => {
         const v = sel.value;
         notes.show(mine.includes(v) ? v : null);
-        skipNote.textContent = gone && v === 'random' ? goneLine(gone) : ''; skipNote.hidden = !skipNote.textContent;
-        if (!v.startsWith('precon:')) return;
-        api.deckFile(v).then(f => {
-          if (!alive || sel.value !== v || !f || !Array.isArray(f.aiSkips) || !f.aiSkips.length) return;
-          skipNote.textContent = skipsLine(`Opponent ${i + 1}`, f.aiSkips);
-          skipNote.hidden = false;
-        }).catch(() => {});
+        goneNote.textContent = gone && v === 'random' ? goneLine(gone) : ''; goneNote.hidden = !goneNote.textContent;
       };
-      sel.onchange = () => { o.opps[i] = sel.value; save(); showSkips(); };
+      sel.onchange = () => { o.opps[i] = sel.value; save(); showNotes(); };
       box.appendChild(sel);
-      box.appendChild(skipNote);
+      box.appendChild(goneNote);
       box.appendChild(noteBox);
-      showSkips();
+      showNotes();
     }
   }
   body.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { o.oppCount = +b.dataset.n; save(); drawOpps(); });

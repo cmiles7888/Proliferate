@@ -113,7 +113,8 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', p
         case 'start': call('onStart', m); break;
         case 'deckOk': call('onDeckOk', m); break;
         case 'deckOffered': call('onOffered', m.text || 'that deck'); break;   // 0.3.6
-        case 'deckError': call('onDeckError', m.text || m.error || 'The host refused that deck.'); break;
+        case 'precons': call('onPrecons', (Array.isArray(m.names) ? m.names : []).filter(n => typeof n === 'string')); break;   // the ready-made decks the host has
+        case 'deckError': call('onDeckError', m.text || m.error || 'The host refused that deck.', (Array.isArray(m.commanders) ? m.commanders : []).filter(n => typeof n === 'string')); break;
         case 'chat': call('onChat', m); break;
         case 'notice': call('onNotice', m.text || ''); break;
         case 'refused': case 'kicked': case 'closed': closed = true; call('onGone', (m.text || m.error || 'The room closed.') + (/\bask\b/i.test(m.text) ? '' : NEXT[m.type] || ''), m.back ? 'back' : m.type); break;

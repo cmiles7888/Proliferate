@@ -21,6 +21,11 @@ Copied over a fresh Forge checkout (the commit in `engine/FORGE_COMMIT`) before 
   sub-ability now has `StackDescription$ None` (both of them for Their Number Is Legion); nothing else is changed. Test: `rowsCastStackText`.
 - `cardsfolder/g/gleeful_demolition.txt` (0.3.3): "creature three ... tokens" is "create three ... tokens", in all three texts. Test: `rowsCastStackText`.
 
+- `forge-ai/.../ability/PumpAi.java`, `ComputerUtilCost.java`, `ability/ChangeZoneAllAi.java`, `forge-game/.../player/Player.java` (0.3.6, from whole games
+  the AI played alone): Slobad's indestructible only for an own artifact in danger (`aiSlobad`), a small token given up for a card (`aiTokenForCard`), Soul-Guide
+  Lantern kept until it answers something (`aiLantern`), the game can be copied after the monarchy changed hands (`aiCopyAfterMonarch`). The attack that kills a
+  rival for sure and mana kept for spells are in `AiAttackController.java`, `AiController.java` and `FlatMonteCarloPicker.java` (`aiFinish`, `aiUpkeepMana`).
+
 Card, token and edition files here are never replaced by a card update (0.3.3, `OurCards.java`): `setup` lists them in
 `forge-run/res/proliferate-cards.json`. When it overwrites such a file it adds the old version's hash to
 `tools/release/card-files-before.txt`; commit that (a card no other text of was ever shipped: `# new: path`; `packed-check` stops
@@ -517,6 +522,16 @@ run don't have the script patches, so those tests put the patched script in plac
   Weak), a creature or artifact put into play from the own hand or graveyard (Through the Breach). Called from `AiController`,
   `ComputerUtil`, `ComputerUtilAbility` and `ability/ChangeZoneAi`. Tests: `LiveTests aiPlan...` (AiPlanTests.java); decks for `AiDuel`:
   `bridge/test/combo-decks` (`-Dduel.decks=`).
+  `SmartCasts` (switch "casts", 0.3.6): the list of cards marked `AI:RemoveDeck:All` that the AI plays in spite of the mark; Forge's card
+  files stay as they are. Each was tried with and without the mark on boards of its own (bridge/test `AiCastScreen`; how to run it is in
+  its header). A card that needs help has a small rule: `SmartOutlet` ("sacrifice a creature: ...", used for a creature that is lost
+  anyway, a win, or a clearly better creature; hook in `ComputerUtil.chooseSacrificeType`), `SmartSpells` (Beast Within, X wipes, Rakdos
+  Charm, Goblin Recruiter's order, attack and defence tricks), `SmartRedirect` (Bolt Bend and its kind; `chooseNewTargetsFor` in
+  `PlayerControllerAi`). `SmartMore` (cards with a moment of their own: Past in Flames, Ad
+  Nauseam, Final Fortune, Synthetic Destiny), `SmartAbilities` (abilities of permanents: Scroll Rack, Isochron Scepter, Mirror Entity) and,
+  when all of these and Forge's own AI say no, `SmartAny`: it adds up what each part of a spell or ability is worth and casts it when the
+  sum is clearly good. `AiCostDecision` (new patch) keeps the right cards when a cost discards or reveals. `SmartAi.playsAnyway` tells
+  tests and our own reports (never the player) which marked cards are played: this list, lands, counterspells, and the groups above. To add a card: screen it, add its name to the list, and give it a board in `AiCastTests` when it has a rule.
 
 - `forge-ai/.../RepeatedTriggers.java` (0.3.4, new; fb-0162, fb-0183): an AI that passed on a trigger doesn't think in full about each of a
   big pile of the same ones, also when two kinds take turns or each one changes life. `ComputerUtil.filterCreaturesThatWillDieThisTurn`
@@ -561,3 +576,23 @@ run don't have the script patches, so those tests put the patched script in plac
 - `forge-game/.../staticability/StaticAbilityContinuous.java` (0.3.6, new copy; `mayLookAtThis`): "each player may look at the cards they
   exiled" (Shared Fate) is worked out card by card. Forge kept one list for all cards: whoever exiled the first one could look at every
   face-down card, and the others not at their own. Found by `FriendsSoak`. Test: `leakSharedFate`.
+- `forge-ai/.../AiAttackController.java` (`goesBackAtEndOfTurn`), `ability/UntapAllAi.java` (new copy, `borrowsEverything`; 0.3.6, fb-0326): a
+  creature the AI took until end of turn (Mass Mutiny, Act of Treason, Zealous Conscripts, Hijack) attacks; before, it stayed home. And
+  Insurrection is cast, before combat, when the power of all creatures decides something. Test: `nightBorrowed`.
+- `forge-ai/.../AiAttackController.java` (`isDamageEngine`; 0.3.6, fb-0298): a creature that pays off the damage of the AI's other sources
+  (Ghyrson Starn, Kelermorph) doesn't attack into a blocker that kills it, unless the attack wins. Test: `nightGhyrson`.
+- **Big token boards (0.3.6, fb-0331).** From 80 cards on the battlefield the AI thinks about kinds of creatures, not about each one; smaller
+  boards take the old path. The aim is the same answer as before, without asking the same question again for each token.
+  `forge-game/.../Game.java` (`beginThought`, `endThought`, `isBigThought`, `inThought`, `forEachReplacingCard`): while one decision is being
+  made nothing on the table changes, so an answer may be remembered for that decision and that thread; only cards with static or replacement
+  abilities are asked for them. `forge-ai/.../Alike.java` (new, ours): what makes two creatures the same for a fight (`answer`, `some`, `many`).
+  `AiBlockController`, `AiAttackController`, `AiController`, `ComputerUtil`, `ComputerUtilCard`, `ComputerUtilCombat`, `ability/PumpAiBase.java`
+  (new copy), `ability/ChangeZoneAi.java`, `ability/PumpAllAi.java`: ask once per kind. `forge-game/.../combat/Combat.java` (`Finder`, lazy
+  `getAttackConstraints`), `combat/AttackConstraints.java` (new copy, lazy "others"), `combat/CombatUtil.java`,
+  `replacement/ReplacementHandler.java`: no walk over every attacker for every attacker. Tests: `bigBoardQuick` (300 against the AI, time and
+  behaviour), `bigBoardTurns` (named; BB_* in the environment, prints times and a profile).
+- **Hundreds of triggers on a token board (0.3.6, fb-0331, The Unbeatable Squirrel Girl).** `forge-game/.../staticability/StaticAbilityContinuous.java`
+  (`affectedBonus`): Coat of Arms counts once for creatures with the same types. `GameEntityCounterTable.java` (`nobodyReplacesCounters`): a pile
+  of counters asks once whether any card replaces them. `Game.java` (`countersAddedByCard`): this turn's counters by card id.
+  `forge-core/.../card/CardType.java` (new copy, `hasCreatureType`): the card's own types are looked at first.
+  `forge-ai/.../ComputerUtilAbility.java` (`getSpellAbilities`): one thought. Tests: `nightCoat`; `nightSquirrels` (named; SQ_N, SQ_CARDS, BB_PROF).

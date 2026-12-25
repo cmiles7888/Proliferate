@@ -539,6 +539,10 @@
 .tw-table.tw-p2.tw-m-land .tw-pin-img img { max-height: calc(100cqh - 24px); }
 .tw-table.tw-p2.tw-m-land .tw-pin-body { flex: 1 1 0; min-width: 0; padding: 14px 60px 14px 8px; }
 /* finger-size steppers (M14): divide / assign damage, numbers, grouped tiles */
+/* the buttons get a line of their own: beside the picture they lay over the name */
+.tw-table.tw-p2 .tw-dlg .tw-amt { flex-wrap: wrap; row-gap: 6px; }
+.tw-table.tw-p2 .tw-dlg .tw-amt-ctl { flex: 1 0 100%; justify-content: flex-end; }
+.tw-table.tw-p2 .tw-dlg .tw-amt-v { height: 44px; }
 .tw-table.tw-p2 .tw-dlg :is(.tw-amt-ctl, .tw-stepper) > button, .tw-table.tw-p2 .tw-dlg .tw-grp-step > button { min-width: 44px; min-height: 44px; }
 /* the loop offer (M13): a compact sheet in the corner; its line opens with a tap */
 .tw-table.tw-p2 .tw-actions > .tw-optrow { max-height: 40vh; }

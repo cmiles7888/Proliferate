@@ -683,7 +683,10 @@ public class ComputerUtil {
         int count = 0;
 
         while (count < amount) {
-            Card prefCard = getCardPreference(ai, source, "SacCost", typeList, ability);
+            Card prefCard = SmartOutlet.pays(ai, ability, typeList); // Proliferate (0.3.6)
+            if (prefCard == null) {
+                prefCard = getCardPreference(ai, source, "SacCost", typeList, ability);
+            }
             if (prefCard == null && ability.isManaAbility()) {
                 // paying for mana: give up what the AI would miss least (a token, a creature that comes back)
                 prefCard = ManaSacrifice.chooseFodder(ai, typeList);
@@ -1267,7 +1270,15 @@ public class ComputerUtil {
 
         final Player controller = card.getController();
         final Game game = controller.getGame();
-        final CardCollectionView l = controller.getCardsIn(ZoneType.Battlefield);
+        final CardCollectionView l = game.isBigThought() ? game.inThought("regenerates " + controller.getId(), // Proliferate (fb-0331)
+                () -> CardLists.filter(controller.getCardsIn(ZoneType.Battlefield), c -> {
+                    for (final SpellAbility sa : c.getSpellAbilities()) {
+                        if (sa.isActivatedAbility() && sa.getApi() == ApiType.Regenerate) {
+                            return true;
+                        }
+                    }
+                    return false;
+                })) : controller.getCardsIn(ZoneType.Battlefield);
         for (final Card c : l) {
             for (final SpellAbility sa : c.getSpellAbilities()) {
                 if (!sa.isActivatedAbility() || sa.getApi() != ApiType.Regenerate) {
@@ -3600,9 +3611,12 @@ public class ComputerUtil {
             rating /= 5;
         }
 
-        for (final Card c : opponent.getCardsIn(ZoneType.Battlefield)) {
+        final CardCollectionView board = opponent.getCardsIn(ZoneType.Battlefield);
+        final Map<String, Integer> alike = board.size() < Alike.MANY ? null : new HashMap<>(); // Proliferate (fb-0331)
+        for (final Card c : board) {
             if (c.isCreature()) {
-                rating += ComputerUtilCard.evaluateCreature(c) / 2;
+                final String kind = alike == null ? null : Alike.kind(c);
+                rating += (kind == null ? ComputerUtilCard.evaluateCreature(c) : alike.computeIfAbsent(kind, k -> ComputerUtilCard.evaluateCreature(c))) / 2;
             } else if (c.isPlaneswalker()) {
                 rating += 50 + c.getCMC() * 20 + c.getCounters(CounterEnumType.LOYALTY) * 10;
             } else if (!c.isLand()) {
@@ -3845,6 +3859,12 @@ public class ComputerUtil {
      * the opponent has nothing that can attack.
      */
     private static Combat predictNextCombat(Player ai, Player opp, final CardCollection excludedBlockers) {
+        try (Alike.Scope thought = Alike.scope()) { // Proliferate (fb-0331)
+            return predictNextCombat0(ai, opp, excludedBlockers);
+        }
+    }
+
+    private static Combat predictNextCombat0(Player ai, Player opp, final CardCollection excludedBlockers) {
         Combat combat = new Combat(opp);
         boolean containsAttacker = false;
         boolean thisCombat = ai.getGame().getPhaseHandler().isPlayerTurn(opp) && ai.getGame().getPhaseHandler().getPhase().isBefore(PhaseType.COMBAT_BEGIN);
@@ -3852,7 +3872,7 @@ public class ComputerUtil {
         // TODO !thisCombat should include cards that will phase in
         for (Card att : opp.getCreaturesInPlay()) {
             // TODO should be limited based on how much getAttackCost the opp can pay
-            if ((thisCombat && CombatUtil.canAttack(att, ai)) || (!thisCombat && ComputerUtilCombat.canAttackNextTurn(att, ai))) {
+            if ((thisCombat && Alike.answer("attack p" + ai.getId(), att, () -> CombatUtil.canAttack(att, ai))) || (!thisCombat && ComputerUtilCombat.canAttackNextTurn(att, ai))) {
                 // TODO need to copy the card
                 // att = ComputerUtilCombat.applyPotentialAttackCloneTriggers(att);
                 combat.addAttacker(att, ai);
