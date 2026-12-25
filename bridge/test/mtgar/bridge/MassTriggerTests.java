@@ -23,7 +23,8 @@ final class MassTriggerTests {
     static final String[][] TESTS = { { "massScute", "always" }, { "massScuteFewLands", "always" }, { "massScuteCrusade", "always" }, { "massScuteDoubling", "always" },
         { "massScuteAnthem", "always" }, { "massSoulWarden", "always" }, { "massTremors", "always" }, { "massTremorsKills", "always" }, { "massTremorsHarmonicon", "always" },
         { "massZulaport", "always" }, { "massBloodArtist", "always" }, { "massBloodArtistKills", "always" }, { "massTwoTargets", "always" }, { "massKonrad", "always" }, { "massReclamation", "always" }, { "massStop", "always" },
-        { "massHold", "always" }, { "massPacked", "always" }, { "massThousand", "always" }, { "massTable", "always" } };
+        { "massHold", "always" }, { "massPacked", "always" }, { "massThousand", "always" }, { "massTable", "always" },
+        { "massSizeLife", "always" }, { "massSizeAsks", "always" }, { "massSizeSmall", "always" }, { "massMay", "always" }, { "massTwoKindsKill", "always" }, { "massCopies", "always" }, { "massPays", "always" }, { "massManySize", "named" } };
 
     static void run(String name) throws Exception {
         String scutes = "p0hand=Forest", seven = many("Forest", 7);
@@ -40,6 +41,19 @@ final class MassTriggerTests {
             case "massZulaport" -> same("Damnation", 15, "p0hand=Damnation", "p1life=60", "p0battlefield=" + many("Swamp", 4) + ";Zulaport Cutthroat;" + many("Grizzly Bears", 33));
             case "massBloodArtist" -> same("Damnation", 5, "p0hand=Damnation", "p1life=60", "p0battlefield=" + many("Swamp", 4) + ";Blood Artist;" + many("Grizzly Bears", 20));
             case "massBloodArtistKills" -> same("Damnation", 1, "p0hand=Damnation", "p1life=17", "p2life=40", "p0battlefield=" + many("Swamp", 4) + ";Blood Artist;" + many("Grizzly Bears", 25));
+            // a token is bigger than it looks (Glorious Anthem) for the trigger that asks about its size
+            case "massSizeLife" -> same("Forest", 15, scutes, "p0battlefield=" + seven + ";Glorious Anthem;Trostani, Selesnya's Voice;" + many("Scute Swarm", 30));
+            case "massSizeAsks" -> same("Forest", 15, scutes, "p0library=" + many("Island", 60), "p0battlefield=" + seven + ";Glorious Anthem;Glorious Anthem;Elemental Bond;" + many("Scute Swarm", 30));
+            case "massSizeSmall" -> same("Forest", 15, scutes, "p0library=" + many("Island", 60), "p0battlefield=" + seven + ";Glorious Anthem;Glorious Anthem;Impact Tremors;Mentor of the Meek;" + many("Scute Swarm", 30), "p1life=90");
+            case "massMay" -> same("Grizzly Bears", 0, "p0hand=Grizzly Bears", "p0battlefield=Forest;Forest;" + many("Soul's Attendant", 30));
+            case "massTwoKindsKill" -> twoKindsKill();
+            case "massManySize" -> {   // the slower way (nothing left out between two items): how slow
+                Run r = go("Forest", 3, null, "p0hand=Forest", "p0battlefield=" + seven + ";Glorious Anthem;Trostani, Selesnya's Voice;" + many("Scute Swarm", 300));
+                System.out.println("  asked at 300 with sizes: " + r.ms + " ms, " + r.messages + " messages, swept " + r.swept + "; " + r.board.substring(0, Math.min(120, r.board.length())));
+                check(r.board.contains("You 620"), "2 life for each: " + r.board);
+            }
+            case "massCopies" -> same("Grizzly Bears", 0, "p0hand=Grizzly Bears", "p1life=90", "p0battlefield=Forest;Forest;Impact Tremors;Soul Warden;Panharmonicon;" + many("Impact Tremors", 14) + ";" + many("Soul Warden", 14) + ";Ajani's Welcome;Cathars' Crusade");
+            case "massPays" -> same("Damnation", 0, "p0hand=Damnation", "p1life=60", "p2life=40", "p0battlefield=" + many("Swamp", 4) + ";Zulaport Cutthroat;Blood Artist;Glorious Anthem;Bastion of Remembrance;" + many("Grizzly Bears", 20));
             case "massTwoTargets" -> twoTargets();
             case "massKonrad" -> same("Damnation", 0, "p0hand=Damnation", "p1life=40", "p1library=" + many("Island", 60), "p0battlefield=" + many("Swamp", 4) + ";Mindcrank;Syr Konrad, the Grim;" + many("Grizzly Bears", 14));
             case "massReclamation" -> same("Splendid Reclamation", 15, "p0hand=Splendid Reclamation", "p0graveyard=" + many("Forest", 9), "p0battlefield=" + many("Forest", 5) + ";" + many("Scute Swarm", 4));
@@ -62,6 +76,21 @@ final class MassTriggerTests {
     }
 
     private static String target = "Opp1";
+    private static boolean smart = true;
+
+    /** The token and Impact Tremors by turns: before the one that kills Opp1 everybody is asked, though the item before it cost nobody life. */
+    private static void twoKindsKill() throws Exception {
+        java.util.Set<Integer> askedAt = new java.util.TreeSet<>();
+        smart = false;
+        try {
+            Run r = go("Forest", 1, (bot, m) -> {
+                if (is(m, "priority") && !stackEmpty(m)) askedAt.add(m.getAsJsonObject("state").getAsJsonArray("players").get(1).getAsJsonObject().get("life").getAsInt());
+            }, "p0hand=Forest;Fog", "p1life=25", "p2life=60", "p0battlefield=" + many("Forest", 7) + ";Impact Tremors;" + many("Scute Swarm", 40));
+            System.out.println("  asked at " + askedAt + ", swept " + r.swept + ": " + r.board);
+            check(r.swept > 20, "most went by at once: " + r.swept);
+            check(askedAt.contains(1), "asked with Opp1 at 1 life: " + askedAt + " " + r.asked);
+        } finally { smart = true; }
+    }
 
     private static void same(String play, int sweptAtLeast, String... lines) throws Exception {
         Run fast = go(play, 1, null, lines), slow;
@@ -109,7 +138,7 @@ final class MassTriggerTests {
             }
         };
         me[0] = you;
-        you.smartStops = true;
+        you.smartStops = smart;
         List<String> b = new ArrayList<>(List.of("p0life=20", "p1life=20", "p1hand=", "p1battlefield=Island"));
         for (int i = 2; i <= Math.max(ais, 1); i++) b.addAll(List.of("p" + i + "life=20", "p" + i + "hand=", "p" + i + "battlefield=Island", "p" + i + "library=" + many("Island", 20)));
         int players = ais;
@@ -139,7 +168,7 @@ final class MassTriggerTests {
                 kinds.merge(ScriptPolicy.str(o, "name") + (o.has("power") ? " " + o.get("power") + "/" + o.get("toughness") : "") + (o.has("counters") ? " " + o.get("counters") : "")
                         + (o.has("summoningSick") ? " new" : ""), 1, Integer::sum);
             }
-            s.append(ScriptPolicy.str(p, "name")).append(' ').append(p.get("life")).append(" graveyard ").append(p.has("graveyard") ? p.getAsJsonArray("graveyard").size() : 0).append(' ').append(kinds).append(" | ");
+            s.append(ScriptPolicy.str(p, "name")).append(' ').append(p.get("life")).append(" hand ").append(p.get("handSize")).append(" graveyard ").append(p.has("graveyard") ? p.getAsJsonArray("graveyard").size() : 0).append(' ').append(kinds).append(" | ");
         }
         return s.toString();
     }

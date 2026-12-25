@@ -251,6 +251,7 @@ public class Game {
             return;
         }
         lastStateChanges = -1;
+        getStack().getMassTriggers().copiedAll();
         lastStateBattlefield.clear();
         lastStateGraveyard.clear();
         Map<Integer, Card> cachedMap = Maps.newHashMap();
@@ -284,6 +285,9 @@ public class Game {
             int missing = -last.size();
             for (final Player p : getPlayers()) {
                 missing += p.getZone(type).getCards().size();
+            }
+            if (getStack().getMassTriggers().haveSomeLeft()) {
+                missing = Integer.MAX_VALUE; // more copies than cards: look at every one
             }
             for (final Player p : getPlayers()) {
                 final CardCollectionView cards = p.getZone(type).getCards();
