@@ -81,7 +81,7 @@ final class Printings {
     static PaperCard resolve(String name, String set, String number) {
         var db = FModel.getMagicDb().getCommonCards();
         List<CardEdition> eds = editions(set);
-        if (eds.isEmpty()) return null;
+        if (eds.isEmpty()) return stamped(name, set, number);
         String want = plainNumber(number);
         PaperCard inSet = null;
         for (CardEdition e : eds) {
@@ -98,6 +98,15 @@ final class Printings {
         // the set has that number for another card: a mistake in the list, not a new printing
         if (ed.getCardFromCollectorNumber(want) != null || (base.getRules().getMeldWith() != null && !base.getRules().getMeldWith().isEmpty()) || !base.getFunctionalVariant().equals(IPaperCard.NO_FUNCTIONAL_VARIANT)) return inSet;
         return new PaperCard(base.getRules(), ed.getCode(), base.getRarity(), NOT_LISTED, false, want, null, null);
+    }
+
+    /** "(PNEO) 356p", "(PNEO) 356s": a promo pack or prerelease copy is NEO 356's picture with a stamp; null when that isn't this card. */
+    private static PaperCard stamped(String name, String set, String number) {
+        String n = plainNumber(number);
+        if (!set.matches("(?i)P[A-Z0-9]{3,4}") || !n.matches("\\d+[ps]") || editions(set.substring(1)).isEmpty()) return null;
+        n = n.substring(0, n.length() - 1);
+        PaperCard p = resolve(name, set.substring(1), n);
+        return p != null && n.equals(p.getCollectorNumber()) && p.getArtIndex() != NOT_LISTED ? p : null;
     }
 
     private static boolean sameSet(PaperCard p, CardEdition e) { return p.getEdition().equalsIgnoreCase(e.getCode()) || p.getEdition().equalsIgnoreCase(e.getCode2()); }

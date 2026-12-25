@@ -154,6 +154,15 @@ final class CollectionCards {
             return new Print("", "", false);
         }
         if (s.code.equals("PLST") && set(setName) == s) no = no.replace(' ', '-');
+        // a hand-kept list's "41 or 442", "379/179", "382-384 (dash)": the first of them that is this card, marked not sure
+        if (!s.code.equals("PLST") && !no.isEmpty() && s.nums.get(no) == null && MESSY.matcher(no).find()) {
+            for (String part : MESSY.split(no)) {
+                String[] one = s.nums.get(num(part));
+                if (one != null && one[1].equals(name)) return new Print(s.code, one[0], false);
+            }
+            no = "";
+            number = "";
+        }
         String[] at = no.isEmpty() ? null : s.nums.get(no);
         if (at != null && at[1].equals(name)) return new Print(s.code, at[0], true);
         if (at == null && !no.isEmpty()) {   // "40s", "125p", "741z": a promo or special version of that number
@@ -164,6 +173,8 @@ final class CollectionCards {
         List<String> here = s.names.getOrDefault(name, List.of());
         return here.size() == 1 ? new Print(s.code, here.get(0), no.isEmpty()) : new Print(s.code, "", false);
     }
+
+    private static final java.util.regex.Pattern MESSY = java.util.regex.Pattern.compile("[\\s;,/\u2013\u2014]+");
 
     /** "007" = "7", "7.0" = "7", ="007" = "7"; what Excel turned into a date is no number at all. */
     static String num(String n) {
@@ -213,11 +224,17 @@ final class CollectionCards {
             if (loaded != null) return loaded;
             c = new CollectionCards();
             var db = FModel.getMagicDb();
+            // a set may list a card under the other name printed on it ("Goben, Gene-Splice Savant" in OM1 is Norman Osborn)
+            Map<String, String> otherName = new HashMap<>();
+            for (forge.item.PaperCard pc : db.getCommonCards().getAllCards())
+                if (!pc.getDisplayName().equals(pc.getName())) otherName.put(pc.getEdition() + "|" + pc.getDisplayName(), pc.getName());
             for (forge.card.CardEdition e : db.getEditions().getOrderedEditions()) {
                 if (e.getCode() == null || e.getCode().equals(forge.card.CardEdition.UNKNOWN_CODE)) continue;
                 CardSet s = c.addSet(e.getCode(), e.getName(), e.getScryfallCode(), e.getCode2(), e.getAlias());
                 for (forge.card.CardEdition.EditionEntry x : e.getAllCardsInSet()) {
-                    c.addPrint(s, x.collectorNumber(), x.name());
+                    String real = otherName.get(e.getCode() + "|" + x.name());
+                    c.addPrint(s, x.collectorNumber(), real == null ? x.name() : real);
+                    if (real != null) c.addFace(x.name(), real);
                     String flavor = x.getFlavorName();
                     if (flavor != null && !flavor.isBlank()) c.addFace(flavor, x.name());
                 }

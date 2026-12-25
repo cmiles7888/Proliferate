@@ -61,6 +61,7 @@ final class PrintingTests {
         eq("Secret Lair with a star or a foil sign", has("1 Griselbrand (SLD) 160\u2605", "Griselbrand") + has("1 Propaganda (SLD) 381\u2607", "Propaganda"), "{SLD 160\u2605=1}{SLD 381\u2607=1}");
         eq("a number this version doesn't list", has("1 Sol Ring (SLD) 88889", "Sol Ring"), "{SLD 88889=1}");
         eq("that number is another card's: the set's own", has("1 Sol Ring (C21) 1", "Sol Ring"), "{C21 263=1}");
+        eq("a promo pack or prerelease copy: the card's own picture of that number", has("1 Tribute to Horobi (PNEO) 356p", "Tribute to Horobi") + has("1 Tribute to Horobi (PNEO) 356s", "Tribute to Horobi"), "{NEO 356=1}{NEO 356=1}");
         eq("an unknown set: the usual one", has("1 Sol Ring (QQQ) 5", "Sol Ring"), has("1 Sol Ring", "Sol Ring"));
         PaperCard far = Printings.resolve("Sol Ring", "SLD", "88889");
         eq("it goes out as it came in", Printings.suffix(far), " (SLD) 88889");
