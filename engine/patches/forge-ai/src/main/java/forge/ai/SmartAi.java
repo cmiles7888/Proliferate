@@ -23,6 +23,8 @@ public final class SmartAi {
     public static final String EARLY = "early";
     /** Soul-Guide Lantern and its kind are kept until a graveyard is worth it. */
     public static final String YARD = "yard";
+    /** "You may sacrifice ... If you do, draw a card": yes, with a small token. */
+    public static final String PAY = "pay";
     /** Blocking: search faults that left attackers out. */
     public static final String BLOCK_FIX = "blockfix";
     /** Blocking: worthwhile trades judged by the starting life. Off: with it the AI won 47 % of 195 games against the old one (0.3.4, fb-0155). */

@@ -81,7 +81,7 @@ final class AiChoiceTests {
     private AiChoiceTests() {}
 
     static final String[][] TESTS = {
-        { "aiVoteOwn", "always" }, { "aiSaveItself", "always" }, { "aiFinish", "always" }, { "aiUpkeepMana", "always" }, { "aiLantern", "always" }, { "aiWipeAnyRival", "always" }, { "aiExileWipeAhead", "always" }, { "aiAttackWhom", "always" }, { "aiSpreadSetting", "always" }, { "aiCounterWhat", "always" }, { "aiPactAndHaste", "always" }, { "aiBlink", "always" }, { "aiOverload", "always" }, { "aiFetchTaxSteal", "always" }, { "aiBlinkMore", "always" }, { "aiRampFirst", "always" }, { "aiTapAttacker", "always" }, { "aiComboFirst", "always" }, { "aiOpeningHands", "always" }, { "aiKeepsAttackTax", "always" }, { "aiReanimatorStart", "named" }, { "aiBlockEverywhere", "always" }, { "aiBlockTogether", "always" }, { "aiBlockTrade40", "always" }, { "aiMustPickRival", "always" }, { "aiKeepOne", "always" },
+        { "aiVoteOwn", "always" }, { "aiSaveItself", "always" }, { "aiFinish", "always" }, { "aiUpkeepMana", "always" }, { "aiLantern", "always" }, { "aiTokenForCard", "always" }, { "aiCopyAfterMonarch", "always" }, { "aiWipeAnyRival", "always" }, { "aiExileWipeAhead", "always" }, { "aiAttackWhom", "always" }, { "aiSpreadSetting", "always" }, { "aiCounterWhat", "always" }, { "aiPactAndHaste", "always" }, { "aiBlink", "always" }, { "aiOverload", "always" }, { "aiFetchTaxSteal", "always" }, { "aiBlinkMore", "always" }, { "aiRampFirst", "always" }, { "aiTapAttacker", "always" }, { "aiComboFirst", "always" }, { "aiOpeningHands", "always" }, { "aiKeepsAttackTax", "always" }, { "aiReanimatorStart", "named" }, { "aiBlockEverywhere", "always" }, { "aiBlockTogether", "always" }, { "aiBlockTrade40", "always" }, { "aiMustPickRival", "always" }, { "aiKeepOne", "always" },
         { "aiKeepOneTeam", "always" },
         { "aiWipeAtX", "always" },
         { "aiIndestructible", "always" },
@@ -124,6 +124,8 @@ final class AiChoiceTests {
             case "aiFinish" -> finish();
             case "aiUpkeepMana" -> upkeepMana();
             case "aiLantern" -> lantern();
+            case "aiTokenForCard" -> tokenForCard();
+            case "aiCopyAfterMonarch" -> copyAfterMonarch();
             case "aiBlockTrade40" -> {   // off in the app too
                 forge.ai.SmartAi.test = (p, piece) -> true;
                 try { blockTrade40(); } finally { forge.ai.SmartAi.test = null; }
@@ -744,6 +746,33 @@ final class AiChoiceTests {
         Seat raise = board(2, 2, castAt("Reanimate", "Serra Angel"), own, "p0hand=Reanimate", "p0battlefield=Swamp", "p0graveyard=Serra Angel");
         f.check(raise.cast("Opponent", "Soul-Guide Lantern").stream().anyMatch(l -> l.contains("turn 1 ")), "Reanimate on your Serra Angel is answered");
         f.done();
+    }
+
+    /** Wilhelt's "you may sacrifice a Zombie. If you do, draw a card" was declined in every end step. */
+    private static void tokenForCard() throws Exception {
+        Findings f = new Findings();
+        Seat a = board(2, 3, null, "p0battlefield=Colossal Dreadmaw;Colossal Dreadmaw", "p1battlefield=Wilhelt, the Rotcleaver;T:b_2_2_zombie;T:b_2_2_zombie");
+        int hand = BoardsQaTests.player(a.seen, "Opponent").get("handSize").getAsInt();
+        f.check(hand == 1, "a Zombie token is given up for a card (" + hand + " cards in hand)");
+        Seat b = board(2, 3, null, "p0battlefield=Colossal Dreadmaw;Colossal Dreadmaw", "p1battlefield=Wilhelt, the Rotcleaver;Lord of the Accursed;Diregraf Captain");
+        f.check(b.on("Opponent", "Lord of the Accursed") == 1 && b.on("Opponent", "Diregraf Captain") == 1 && b.on("Opponent", "Wilhelt, the Rotcleaver") == 1, "real cards are kept");
+        f.done();
+    }
+
+    /** Strong AI looked ahead no more once somebody had lost the monarchy: the game couldn't be copied. */
+    private static void copyAfterMonarch() throws Exception {
+        String[] said = { "not asked" };
+        ask = g -> {
+            Player a = g.getPlayers().get(0), b = g.getPlayers().get(1);
+            g.getAction().becomeMonarch(a, "CN2");
+            g.getAction().becomeMonarch(b, "CN2");
+            try {
+                Game copy = new forge.ai.simulation.GameCopier(g).makeCopy();
+                said[0] = "copied, monarch " + copy.getMonarch();
+            } catch (RuntimeException e) { said[0] = String.valueOf(e.getMessage()); }
+        };
+        try { board(2, 2, null, "p0battlefield=Wastes"); } finally { ask = null; }
+        LiveTests.check(said[0].equals("copied, monarch Opponent"), "the game can be copied after the monarchy went to somebody else: " + said[0]);
     }
 
     private static void saveItself() throws Exception {

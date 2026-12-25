@@ -34,18 +34,18 @@ for f in sorted(glob.glob(os.path.join(D, 'g*.jsonl')), key=lambda f: int(re.sea
         elif k == 'slow' and e['ms'] > 5000: flag('slow', e['ms'] / 1000, e, e['ap'], '', f"{e['ms'] / 1000:.0f} s after {e['after']}")
         elif k == 'turn':
             for (p, on), l in sureKill.items():
-                if any(x['n'] == on for x in e['pl']):
+                if any(x['n'] == on for x in e['pl']) and len(e['pl']) == l.get('alive', len(e['pl'])):   # not when it killed somebody else
                     sent = l.get('sent')
                     flag('lethal missed', 100 + l['sure'] - l['life'], l, p, on, f"{l['sure']} damage was sure against {l['life']} life ({l['attackers']} attackers, {l['blockers']} creatures there); sent {sent or 'nobody'}")
             sureKill = {}; counts = {}; life = {x['n']: x['life'] for x in e['pl']}
-        elif k == 'lethal': sureKill[(e['p'], e['on'])] = e
+        elif k == 'lethal': sureKill[(e['p'], e['on'])] = e; e['alive'] = len(life)
         elif k == 'life':
             life[e['p']] = e['to']
         elif k == 'cast':
             card = nm(e['c']); own = e['p']
             if e['k'] != 'trig':
                 c = counts[(own, e['c'], e['api'])] = counts.get((own, e['c'], e['api']), 0) + 1
-                if e['k'] == 'act' and e['ph'] in ('UPKEEP', 'DRAW') and own == e['ap'] and e.get('cost', 0) > 0: flag('mana spent in its own upkeep', 10 * e['cost'], e, own, card, e['text'])
+                if e['k'] == 'act' and e['ph'] in ('UPKEEP', 'DRAW') and own == e['ap'] and e.get('cost', 0) > 0 and card != 'Skyscribing': flag('mana spent in its own upkeep', 10 * e['cost'], e, own, card, e['text'])
                 if c == 8: flag('same ability 8 times a turn', 40, e, own, card, e['text'])
             res = next((x for x in ev[i + 1:i + 60] if x['e'] == 'res' and x['c'] == e['c'] and x['k'] == e['k']), None)
             e['resolved'] = res
@@ -59,8 +59,8 @@ for f in sorted(glob.glob(os.path.join(D, 'g*.jsonl')), key=lambda f: int(re.sea
                 if api == 'Untap' : help_ = False
                 forced = e['k'] == 'trig'
                 if harm and mine and re.search(r'onto the battlefield|[Rr]eturn', e['text']): harm = False   # it comes back
-                if harm and mine: flag('harms its own' + (' (trigger)' if forced else ''), val / 10 + (0 if forced else 15), e, own, card, f"{api} at its own {what} (value {val}): {e['text']}")
-                if help_ and not mine and 'IsCurse' not in t: flag('helps a rival' + (' (trigger)' if forced else ''), 25, e, own, card, f"{api} at {t.get('own')}'s {what}: {e['text']}")
+                if harm and mine and card not in ('Proteus Staff', 'Jace, Multiverse Architect'): flag('harms its own' + (' (trigger)' if forced else ''), val / 10 + (0 if forced else 15), e, own, card, f"{api} at its own {what} (value {val}): {e['text']}")
+                if help_ and not mine and not (forced and api == 'Pump') and 'IsCurse' not in t: flag('helps a rival' + (' (trigger)' if forced else ''), 25, e, own, card, f"{api} at {t.get('own')}'s {what}: {e['text']}")
                 if api == 'Attach' and t.get('attachLogic') == 'Curse' and mine: flag('harms its own', 30, e, own, card, f"curse aura on its own {what}")
                 if api == 'Counter' and not mine and t.get('cmc', 9) <= 1 and e['k'] == 'spell': flag('counterspell on a tiny spell', 20, e, own, card, f"at {what} (mana value {t.get('cmc')})")
         elif k == 'res':
@@ -104,6 +104,8 @@ for f in sorted(glob.glob(os.path.join(D, 'g*.jsonl')), key=lambda f: int(re.sea
                 flag('attack only lost creatures', (lost - won) / 10, e, e['p'], ', '.join(deadNames[:4]), f"sent {len(e['a'])}, lost {len(deadNames)} (value {lost:.0f}), killed value {won}, {dealt} damage")
         elif k == 'blk':
             p = e['p']; lastBlk[p] = e
+            if e['through'] >= e['life'] > 0:   # enough came through: a fog, or something that keeps it alive
+                for key in [x for x in sureKill if x[1] == p]: del sureKill[key]
             if e['through'] >= e['life'] > 0:
                 if e['could'] < e['life']: flag('no block when dying', 180, e, p, ', '.join(map(nm, e['idle'][:4])), f"{e['through']} damage at {e['life']} life; with these blocking {e['could']}")
                 a = lastAtt.get(p)
@@ -123,6 +125,7 @@ for f in sorted(glob.glob(os.path.join(D, 'g*.jsonl')), key=lambda f: int(re.sea
                 ty, rest = s.split(':', 1)
                 if ty == 'L':
                     continue
+                if e['mana'] <= 0: continue   # only a cheaper way to cast it
                 n = rest.split('|')[0]; now[n] = (idle.get(n, (0,))[0] + 1, ty, rest)
                 if now[n][0] == 3: idleCards[(nm(n), ty, rest.split('|')[-1])] += 1; flag('card kept 3 turns with mana (' + {'M': 'marked not for the AI', 'I': 'instant', 'C': 'creature', 'S': 'other'}[ty] + ')', {'C': 30, 'S': 15, 'M': 8, 'I': 3}[ty], e, p, nm(n), f"{e['mana']} mana left; {rest.split('|')[-1]}")
             for n in [n for n in idle if n.split('@')[0] and idle[n][3] == p and n not in now]: del idle[n]
