@@ -96,6 +96,10 @@ public final class ImportFixTests {
         Path u8 = tmp.resolve("u8.txt");
         Files.writeString(u8, list, StandardCharsets.UTF_8);
         check(DeckImport.read(u8.toFile(), true).ok(), "A6 a UTF-8 file still reads");
+        // C1 (0.3.6, Dec 25, 2026): names only printed on Secret Lair cards, and the newest drop
+        JsonObject c1b = chk("1 Hadoken\n1 Thumper\n1 Miku, Lost but Singing (SLD) 1597\n1 Shai-Hulud\n1 Muad'Dib, Prophet Foretold (SLD) 2918\n1 Casal, Lurkwood Pathfinder // Casal, Pathbreaker Owlbear\n");
+        check(nBad(c1b) == 0 && "Lightning Bolt".equals(nameOf(c1b, "Hadoken")) && "Quicksilver Amulet".equals(nameOf(c1b, "Thumper"))
+                && c1b.get("lines").toString().contains("\"name\":\"Azusa, Lost but Seeking\",\"set\":\"SLD\",\"number\":\"1597\""), "C1 printed Secret Lair names and the Dune drop: " + bad(c1b) + c1b.get("lines"));
         // A7
         Path dck = tmp.resolve("x.dck");
         Files.writeString(dck, "[metadata]\nName=X\n[Commander]\n1 Atraxa, Praetors' Voice\n[Main]\n1 Qwyzzik, Hollow Unprinted|SLD\n1 Sol Ring\n" + basics("WUBG", 97), StandardCharsets.UTF_8);
