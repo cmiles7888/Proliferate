@@ -683,7 +683,10 @@ public class ComputerUtil {
         int count = 0;
 
         while (count < amount) {
-            Card prefCard = getCardPreference(ai, source, "SacCost", typeList, ability);
+            Card prefCard = SmartOutlet.pays(ai, ability, typeList); // Proliferate (0.3.6)
+            if (prefCard == null) {
+                prefCard = getCardPreference(ai, source, "SacCost", typeList, ability);
+            }
             if (prefCard == null && ability.isManaAbility()) {
                 // paying for mana: give up what the AI would miss least (a token, a creature that comes back)
                 prefCard = ManaSacrifice.chooseFodder(ai, typeList);

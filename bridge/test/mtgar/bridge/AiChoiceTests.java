@@ -291,7 +291,7 @@ final class AiChoiceTests {
     }
 
     /** Attacks with everything on turn 1. */
-    private static Function<JsonObject, JsonObject> attackAll() {
+    static Function<JsonObject, JsonObject> attackAll() {
         return d -> {
             if (!is(d, "attack") || turn(d) != 1) return null;
             int n = d.has("options") ? d.getAsJsonArray("options").size() : 0;
@@ -331,14 +331,15 @@ final class AiChoiceTests {
     private static final String WRATH = "p1hand=Wrath of God", PLAINS = "p1battlefield=" + many("Plains", 4);
     private static String maws(int n) { return many("Colossal Dreadmaw", n); }
 
-    /** 0.3.4: "the AI never casts these cards" doesn't name cards it plays now (Flicker, a spell; Conjurer's Closet, a trigger; Vampiric Tutor). */
+    /** 0.3.4: "the AI never casts these cards" doesn't name cards it plays now (Flicker, a spell; Conjurer's Closet, a trigger; Vampiric Tutor; 0.3.6 Beast Within, lands, counterspells). */
     private static void skipsNote() {
         forge.deck.Deck d = new forge.deck.Deck("skips");
-        for (String n : List.of("Flicker", "Displace", "Conjurer's Closet", "Vampiric Tutor", "Beast Within", "Toxic Deluge", "Sol Ring"))
+        for (String n : List.of("Flicker", "Displace", "Conjurer's Closet", "Vampiric Tutor", "Beast Within", "Toxic Deluge", "Goblin Bombardment", "Swan Song", "Cabal Coffers",
+                "Final Fortune", "Demonic Consultation", "Sol Ring"))
             d.getMain().add(forge.model.FModel.getMagicDb().getCommonCards().getCard(n));
         String got = TesterServer.aiSkips(d).toString();
         System.out.println("  never cast: " + got);
-        LiveTests.check(got.equals("[\"Beast Within\",\"Toxic Deluge\"]"), "only what it really never casts: " + got);
+        LiveTests.check(got.equals("[\"Demonic Consultation\",\"Final Fortune\"]"), "only what it really never casts: " + got);
     }
 
     /** Whom an AI attacks: what the attack does there counts, not only who has the biggest board. */
@@ -456,7 +457,7 @@ final class AiChoiceTests {
     }
 
     /** Casts the card once, at the creature of that name. */
-    private static Function<JsonObject, JsonObject> castAt(String card, String at) {
+    static Function<JsonObject, JsonObject> castAt(String card, String at) {
         Function<JsonObject, JsonObject> once = castOnce(card);
         return d -> is(d, "target") && opt(d, at) >= 0 ? pick(d, opt(d, at)) : once.apply(d);
     }

@@ -541,6 +541,7 @@ public class LiveTests {
         run("mulliganFreeFirst", only, FreeMulliganTests::freeFirst);   // fb-0242
         for (String[] t : AiChoiceTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiChoiceTests.run(t[0]));
         for (String[] t : AiPlanTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiPlanTests.run(t[0]));
+        for (String[] t : AiCastTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiCastTests.run(t[0]));
         for (String[] t : AiTimingTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiTimingTests.run(t[0]));
         for (String[] t : AiTargetTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiTargetTests.run(t[0]));
         for (String[] t : HuntCardsTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntCardsTests.run(t[0]));

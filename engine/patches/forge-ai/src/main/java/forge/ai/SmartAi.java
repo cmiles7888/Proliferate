@@ -58,6 +58,9 @@ public final class SmartAi {
     /** A chosen group of the cards marked "not for the AI": searches, mana for a spell of this turn, and cards put into play. */
     public static final String PLAN = "plan";
 
+    /** Cards marked "not for the AI" that it plays well enough: {@link SmartCasts}. */
+    public static final String CASTS = "casts";
+
     /** Built and tested, but not better in games of the new AI against the old one: off in the app. */
     private static final java.util.Set<String> OFF = java.util.Set.of(TARGET, BLOCK_TRADE);
 
@@ -116,7 +119,10 @@ public final class SmartAi {
 
     /** Whether the AI may play this card although its script says "not for the AI" (for the note about a deck's cards it never casts). */
     public static boolean playsAnyway(final forge.game.card.Card c) {
-        return !OFF.contains(BLINK) && SmartBlink.blinks(c) || !OFF.contains(PLAN) && c.getSpellAbilities().stream().anyMatch(SmartPlan::inGroup);
+        // a land is played and tapped for mana whatever its mark says, and counterspells are chosen before the mark is looked at
+        return c.isLand() || c.getSpellAbilities().stream().anyMatch(sa -> sa.isSpell() && sa.getApi() == forge.game.ability.ApiType.Counter)
+                || !OFF.contains(BLINK) && SmartBlink.blinks(c) || !OFF.contains(PLAN) && c.getSpellAbilities().stream().anyMatch(SmartPlan::inGroup)
+                || !OFF.contains(CASTS) && c.getRules() != null && SmartCasts.PLAYS.contains(c.getRules().getName());
     }
 
     /**

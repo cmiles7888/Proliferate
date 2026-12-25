@@ -480,6 +480,9 @@ public class PlayerControllerAi extends PlayerController {
         // Proliferate R33 rules: an exiled commander that is set to come back on its own (Norin the Wary, "return it at the
         // next end step", "until ~ leaves the battlefield") stays in exile: the command zone would only cost commander tax
         if (mode == PlayerActionConfirmMode.ChangeZoneToAltDestination && sa != null && commanderComesBack(sa.getHostCard())) return false;
+        // 0.3.6: "you may choose new targets": yes, and SmartRedirect.choose leaves them when there is nothing better
+        if (sa != null && sa.getApi() == ApiType.ChangeTargets && !sa.isTrigger() && SmartCasts.ignoresMark(player, sa)) return true;
+        if (sa != null && sa.getApi() == ApiType.Repeat && SmartMore.again(player, sa)) return true;
         return getAi().confirmAction(sa, mode, message, params);
     }
 
@@ -764,6 +767,14 @@ public class PlayerControllerAi extends PlayerController {
                     // fall through to the general ordering
                 }
             }
+            final CardCollectionView goblins = SmartSpells.order(player, cards, source); // Proliferate (0.3.6): Goblin Recruiter
+            if (goblins != null) {
+                final CardCollection order = new CardCollection(goblins);
+                if (orderedMoveToTopOfLibrary(destinationZone, source)) {
+                    Collections.reverse(order);
+                }
+                return order;
+            }
             // Ponder and similar cards
             Player p = cards.getFirst().getController(); // whose library are we reordering?
             CardCollection reordered = new CardCollection();
@@ -875,6 +886,10 @@ public class PlayerControllerAi extends PlayerController {
 
     @Override
     public String chooseSomeType(String kindOfType, SpellAbility sa, Collection<String> validTypes, boolean isOptional) {
+        final String own = "Creature".equals(kindOfType) ? SmartMore.type(player, sa) : null; // 0.3.6
+        if (own != null && validTypes.contains(own)) {
+            return own;
+        }
         String chosen = ComputerUtil.chooseSomeType(player, kindOfType, sa, validTypes);
         if (StringUtils.isBlank(chosen) && !validTypes.isEmpty()) {
             chosen = validTypes.iterator().next();
@@ -1051,11 +1066,17 @@ public class PlayerControllerAi extends PlayerController {
 
     @Override
     public void declareAttackers(Player attacker, Combat combat) {
+        if (attacker.isOpponentOf(player) && CombatUtil.validateAttackers(combat)) {
+            return; // 0.3.6, Master Warcraft: an opponent's creatures stay at home (unless one must attack)
+        }
         brains.declareAttackers(attacker, combat);
     }
 
     @Override
     public void declareBlockers(Player defender, Combat combat) {
+        if (defender.isOpponentOf(player)) {
+            return; // 0.3.6: the AI chooses an opponent's blocks (Master Warcraft): none
+        }
         brains.declareBlockersFor(defender, combat);
         // CR 805.10d: an illegal team block is declared again, so drop this player's blocks rather than repeat it
         if (defender.getSharedTeam().size() > 1 && CombatUtil.validateTeamBlock(combat, defender) != null) {
@@ -1787,6 +1808,9 @@ public class PlayerControllerAi extends PlayerController {
             if (brains.canPlayFromEffectAI(spell, !optional || lastSuspendCast, noManaCost) == AiPlayDecision.WillPlay || !optional) {
                 return ComputerUtil.playStack(tgtSA, player, getGame());
             }
+            if (noManaCost && SmartAbilities.fromScepter(player, spell)) {
+                return ComputerUtil.playStack(tgtSA, player, getGame()); // 0.3.6: it used the Scepter for exactly this
+            }
             return false; // didn't play spell
         }
         return true;
@@ -1799,8 +1823,8 @@ public class PlayerControllerAi extends PlayerController {
 
     @Override
     public TargetChoices chooseNewTargetsFor(SpellAbility ability, Predicate<GameObject> filter, boolean optional) {
-        // AI currently can't do this. But when it can it will need to be based on Ability API
-        return null;
+        // Forge's AI can't do this; Proliferate (0.3.6): only for the redirect spells it may cast now
+        return SmartRedirect.choose(player, ability, filter);
     }
 
     @Override
@@ -2120,6 +2144,10 @@ public class PlayerControllerAi extends PlayerController {
             if (outside != null) {
                 return outside; // Demonic Consultation with Thassa's Oracle: a card that is not in the library
             }
+            final String land = SmartMore.consult(player, sa);
+            if (land != null) {
+                return land;
+            }
             CardCollectionView list = CardLists.filterControlledBy(getGame().getCardsInGame(), player.getOpponents());
             list = CardLists.filter(list, CardPredicates.NON_LANDS);
             if (!list.isEmpty()) {
@@ -2165,6 +2193,10 @@ public class PlayerControllerAi extends PlayerController {
             String selectPrompt, boolean isOptional, Player decider) {
         if (delayedReveal != null) {
             reveal(delayedReveal);
+        }
+        final CardCollection rack = SmartAbilities.puts(player, sa, fetchList); // 0.3.6: Scroll Rack
+        if (rack != null) {
+            return rack.isEmpty() ? null : rack.getFirst();
         }
         return brains.chooseCardToHiddenOriginChangeZone(destination, origin, sa, fetchList, player, decider);
     }

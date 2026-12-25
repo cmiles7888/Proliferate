@@ -1154,7 +1154,7 @@ public final class TesterServer {
      * ability from its choices (engine/forge/forge-ai AiController.java, the saList.removeIf near line 2151); a commander
      * is still cast. Strong AI
      * (Flat Monte Carlo) may still try them through its rollouts. Main deck only, sorted, each name once. 0.3.4: without the
-     * ones it plays after all (SmartAi.playsAnyway: Flicker, Conjurer's Closet).
+     * ones it plays after all (SmartAi.playsAnyway: Flicker, Conjurer's Closet; 0.3.6 lands, counterspells and SmartCasts' list).
      */
     static JsonArray aiSkips(forge.deck.Deck d) {
         java.util.TreeSet<String> names = new java.util.TreeSet<>();

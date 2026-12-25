@@ -1231,9 +1231,12 @@ public class AiController {
 
             final Boolean overload = SmartOverload.decide(player, sa);
             final Boolean blink = overload != null ? overload : SmartBlink.decideSelf(player, sa);
-            final Boolean smart = blink != null ? blink : SmartPlan.decide(player, sa);
+            final Boolean outlet = blink != null ? blink : SmartOutlet.decide(player, sa);
+            final Boolean spell = outlet != null ? outlet : SmartSpells.decide(player, sa);
+            final Boolean redirect = spell != null ? spell : SmartRedirect.decide(player, sa);
+            final Boolean smart = redirect != null ? redirect : SmartPlan.decide(player, sa);
             final AiAbilityDecision apiDecision = smart != null ? null : SpellApiToAi.Converter.get(sa).canPlayWithSubs(player, sa);
-            boolean canPlay = smart != null ? smart : apiDecision.willingToPlay();
+            boolean canPlay = smart != null ? smart : apiDecision.willingToPlay() || SmartAny.decide(player, sa);
 
             // remove added extra
             Sentry.removeExtra("Card");
@@ -1342,7 +1345,7 @@ public class AiController {
             if (!sa.isLandAbility() && sa.isSpell() && LegalityGuard.etbWithoutTarget(player, card)) {
                 return AiPlayDecision.BadEtbEffects; // Journey to Nowhere, Oblivion Ring, Necromancy ... with nothing to aim at
             }
-            if (!sa.isLandAbility() && !checkETBEffects(card, sa, null)) {
+            if (!sa.isLandAbility() && !checkETBEffects(card, sa, null) && !SmartAny.comesDown(player, sa, card)) {
                 return AiPlayDecision.BadEtbEffects;
             }
         }
@@ -2650,7 +2653,8 @@ public class AiController {
                     && !ComputerUtilAbility.isCommanderCastFromCommandZone(spellAbility)
                     && !("Scapeshift".equals(h.getName()) && RampPlan.valakutAccessible(player) && RampPlan.scapeshiftLethal(player))
                     && !(SmartAi.on(player, SmartAi.BLINK) && SmartBlink.mayPlay(player, spellAbility))
-                    && !SmartPlan.frees(player, spellAbility))
+                    && !SmartPlan.frees(player, spellAbility)
+                    && !SmartCasts.ignoresMark(player, spellAbility))
                     || ("Scapeshift".equals(h.getName()) && RampPlan.scapeshiftMustWait(player))
                     || (ComboAssembly.deadOnArrival(player, spellAbility) && vetoed(spellAbility, "dead-on-arrival"))
                     || (flatMc && LoopRunner.held(player, spellAbility) && vetoed(spellAbility, "held-for-loop"))
