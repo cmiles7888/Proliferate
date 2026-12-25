@@ -149,7 +149,8 @@ export function createTouch(ctx, { root, signal }) {
     const zone = zoneOf(lifted.e);
     // why it can't be played now (decide.js data-why on hand / command zone cards, the tray's wrapper), or the server's reason
     const why = lifted.e.dataset.why || lifted.e.closest('.tw-pz-item')?.dataset.why
-      || (real.length && real.every(o => o.affordable === false) ? (cardWhy(real) || 'Not enough mana') : '');
+      || (real.length && real.every(o => o.affordable === false) ? (cardWhy(real) || 'Not enough mana') : '')
+      || (!real.length && ctx.decide.earlyBlock?.(id) || '');   // fb-0324: tapped to block with it, one step too early
     const url = cachedUrl(c);
     if (!url && c.name) imageUrl(c).then(u => { if (u && lifted?.id === id) { fill(); place(); } });
     const text = ctx.inspect?.textFor ? ctx.inspect.textFor(c) : (c.text || '');

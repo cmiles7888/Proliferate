@@ -170,6 +170,8 @@ public class LiveTests {
         run("ajaniLaterDeath", only, PlayerReportTests::ajaniLaterDeath);
         run("privateDeckMissing", only, PlayerReportTests::privateDeckMissing);   // fb-0317
         run("noBlockSaid", only, PlayerReportTests::noBlockSaid);   // fb-0324
+        run("noBlockReasons", only, PlayerReportTests::noBlockReasons);   // fb-0324
+        run("blockPiles", only, PlayerReportTests::blockPiles);   // fb-0260, fb-0324
         run("creaturesPayCounter", only, PlayerReportTests::creaturesPayCounter);   // fb-0320
         run("enduringInCombat", only, PlayerReportTests::enduringInCombat);   // fb-0310
         run("discardBelowZero", only, PlayerReportTests::discardBelowZero);

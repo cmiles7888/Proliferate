@@ -1598,6 +1598,7 @@ public class BridgeController extends PlayerControllerHuman {
         disambiguate(options);   // R14 sweep (G-1)
         JsonObject extra = new JsonObject();
         extra.addProperty("stop", v.reason());
+        try { NoBlock.atStop(extra, game, player); } catch (RuntimeException e) { /* only a hint */ }   // fb-0324
         heldStop = SmartStops.HOLDING.equals(v.reason());
         if (heldStop) extra.addProperty("held", true);   // fb-0105: mana sources can be tapped by hand now, with automatic payment on too
         if (reminder && !game.getStack().isEmpty()) extra.addProperty("reminder", true);
@@ -3766,6 +3767,10 @@ public class BridgeController extends PlayerControllerHuman {
         String forOther = defender == player ? "" : ChoiceWords.declareFor(defender.getName(), "block", ChoiceWords.declareSource(getGame(), "DeclaresBlockers", player));
         JsonObject blockExtra = new JsonObject();
         if (defender != player) blockExtra.addProperty("blocksFor", defender.getName());
+        try {   // fb-0324: why a creature isn't offered, and which attackers need two blockers
+            blockExtra.add("cantBlock", bigBoard(() -> NoBlock.reasons(defender, combat)));
+            blockExtra.add("needs", NoBlock.needs(defender, combat));
+        } catch (RuntimeException e) { /* only a hint */ }
         String ones = "";
         if (!oneOf.isEmpty()) {
             com.google.gson.JsonArray list = new com.google.gson.JsonArray();
