@@ -47,7 +47,7 @@ export class Relay extends DurableObject {
     this.usage = new Map();                                // address -> {since, bytes}
     this.news = new Map(); this.unknown = new Map();       // address -> times
     this.blocked = new Map();                              // address -> until
-    this.people = new People(this, { rate, same });        // friends' lines and open tables
+    this.people = new People(this, { rate, same, lines: Number(env.FRIEND_LINES) });        // friends' lines and open tables
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('P', 'P'));   // the host's "are you there?" is answered without waking us
     this.wake();
   }

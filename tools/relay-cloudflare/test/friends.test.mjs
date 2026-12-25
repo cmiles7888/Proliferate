@@ -1,6 +1,7 @@
 // Friends and open tables (src/friends.js): two and four apps on one relay, and people who try what they may not.
 // Run: npm test. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { person, question } from '../src/friends.js';
 import { cleanName } from '../src/names.js';
@@ -119,21 +120,21 @@ test('invite: only to a friend, only into a room that is open here; answer; call
   const [a, b] = await friends(), c = await new App('Cat').on();
   a.say({ t: 'invite', to: b.id, code: 'NVTA23', free: 1, format: 'commander' }); assert.deepEqual(await a.get('sent'), { t: 'sent', to: b.id, ok: false, why: 'room' });
   const h = await host(WS, 'NVTA23', a.ip);
-  a.say({ t: 'invite', to: b.id, code: 'NVTA23', free: 1, format: 'commander', text: 'free words', name: 'Somebody else' });
+  a.say({ t: 'invite', to: b.id, code: 'NVTA23', key: KEY, free: 1, format: 'commander', text: 'free words', name: 'Somebody else' });
   assert.deepEqual(await b.get('invite'), { t: 'invite', from: a.id, name: 'Ann', code: 'NVTA23', free: 1, format: 'commander' });
   assert.equal((await a.get('sent')).ok, true);
   b.say({ t: 'answer', to: a.id, ok: false }); assert.deepEqual(await a.get('answer'), { t: 'answer', from: b.id, ok: false });
   a.say({ t: 'uninvite', to: b.id }); await b.get('uninvite');
-  a.say({ t: 'invite', to: c.id, code: 'NVTA23', free: 1 }); assert.equal((await a.get('sent')).why, 'away'); await c.nothing(100);
+  a.say({ t: 'invite', to: c.id, code: 'NVTA23', key: KEY, free: 1 }); assert.equal((await a.get('sent')).why, 'away'); await c.nothing(100);
   const g = await open(WS, '/g/NVTA23', b.ip); assert.ok(g, 'the invited friend joins with the code'); assert.equal(await h.next(), 'O1');
   h.ws.close(1000, 'closed'); await sleep(200);
-  a.say({ t: 'invite', to: b.id, code: 'NVTA23', free: 1 }); assert.equal((await a.get('sent')).why, 'room');
+  a.say({ t: 'invite', to: b.id, code: 'NVTA23', key: KEY, free: 1 }); assert.equal((await a.get('sent')).why, 'room');
   a.off(); await b.get('off');
 });
 
 test('ten invites a minute', async () => {
   const [a, b] = await friends(), h = await host(WS, 'NVTB23', a.ip);
-  for (let i = 0; i < 12; i++) a.say({ t: 'invite', to: b.id, code: 'NVTB23', free: 1 });
+  for (let i = 0; i < 12; i++) a.say({ t: 'invite', to: b.id, code: 'NVTB23', key: KEY, free: 1 });
   const got = []; for (let i = 0; i < 12; i++) got.push((await a.get('sent')).why || 'ok');
   assert.deepEqual(got, [...Array(10).fill('ok'), 'slow', 'slow']);
   await sleep(100); assert.equal(b.link.in.length, 10);
@@ -149,14 +150,15 @@ test('find a game: four apps; the list, a knock, let in, full, started, the host
   c.say({ t: 'find', on: true }); assert.equal((await rows(c)).length, 1);
   b.say({ t: 'knock', table: t.id }); assert.deepEqual(await a.get('knock'), { t: 'knock', from: b.id, code: b.code, name: 'Ben' });
   a.say({ t: 'let', to: c.id, ok: true }); await c.nothing(200);                // (Cat never knocked: nobody is dragged in)
-  a.say({ t: 'let', to: b.id, ok: true, pass: 'p'.repeat(20) }); assert.deepEqual(await b.get('let'), { t: 'let', ok: true, code: 'PENA23', pass: 'p'.repeat(20) });
+  assert.equal((await a.get('unknock')).from, c.id, 'and the host hears that there is nobody');
+  a.say({ t: 'let', to: b.id, ok: true, pass: 'p'.repeat(20) }); assert.deepEqual(await b.get('let'), { t: 'let', ok: true, code: 'PENA23', host: a.code, pass: 'p'.repeat(20) });
   assert.ok(await open(WS, '/g/PENA23', b.ip));
   a.say({ t: 'table', open: true, code: 'PENA23', key: KEY, format: 'commander', power: 1, people: 3, free: 1 }); await a.get('table');
   assert.equal((await rows(c))[0].free, 1); await rows(b);
   c.say({ t: 'knock', table: t.id }); await a.get('knock'); a.say({ t: 'let', to: c.id, ok: false }); assert.deepEqual(await c.get('let'), { t: 'let', ok: false, why: 'no' });
   d.say({ t: 'knock', table: t.id }); await a.get('knock');
   a.say({ t: 'table', open: true, code: 'PENA23', key: KEY, format: 'commander', power: 1, people: 3, free: 0 }); await a.get('table');
-  assert.deepEqual(await rows(c), [], 'full: off the list'); assert.deepEqual(await d.get('let'), { t: 'let', ok: false, why: 'full' });
+  assert.deepEqual(await rows(c), [], 'full: off the list'); assert.deepEqual(await d.get('let'), { t: 'let', ok: false, why: 'full' }); assert.equal((await a.get('unknock')).from, d.id);
   d.say({ t: 'knock', table: t.id }); assert.equal((await d.get('let')).why, 'gone');
   await rows(b);
   a.say({ t: 'table', open: true, code: 'PENA23', key: KEY, format: 'constructed', power: 9, people: 3, free: 1 }); await a.get('table');
@@ -166,8 +168,9 @@ test('find a game: four apps; the list, a knock, let in, full, started, the host
   c.say({ t: 'knock', table: next.id }); await a.get('knock'); c.say({ t: 'unknock' }); assert.equal((await a.get('unknock')).from, c.id);
   c.say({ t: 'knock', table: next.id }); await a.get('knock');
   const left = Date.now(); h.ws.terminate();               // (the PC is gone without a word)
-  const end = [await c.get('tables'), await c.get('let')]; assert.deepEqual([end[0].list, end[1].why], [[], 'gone']);
-  assert.ok(Date.now() - left < 1500, 'at once');
+  assert.deepEqual((await c.get('tables')).list, []); assert.ok(Date.now() - left < 1500, 'off the list at once');
+  await c.nothing(1000); assert.equal((await c.get('let', 22000)).why, 'gone', 'who waited at the door hears it when the host stays away'); assert.ok(Date.now() - left > 9000);
+  assert.equal((await a.get('unknock')).from, c.id);
   b.say({ t: 'find', on: false }); await sleep(100); b.link.in.length = 0;
   const h2 = await host(WS, 'PENA23', a.ip); assert.equal((await rows(c)).length, 1, 'the host is back: so is the table'); await b.nothing(100);
   a.link.ws.terminate(); assert.deepEqual(await rows(c), [], 'or the app itself is gone'); h2.ws.close(1000, 'closed');
@@ -194,8 +197,68 @@ test('ten knocks a minute; names strangers read are clean', async () => {
   for (let i = 0; i < 11; i++) b.say({ t: 'knock', table: t.id });
   assert.equal((await b.get('let')).why, 'slow'); assert.equal((await a.get('knock')).name, 'Player');
   h.ws.close(1000, 'closed');
-  assert.deepEqual(['Smiles', '  Jo   Ann ', 'Scunthorpe Joe', 'Dr. Dick', 'You', 'n1gg3r', 'me@mail.com', '555-123-4567', 'Zoë 🐉', '<b>x</b>', 'a‮b', 'Cockatrice', 'x'.repeat(40)].map(cleanName),
-    ['Smiles', 'Jo Ann', 'Player', 'Player', 'Player', 'Player', 'Player', 'Player', 'Zoë 🐉', 'bx/b', 'a b', 'Cockatrice', 'x'.repeat(24)]);
+  const names = JSON.parse(readFileSync(new URL('names.json', import.meta.url), 'utf8'));
+  for (const [n, want] of Object.entries(names)) assert.equal(cleanName(n), want, JSON.stringify(n));
+});
+
+/** A host with an open table, and who looks: [host, table row, room]. */
+async function hosted(name, code, more, looker) {
+  const a = await new App(name).on(), h = await table(a, code, more); if (!looker) return [a, h];
+  looker.say({ t: 'find', on: true }); const t = (await rows(looker)).find(t => t.name === name); looker.say({ t: 'find', on: false }); return [a, h, t];
+}
+
+test('a room code can not be guessed with invites: only the room\'s own key opens it, and a right code answers like a wrong one', async () => {
+  const a = await new App('Guess').on(), h = await host(WS, 'SECR23', '10.55.0.1'), said = [];
+  for (const m of [{ code: 'SECR24' }, { code: 'SECR23' }, { code: 'SECR23', key: 'x'.repeat(24) }, { code: 'SECR24', key: KEY }]) { a.say({ t: 'invite', to: 'nobody', free: 1, ...m }); said.push(await a.get('sent')); }
+  assert.deepEqual(said, Array(4).fill({ t: 'sent', to: 'nobody', ok: false, why: 'room' })); h.ws.close(1000, 'closed');
+});
+
+test('nobody stays at the door who is gone: full, a yes too late', async () => {
+  const d = await new App('Dan').on(), [h, r, t] = await hosted('Hana', 'GHST23', {}, d);
+  d.say({ t: 'knock', table: t.id }); await h.get('knock');
+  h.say({ t: 'table', open: true, code: 'GHST23', key: KEY, people: 2, free: 0 }); await h.get('table'); assert.equal((await d.get('let')).why, 'full'); assert.equal((await h.get('unknock')).from, d.id);
+  h.say({ t: 'let', to: d.id, ok: true, pass: 'p'.repeat(24) }); assert.equal((await h.get('unknock')).from, d.id, 'the host keeps no seat for him'); await d.nothing(200);
+  h.off(); r.ws.close(1000, 'closed'); d.off();
+});
+
+test('one table for each person: let in at one, asking at the next gives the first seat back; a host asks nowhere', async () => {
+  const d = await new App('Dan').on(), [h, r1] = await hosted('H1', 'ATKE23'), [k, r2] = await hosted('H2', 'ATKF23');
+  await sleep(300); d.say({ t: 'find', on: true }); const l = await rows(d), id = n => l.find(t => t.name === n).id; d.say({ t: 'find', on: false });
+  d.say({ t: 'knock', table: id('H1') }); await h.get('knock'); h.say({ t: 'let', to: d.id, ok: true }); assert.equal((await d.get('let')).ok, true);
+  d.say({ t: 'knock', table: id('H2') }); assert.equal((await h.get('unknock')).from, d.id); assert.equal((await k.get('knock')).from, d.id);
+  k.say({ t: 'knock', table: id('H1') }); assert.equal((await k.get('let')).why, 'own'); await h.nothing(200);
+  d.off(); assert.equal((await k.get('unknock')).from, d.id); h.off(); k.off(); r1.ws.close(1000, 'closed'); r2.ws.close(1000, 'closed');
+});
+
+test('a new code or a short break of the host: who waits at the door goes on waiting, the table keeps its place', async () => {
+  const c = await new App('Cat').on(), [h, r, t] = await hosted('Hana', 'BRKA23', {}, c);
+  c.say({ t: 'find', on: true }); await rows(c);
+  c.say({ t: 'knock', table: t.id }); await h.get('knock');
+  r.ws.close(1000, 'closed'); assert.deepEqual(await rows(c), []); await c.nothing(500);
+  const r2 = await host(WS, 'BRKB23', h.ip); h.say({ t: 'table', open: true, code: 'BRKB23', key: KEY, format: 'commander', power: 2, people: 2, free: 1 }); await h.get('table');
+  assert.equal((await rows(c))[0].id, t.id, 'on a new code: the same table');
+  h.link.ws.terminate(); assert.deepEqual(await rows(c), []); await c.nothing(300);
+  await h.on(); h.say({ t: 'table', open: true, code: 'BRKB23', key: KEY, format: 'commander', power: 2, people: 2, free: 1 }); await h.get('table');
+  assert.equal((await h.get('knock')).from, c.id, 'his new line hears who is at the door'); assert.equal((await rows(c))[0].id, t.id);
+  h.say({ t: 'let', to: c.id, ok: true, pass: 'p'.repeat(24) }); assert.equal((await c.get('let')).code, 'BRKB23');
+  h.off(); r2.ws.close(1000, 'closed'); c.off();
+});
+
+test('a request taken back is gone at the other one; asked again although still in the list; said once', async () => {
+  const a = await new App('Ann').on(), b = await new App('Ben').on();
+  a.list({ wants: [b.code] }); await b.get('ask'); a.list({ wants: [] }); assert.deepEqual(await b.get('unask'), { t: 'unask', id: a.id });
+  const [c, d] = await friends('Cat', 'Dan'); c.off(); await d.get('off'); d.list({ friends: [] }); await c.on({}); await c.nothing(200);
+  c.list({ wants: [d.code] }); assert.equal((await d.get('ask')).id, c.id, 'Dan had removed Cat while she was away: she can ask again');
+  d.list({ friends: [c.id] }); await c.get('on'); await d.get('on'); c.list({ wants: [] }); await d.nothing(200);
+});
+
+test('many tables from one place do not hide the others; the newest first; a friend on top', async () => {
+  const all = [], rooms = [];
+  for (let i = 0; i < 66; i++) { const a = new App('Bot' + i); a.ip = `2001:db8:7:${(i / 3 | 0).toString(16)}::1`; await a.on(); const code = 'BT' + String(1000 + i).replace(/[01]/g, m => 'XY'[m]); rooms.push(await host(WS, code, a.ip)); a.say({ t: 'table', open: true, code, key: KEY, people: 2, free: 1 }); assert.equal((await a.get('table')).ok, true); all.push(a); }
+  const [pal, v] = await friends('Pal', 'Viewer'), r1 = await table(pal, 'PALA23'), [old, r2] = await hosted('Old', 'QLDA23'), [real, r3] = await hosted('New', 'NEWA23');
+  v.say({ t: 'find', on: true }); const l = await rows(v);
+  assert.equal(l.length, 60); assert.deepEqual(l.slice(0, 3).map(t => t.name), ['Pal', 'New', 'Old']);
+  for (const x of [...all, pal, old, real]) x.link.ws.terminate(); for (const x of [...rooms, r1, r2, r3]) x.ws.close(1000, 'closed');
 });
 
 test('flooding, junk and too many lines', async () => {
@@ -217,7 +280,7 @@ test('full lists sleep and wake: 200 friends, 200 blocked; nobody is told anythi
   const [a, b] = await friends(), id = i => ('F' + i).padEnd(22, 'x'), code = i => 'B' + String(i).padStart(3, '2').replace(/[01]/g, 'Q').padEnd(11, 'Z');
   a.list({ friends: [b.id, ...Array.from({ length: 220 }, (_, i) => id(i))], blocked: Array.from({ length: 220 }, (_, i) => code(i)), wants: [] });
   const h = await table(a, 'SLPF23'), c = await new App('Cat').on(); c.say({ t: 'find', on: true }); const [t] = await rows(c);
-  await sleep(500); const was = (await state()).born; await sleep(14000); const now = await state();
+  await sleep(500); const was = (await state()).born; await sleep(32000); const now = await state();   // (the hosts the other tests left without a word are waited for first)
   assert.notEqual(was, now.born, 'taken out of memory and built again'); assert.ok(now.people >= 3);
   await a.nothing(0); await b.nothing(0); await c.nothing(0);
   a.link.send('P'); assert.equal(await a.link.next(), 'P');

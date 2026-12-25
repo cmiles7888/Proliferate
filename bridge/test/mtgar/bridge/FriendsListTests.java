@@ -11,9 +11,12 @@ import com.google.gson.JsonObject;
  * Friends list and open tables (Friends.java, OnlineHost, tools/relay-cloudflare/src/friends.js), whole apps on one relay:
  *   friendsList     two apps: request by code, yes, who is there, invite and join, no thanks, remove, block, the line breaks, the app starts again
  *   openTables      four apps: find a game, knock, let in, only ready words, full, remove, block, started, the host leaves
+ *   friendsAtTable  what must not happen at a table: a claimed friend code, a blocked one who stays or comes back, old talk shown to strangers, free words in deck
+ *                   names, a seat promised for ever or taken by another, two tables at once; who has only the link of an open table is asked about too
+ *   friendsKey      the key and the list outlive a busy file; requests taken back, refused, asked again; another relay; the names of names.json
  *   friendsOldRelay a relay without this part: the app says so, and rooms work as before
  *   oneAgainstOne   two people and no AI, through the relay, in Commander and in Constructed: whole games, then back to the room
- * friendsList and openTables need the Cloudflare relay: RELAY=cloudflare (and RELAY_NODE = node 22 or newer).
+ * friendsList, openTables, friendsAtTable and friendsKey need the Cloudflare relay: RELAY=cloudflare (and RELAY_NODE = node 22 or newer).
  */
 public class FriendsListTests {
     private static void check(boolean ok, String what) { LiveTests.check(ok, what); }
@@ -76,13 +79,20 @@ public class FriendsListTests {
 
         String url(String code) { return "ws://127.0.0.1:" + relay + "/g/" + code; }
 
-        /** As the page does it: with my friend code, and with the pass if I was let in. */
+        /** As the page does it: with the proof who I am, and with the pass if I was let in. */
         FriendsLinkTests.Friend join(String code, String pass) throws Exception {
             var f = new FriendsLinkTests.Friend(name, url(code));
-            JsonObject l = f.hello(",'friend':'" + str(view(), "code") + "','pass':'" + pass + "'");
+            JsonObject l = f.hello(proof(code) + ",'pass':'" + pass + "'");
             check("lobby".equals(str(l, "type")), name + " is in the room: " + l);
             f.key = str(l, "key");
             return f;
+        }
+
+        /** The part of a hello that says who I am: signed for this room and this one join. */
+        String proof(String code) {
+            String ask = on.randomId(18), p = str(ask("proof", "{'room':'" + code + "','ask':'" + ask + "'}"), "proof");
+            check(p.length() > 100, "a proof: " + p.length());
+            return ",'ask':'" + ask + "','friend':'" + p + "'";
         }
 
         void quit() { if (on.hosting()) on.stopHosting("The host closed Proliferate."); on.friends().end(); app.stop("over"); }
@@ -169,9 +179,11 @@ public class FriendsListTests {
             ann.loses("wants", "Ben");
             check(str(ann.view(), "note").contains("Ben did not take"), "Ann reads it: " + ann.view().get("note"));
             ann.does("add", "{'code':'" + str(ben.view(), "code") + "','name':'Ben'}");
-            ann.loses("wants", "Ben");
-            check(ben.view().getAsJsonArray("asks").isEmpty(), "Ben is not asked twice");
-            friends(ben, ann);
+            Thread.sleep(800);
+            check(ben.view().getAsJsonArray("asks").isEmpty() && ann.in("wants", "Ben") != null, "Ben is not asked twice; and Ann can't tell from it whether he is there");
+            ben.does("add", "{'code':'" + str(ann.view(), "code") + "'}");   // (her request is still open: friends at once, whatever he said before)
+            ben.sees("Ann", "online");
+            ann.sees("Ben", "online");
             ben.does("block", "{'id':'" + bensAnn + "'}");
             ann.sees("Ben", "offline");
             check(ben.in("friends", "Ann") == null && ben.in("blocked", "Ann") != null, "blocked: out of the list");
@@ -180,7 +192,7 @@ public class FriendsListTests {
             Thread.sleep(800);
             check(ben.view().getAsJsonArray("asks").isEmpty() && ann.in("wants", "Ben") != null, "a blocked one can't ask, and isn't told");
             JsonObject bens = ben.host("'seats':[{'kind':'friend'}]");
-            JsonObject no = new FriendsLinkTests.Friend("Ann", ann.url(str(bens, "code"))).hello(",'friend':'" + str(ann.view(), "code") + "'");
+            JsonObject no = new FriendsLinkTests.Friend("Ann", ann.url(str(bens, "code"))).hello(ann.proof(str(bens, "code")));
             check("refused".equals(str(no, "type")), "nor come in with the code: " + no);
             ben.does("unblock", "{'code':'" + str(ann.view(), "code") + "'}");
             ben.gets("asks", "Ann");
@@ -280,8 +292,218 @@ public class FriendsListTests {
             OnlineTests.waitFor(() -> "old".equals(str(ann.view(), "status")), 20000, () -> "an older relay: the page can say so: " + ann.view());
             JsonObject r = ann.host("'open':true,'seats':[{'kind':'friend'}]");
             var g = new FriendsLinkTests.Friend("Gus", ann.url(str(r, "code")));
-            check("lobby".equals(str(g.hello(""), "type")), "the room works as before, with the code");
+            check("waiting".equals(str(g.hello(""), "type")), "a table for anyone: with the link too the host is asked");
+            ann.does("let", "{'id':'" + str(ann.on.hostView().getAsJsonArray("door").get(0).getAsJsonObject(), "id") + "','ok':true}");
+            check(g.lobby.nextOfType("lobby", 5000) != null, "and lets them in, without any help from the relay");
+            JsonObject r2 = ann.host("'open':false,'seats':[{'kind':'friend'},{'kind':'friend'}]");
+            check("lobby".equals(str(new FriendsLinkTests.Friend("Ida", ann.url(str(r2, "code"))).hello(""), "type")), "for friends only: the room works as before, with the code");
         } finally {
+            relay.destroy();
+            relay.waitFor(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private static JsonObject open(App h, int seats) throws Exception {
+        return h.host("'open':true,'power':1,'seats':[" + String.join(",", java.util.Collections.nCopies(seats, "{'kind':'friend'}")) + "]");
+    }
+
+    private static JsonObject knock(App v, App h) throws Exception {
+        v.does("look", "{'on':true}");
+        v.does("knock", "{'table':'" + str(v.gets("tables", h.name), "id") + "'}");
+        return h.gets("knocks", v.name);
+    }
+
+    /** v asks at h's table and is let in: {code, pass}. */
+    private static JsonObject letIn(App v, App h) throws Exception {
+        h.does("let", "{'id':'" + str(knock(v, h), "id") + "','ok':true}");
+        OnlineTests.waitFor(() -> "in".equals(str(v.view().getAsJsonObject("knock"), "state")), 5000, "let in");
+        return v.view().getAsJsonObject("knock");
+    }
+
+    private static FriendsLinkTests.Friend sit(App v, App h) throws Exception { JsonObject in = letIn(v, h); return v.join(str(in, "code"), str(in, "pass")); }
+
+    /** The last lobby message somebody got. */
+    private static String lastLobby(FriendsLinkTests.Friend f) throws Exception {
+        String last = "";
+        for (String t; (t = f.lobby.next(400)) != null; ) if (t.contains("\"lobby\"")) last = t;
+        return last;
+    }
+
+    static void friendsAtTable() throws Exception {
+        if (!cloudflare()) { System.out.println("  (needs RELAY=cloudflare; not run)"); return; }
+        int port = OnlineTests.freePort();
+        Process relay = OnlineTests.startRelay(port);
+        long was = OnlineHost.PASS_MS;
+        try (App hana = new App("Hana", port); App ben = new App("Ben", port); App cat = new App("Cat", port); App kim = new App("Kim", port)) {
+            for (App a : new App[] {hana, ben, cat, kim}) a.open();
+            // somebody says he is Ben, with Ben's friend code, or with what Ben signed for another room
+            friends(hana, ben);
+            String bens = str(ben.view(), "code"), code = str(hana.host("'seats':[{'kind':'friend'},{'kind':'friend'}]"), "code");
+            String other = ben.proof("ABC234"), ask = "a".repeat(20);
+            for (String claim : new String[] {",'friend':'" + bens + "'", other, ",'ask':'" + ask + "','friend':'" + other.replaceAll(".*'friend':'|'$", "") + "'"}) {
+                var liar = new FriendsLinkTests.Friend("Ben", cat.url(code));
+                liar.hello(claim);
+                JsonObject seat = OnlineTests.hostSeat(hana.on, "Ben");
+                check(seat != null && !seat.has("friend"), "a claimed friend code counts for nothing: " + seat);
+                check(!FriendSeatTests.ok(hana.ask("block", "{'guest':'" + str(seat, "id") + "'}")) && hana.in("friends", "Ben") != null, "blocking the liar doesn't hit the real Ben");
+                liar.lobby.send(OnlineTests.obj("{'type':'leave'}"));
+                OnlineTests.waitFor(() -> OnlineTests.hostSeat(hana.on, "Ben") == null, 5000, "the liar is gone");
+            }
+            var real = ben.join(code, "");
+            check(bens.equals(str(OnlineTests.hostSeat(hana.on, "Ben"), "friend")), "the real one has proven it");
+
+            // what friends said is not for strangers
+            real.lobby.send(OnlineTests.obj("{'type':'chat','text':'my phone is 555 123 4567'}"));
+            OnlineTests.waitFor(() -> hana.on.hostView().get("chat").toString().contains("555"), 5000, "friends talk");
+            open(hana, 2);
+            check(lastLobby(real).contains("\"chat\":[]"), "the table is open to anyone: the talk is gone");
+            // the page of an older app changes something without a word about open: the table stays as it is
+            hana.host("'seats':[{'kind':'friend'},{'kind':'friend'}]");
+            check(hana.on.hostView().get("open").getAsBoolean() && hana.on.hostView().get("power").getAsInt() == 1, "still open to anyone: " + hana.on.hostView());
+            JsonObject in = letIn(cat, hana);
+            var c = new FriendsLinkTests.Friend("Cat", cat.url(str(in, "code")));
+            check(!c.hello(",'pass':'" + str(in, "pass") + "'").toString().contains("555"), "a stranger's first screen has nothing of it");
+
+            // free words as the name of the AI's deck
+            JsonObject d = OnlineTests.obj("{'type':'deck','forAi':true,'name':'WRITE ME 555','text':'Commander\\n1 Krenko, Mob Boss\\n\\nDeck\\n99 Mountain'}");
+            c.lobby.send(d);
+            check(c.lobby.nextOfType("deckOffered", 30000) != null, "Cat offers a deck");
+            String cats = str(OnlineTests.hostSeat(hana.on, "Cat"), "id");
+            Files.writeString(hana.tmp.resolve("my-decks/HANAS OWN WORDS.txt"), "Commander\n1 Krenko, Mob Boss\n\nDeck\n99 Mountain");
+            hana.host("'open':true,'seats':[{'kind':'friend'},{'kind':'friend'},{'kind':'ai','deck':{'offered':'" + cats + "'}},{'kind':'ai','deck':{'file':'HANAS OWN WORDS.txt'}}]");
+            String sees = lastLobby(real);
+            check(sees.contains("A player's deck") && sees.contains("Krenko") && !sees.contains("WRITE ME") && !sees.contains("OWN WORDS"), "nobody reads the words, the commander is there: " + sees);
+            check(!hana.on.hostView().toString().contains("WRITE ME") && hana.on.hostView().toString().contains("HANAS OWN WORDS"), "the host reads his own only");
+
+            // blocked: out at once, and not back under another name with the code he knows
+            String knows = str(hana.on.hostView(), "code");
+            hana.does("block", "{'guest':'" + cats + "'}");
+            check(c.lobby.nextOfType("kicked", 5000) != null && OnlineTests.hostSeat(hana.on, "Cat") == null && hana.in("blocked", "Cat") != null, "blocked: out of the room");
+            check(!knows.equals(str(hana.on.hostView(), "code")), "on a new code");
+            JsonObject back = new FriendsLinkTests.Friend("Nice Guy", cat.url(knows)).hello("");
+            check("refused".equals(str(back, "type")), "the old one is worth nothing: " + back);
+            OnlineTests.waitFor(() -> "ready".equals(str(hana.on.hostView().getAsJsonObject("online"), "status")), 15000, "online again");
+            check(OnlineTests.hostSeat(hana.on, "Ben").get("connected").getAsBoolean(), "Ben noticed nothing");
+
+            // with the link of an open table: the host is asked, a friend comes in at once
+            String now = str(hana.on.hostView(), "code");
+            var guy = new FriendsLinkTests.Friend("Nice Guy", kim.url(now));
+            check("waiting".equals(str(guy.hello(""), "type")), "somebody with the link waits");
+            JsonObject at = hana.on.hostView().getAsJsonArray("door").get(0).getAsJsonObject();
+            check("Nice Guy".equals(str(at, "name")) && OnlineTests.hostSeat(hana.on, "Nice Guy") == null, "the host is asked: " + at);
+            hana.does("let", "{'id':'" + str(at, "id") + "','ok':false}");
+            check("refused".equals(str(guy.lobby.nextOfType("refused", 5000), "type")), "no");
+            var guy2 = new FriendsLinkTests.Friend("Nice Guy", kim.url(now));
+            guy2.hello("");
+            guy2.lobby.ws.abort();
+            OnlineTests.waitFor(() -> !hana.on.hostView().has("door"), 10000, "who goes away is not at the door any more");
+            real.lobby.send(OnlineTests.obj("{'type':'leave'}"));
+            OnlineTests.waitFor(() -> OnlineTests.hostSeat(hana.on, "Ben") == null, 5000, "Ben left");
+            check(ben.join(now, "") != null, "a friend of the host needs no yes");
+            hana.on.stopHosting("closed");
+
+            // let in, never came: the seat and the place on the list are there again
+            OnlineHost.PASS_MS = 1500;
+            open(hana, 1);
+            letIn(kim, hana);
+            hana.does("unblock", "{'code':'" + str(cat.view(), "code") + "'}");
+            cat.does("look", "{'on':true}");
+            cat.loses("tables", "Hana");
+            check(hana.on.hostView().get("free").getAsInt() == 0, "promised");
+            cat.gets("tables", "Hana");
+            OnlineHost.PASS_MS = was;
+            // the promised seat is his: nobody with only the code takes it
+            JsonObject kims = letIn(kim, hana);
+            check("refused".equals(str(new FriendsLinkTests.Friend("Xeno", cat.url(str(kims, "code"))).hello(""), "type")), "the seat is promised");
+            var k = kim.join(str(kims, "code"), str(kims, "pass"));
+            // who waits while somebody is removed goes on waiting
+            open(hana, 2);
+            JsonObject cw = knock(cat, hana);
+            check(FriendSeatTests.ok(hana.on.kick(str(OnlineTests.hostSeat(hana.on, "Kim"), "id"))), "Kim is removed");
+            Thread.sleep(3000);
+            check("waiting".equals(str(cat.view().getAsJsonObject("knock"), "state")) && hana.in("knocks", "Cat") != null, "Cat still waits: " + cat.view().get("knock"));
+            // two tables: a host asks nowhere; who was let in and asks elsewhere gives the first seat back, sitting or not
+            open(ben, 1);
+            check(ben.no("knock", "{'table':'x'}").contains("your own"), "a host closes his own table first");
+            hana.does("let", "{'id':'" + str(cw, "id") + "','ok':true}");
+            OnlineTests.waitFor(() -> "in".equals(str(cat.view().getAsJsonObject("knock"), "state")), 5000, "Cat is in");
+            var cs = cat.join(str(cat.view().getAsJsonObject("knock"), "code"), str(cat.view().getAsJsonObject("knock"), "pass"));
+            knock(cat, ben);
+            check(cs.lobby.nextOfType("closed", 5000) != null && OnlineTests.hostSeat(hana.on, "Cat") == null, "her seat at Hana's is free again");
+        } finally {
+            OnlineHost.PASS_MS = was;
+            relay.destroy();
+            relay.waitFor(5, TimeUnit.SECONDS);
+        }
+    }
+
+    static void friendsKey() throws Exception {
+        JsonObject names = com.google.gson.JsonParser.parseString(Files.readString(LiveTests.bridge.resolveSibling("tools").resolve("relay-cloudflare/test/names.json"))).getAsJsonObject();
+        for (var e : names.entrySet()) check(CleanNames.clean(e.getKey()).equals(e.getValue().getAsString()), "the name " + e.getKey() + " -> " + CleanNames.clean(e.getKey()));
+        if (!cloudflare()) { System.out.println("  (the rest needs RELAY=cloudflare; not run)"); return; }
+        int port = OnlineTests.freePort();
+        Process relay = OnlineTests.startRelay(port);
+        long knock = Friends.KNOCK_MS;
+        try (App ann = new App("Ann", port); App ben = new App("Ben", port)) {
+            ann.open();
+            ben.open();
+            String anns = str(ann.view(), "code"), bens = str(ben.view(), "code");
+            // taken back: gone at the other one
+            ann.does("add", "{'code':'" + bens + "'}");
+            ben.gets("asks", "Ann");
+            ann.does("forget", "{'code':'" + bens + "'}");
+            ben.loses("asks", "Ann");
+            friends(ann, ben);
+            // taken out of the list while away: he can be asked again
+            String id = str(ann.in("friends", "Ben"), "id");
+            ben.on.friends().end();
+            ann.sees("Ben", "offline");
+            ann.does("remove", "{'id':'" + id + "'}");
+            ben.quit();
+            ben.start();
+            ben.open();
+            check("offline".equals(ben.state("Ann")), "Ben doesn't know it");
+            ben.does("add", "{'code':'" + anns + "'}");
+            ann.does("accept", "{'id':'" + str(ann.gets("asks", "Ben"), "id") + "'}");
+            ben.sees("Ann", "online");
+            ann.sees("Ben", "online");
+            check(ben.view().getAsJsonArray("friends").size() == 1 && ben.view().getAsJsonArray("wants").isEmpty(), "once in the list, nothing open");
+
+            // the key's file and the list's are busy at the start: we stay who we are
+            ann.quit();
+            Path k = ann.tmp.resolve("friends/key"), l = ann.tmp.resolve("friends/friends.json");
+            try (var ch = java.nio.channels.FileChannel.open(k, java.nio.file.StandardOpenOption.READ, java.nio.file.StandardOpenOption.WRITE); var lock = ch.lock();
+                 var ch2 = java.nio.channels.FileChannel.open(l, java.nio.file.StandardOpenOption.READ, java.nio.file.StandardOpenOption.WRITE); var lock2 = ch2.lock()) {
+                ann.start();
+                check(ann.no("open", "{'name':'Ann'}").contains("tried again"), "says so");
+            }
+            ann.open();
+            check(anns.equals(str(ann.view(), "code")), "the same friend code as before");
+            ann.sees("Ben", "online");
+            check(!Files.exists(ann.tmp.resolve("friends/key.bad")), "nothing was put aside");
+            // a broken one is kept
+            ann.quit();
+            Files.writeString(k, "nonsense");
+            ann.start();
+            ann.open();
+            check(!anns.equals(str(ann.view(), "code")) && Files.readString(ann.tmp.resolve("friends/key.bad")).equals("nonsense"), "a broken key: a new one, the old file is kept");
+
+            // nobody answers at the door
+            Friends.KNOCK_MS = 1500;
+            open(ben, 1);
+            knock(ann, ben);
+            OnlineTests.waitFor(() -> "late".equals(str(ann.view().getAsJsonObject("knock"), "state")), 12000, () -> "no answer: " + ann.view().get("knock"));
+            ben.loses("knocks", "Ann");
+
+            // another relay is set while the first one still takes its time
+            try (var slow = new java.net.ServerSocket(0)) {
+                ann.does("open", "{'name':'Ann','relay':'ws://127.0.0.1:" + slow.getLocalPort() + "'}");
+                Thread.sleep(500);
+                ann.does("open", "{'name':'Ann','relay':'ws://127.0.0.1:" + port + "'}");
+            }
+            OnlineTests.waitFor(() -> { ann.on.friends().tick(); return "ready".equals(str(ann.view(), "status")); }, 20000, () -> "the line is there: " + ann.view().get("status"));
+        } finally {
+            Friends.KNOCK_MS = knock;
             relay.destroy();
             relay.waitFor(5, TimeUnit.SECONDS);
         }

@@ -42,13 +42,17 @@ import com.google.gson.JsonParser;
  * Who you are is a secret key this app makes for itself the first time Play with friends is opened. It stays in one file in the app's data
  * folder and is never sent, shown or logged; the relay gets the public half and, for each connection, a signature on its fresh question.
  * The friend code is a fingerprint of the public half. The list of friends is kept here only; the relay hears it while the line is open.
+ * In a room the key speaks for itself too: whoever joins signs the room's code and the number of this join (proof / proven), so a friend code
+ * that is only claimed counts for nothing there, also on a home network without any relay.
  *
  * The line is only there when it is of use: somebody is in the list (or asked), Play with friends is open, or your table is on the open list.
  */
 final class Friends {
-    static final int MAX_FRIENDS = 200, MAX_WANTS = 20, MAX_BLOCKED = 200;
+    static final int MAX_FRIENDS = 200, MAX_WANTS = 20, MAX_BLOCKED = 200, MAX_ASKS = 200, AT_THE_DOOR = 20;
     static final long INVITE_MS = 10 * 60_000, PAGE_MS = 90_000;
     static long PING_MS = 60_000;
+    /** Who knocks waits this long for the host's answer. */
+    static long KNOCK_MS = 3 * 60_000;
     private static final String CODE = "[A-HJ-NP-Z2-9]{12}", ID = "[A-Za-z0-9_-]{22}";
 
     /** A person: id (128 bits of the key's fingerprint; "" while only the code is known), code (12 letters), name as last heard. */
@@ -67,6 +71,8 @@ final class Friends {
     private final Net.Client http;
     /** Called without our lock when the line is ready (the room tells its open table again). */
     private final Runnable whenReady;
+    /** Called without our lock: this person (id) is not at our door any more, nor on the way to the seat he was promised. */
+    private final java.util.function.Consumer<String> whenLeft;
     private final SecureRandom rnd = new SecureRandom();
 
     // hold "this" for everything below
@@ -85,21 +91,25 @@ final class Friends {
     private JsonObject table;                                             // our open table as the relay should have it; null = none
     private String tableSays = "";
     private String note = "";
-    private long noteAt;
+    private long noteAt, knockAt;
     private boolean playing, looking;
+    private boolean keyBusy, listBusy;                                    // the file is there, but something else (a virus scanner, a backup) holds it right now
+    private final List<String> left = new ArrayList<>();                  // for whenLeft
 
     private Net.WebSocket ws;
     private CompletableFuture<?> chain = CompletableFuture.completedFuture(null);
     private boolean ready, connecting, ticking, ended;
-    private String status = "off";                                        // off | connecting | ready | old | elsewhere | error
-    private long pageAt, heardAt, pingAt, nextTry;
+    private String status = "off";                                        // off | connecting | ready | old | elsewhere | full | error
+    private long pageAt, heardAt, pingAt, nextTry, connectAt;
     private int backoff = 2;
 
-    Friends(Path dir, Net.Client http, Runnable whenReady) {
+    Friends(Path dir, Net.Client http, Runnable whenReady, java.util.function.Consumer<String> whenLeft) {
         this.dir = dir;
         this.http = http;
         this.whenReady = whenReady;
-        load();
+        this.whenLeft = whenLeft;
+        loadKey();
+        loadList();
     }
 
     static Path folder() { return Release.dataDir().resolve("friends"); }
@@ -109,22 +119,39 @@ final class Friends {
 
     // ------------------------------------------------------------------ who we are
 
-    private void load() {
+    /**
+     * The key. A file that can't be opened right now is not a broken one: a new key would make us somebody nobody knows, so we wait and try again
+     * (keyBusy). Only one that was read and makes no sense is replaced, and kept beside it.
+     */
+    private void loadKey() {
+        keyBusy = false;
+        Path k = dir.resolve("key");
+        if (!Files.exists(k)) return;
+        String text;
+        try { text = Files.readString(k, StandardCharsets.US_ASCII).trim(); }
+        catch (java.nio.charset.CharacterCodingException e) { text = ""; }
+        catch (IOException e) { keyBusy = true; System.err.println("Friends: the key file is busy; tried again"); return; }
         try {
-            Path k = dir.resolve("key");
-            if (Files.isRegularFile(k)) {
-                String[] two = Files.readString(k, StandardCharsets.US_ASCII).trim().split("\\s+");
-                KeyFactory f = KeyFactory.getInstance("EC");
-                keys(f.generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(two[0]))), (ECPublicKey) f.generatePublic(new X509EncodedKeySpec(Base64.getDecoder().decode(two[1]))));
-            }
+            String[] two = text.split("\\s+");
+            KeyFactory f = KeyFactory.getInstance("EC");
+            keys(f.generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(two[0]))), (ECPublicKey) f.generatePublic(new X509EncodedKeySpec(Base64.getDecoder().decode(two[1]))));
         } catch (Exception e) {
-            System.err.println("Friends: the key file can't be read; a new one is made when it is needed");   // (nothing of it, not even the error's text)
+            System.err.println("Friends: the key file is broken; it is kept as key.bad, and a new one is made when it is needed");   // (nothing of it, not even the error's text)
             secret = null;
+            try { Files.move(k, dir.resolve("key.bad"), StandardCopyOption.REPLACE_EXISTING); } catch (IOException x) { keyBusy = true; }
         }
+    }
+
+    private void loadList() {
+        listBusy = false;
+        Path f = dir.resolve("friends.json");
+        if (!Files.exists(f)) return;
+        String text;
+        try { text = Files.readString(f); }
+        catch (java.nio.charset.CharacterCodingException e) { text = ""; }
+        catch (IOException e) { listBusy = true; System.err.println("Friends: the friends list is busy; tried again"); return; }
         try {
-            Path f = dir.resolve("friends.json");
-            if (!Files.isRegularFile(f)) return;
-            JsonObject o = JsonParser.parseString(Files.readString(f)).getAsJsonObject();
+            JsonObject o = JsonParser.parseString(text).getAsJsonObject();
             name = str(o, "name");
             relay = str(o, "relay");
             for (JsonObject p : list(o, "friends")) if (str(p, "id").matches(ID) && str(p, "code").matches(CODE)) friends.put(str(p, "id"), new Person(str(p, "id"), str(p, "code"), str(p, "name")));
@@ -133,8 +160,15 @@ final class Friends {
             for (JsonObject p : list(o, "refused")) if (str(p, "code").matches(CODE)) refused.add(str(p, "code"));
         } catch (Exception e) {
             System.err.println("Friends: the friends list can't be read (" + e.getClass().getSimpleName() + ")");
-            try { Files.copy(dir.resolve("friends.json"), dir.resolve("friends.json.bad"), StandardCopyOption.REPLACE_EXISTING); } catch (IOException x) { /* nothing more to do */ }
+            try { Files.copy(f, dir.resolve("friends.json.bad"), StandardCopyOption.REPLACE_EXISTING); } catch (IOException x) { /* nothing more to do */ }
         }
+    }
+
+    /** Files that were busy: once more. False = one still is. Hold this. */
+    private boolean loaded() {
+        if (keyBusy) loadKey();
+        if (listBusy) loadList();
+        return !keyBusy && !listBusy;
     }
 
     private void keys(PrivateKey k, ECPublicKey p) throws Exception {
@@ -142,6 +176,15 @@ final class Friends {
         raw[0] = 4;
         put(p.getW().getAffineX().toByteArray(), raw, 1);
         put(p.getW().getAffineY().toByteArray(), raw, 33);
+        String[] me = person(raw);
+        secret = k;
+        pub = raw;
+        id = me[0];
+        code = me[1];
+    }
+
+    /** A public key (65 bytes) -> the person: {id, code}. The relay reckons the same (friends.js person). */
+    private static String[] person(byte[] raw) throws Exception {
         byte[] h = MessageDigest.getInstance("SHA-256").digest(raw);
         StringBuilder c = new StringBuilder();
         for (int i = 0, bits = 0, have = 0; c.length() < 12; i++) {
@@ -149,10 +192,7 @@ final class Friends {
             have += 8;
             while (have >= 5 && c.length() < 12) { have -= 5; c.append(OnlineHost.CODE_CHARS.charAt(bits >> have & 31)); }
         }
-        secret = k;
-        pub = raw;
-        id = b64(java.util.Arrays.copyOf(h, 16));
-        code = c.toString();
+        return new String[] {b64(java.util.Arrays.copyOf(h, 16)), c.toString()};
     }
 
     /** A number's bytes, right-aligned in 32 bytes from there on. */
@@ -224,6 +264,48 @@ final class Friends {
         return b64(raw);
     }
 
+    // ------------------------------------------------------------------ who joins a room
+
+    /** What somebody signs who joins: this room, this one join (lobby.js joinNumber). Worth nothing in another room or for another join. */
+    private static byte[] seat(String room, String ask) { return ("proliferate-seat/1\n" + room.toUpperCase(Locale.ROOT) + "\n" + ask).getBytes(StandardCharsets.UTF_8); }
+
+    /** POST /api/online/friends/proof {"room","ask"}: what our page says in its hello as "friend": our public key and the signature. "" = we have no key. */
+    synchronized String proof(String room, String ask) {
+        if (secret == null || !room.matches("[A-Za-z0-9]{6}") || ask.length() < 16 || ask.length() > 100) return "";
+        try { return b64(pub) + "." + sign(new String(seat(room, ask), StandardCharsets.UTF_8)); } catch (Exception e) { return ""; }
+    }
+
+    /** Who that was: {id, code}, or null: nobody we could know (a browser, or a claim without the key). */
+    static String[] proven(String proof, String room, String ask) {
+        if (proof.length() > 200 || ask.isEmpty()) return null;
+        try {
+            String[] two = proof.split("\\.");
+            byte[] key = Base64.getUrlDecoder().decode(two[0]), sig = Base64.getUrlDecoder().decode(two[1]);
+            if (key.length != 65 || key[0] != 4 || sig.length != 64) return null;
+            java.security.AlgorithmParameters curve = java.security.AlgorithmParameters.getInstance("EC");
+            curve.init(new ECGenParameterSpec("secp256r1"));
+            var point = new java.security.spec.ECPoint(new java.math.BigInteger(1, java.util.Arrays.copyOfRange(key, 1, 33)), new java.math.BigInteger(1, java.util.Arrays.copyOfRange(key, 33, 65)));
+            Signature s = Signature.getInstance("SHA256withECDSA");
+            s.initVerify(KeyFactory.getInstance("EC").generatePublic(new java.security.spec.ECPublicKeySpec(point, curve.getParameterSpec(java.security.spec.ECParameterSpec.class))));
+            s.update(seat(room, ask));
+            return s.verify(der(sig)) ? person(key) : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** r and s side by side -> as Java wants them (the reverse of sign). */
+    private static byte[] der(byte[] raw) {
+        byte[] r = new java.math.BigInteger(1, java.util.Arrays.copyOf(raw, 32)).toByteArray(), s = new java.math.BigInteger(1, java.util.Arrays.copyOfRange(raw, 32, 64)).toByteArray();
+        byte[] d = new byte[6 + r.length + s.length];
+        d[0] = 0x30; d[1] = (byte) (4 + r.length + s.length);
+        d[2] = 2; d[3] = (byte) r.length;
+        System.arraycopy(r, 0, d, 4, r.length);
+        d[4 + r.length] = 2; d[5 + r.length] = (byte) s.length;
+        System.arraycopy(s, 0, d, 6 + r.length, s.length);
+        return d;
+    }
+
     /** The relay's name as it reads it itself (the signature is made for this relay only). */
     static String hostOf(URI u) {
         boolean usual = u.getPort() < 0 || u.getPort() == ("wss".equalsIgnoreCase(u.getScheme()) ? 443 : 80);
@@ -238,6 +320,13 @@ final class Friends {
         boolean tell = false;
         synchronized (this) {
             String who = str(b, "id"), c = clean(str(b, "code"));
+            if (!loaded() && !what.isEmpty()) {
+                pageAt = System.currentTimeMillis();
+                JsonObject o = view();
+                o.addProperty("ok", false);
+                o.addProperty("error", BUSY);
+                return o;
+            }
             switch (what) {
                 case "" -> pageAt = System.currentTimeMillis();
                 case "open" -> no = open(str(b, "name"), OnlineHost.cleanRelay(str(b, "relay").isBlank() ? defaultRelay : str(b, "relay")), bool(b, "here"));
@@ -246,13 +335,14 @@ final class Friends {
                 case "accept" -> no = accept(who);
                 case "refuse" -> { Person a = asks.remove(who); if (a != null) { remember(refused, a.code); save(); send("refuse", "to", who); } }
                 case "forget" -> { if (wants.remove(c) != null) { save(); sendLists(); } }
-                case "remove" -> { if (friends.remove(who) != null) { invites.remove(who); save(); sendLists(); } }
+                case "remove" -> { Person p = friends.remove(who); if (p != null) { wants.remove(p.code); invites.remove(who); save(); sendLists(); } }
                 case "block" -> no = block(who, c, str(b, "name"));
                 case "unblock" -> { if (blocked.remove(c) != null) { save(); sendLists(); } }
                 case "answer" -> { if (invites.remove(who) != null) { JsonObject m = msg("answer"); m.addProperty("to", who); m.addProperty("ok", bool(b, "ok")); send(m); } }
                 case "look" -> { looking = bool(b, "on"); JsonObject m = msg("find"); m.addProperty("on", looking); send(m); if (!looking) tables = new JsonArray(); }
                 case "knock" -> no = knock(str(b, "table"));
-                case "unknock" -> { if (myKnock != null && "waiting".equals(str(myKnock, "state"))) send(msg("unknock")); myKnock = null; }
+                case "unknock" -> { if (myKnock != null && java.util.List.of("waiting", "in").contains(str(myKnock, "state"))) send(msg("unknock")); myKnock = null; }
+                case "seen" -> note = "";
                 default -> { return null; }
             }
             tell = no == null;
@@ -262,6 +352,8 @@ final class Friends {
         if (no != null) { o.addProperty("ok", false); o.addProperty("error", no); }
         return o;
     }
+
+    private static final String BUSY = "Another program is using your friends list right now. It is tried again by itself.";
 
     private String open(String called, String to, boolean here) {
         pageAt = System.currentTimeMillis();
@@ -283,7 +375,8 @@ final class Friends {
     private String add(String c, String called) {
         if (!c.matches(CODE)) return "A friend code has 12 letters and numbers, like K7QP-4MXA-W2TB. Ask your friend to copy it from their Play with friends page.";
         if (c.equals(code)) return "That is your own code. Send it to a friend, or type theirs here.";
-        for (Person p : friends.values()) if (p.code.equals(c)) return p.name + " is already in your friends list.";
+        // (somebody who is never there may have taken us out of the list while we were away: then this asks again)
+        for (Person p : friends.values()) if (p.code.equals(c)) { if (!p.state.isEmpty()) return p.name + " is already in your friends list."; called = p.name; }
         blocked.remove(c);
         refused.remove(c);
         for (Person a : asks.values()) if (a.code.equals(c)) return accept(a.id);   // (they asked first)
@@ -322,6 +415,7 @@ final class Friends {
             invites.remove(p.id);
             if (knocks.remove(p.id) != null) let(p.id, false, null);
         }
+        if (myKnock != null && c.equals(str(myKnock, "host"))) { if (called.isBlank()) called = str(myKnock, "name"); if ("waiting".equals(str(myKnock, "state"))) send(msg("unknock")); myKnock = null; }
         while (blocked.size() >= MAX_BLOCKED) blocked.remove(blocked.keySet().iterator().next());
         blocked.put(c, OnlineHost.cleanName(called, "Somebody"));
         save();
@@ -338,6 +432,7 @@ final class Friends {
         myKnock = new JsonObject();
         myKnock.addProperty("table", t);
         myKnock.addProperty("state", "waiting");
+        knockAt = System.currentTimeMillis();
         for (JsonElement e : tables) if (t.equals(str(e.getAsJsonObject(), "id"))) myKnock.addProperty("name", str(e.getAsJsonObject(), "name"));
         return null;
     }
@@ -401,12 +496,15 @@ final class Friends {
         o.add("invites", invitesJson());
         o.add("asks", people(asks.values()));
         o.add("knocks", people(knocks.values()));
+        if (myKnock != null && "in".equals(str(myKnock, "state"))) o.addProperty("letIn", str(myKnock, "name"));   // (said also on the other pages: the seat waits a minute)
         return o;
     }
 
     // ------------------------------------------------------------------ for the room (OnlineHost)
 
     synchronized boolean blocks(String c) { return blocked.containsKey(clean(c)); }
+    synchronized boolean friend(String who) { return friends.containsKey(who); }
+    synchronized boolean ready() { return ready; }
 
     /** Our code, for the others in a room; "" while the line isn't there. */
     synchronized String code() { return ready ? code : ""; }
@@ -416,7 +514,7 @@ final class Friends {
         if (t == null ? table == null : t.equals(table)) return;
         boolean gone = t == null;
         table = t;
-        if (gone) { for (String who : new ArrayList<>(knocks.keySet())) let(who, false, null); knocks.clear(); tableSays = ""; }
+        if (gone) { knocks.clear(); tableSays = ""; }                      // (the relay tells them that the table is gone: nobody said no)
         sendTable();
         if (!gone) tick();
     }
@@ -429,13 +527,14 @@ final class Friends {
     }
 
     /** Invites a friend to our room. Null = on its way, else why not. */
-    synchronized String invite(String who, String room, int free, String format) {
+    synchronized String invite(String who, String room, String key, int free, String format) {
         Person p = friends.get(who);
         if (p == null) return "That is nobody in your friends list.";
         if (p.state.isEmpty()) { p.asked = "away"; return p.name + " is not online. Copy the link and send it to them."; }
         JsonObject m = msg("invite");
         m.addProperty("to", who);
         m.addProperty("code", room);
+        m.addProperty("key", key);                                        // (only the room's host may invite into it)
         m.addProperty("free", free);
         m.addProperty("format", format);
         send(m);
@@ -456,7 +555,7 @@ final class Friends {
         Person p = knocks.remove(who);
         if (p == null) return null;
         let(who, ok, pass);
-        return new String[] {p.code, p.name};
+        return new String[] {p.id, p.code, p.name};
     }
 
     private void let(String who, boolean ok, String pass) {
@@ -483,12 +582,16 @@ final class Friends {
                 t.start();
             }
             long now = System.currentTimeMillis();
+            boolean ok = loaded();
+            if (myKnock != null && "waiting".equals(str(myKnock, "state")) && now - knockAt > KNOCK_MS) { send(msg("unknock")); myKnock.addProperty("state", "late"); }
+            if (connecting && now - connectAt > 40_000) connecting = false;    // (whatever became of it)
             if (ws != null) {
                 if (!wanted()) { drop("not needed"); status = "off"; return; }
                 if (now - heardAt > 2 * PING_MS + 30_000) { Net.WebSocket w = ws; lost(w, 1006, "no answer"); w.abort(); }
                 else if (now - pingAt > PING_MS) { pingAt = now; text("P"); }
-            } else if (!connecting && wanted() && secret != null && !relay.isEmpty() && now >= nextTry) {
+            } else if (ok && !connecting && wanted() && secret != null && !relay.isEmpty() && now >= nextTry) {
                 connecting = go = true;
+                connectAt = now;
                 if (!status.equals("old") && !status.equals("elsewhere")) status = "connecting";
             }
         }
@@ -503,7 +606,7 @@ final class Friends {
         http.webSocket(u, Duration.ofSeconds(10), new Net.WsListener() {
             @Override public void onOpen(Net.WebSocket w) {
                 synchronized (Friends.this) {
-                    if (ended || !base.equals(relay)) { w.abort(); return; }
+                    if (ended || ws != null || !base.equals(relay)) { connecting = false; nextTry = 0; w.abort(); return; }   // (another relay was set meanwhile)
                     ws = w; ready = false; connecting = false;
                     chain = CompletableFuture.completedFuture(null);
                     heardAt = pingAt = System.currentTimeMillis();
@@ -511,6 +614,7 @@ final class Friends {
             }
             @Override public void onText(Net.WebSocket w, String t) {
                 boolean now;
+                List<String> went;
                 synchronized (Friends.this) {
                     if (ws != w) return;
                     heardAt = System.currentTimeMillis();
@@ -518,8 +622,11 @@ final class Friends {
                     try { if (!t.equals("P")) heard(JsonParser.parseString(t).getAsJsonObject(), u); }
                     catch (Exception e) { System.err.println("Friends: a message from the relay failed: " + e.getClass().getSimpleName()); }
                     now = ready && !was;
+                    went = new ArrayList<>(left);
+                    left.clear();
                 }
                 if (now) whenReady.run();
+                for (String who : went) whenLeft.accept(who);
             }
             @Override public void onClose(Net.WebSocket w, int code, String reason) { lost(w, code, reason); }
             @Override public void onError(Net.WebSocket w, Throwable e) { lost(w, 1006, e.getClass().getSimpleName()); }
@@ -533,7 +640,7 @@ final class Friends {
         catch (IOException | InterruptedException | RuntimeException e) { /* nobody there */ }
         synchronized (this) {
             connecting = false;
-            status = says == 404 ? "old" : "error";
+            status = says == 404 ? "old" : says == 429 ? "full" : "error";
             nextTry = System.currentTimeMillis() + (says == 404 ? 30 * 60_000L : later());
         }
     }
@@ -549,7 +656,9 @@ final class Friends {
         away();
         boolean other = why == 4000, no = why == 4003 || why == 1008 || why == 1002;
         status = other ? "elsewhere" : no ? "error" : "connecting";
-        nextTry = System.currentTimeMillis() + (other || no ? 10 * 60_000L : later());
+        // (elsewhere: another Proliferate with the same friends key, say a second copy on this PC. The newest one has the line; we take it back only when somebody
+        //  opens Play with friends here: two copies that take it from each other for ever help nobody)
+        nextTry = other ? Long.MAX_VALUE : System.currentTimeMillis() + (no ? 10 * 60_000L : later());
         System.err.println("Friends: the line to the relay ended (" + why + (reason == null || reason.isEmpty() ? "" : " " + reason) + ")");
     }
 
@@ -565,6 +674,7 @@ final class Friends {
     private void away() {
         ws = null;
         ready = false;
+        tableSays = "";
         tables = new JsonArray();
         invites.clear();
         knocks.clear();
@@ -618,8 +728,10 @@ final class Friends {
             case "on" -> {
                 if (!who.matches(ID) || !c.matches(CODE)) return;
                 Person p = friends.get(who);
+                boolean asked = wants.remove(c) != null;
+                if (p != null && asked) { save(); sendLists(); }
                 if (p == null) {                                          // our request was accepted
-                    if (wants.remove(c) == null) return;
+                    if (!asked) return;
                     friends.put(who, p = new Person(who, c, called));
                     say(called + " is now in your friends list.");
                     sendLists();
@@ -635,13 +747,14 @@ final class Friends {
                 if (p != null) p.state = "";
                 invites.remove(who);
             }
-            case "gone" -> { if (friends.remove(who) != null) { invites.remove(who); save(); sendLists(); } }
+            case "gone" -> { Person p = friends.remove(who); if (p != null) { wants.remove(p.code); invites.remove(who); save(); sendLists(); } }
             case "ask" -> {
                 if (!who.matches(ID) || !c.matches(CODE) || blocked.containsKey(c)) return;
-                if (refused.contains(c)) { send("refuse", "to", who); return; }
-                if (asks.size() < 50) asks.put(who, new Person(who, c, called));
+                if (refused.contains(c)) return;                          // (no answer: a second "no" at once would tell them whenever we are here)
+                if (asks.size() < MAX_ASKS) asks.put(who, new Person(who, c, called));
             }
-            case "no" -> { Person p = wants.remove(c); if (p != null) { save(); say((p.name.isEmpty() ? show(c) : p.name) + " did not take your friend request."); sendLists(); } }
+            case "unask" -> asks.remove(who);
+            case "no" -> { Person p = wants.remove(c); if (p != null) { friends.values().removeIf(x -> x.code.equals(c)); save(); say((p.name.isEmpty() ? show(c) : p.name) + " did not take your friend request."); sendLists(); } }
             case "sent" -> {
                 Person p = friends.get(str(m, "to"));
                 if (p != null) p.asked = bool(m, "ok") ? "sent" : str(m, "why");
@@ -655,13 +768,21 @@ final class Friends {
             case "uninvite" -> invites.remove(from);
             case "table" -> tableSays = bool(m, "ok") ? "listed" : tableNo(str(m, "why"));
             case "tables" -> tables = looking && m.get("list").isJsonArray() ? m.getAsJsonArray("list") : new JsonArray();
-            case "knock" -> { if (table != null && c.matches(CODE) && from.matches(ID) && knocks.size() < 20) knocks.put(from, new Person(from, c, called)); }
-            case "unknock" -> knocks.remove(from);
+            case "knock" -> {
+                if (table == null || !c.matches(CODE) || !from.matches(ID)) return;
+                if (knocks.size() < AT_THE_DOOR || knocks.containsKey(from)) { knocks.put(from, new Person(from, c, called)); return; }
+                JsonObject n = msg("let");                                // (a full door says so)
+                n.addProperty("to", from);
+                n.addProperty("ok", false);
+                n.addProperty("why", "busy");
+                send(n);
+            }
+            case "unknock" -> { knocks.remove(from); left.add(from); }
             case "let" -> {
                 if (myKnock == null || !"waiting".equals(str(myKnock, "state"))) return;   // (we never asked: nobody pulls us into a room)
                 boolean in = bool(m, "ok") && c.matches("[A-HJ-NP-Z2-9]{6}");
                 myKnock.addProperty("state", in ? "in" : str(m, "why").isEmpty() ? "gone" : str(m, "why"));
-                if (in) { myKnock.addProperty("code", c); myKnock.addProperty("pass", str(m, "pass")); }
+                if (in) { myKnock.addProperty("code", c); myKnock.addProperty("pass", str(m, "pass")); if (clean(str(m, "host")).matches(CODE)) myKnock.addProperty("host", str(m, "host")); }
             }
             default -> { /* a newer relay */ }
         }
