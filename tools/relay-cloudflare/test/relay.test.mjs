@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { address } from '../src/address.js';
-import { KEY, host, open, sleep } from './client.mjs';
+import { KEY, Link, host, open, sleep } from './client.mjs';
 import { ready, start } from './serve.mjs';
 
 const PORT = 27900, HTTP = 'http://127.0.0.1:' + PORT, WS = 'ws://127.0.0.1:' + PORT;
@@ -161,4 +161,30 @@ test('addresses', () => {
   assert.notEqual(at('2001:db8:0:12::1'), at('2001:db8:0:13::1'));
   assert.equal(at('::ffff:1.2.3.4'), '::ffff:1.2.3.4');
   assert.equal(address(new Headers({ 'X-Forwarded-For': '6.6.6.6, 203.0.113.7', 'CF-Connecting-IP': '1.1.1.1' }), 'X-Forwarded-For'), '203.0.113.7');
+});
+
+test('who floods is cut and stays out for a while; the others play on', async () => {
+  const h = await host(WS, 'FLD234', '10.0.20.1'), good = await open(WS, '/g/FLD234', '10.0.20.2'), bad = await open(WS, '/g/FLD234', '10.0.20.3');
+  for (let i = 0; i < 1600; i++) bad.send('{}');
+  assert.equal(await bad.closed(8000), 1008);
+  assert.equal(await open(WS, '/g/FLD234', '10.0.20.3'), null, 'not at once again');
+  const home = await host(WS, 'FLD236', '10.0.20.3'); assert.ok(home, 'somebody else of that household may still host'); home.ws.close(1000, 'closed');
+  const h2 = await host(WS, 'FLD235', '10.0.20.4');          // a host with 45,000 tiny messages: over a room's pace, and over what may wait
+  for (let i = 0; i < 45_000 && !h2.code; i++) { h2.send('P2'); if (i % 5000 === 0) await sleep(20); }
+  assert.equal(await h2.closed(15000), 1013);
+  assert.equal(await open(WS, '/host', '10.0.20.4'), null);
+  good.send('still here'); for (let m; (m = await h.next()) !== 'M1:still here';) assert.ok(m, 'the good one is heard');
+  h.ws.close(1000, 'closed');
+});
+
+test('the rooms take nobody (the requests of the day are used up): everybody reads that, and nobody that the code is wrong', async () => {
+  assert.equal((await fetch(HTTP + '/health?rooms')).status, 200);
+  await fetch(HTTP + '/test/full');
+  const r = await fetch(HTTP + '/health?rooms');
+  assert.deepEqual([r.status, r.headers.get('access-control-allow-origin'), await r.text()], [503, '*', 'The online rooms are too busy right now\n']);
+  const l = new Link(WS + '/host', '10.0.21.1'); assert.equal(await l.ready, null); assert.equal(l.status, 503);
+  const page = await fetch(HTTP + '/talk/ABC234'); assert.equal(page.status, 503); assert.match(await page.text(), /<h1.*too busy.*home network/s);
+  assert.equal((await fetch(HTTP + '/health')).status, 200);
+  await fetch(HTTP + '/test/full');
+  assert.equal((await fetch(HTTP + '/health?rooms')).status, 200);
 });

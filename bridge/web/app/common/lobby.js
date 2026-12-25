@@ -190,10 +190,17 @@ function joined(url) { try { sessionStorage.removeItem(askKey(url)); } catch { /
 export async function whyNoRoom(url, code, ask = typeof fetch === 'function' ? fetch : null) {
   if (offline()) return 'You are offline. Check your Wi-Fi, then press Join again.';
   const home = /\/r\/[^/]*$/.test(url), at = url.replace(/^ws/, 'http');
-  let there = false;
-  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 5000);
-  try { await ask(home ? at.replace(/\/r\/[^/]*$/, '/app/version.json') : at.replace(/\/g\/[^/]*$/, '/health'), { mode: 'no-cors', cache: 'no-store', signal: stop.signal }); there = true; } catch { /* nobody there */ }
+  let there = false, busy = false;
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 5000), look = async (path, mode) => { try { return await ask(at.replace(/\/[rg]\/[^/]*$/, path), { mode, cache: 'no-store', signal: stop.signal }); } catch { return null; } };
+  if (home) there = !!await look('/app/version.json', 'no-cors');
+  else {
+    const r = await look('/health?rooms', 'cors');
+    // (no answer we may read: an older relay, or Cloudflare's own page when the day's requests are used up. A plain "somebody is there" can be both)
+    if (r) busy = !(there = r.ok !== false); else there = busy = !!await look('/health', 'no-cors');
+  }
   clearTimeout(t);
+  if (busy) return there ? `There is no open room with the code ${code}, or the online rooms are too busy right now. Check the code with your host. If it is right, wait a minute, then press Join again.`
+    : 'The online rooms are too busy right now. Your code may be fine. Wait a few minutes, then press Join again.';
   if (there) return `There is no open room with the code ${code}. Check the code with your host. If it is right, their room is closed or their PC is asleep: ask for a new link.`;
   return home ? "Your host's PC doesn't answer. Ask them to keep Proliferate open and the PC awake, and check that you are on the same Wi-Fi. Then press Join again."
     : "The online rooms can't be reached from here. Check your internet, wait a minute, then press Join again.";

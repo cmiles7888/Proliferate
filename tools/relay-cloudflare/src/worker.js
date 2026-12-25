@@ -18,40 +18,57 @@ const page = (status, head, t) => new Response(`<!doctype html><html lang="en"><
 <body style="margin:0;min-height:100vh;display:grid;place-content:center;padding:24px;background:#0b1020;color:#e8ecf6;font:18px/1.5 system-ui,sans-serif;text-align:center"><h1 style="font-size:26px;margin:0 0 8px">${head}</h1><p style="margin:0">${t}</p></body></html>`,
   { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" } });
 
+/** The rooms don't answer: the free plan's requests of the day are used up (until 00:00 UTC), or Cloudflare has a fault. */
+const BUSY = 'The online rooms are too busy right now';
+
 export default {
   async fetch(request, env) {
-    if (request.method !== 'GET') return text(405, 'method not allowed');
-    const path = new URL(request.url).pathname;
-    if (path === '/health') return text(200, 'ok');
-    if (path === '/') return page(200, 'Proliferate: play with friends', 'To join a game, open the whole link your host sent you. It ends in six letters, like /K7QP4M.');
-    if (path === '/host' || path === '/friends' || /^\/g\/[A-Za-z0-9]{6}$/.test(path)) {
-      if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return text(400, 'WebSocket only');   // (refused here: costs no Durable Object request)
-      const to = new Request(request);
-      to.headers.set('x-relay-ip', address(request.headers, env.CLIENT_IP_HEADER));   // (always written here: a client can't choose it)
-      return env.RELAY.getByName('relay', { locationHint: env.LOCATION || undefined }).fetch(to);
+    try { return await answer(request, env); } catch {
+      const asks = (request.headers.get('Upgrade') || '').toLowerCase() === 'websocket' || /^\/(health|t\/\w+\/info)$/.test(new URL(request.url).pathname);
+      const r = asks ? text(503, BUSY) : page(503, BUSY, 'Try again later. Games on your home network and against the AI go on as always.');
+      r.headers.set('Access-Control-Allow-Origin', '*');
+      return r;
     }
-    const table = /^\/t\/[A-Za-z0-9]{16}(\/info|\/talk)?\/?$/.exec(path);
-    if (table && !table[1]) return env.ASSETS.fetch(new Request(new URL('/app/seek.html', request.url)));
-    if (table && table[1] === '/info') {
-      const to = new Request(request);
-      to.headers.set('x-relay-ip', address(request.headers, env.CLIENT_IP_HEADER));
-      return env.RELAY.getByName('relay', { locationHint: env.LOCATION || undefined }).fetch(to);
-    }
-    if (table || /^\/talk\/[A-Za-z0-9]{6}$/.test(path)) {
-      const links = (env.TALK_LINKS || '').split(',').map(s => s.trim()).filter(s => /^[A-Za-z0-9-]{2,40}$/.test(s));
-      if (!links.length) return page(503, 'No voice rooms yet', 'The voice rooms on Discord are not open yet. Your game goes on as before.');
-      const to = new Request(request);
-      to.headers.set('x-relay-ip', address(request.headers, env.CLIENT_IP_HEADER));
-      to.headers.set('x-relay-tables', String(links.length));
-      const r = await env.RELAY.getByName('relay', { locationHint: env.LOCATION || undefined }).fetch(to);
-      if (r.status === 404 && table) return page(404, 'This table is not looking for players any more', 'Look in the channel on Discord for another one.');
-      if (r.status === 404) return page(404, 'This game room is closed', 'Ask your host for a new link.');
-      if (r.status === 503) return page(503, 'Every voice room is taken', 'Try again in a few minutes, or start a call of your own. Your game goes on as before.');
-      if (!r.ok) return page(r.status, 'Too many tries', 'Wait a few minutes, then press the button again.');
-      return new Response(null, { status: 302, headers: { Location: 'https://discord.gg/' + links[Number(await r.text()) - 1], 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
-    }
-    if (/^\/[A-Za-z0-9]{6}\/?$/.test(path)) return env.ASSETS.fetch(new Request(new URL('/app/join.html', request.url)));
-    if (/^\/[^/]{1,40}\/?$/.test(path)) return page(404, 'This link is not complete', 'A game link ends in six letters or numbers, like /K7QP4M. Copy the whole link your host sent you, or ask for it again.');
-    return text(404, 'not found');
   },
 };
+
+async function answer(request, env) {
+  if (request.method !== 'GET') return text(405, 'method not allowed');
+  const path = new URL(request.url).pathname;
+  if (path === '/health') {   // ?rooms: do the rooms themselves answer? (lobby.js whyNoRoom; any page may read it)
+    if (new URL(request.url).searchParams.has('rooms')) await env.RELAY.getByName('relay', { locationHint: env.LOCATION || undefined }).fetch(new Request(new URL('/health', request.url)));
+    const r = text(200, 'ok');
+    r.headers.set('Access-Control-Allow-Origin', '*');
+    return r;
+  }
+  if (path === '/') return page(200, 'Proliferate: play with friends', 'To join a game, open the whole link your host sent you. It ends in six letters, like /K7QP4M.');
+  if (path === '/host' || path === '/friends' || /^\/g\/[A-Za-z0-9]{6}$/.test(path)) {
+    if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return text(400, 'WebSocket only');   // (refused here: costs no Durable Object request)
+    const to = new Request(request);
+    to.headers.set('x-relay-ip', address(request.headers, env.CLIENT_IP_HEADER));   // (always written here: a client can't choose it)
+    return env.RELAY.getByName('relay', { locationHint: env.LOCATION || undefined }).fetch(to);
+  }
+  const table = /^\/t\/[A-Za-z0-9]{16}(\/info|\/talk)?\/?$/.exec(path);
+  if (table && !table[1]) return env.ASSETS.fetch(new Request(new URL('/app/seek.html', request.url)));
+  if (table && table[1] === '/info') {
+    const to = new Request(request);
+    to.headers.set('x-relay-ip', address(request.headers, env.CLIENT_IP_HEADER));
+    return env.RELAY.getByName('relay', { locationHint: env.LOCATION || undefined }).fetch(to);
+  }
+  if (table || /^\/talk\/[A-Za-z0-9]{6}$/.test(path)) {
+    const links = (env.TALK_LINKS || '').split(',').map(s => s.trim()).filter(s => /^[A-Za-z0-9-]{2,40}$/.test(s));
+    if (!links.length) return page(503, 'No voice rooms yet', 'The voice rooms on Discord are not open yet. Your game goes on as before.');
+    const to = new Request(request);
+    to.headers.set('x-relay-ip', address(request.headers, env.CLIENT_IP_HEADER));
+    to.headers.set('x-relay-tables', String(links.length));
+    const r = await env.RELAY.getByName('relay', { locationHint: env.LOCATION || undefined }).fetch(to);
+    if (r.status === 404 && table) return page(404, 'This table is not looking for players any more', 'Look in the channel on Discord for another one.');
+    if (r.status === 404) return page(404, 'This game room is closed', 'Ask your host for a new link.');
+    if (r.status === 503) return page(503, 'Every voice room is taken', 'Try again in a few minutes, or start a call of your own. Your game goes on as before.');
+    if (!r.ok) return page(r.status, 'Too many tries', 'Wait a few minutes, then press the button again.');
+    return new Response(null, { status: 302, headers: { Location: 'https://discord.gg/' + links[Number(await r.text()) - 1], 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+  }
+  if (/^\/[A-Za-z0-9]{6}\/?$/.test(path)) return env.ASSETS.fetch(new Request(new URL('/app/join.html', request.url)));
+  if (/^\/[^/]{1,40}\/?$/.test(path)) return page(404, 'This link is not complete', 'A game link ends in six letters or numbers, like /K7QP4M. Copy the whole link your host sent you, or ask for it again.');
+  return text(404, 'not found');
+}

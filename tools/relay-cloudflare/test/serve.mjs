@@ -15,6 +15,8 @@ export class Relay extends Real {
   fetch(q) {
     const p = new URL(q.url).pathname;
     if (p === '/test/state') return Response.json({ born: this.born, conns: this.conns.size, people: this.people.by.size, leaving: this.leaving.size, behind: this.behind, rooms: [...this.rooms.values()].map(r => ({ code: r.code, host: !!r.host, guests: [...r.guests.keys()], bytes: r.bytes })) });
+    if (p === '/test/full') { this.full = !this.full; return new Response('ok'); }   // as when the free plan's requests of the day are used up
+    if (this.full) throw new Error('Exceeded allowed volume of requests in Durable Objects free tier.');
     if (p === '/test/abort') this.ctx.abort('moved');
     return super.fetch(q);
   }

@@ -687,7 +687,7 @@ final class Friends {
         catch (IOException | InterruptedException | RuntimeException e) { /* nobody there */ }
         synchronized (this) {
             connecting = false;
-            status = says == 404 ? "old" : says == 429 ? "full" : "error";
+            status = says == 404 ? "old" : says == 429 || says == 503 ? "full" : "error";
             nextTry = System.currentTimeMillis() + (says == 404 ? 30 * 60_000L : later());
         }
     }

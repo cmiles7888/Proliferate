@@ -361,6 +361,29 @@ final class ReleaseTests {
                 "the own window profile caps its cache");
     }
 
+    /** 0.3.6: a full relay (its requests of the day are used up) in words, over both ways to connect. */
+    static void relayIsFull() throws Exception {
+        try (java.net.ServerSocket s = new java.net.ServerSocket(0, 20, java.net.InetAddress.getByName("127.0.0.1"))) {
+            String[] says = {"503 Service Unavailable"};
+            Thread t = new Thread(() -> { while (true) try (java.net.Socket c = s.accept()) {
+                byte[] b = new byte[4096]; c.getInputStream().read(b);
+                c.getOutputStream().write(("HTTP/1.1 " + says[0] + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").getBytes()); c.getOutputStream().flush();
+            } catch (java.io.IOException e) { if (s.isClosed()) return; } });
+            t.setDaemon(true); t.start();
+            for (Net.Client c : new Net.Client[] {new JdkNet(java.time.Duration.ofSeconds(5), false, false), new PortableNet(java.time.Duration.ofSeconds(5), false)}) for (String code : new String[] {"503 Service Unavailable", "429 Too Many Requests", "404 Not Found"}) {
+                says[0] = code;
+                String why = "";
+                try {
+                    c.webSocket(java.net.URI.create("ws://127.0.0.1:" + s.getLocalPort() + "/host"), java.time.Duration.ofSeconds(5), new Net.WsListener() {
+                        public void onText(Net.WebSocket w, String x) {} public void onClose(Net.WebSocket w, int k, String r) {} public void onError(Net.WebSocket w, Throwable e) {} }).get(10, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (java.util.concurrent.ExecutionException e) { Throwable r = e; while (r.getCause() != null) r = r.getCause(); why = String.valueOf(r.getMessage()); }
+                boolean busy = OnlineHost.noRelay(why).startsWith("The online rooms are too busy right now.");
+                check(busy != code.startsWith("404"), c.getClass().getSimpleName() + " " + code + ": \"" + why + "\" -> " + OnlineHost.noRelay(why));
+            }
+        }
+        check(OnlineHost.noRelay("Connection refused").equals("Could not reach the relay (Connection refused)."), "nobody there: as before");
+    }
+
     /** WebSocketServer.originAllowed and a real handshake on 127.0.0.1 (a free port). */
     static void wsOriginGuard() throws Exception {
         check(WebSocketServer.originAllowed("127.0.0.1", "127.0.0.1:7779", null), "no Origin (Java client) allowed");

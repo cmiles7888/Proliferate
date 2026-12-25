@@ -463,6 +463,7 @@ public class LiveTests {
         run("releaseLauncherHeap", only, ReleaseTests::launcherHeap);
         run("releaseLauncherFiles", only, ReleaseTests::launcherFiles);
         run("storeSocketFallback", only, ReleaseTests::storeSocketFallback);
+        run("relayIsFull", only, ReleaseTests::relayIsFull);   // 0.3.6
         run("argsEnvUnicode", only, ReleaseTests::argsEnvUnicode);   // 0.3.3: non-ASCII user names (ReleaseTests)
         run("forgePrefsPinned", only, ReleaseTests::forgePrefsPinned);   // 0.3.3: a player's own Forge settings don't leak in   // 0.3.3: Store install "java loop" error (ReleaseTests)
         run("starterDecksOnce", only, ReleaseTests::starterDecksOnce);   // 0.3.3

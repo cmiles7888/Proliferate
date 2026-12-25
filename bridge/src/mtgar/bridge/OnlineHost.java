@@ -2678,6 +2678,12 @@ final class OnlineHost {
      */
     static long PING_MS = 5_000;
 
+    /** No link to the relay, in words. 429 and 5xx: it is there but takes nobody (say its requests of the day are used up). */
+    static String noRelay(String why) {
+        return why.matches("(?s).*(?i:status|response)\\D*(429|5\\d\\d)\\b.*") ? "The online rooms are too busy right now. It is tried again by itself. Friends on your home network can still join."
+                : "Could not reach the relay (" + why + ").";
+    }
+
     final class RelayLink implements Net.WsListener {
         final Room r;
         final String base;
@@ -2726,7 +2732,7 @@ final class OnlineHost {
             http.webSocket(URI.create(base + "/host"), Duration.ofSeconds(10), this)
                     .whenComplete((w, e) -> {
                         if (e != null) {
-                            say("error", "Could not reach the relay (" + rootCause(e) + ").");
+                            say("error", noRelay(rootCause(e)));
                             retry();
                         }
                     });
