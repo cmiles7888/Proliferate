@@ -157,7 +157,6 @@ public final class SmartCasts {
             Carnage Altar
             Cauldron of Souls
             Chromeshell Crab
-            Cleansing Beam
             Collective Voyage
             Commune with Lava
             Confiscation Coup
@@ -270,7 +269,6 @@ public final class SmartCasts {
             Shielded by Faith
             Single Combat
             Skeletal Scrying
-            Skyscribing
             Skyship Plunderer
             Slate of Ancestry
             Slaughter the Strong
@@ -346,7 +344,6 @@ public final class SmartCasts {
             Balthor the Defiled
             Bamboozling Beeble
             Baron Helmut Zemo
-            Barrage of Expendables
             Barrenton Medic
             Basal Sliver
             Basal Thrull
@@ -364,7 +361,6 @@ public final class SmartCasts {
             Bonds of Mortality
             Brand
             Brave-Kin Duo
-            Breakthrough
             Brutalizer Exarch
             Burn at the Stake
             Callous Oppressor
@@ -374,24 +370,20 @@ public final class SmartCasts {
             Cataclysm
             Cephalid Broker
             Cephalid Illusionist
-            Cerebral Vortex
             Chamber of Manipulation
             Chandra Ablaze
             Chandra, Pyromaster
             Chromatic Sphere
             Cinderhaze Wretch
-            Claws of Gix
             Coalhauler Swine
             Compulsion
             Conspiracy
             Contagion
-            Contamination
             Contingency Plan
             Contraband Livestock
             Corrupted Grafstone
             Cranial Archive
             Credit Voucher
-            Crush of Tentacles
             Cryptic Gateway
             Crystal Shard
             Culling Dais
@@ -407,15 +399,12 @@ public final class SmartCasts {
             Darkheart Sliver
             Dazzling Reflection
             Deadpool, Trading Card
-            Death Cloud
             Debt of Loyalty
             Deceiver of Form
             Delif's Cone
             Demonmail Hauberk
             Descent of the Dragons
-            Desecration Elemental
             Desolation
-            Destined Confrontation
             Detritivore
             Devouring Greed
             Diabolic Revelation
@@ -439,7 +428,6 @@ public final class SmartCasts {
             Dwarven Recruiter
             Earthcraft
             Ebonblade Reaper
-            Edge of Autumn
             Emerald Charm
             Empty City Ruse
             Endless Horizons
@@ -456,7 +444,6 @@ public final class SmartCasts {
             Eye of Ojer Taq
             Eye of the Storm
             Fabrication Foundry
-            Fade Away
             Faith's Shield
             Fanatical Devotion
             Faramir, Prince of Ithilien
@@ -466,7 +453,6 @@ public final class SmartCasts {
             Field of Dreams
             Fighting Chance
             Firemind Vessel
-            Flesh Reaver
             Flurry of Wings
             Flux
             Folio of Fancies
@@ -481,8 +467,6 @@ public final class SmartCasts {
             Ghoulcaller's Chant
             Gibbering Descent
             Glare of Subdual
-            Glasses of Urza
-            Glissa Sunseeker
             Goblin Bangchuckers
             Goblin Diplomats
             Gravepurge
@@ -490,7 +474,6 @@ public final class SmartCasts {
             Grenzo, Dungeon Warden
             Grid Monitor
             Gustha's Scepter
-            Haunted Crossroads
             Head Games
             Heap Doll
             Heart Warden
@@ -520,7 +503,6 @@ public final class SmartCasts {
             Jhoira of the Ghitu
             Jinxed Choker
             Jinxed Idol
-            Jinxed Ring
             Jolt
             Journey of Discovery
             Karn, Silver Golem
@@ -541,7 +523,6 @@ public final class SmartCasts {
             Lobelia Sackville-Baggins
             Lotus Blossom
             Magmatic Channeler
-            Magus of the Bazaar
             Magus of the Jar
             Mana Clash
             Mana Short
@@ -553,7 +534,6 @@ public final class SmartCasts {
             Meltdown
             Memory Jar
             Memory's Journey
-            Mercadia's Downfall
             Metalworker
             Mind Games
             Mind Slash
@@ -561,7 +541,6 @@ public final class SmartCasts {
             Mindslaver
             Minions' Murmurs
             Mischievous Quanar
-            Mistbreath Elder
             Mitotic Manipulation
             Mogg Raider
             Moment of Silence
@@ -613,9 +592,7 @@ public final class SmartCasts {
             Phelddagrif
             Phyrexian Devourer
             Phyrexian Negator
-            Phyrexian Soulgorger
             Pili-Pala
-            Plague Reaver
             Plaguemaw Beast
             Plunge into Darkness
             Polymorph
@@ -641,7 +618,6 @@ public final class SmartCasts {
             Quirion Ranger
             Raiding Schemes
             Rally the Ancestors
-            Reality Spasm
             Recall
             Reckless Barbarian
             Reprocess
@@ -653,7 +629,6 @@ public final class SmartCasts {
             Rift Elemental
             Righteous Aura
             Rites of Refusal
-            Role Reversal
             Rug of Smothering
             Ruric Thar, the Unbowed
             Saffi Eriksdotter
@@ -693,14 +668,12 @@ public final class SmartCasts {
             Soul's Grace
             Soul's Might
             Soulbright Flamekin
-            Soulgorger Orgg
             Spark of Creativity
             Spawning Pit
             Spectral Adversary
             Spellshock
             Spellweaver Helix
             Squandered Resources
-            Standstill
             Static Orb
             Steal Enchantment
             Steel Golem
@@ -744,9 +717,7 @@ public final class SmartCasts {
             Twitch
             Unbender Tine
             Uncage the Menagerie
-            Unfulfilled Desires
             Unnatural Selection
-            Unspeakable Symbol
             Urza's Bauble
             Vedalken Squirrel-Whacker
             Veil of Secrecy
@@ -754,7 +725,6 @@ public final class SmartCasts {
             Vitalize
             Voidmage Apprentice
             Voidmage Prodigy
-            Volcano Hellion
             Vona's Hunger
             Walk the Aeons
             War Tax
@@ -765,7 +735,6 @@ public final class SmartCasts {
             Winds of Change
             Windshaper Planetar
             Wings of Hubris
-            Winnowing
             Winter Sky
             Wirewood Symbiote
             Wizard's Rockets

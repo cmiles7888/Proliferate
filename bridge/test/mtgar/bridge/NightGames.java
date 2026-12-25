@@ -52,6 +52,7 @@ public class NightGames {
     record Plan(String kind, int seats, String style, boolean strong) {}
 
     static Plan plan(int i) {
+        if (Boolean.getBoolean("night.allOwn")) return new Plan("own", 4, "", false);   // every deck from the folder
         return switch (i % 10) {
             case 0, 5 -> new Plan("commander", 4, "", false);
             case 1 -> new Plan("commander", 4, "Hard", false);
@@ -110,8 +111,8 @@ public class NightGames {
                 Deck d = forge.deck.io.DeckSerializer.fromFile(f);
                 if (d == null || d.getMain().countAll() < 40) continue;
                 decks.add(d); names.add(f.getName().replace(".dck", ""));
-            } else if (plan.kind().equals("own") && !mine.isEmpty() && decks.size() < 2) {
-                File f = mine.get((i / 10 + decks.size()) % mine.size());
+            } else if (plan.kind().equals("own") && !mine.isEmpty() && (decks.size() < 2 || Boolean.getBoolean("night.allOwn"))) {
+                File f = mine.get((Boolean.getBoolean("night.allOwn") ? i * 3 + decks.size() * 7 : i / 10 + decks.size()) % mine.size());
                 Deck d;
                 if (f.getName().endsWith(".dck")) d = forge.deck.io.DeckSerializer.fromFile(f);
                 else {
