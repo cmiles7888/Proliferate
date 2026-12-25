@@ -262,9 +262,10 @@ export async function render(view, params = {}) {
   let styles = [{ id: 'Default', about: "Balanced: Forge's usual AI." }];   // the Play page's list (/api/ai/styles)
   const stylesHere = get('/api/ai/styles').then(r => { if (r && Array.isArray(r.styles) && r.styles.length) styles = r.styles; }).catch(() => {});
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const isAway = s => s.kind === 'friend' && s.away >= 4;   // (their page has been closed for some seconds)
   /** "4 players: 2 friends, 1 AI" (free = seats nobody has yet; before there is a link they are simply friends). */
   function countText(seats, draft) {
-    const n = k => seats.filter(s => s.kind === k).length, open = n('open'), fr = n('friend') + (draft ? open : 0), ai = n('ai');
+    const n = k => seats.filter(s => s.kind === k).length, off = seats.filter(isAway).length, open = n('open') + off, fr = n('friend') - off + (draft ? open : 0), ai = n('ai');
     return `${seats.length} players: ` + [fr && count(fr, 'friend', 'friends'), ai && count(ai, 'AI', 'AIs'), !draft && open && `${open} free`].filter(Boolean).join(', ');
   }
   /** What an AI seat plays, as the menu's value. */
@@ -551,7 +552,7 @@ export async function render(view, params = {}) {
     }
     /** What the button does: free seats get an AI. */
     function startText(v) {
-      const fr = v.seats.filter(s => s.kind === 'friend').length, ai = v.seats.length - 1 - fr;
+      const fr = v.seats.filter(s => s.kind === 'friend' && !isAway(s)).length, ai = v.seats.length - 1 - fr;
       return 'Start: ' + [fr && count(fr, 'friend', 'friends'), ai && count(ai, 'AI', 'AIs')].filter(Boolean).join(', ');
     }
     let otherBy = false;   // "Other ways to join" was opened by us, because the link doesn't work
@@ -561,7 +562,7 @@ export async function render(view, params = {}) {
       const b = body.querySelector('#olStart'), other = body.querySelector('#olOther'), broken = st !== 'ready' && st !== 'connecting';
       b.classList.toggle('primary', gold === 'start');
       b.lastElementChild.textContent = v.started ? '' : startText(v);
-      const note = v.started || !free ? '' : free === 1 ? 'An AI takes the free seat.' : `AIs take the ${free} free seats.`, n = body.querySelector('#olStartNote');
+      const none = free + v.seats.filter(isAway).length, note = v.started || !none ? '' : none === 1 ? 'An AI takes the free seat.' : `AIs take the ${none} free seats.`, n = body.querySelector('#olStartNote');
       if (n.textContent !== note) { n.textContent = note; n.hidden = !note; }
       if (broken && !otherBy && !v.started) { otherBy = other.open = true; } else if (!broken && otherBy) { otherBy = other.open = false; }
       const link = st === 'ready' && !v.started ? webLink(v) : '', l = body.querySelector('#olLink'), html = !link || v.open || !free ? '' : `<div class="ol-copy"><code>${esc(link)}</code><button type="button" class="btn ${gold === 'copy' ? 'primary' : ''}" data-link>${copied === v.code ? 'Copy again' : 'Copy the link'}</button><button type="button" class="btn ph-only" data-share>${icon('external', 'sm')} Share</button></div>`;
