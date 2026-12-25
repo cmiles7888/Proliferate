@@ -713,13 +713,14 @@ dialog.dbk.modal .m-body, dialog.dbk.modal .m-body:focus-visible { outline: 0; b
 .dbk .pairb p { margin: 0 0 4px; color: var(--ink-dim); font-size: 13px; }
 .dbk .grid.pairg { --n: 7; --wl: 3; overflow-y: auto; align-content: start; flex: 1; min-height: 0; padding: 4px; margin: 0 -4px; }
 .dbk .grid.pairg .ct[aria-pressed="true"] { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 8px; }
-.dbk .side.duo { overflow-y: auto; }
-.dbk .side.duo .big { max-width: 200px; }
+.dbk .side.duo { flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 10px; overflow-y: auto; }
+.dbk .side.duo .inf { flex: 1 1 100%; }
+.dbk .side.cmdr.duo .big { width: calc(50% - 5px); margin: 0; }
 .dbk .cwhy { color: var(--gold); font-size: 13.5px; margin: 0; line-height: 1.4; }
 .dbk .cmpoff { margin: 0 0 4px; }
 .dbk .r.nil { visibility: hidden; }
 @media (max-width: 1500px) { .dbk .grid.pairg { --n: 5; } }
-@media (max-width: 760px) { .dbk .grid.pairg { --n: 3; --wl: 2; overflow: visible; } .dbk .side.duo .big { max-width: none; } }
+@media (max-width: 760px) { .dbk .grid.pairg { --n: 3; --wl: 2; overflow: visible; } }
 @media (prefers-reduced-motion: reduce) { .dbk .cd img.in { animation: none; } }
 @media (min-width: 761px) { .main:has(> .view.db) { height: 100vh; } }
 /* long names: the costs take only the room they need, and the letters get a little closer */
@@ -728,3 +729,15 @@ dialog.dbk.modal .m-body, dialog.dbk.modal .m-body:focus-visible { outline: 0; b
 .dbk .lcols .nm.xl { font-size: .89em; letter-spacing: -.02em; }
 @media (max-width: 1560px) { .dbk .res .rh .dim { display: none; } }
 @media (max-width: 760px) { .dbk .ow .shopb { margin: 8px 0 2px; } }
+.dbk > .body { display: contents; }
+.dbk .fin span { display: inline-block; }
+@media (min-width: 761px) { .dbk .grid.pairg { max-height: calc(100vh - 250px); } html[data-text-size] .dbk .grid.pairg { max-height: calc((100vh - 250px) / var(--a11y-zoom)); } }
+.dbk .top .sk { margin-left: auto; }
+@media (max-width: 1560px) and (min-width: 761px) { .dbk .howto { display: none; } .dbk .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); } }
+@media (max-width: 1100px) and (min-width: 761px) { .dbk .two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .dbk .top .sk:empty { display: none; }
+  .dbk .top .sk .btn { min-height: 36px; padding: 4px 12px; }
+  .dbk .doors.tabs { gap: 0; justify-content: space-between; }
+  .dbk .doors.tabs button { padding-left: 0; padding-right: 0; letter-spacing: -.01em; }
+}

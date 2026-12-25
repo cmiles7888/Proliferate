@@ -317,7 +317,7 @@ function stepline() {
   const v = now(), li = (n, t, sub, on) => `<li class="${S.step === n ? 'on' : ''} ${on && S.step !== n ? 'done' : ''}"><button type="button" ${act('step', n)} ${on ? '' : 'disabled'} ${S.step === n ? 'aria-current="step"' : ''}><span class="no">${on && S.step > n ? ic('check') : n}</span><span class="tx"><b>${t}</b><span>${esc(sub)}</span></span></button></li>`;
   return `<ol class="steps" aria-label="Three steps">${li(1, 'Pick a commander', S.cmd ? leads(null).map(front).join(' and ') : 'Who leads your deck?', true)}${li(2, 'Make it yours', S.cmd ? wishText() : 'How it plays, which cards', !!S.cmd)}${li(3, 'Your deck', v ? S.name || v.name : '100 cards, ready to play', !!v)}</ol>`;
 }
-const strip = () => `<span class="grow"></span><div class="sk">${S.cmd || S.kinds.length || S.cols.length || S.easy || S.vers.length ? `<button type="button" class="btn sm" ${act('restart')} title="Clear everything and begin again">${ic('undo')} Start over</button>` : ''}</div>`;
+const strip = () => `<div class="sk">${S.cmd || S.kinds.length || S.cols.length || S.easy || S.vers.length ? `<button type="button" class="btn sm" ${act('restart')} title="Clear everything and begin again">${ic('undo')} Start over</button>` : ''}</div>`;
 const back = () => S.step > 1 || S.cmp ? `<button type="button" hidden data-back-here ${act('stepback')}></button>` : '';
 function drawAll() {
   if (!Object.keys(KIND).length) return;
@@ -491,7 +491,7 @@ function step2() {
    <section class="blk box"><div class="bq"><h2>How strong?</h2><span>Match the people you play with</span></div><div class="opts">${[2, 3, 4].map(b => seg('br', b, S.br === b, STRENGTH[b][0], `${STRENGTH[b][1]} <i class="br" title="Players rate decks from 1 (just for fun) to 5 (no limits). This is number ${b}.">Bracket ${b}</i>`)).join('')}</div></section></div>
    ${advBox()}`;
   const line = (n, x) => `<p class="own"><span class="mk o-${x.k}">${x.k === 'get' ? ic('cart') : ic(x.k === 'deck' ? 'decks' : 'check')}</span> ${n ? esc(n) + '. ' : ''}${x.w}: ${esc(x.at)}</p>`;
-  const pair = S.second ? `<div class="pairb" data-k="pairb"><span class="p2" data-c="${esc(S.second)}">${pic(S.second, true)}</span><div><b>${esc(front(S.second))}</b><p>leads with it</p><button type="button" class="lnk" ${act('open', 'pair')}>Change</button> <button type="button" class="lnk" ${act('second', '')}>Take out</button></div></div>`
+  const pair = S.second ? `<div class="pairb" data-k="pairb"><span class="p2" data-c="${esc(S.second)}">${pic(S.second, true)}</span><div><b>${esc(front(S.second))}</b><p>leads with it</p><button type="button" class="lnk" ${act('open', 'pair')}>Change</button> &nbsp; <button type="button" class="lnk" ${act('second', '')}>Take out</button></div></div>`
     : P.all && P.lead === S.cmd ? `<button type="button" class="btn sm ${S.open === 'pair' ? 'on' : ''}" data-k="pairb" ${act('open', 'pair')} title="${P.kind === 'background' ? 'This commander may have a Background beside it' : 'This commander may share the lead'}">${ic('plus')} Add a ${partnerWord()}</button>` : '';
   return `<div class="s2g"><aside class="panel who"><div class="wp" data-c="${esc(S.cmd)}">${pic(S.cmd, true)}</div><div class="wt"><h2>${esc(S.cmd)}</h2><p>${esc(c.why)}</p>${line('', o)}${S.second ? line(short(S.second), ownOf(card(S.second))) : ''}${pair}<button type="button" class="btn sm" data-k="another" ${act('step', 1)}>Another commander</button></div></aside>
    <section class="panel how" id="res">${right}<div class="go" data-k="go"><span class="gs">${S.say ? `<b class="sayb" role="alert">${esc(S.say)}</b>` : esc(goText())}</span>${goBtn('btn primary lg')}</div></section></div>`;
@@ -597,6 +597,7 @@ function layDeck() {
 }
 function lay() {
   const box = $('#cols'); if (!box) return;
+  box.style.height = '0px';
   const v = now(), gs = picked(v, groups(v)), fresh = new Set(v.fresh || []), w = box.clientWidth, ph = phone(), avail = $('#deck').clientHeight - box.offsetTop - 12, tall = !ph && matchMedia('(min-height: 640px) and (min-width: 1300px)').matches;
   if (!gs.length) { box.style.height = ''; morph(box, '<p class="none">No cards like that in this deck.</p>'); return; }
   if (S.show === 'list') {
@@ -629,7 +630,7 @@ function side() {
   if (i == null) {
     const c = v.cmd[0], fin = v.fin.filter(x => v.m[x]);
     e.className = 'panel side cmdr' + (v.cmd[1] ? ' duo' : '');
-    morph(e, `<div class="big" data-k="cmdr" data-c="${esc(c)}">${pic(c, true)}</div>${v.cmd[1] ? `<div class="big b2" data-k="cmdr2" data-c="${esc(v.cmd[1])}">${pic(v.cmd[1], true)}</div>` : ''}<div class="inf" data-k="cinf"><p class="at">${atLine(card(c))}</p>${v.cmd[1] ? `<p class="at">${atLine(card(v.cmd[1]))}</p>` : ''}<h3>How it wins</h3><p>${esc(v.wins)}</p>${fin.length ? `<p class="fin">Finishers: ${fin.map(x => `<button type="button" class="lnk" ${act('card', x)} data-c="${esc(x)}">${esc(x.split(',')[0])}</button>`).join(', ')}</p>` : ''}<h3>Keep this opening hand</h3><p>${esc(v.hand)}</p><button type="button" class="btn sm" ${act('hand')}>${ic('hand')} Show me a hand</button><p class="tip">Point at a card to see it here. Click it to open it on TCGplayer. ${ic('shuffle')} keeps or swaps it.</p></div>`);
+    morph(e, `<div class="big" data-k="cmdr" data-c="${esc(c)}">${pic(c, true)}</div>${v.cmd[1] ? `<div class="big b2" data-k="cmdr2" data-c="${esc(v.cmd[1])}">${pic(v.cmd[1], true)}</div>` : ''}<div class="inf" data-k="cinf"><p class="at">${atLine(card(c))}</p>${v.cmd[1] ? `<p class="at">${atLine(card(v.cmd[1]))}</p>` : ''}<h3>How it wins</h3><p>${esc(v.wins)}</p>${fin.length ? `<p class="fin">Finishers: ${fin.map((x, k) => `<span><button type="button" class="lnk" ${act('card', x)} data-c="${esc(x)}">${esc(x.split(',')[0])}</button>${k < fin.length - 1 ? ',' : ''}</span>`).join(' ')}</p>` : ''}<h3>Keep this opening hand</h3><p>${esc(v.hand)}</p><button type="button" class="btn sm" ${act('hand')}>${ic('hand')} Show me a hand</button><p class="tip">Point at a card to see it here. Click it to open it on TCGplayer. ${ic('shuffle')} keeps or swaps it.</p></div>`);
     wantPics(v.cmd);
     return;
   }
@@ -672,7 +673,7 @@ function effects(a, b) {
 }
 const cut = (l, n) => { const per = Math.ceil(l.length / n), o = []; for (let i = 0; i < l.length; i += per) o.push(l.slice(i, i + per)); return o; };
 function cmpView() {
-  const { a, b, na, nb, pairs: p } = S.cmp, n = p.length, low = t => t.replace(/^V/, 'v'), ef = effects(a, b), one = x => x ? line(x[0], x[1], '', false) : '<span class="r nil"></span>', np = n > 14 ? innerWidth < 1500 ? 1 : n > 42 && innerWidth > 2200 ? 3 : 2 : 1;
+  const { a, b, na, nb, pairs: p } = S.cmp, n = p.reduce((q, [o, i]) => q + (o || i)[1], 0), low = t => t.replace(/^V/, 'v'), ef = effects(a, b), one = x => x ? line(x[0], x[1], '', false) : '<span class="r nil"></span>', np = n > 14 ? innerWidth < 1500 ? 1 : n > 42 && innerWidth > 2200 ? 3 : 2 : 1;
   return `<div class="ch0" data-k="ch0"><h2>${esc(nb)}: ${n} card${n === 1 ? '' : 's'} changed</h2><span class="grow"></span><button type="button" class="btn" ${act('cmpno')}>Keep ${esc(low(na))}</button><button type="button" class="btn primary" ${act('cmpyes')}>Use ${esc(low(nb))}</button></div>
    <div class="efs" data-k="efs">${ef.length ? ef.map(([t, x, y]) => `<span class="ef">${esc(t)} <s>${x}</s> <b>${y}</b></span>`).join('') : '<span class="ef">Cost, jobs and price stay the same</span>'}</div>${b.off ? `<p class="hint cmpoff" data-k="off">${esc(b.off)}</p>` : ''}
    <div class="pairs" data-k="pairs" style="--np:${np}">${cut(p, np).map(l => `<div class="pc1"><div class="ph0"><b>Out</b><b>In</b></div>${l.map(([o, i, w]) => `<div class="pr" ${w ? `title="${esc(w)}"` : ''}>${one(o)}<span class="ar" aria-label="becomes">${ic('chev')}</span>${one(i)}</div>`).join('')}</div>`).join('')}</div>`;
@@ -890,7 +891,7 @@ const A = {
     said(`${tcg ? 'TCGplayer' : 'Card Kingdom'} opens with your list filled in.${ok ? ' It is copied too, in case the box there is empty.' : ''}`); },
   door: v => { S.door = v; S.open = ''; S.page = 0; draw(); if (v === 'know' && !phone()) $('#q')?.focus(); },
   kind: v => { const type = v.startsWith('t:'); S.back = null; S.kinds = S.kinds.includes(v) ? S.kinds.filter(x => x !== v) : [...S.kinds.filter(x => !type || !x.startsWith('t:')), v].slice(-2); S.open = ''; S.kq = ''; S.page = 0; draw(); },
-  open: v => { S.open = S.open === v ? '' : v; S.kg = 0; if (v === 'adv') { S.cmp = null; S.hover = null; } draw(); if (v && !phone()) ($('.kg[aria-selected=true]') || $('.res button, #deck .stp button:not(:disabled)'))?.focus({ preventScroll: true }); if (phone() && v && v !== 'adv') $('#res')?.scrollIntoView(); },
+  open: v => { S.open = S.open === v ? '' : v; S.kg = 0; if (v === 'adv') { S.cmp = null; S.hover = null; } draw(); if (v && !phone()) ($('.kg[aria-selected=true]') || $('#tq, #pq') || $('.res button, #deck .stp button:not(:disabled)'))?.focus({ preventScroll: true }); if (phone() && v && v !== 'adv') $('#res')?.scrollIntoView(); },
   col: v => { S.cols = pressed(S.cols, v); S.page = 0; draw(); }, easy: v => { S.easy = v === '1'; S.page = 0; draw(); },
   clear: () => { Object.assign(S, { kinds: [], cols: [], easy: false, q: '', kq: '', own: false, page: 0 }); draw(); },
   page: v => { S.page = Math.max(0, S.page + +v); fillGrid(); if (phone()) $('#res').scrollIntoView(); },
@@ -961,7 +962,7 @@ function typeahead(inp) {
     const v = at === 3 ? now() : null;
     r.cards.forEach(c => { const old = v && v.m[c.name] ? { ...card(c.name) } : null; learn(c); if (old) K.set(c.name, { ...K.get(c.name), why: old.why, have: old.have, from: old.from }); });
     TA.list = r.cards.map(c => c.name);
-    morph(box, r.cards.map((c, i) => `<button type="button" data-k="ta-${esc(c.name)}" data-pick="${esc(c.name)}" data-c="${esc(c.name)}" class="${i ? '' : 'hi'}" tabindex="-1">${cost(card(c.name))}<span class="nm">${esc(front(c.name))}</span><i>${v ? v.m[c.name] ? 'in this deck' : 'add' : hasCards && card(c.name).mk ? 'yours' : ''}</i></button>`).join('') + (r.none ? `<span class="none">${esc(r.none)}</span>` : ''));
+    morph(box, r.cards.map((c, i) => `<button type="button" data-k="ta-${esc(c.name)}" data-pick="${esc(c.name)}" data-c="${esc(c.name)}" class="${i ? '' : 'hi'}" tabindex="-1">${cost(card(c.name))}<span class="nm">${esc(front(c.name))}</span><i>${v ? v.m[c.name] ? 'in this deck' : 'add' : hasCards && ['yours', 'deck'].includes(card(c.name).mk) ? 'yours' : ''}</i></button>`).join('') + (r.none ? `<span class="none">${esc(r.none)}</span>` : ''));
     box.hidden = document.activeElement !== inp;
   }, 90);
 }

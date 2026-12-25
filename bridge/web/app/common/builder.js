@@ -110,9 +110,11 @@ export function diff(a, b) {
 export function pairsOf(r) {
   const l = r.pairs.map(p => [[p.out.name, 1], [p.in.name, 1], p.why]), out = r.out.map(c => [c.name, 1]), inn = r.in.map(c => [c.name, 1]);
   for (const [n, d] of Object.entries(r.basics || {})) (d < 0 ? out : inn).push([n, Math.abs(d)]);
-  const even = (x, k) => { while (x.length < k) { const j = x.findIndex(y => y[1] > 1); if (j < 0) return; x.splice(j, 1, [x[j][0], x[j][1] - 1], [x[j][0], 1]); } };
-  even(out, inn.length); even(inn, out.length);
-  for (let i = 0; i < Math.max(out.length, inn.length); i++) l.push([out[i] || null, inn[i] || null, '']);
+  while (out.length || inn.length) {   // two Swamps out for one Island and one spell in: two lines, one card each
+    const o = out[0], n = inn[0], q = o && n ? Math.min(o[1], n[1]) : (o || n)[1];
+    l.push([o ? [o[0], q] : null, n ? [n[0], q] : null, '']);
+    for (const [x, y] of [[o, out], [n, inn]]) if (x) { x[1] -= q; if (!x[1]) y.shift(); }
+  }
   return l;
 }
 
