@@ -43,10 +43,10 @@ const PLACES = [['a card in hand', 'priority', '.tw-hand > .tw-card'], ['my crea
   ['their creature', 'qa6-board4', '.tw-opp:not([hidden]) [data-row=cre] > .tw-card'], ['the stack in the top strip', 'qa6-board4', '.tw-stack'], ['my commander', 'qa6-board4', '.tw-me-cmd .tw-card'], ['a card in a question', 'select', '.tw-dlg .tw-card'],
   ['a target', 'target', '.tw-opp:not([hidden]) [data-row=cre] > .tw-card'], ['an attacker', 'attack', '.tw-myfield [data-row=cre] > .tw-card'], ['a blocker', 'block', '.tw-myfield [data-row=cre] > .tw-card'], ['a card while paying', 'payMana', '.tw-hand > .tw-card']];
 if (want('hold')) await Promise.all([0, 1, 2].map(async k => { for (const [i, [what, f, sel]] of PLACES.entries()) if (i % 3 === k) {
-  const o = await open(f), c = await o.at(sel), was = await o.look();
+  const o = await open(f); let c = await o.at(sel); const was = await o.look();
   if (!c) { eq(`${what}: is on the screen`, c, 'a place'); await o.close(); continue; }
   for (const [how, ms, more] of [['half a second', 560, {}], ['a second', 1000, {}], ['three seconds, the finger not quite still', 3000, { wobble: 5 }], ['a phone set to a short hold', 800, { late: 380 }], ['a phone that sends nothing', 800, { late: 0 }], ['the game goes on meanwhile', 900, { during: o.update }]]) {
-    await o.hold(c.x, c.y, ms, more);
+    c = await o.at(sel) || c; await o.hold(c.x, c.y, ms, more);   // (a busy PC: where it is now)
     const now = await o.look();
     eq(`${what}, held ${how}: its details stay, nothing else happens`, now, { ...was, details: true });
     await o.update(); await sleep(150);

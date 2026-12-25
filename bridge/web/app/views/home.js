@@ -7,7 +7,7 @@ import { textWithCommanders, pickLost } from '../common/deckeditor.js';   // 202
 import { deckTile, newDeckTile, keepTiles } from '../common/decktile.js';
 import { likelyFormat } from './formats.js';   // 2026-12-18 final QA (P-1)
 import { startGame, mountGame, lastWs, gameState } from '../common/game.js';
-import { numbersLink } from '../common/numbers.js';
+import { numbersLink, numbers, playedFirst } from '../common/numbers.js';
 import * as nudge from '../common/supportnudge.js';   // R10: when (not) to mention tipping
 
 const MAX_TILES = 15;   // R9: enough recent decks to fill one row on a wide window
@@ -55,9 +55,9 @@ export async function render(view) {
     <section class="hero">
       <div>
         <img class="brand-hero" src="assets/brand/proliferate-bloom-wordmark-gold.svg" alt="Proliferate">
-        <div class="page-head" style="margin:0"><div><div class="eyebrow">Commander · 4-player · against the AI</div></div></div>
+        <div class="page-head" style="margin:0"><div><div class="eyebrow">Commander · against the AI · with friends</div></div></div>
         <h1>Play. Test. <em>Refine.</em></h1>
-        <p>Play your decks against three AI opponents, or put a list through hundreds of test games and see exactly how it performs.</p>
+        <p>Build a deck, play it against the AI or with friends, and see how it does over hundreds of test games.</p>
         <div class="cta">
           <a class="btn xl primary" href="#/play">${icon('play')} Play</a>
           <span id="resumeSlot"></span>
@@ -77,7 +77,7 @@ export async function render(view) {
     <div class="section-title"><h2>Choose your game</h2><span class="dim small home-forge">Rules and AI by <a href="https://github.com/Card-Forge/forge" target="_blank" rel="noopener">Forge</a>, the free open-source engine</span></div>
     <div class="modes" id="modes">${MODES.map(modeTile).join('')}</div>
 
-    <div class="section-title"><h2 id="recentTitle">${recent.length ? 'Recent decks' : 'Your decks'}</h2>${showBanner ? `<span class="support-banner support-line" role="note" aria-label="Support Proliferate"><span class="heart" aria-hidden="true">♥</span><span class="txt">Enjoying Proliferate? It's free; tips keep it growing.</span><button class="btn sm ghost" data-donate>Support it ›</button><button class="btn sm ghost already" data-already title="Tell Proliferate you've tipped: this line won't come back">I already do</button><button class="btn icon sm ghost" data-dismiss aria-label="${nudge.dismissLabel()}" title="${nudge.dismissLabel()}">${icon('close', 'sm')}</button></span>` : ''}<button type="button" class="btn sm ghost" id="recentAll" style="margin:0 12px 0 auto" aria-controls="recent" hidden></button><a href="#/decks" class="small">Open library ›</a></div>
+    <div class="section-title"><h2 id="recentTitle">${recent.length ? 'Recent decks' : 'Your decks'}</h2><span class="home-ways"><a class="btn sm" href="#/builder" title="A deck around a commander, step by step">${icon('bolt', 'sm')} Build a deck</a><a class="btn sm" href="#/collection" title="The paper cards you own">${icon('collection', 'sm')} My Collection</a></span>${showBanner ? `<span class="support-banner support-line" role="note" aria-label="Support Proliferate"><span class="heart" aria-hidden="true">♥</span><span class="txt">Enjoying Proliferate? It's free; tips keep it growing.</span><button class="btn sm ghost" data-donate>Support it ›</button><button class="btn sm ghost already" data-already title="Tell Proliferate you've tipped: this line won't come back">I already do</button><button class="btn icon sm ghost" data-dismiss aria-label="${nudge.dismissLabel()}" title="${nudge.dismissLabel()}">${icon('close', 'sm')}</button></span>` : ''}<button type="button" class="btn sm ghost" id="recentAll" style="margin:0 12px 0 auto" aria-controls="recent" hidden></button><a href="#/decks" class="small">Open library ›</a></div>
     <div class="dgrid one-row" id="recent">${'<div class="skeleton"></div>'.repeat(6)}</div>
 `;
 
@@ -179,18 +179,21 @@ export async function render(view) {
 
   // recent decks first, topped up with library decks; drawn once the folder is known (no flicker, no stale files)
   const grid = view.querySelector('#recent');
+  let lastAt = null;   // 0.3.6: when each deck was last played, also in another window or before this browser knew it
   let recents = 0, showAll = false;   // 0.3.3 (lost data): a list that was put aside can be reached also when it is not in the row
   const draw = async (force = false, snap = null) => {
     let mine = null, err = null, data = null;
     try { data = snap || await decks(force); mine = (data.mine || []).filter(isDeckFile); } catch (e) { err = e; }
     if (!alive || !view.isConnected) return;
     const rec = mine ? pruneRecent(mine) : recentDecks();
-    recents = rec.length;
     if (data) drawCounts(data);
     drawLast();
+    lastAt ||= await Promise.race([numbers().then(n => Object.fromEntries(((n && n.decks) || []).filter(x => x.file).map(x => [x.file, x.lastAt])), () => ({})), new Promise(r => setTimeout(r, 1500, {}))]);
+    if (!alive || !view.isConnected) return;
     const have = new Set(rec.map(x => x.file || x.from).filter(Boolean));
-    const more = (mine || []).filter(f => !have.has(f)).slice(0, Math.max(0, MAX_TILES - rec.length)).map(f => ({ file: f }));
-    const list = [...rec, ...more];
+    const more = (mine || []).filter(f => !have.has(f)).map(f => ({ file: f }));
+    const list = playedFirst([...rec, ...more], lastAt, (data && data.mtimes) || {}).filter((d, i) => rec.includes(d) || i < MAX_TILES);
+    recents = Math.max(0, ...rec.map(d => list.indexOf(d) + 1));
     view.querySelector('#recentTitle').textContent = rec.length ? 'Recent decks' : 'Your decks';
     keepTiles(grid, list, d => deckTile(d, { onOpen: openInLab, recent: true, onChange: () => draw(true) }),   // R33 screens: unsaved recent decks get buttons too
       [newDeckTile(list.length ? 'Import a list' : 'Import your first deck', 'Paste any export', null, '#/decks?new=1')]);   // R19 screens: the same words as the Library's tile (it opens the same import)

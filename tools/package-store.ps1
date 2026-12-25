@@ -1,6 +1,6 @@
 # 2026-12-18: builds the Microsoft Store package: dist-store\Proliferate-<version>-x64.msix
 # Usage:  powershell -ExecutionPolicy Bypass -File tools\package-store.ps1 [-SkipBuild]
-#   1. tools\package-app.ps1 -Store -OutDir dist-store (the public build with store=on in bridge.jar's release.properties:
+#   1. tools\package-app.ps1 -Store -OutDir dist-store (the public build, online play included, with store=on in bridge.jar's release.properties:
 #      no self-updater, Forge runs from %LOCALAPPDATA%\Proliferate\forge-run because a Store install folder is read-only)
 #   2. dist-store\msix-layout = that app image + AppxManifest.xml (the Store identity from Partner Center > Product
 #      Identity) + the tile images in tools\assets\store

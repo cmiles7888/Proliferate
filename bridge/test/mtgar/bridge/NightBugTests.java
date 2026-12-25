@@ -275,7 +275,10 @@ final class NightBugTests {
             List<String> casts = new ArrayList<>();
             synchronized (a.log) { for (String l : a.log) if (l.startsWith("CAST") && !l.startsWith("CAST You")) casts.add(l.substring(5, Math.min(l.length(), 90))); }
             System.out.println("  MABEL against " + hand + ", " + players + " players: here " + zone(a.seen, "You", "battlefield").contains("Mabel, Heir to Cragflame") + ", exile " + zone(a.seen, "You", "exile") + ", casts " + casts);
-            for (String c : casts) LiveTests.check(!c.contains("-> Mabel"), "nobody targets Mabel in her boots: " + c);
+            for (String c : casts) {   // once something hit the Boots she is fair game
+                if (c.contains("-> [Swiftfoot Boots")) break;
+                LiveTests.check(!c.contains("-> [Mabel"), "nobody targets Mabel in her boots: " + c);
+            }
         }
     }
 

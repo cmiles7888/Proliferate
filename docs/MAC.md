@@ -8,7 +8,7 @@ Started 2026-12-20. One app, `Proliferate.app`, for Apple silicon and Intel Macs
 `tools/package-mac.sh` (runs on a Mac; CI: `.github/workflows/mac.yml`):
 
 - the same `bridge.jar` / `forge.jar` / web pages / card database as the Windows build (same leave-outs, same public
-  flavour: `online=off`, `store=off`);
+  switches: `online=on`, `flavour=public`, `store=off`);
 - two jlink'd Java 17 runtimes inside the app, `runtime-arm64` and `runtime-x64` (jlink links the Intel one from the
   Intel JDK's jmods, so one Apple silicon runner builds both);
 - `Contents/MacOS/Proliferate` is a small script (`tools/mac/launcher.sh`) that picks the runtime for this Mac and

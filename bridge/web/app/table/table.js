@@ -4,7 +4,7 @@
 // table shows the game and picks among the options Forge offers. Messages apply instantly; animations
 // catch up on their own queue and never hold a reply back.
 
-import { el, esc, icon, extraTurnWords, sameCard, seenHidden, veil, nameOrBack, clamp, isLand, isCreature, isType, initials, loadSettings, saveSettings, PHASES, phaseIndex, reasonText, outHow, wonLine, drawText, cleanStackText, cleanForge, tidyDecision, fmtNum, poolHtml, appDialogOpen, windowKey, topWindow as findTop, taxTag, taxNext, unpackStack, sameGame } from './util.js';   // R14 table: fmtNum
+import { el, esc, icon, foldStack, extraTurnWords, sameCard, seenHidden, veil, nameOrBack, clamp, isLand, isCreature, isType, initials, loadSettings, saveSettings, PHASES, phaseIndex, reasonText, outHow, wonLine, drawText, cleanStackText, cleanForge, tidyDecision, fmtNum, poolHtml, appDialogOpen, windowKey, topWindow as findTop, taxTag, taxNext, unpackStack, sameGame } from './util.js';   // R14 table: fmtNum
 import { setGameServer } from './images.js';
 import { createAnimator } from './anim.js';
 import { createArrows } from './arrows.js';
@@ -327,6 +327,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   const pzWraps = new Map();   // R11 "Playable now" tray: card id -> its wrapper (see renderPlayZone)
   let pzTurn = null;
   const expanded = new Set();          // pile keys opened by the player (or by a decision)
+  let stackRuns = new Map();   // 0.3.6: the entry of each run of the same trigger (renderStack)
   const stackEls = new Map();
   let stackTopId = null;               // R12: the stack list scrolls back up when this changes
   ctx.pileMembers = id => pileMembers.get(id) || [];
@@ -1147,7 +1148,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     ctx.hideCasting();
     for (const e of cards.cardEls.values()) e.remove();
     for (const e of phasedEls.values()) e.remove(); phasedEls.clear();
-    cards.cardEls.clear(); stackEls.clear(); expanded.clear(); aimSplit = null;
+    cards.cardEls.clear(); stackEls.clear(); stackRuns.clear(); expanded.clear(); aimSplit = null;
     pileMembers = new Map(); pileRep = new Map();
     root.querySelectorAll('.tw-opp').forEach(x => x.remove());
     $('.tw-me').innerHTML = '';                       // rebuilt (command zone included) by renderMe
@@ -3549,11 +3550,20 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const list = $('.tw-stack-list');
     const items = ctx.gameIsOver ? [] : (s.stack || []);   // R15 table-polish (LO-18): nothing resolves after the game is over
     $('.tw-stack').classList.toggle('tw-empty', !items.length);
-    $('.tw-stack-n').textContent = items.length ? items.length : '';
+    $('.tw-stack-n').textContent = items.length ? fmtNum(items.length) : '';
     const seen = new Set();
-    const els = items.map((it, i) => {
+    // 0.3.6: a run of the same trigger is one entry with its number (util.js foldStack), so what waits behind it is in sight. Not
+    // while something on the stack is to be chosen: then each one can be pointed at
+    const each = ((incoming || ctx.decision)?.options || []).some(o => o.stackId != null);
+    const rows = each ? items.map(item => ({ item, n: 1 })) : foldStack(items);
+    const runs = new Map();
+    const els = rows.map(({ item: it, n, key }, i) => {
       seen.add(it.id);
       let w = stackEls.get(it.id);
+      if (n > 1 && !runs.has(key)) {   // the entry stays the same one while the run gets shorter: only its number changes
+        const old = stackRuns.get(key);
+        if (old && old !== w && !rows.some(x => x.item.id !== it.id && stackEls.get(x.item.id) === old)) { stackEls.delete(old._sid); w = old; stackEls.set(it.id, w); w.dataset.sid = it.id; }
+      }
       const src = it.source || {};
       if (!w) {
         w = el('div', 'tw-sitem');
@@ -3561,8 +3571,10 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         w.addEventListener('contextmenu', ev => { if (ev.target.closest('.tw-card')) return; ev.preventDefault(); const c = ctx.findCard(src.id) || src; inspect.togglePin(c); }, { signal });
         stackEls.set(it.id, w);
       }
+      w._sid = it.id;
+      if (n > 1 && !runs.has(key)) runs.set(key, w);
       const cardE = it.spell && src.id != null ? cards.get(Object.assign({}, src)) : (w._copy && w._copyName === src.name ? w._copy : (w._copy = cards.copy(src), w._copyName = src.name, w._copy));
-      const sig = [it.text, it.controller, i === 0, ctx.settings.stops.yieldTo.includes(src.name), ctx.isOut(), !!it.noTargetLeft].join('|');
+      const sig = [it.text, it.controller, i === 0, ctx.settings.stops.yieldTo.includes(src.name), ctx.isOut(), !!it.noTargetLeft, n > 1].join('|');
       if (w._sig !== sig || w.firstChild !== cardE) {
         w._sig = sig;
         w.classList.toggle('tw-top-item', i === 0);
@@ -3578,10 +3590,15 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
           y.onclick = ev => { ev.stopPropagation(); ctx.setYield(src.name, !yielded); };
           txt.append(y);
         }
+        if (n > 1) txt.querySelector('b').after(' ', el('span', 'tw-sitem-n'));
         w.replaceChildren(cardE, txt);
       }
+      w.classList.toggle('tw-srun', n > 1);
+      if (n > 1 && w._n !== n) { const c = w.querySelector('.tw-sitem-n'); c.textContent = `×${fmtNum(n)}`; c.title = `${fmtNum(n)} of the same, one after another`; }
+      w._n = n > 1 ? n : 0;
       return w;
     });
+    stackRuns = runs;
     for (const [sid] of stackEls) if (!seen.has(sid)) stackEls.delete(sid);
     if (castingEl) els.unshift(castingEl);
     replaceIfChanged(list, els);
@@ -4687,28 +4704,29 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     if (m.state) recap.record(m.state);   // R10: the final life totals end the chart
     // 0.3.3 (E-1): you conceded and the others' game was stopped without a winner: that is no draw for you
     const quit = !!m.draw && (m.eliminated || []).some(e => e.player === ctx.me && e.how === 'conceded');
+    const gaveUp = (m.eliminated || []).find(e => e.player === ctx.me && e.how === 'conceded');
+    const led = ((m.state || ctx.state)?.players?.find(p => p.name === ctx.me)?.commanders || []).slice(0, 2);   // 0.3.6: your deck stands on top, its record comes a moment later (numbersLine)
     over.innerHTML = `<div class="tw-over-box ${won ? 'tw-won' : m.draw ? '' : 'tw-lost'}">
       <div class="tw-over-icon">${icon(won ? 'crown' : m.draw ? 'shield' : 'sword')}</div>
       <h2>${quit ? 'You conceded' : m.stuck ? 'The game was stopped' : m.draw ? (m.turnCapReached ? 'Turn limit reached' : 'Draw') : won ? 'Victory' : `${esc(m.winner)} ${(m.winners || []).length > 1 ? 'win' : 'wins'}`}</h2>
-      <p class="tw-dim">${quit ? `For the others the game ended without a winner. ${m.drawReason ? esc(m.drawReason) : ''}` : m.draw ? esc(drawText(m)) : won ? (Array.isArray(m.winners) && m.winners.length > 1 ? `Your team wins: ${m.winners.map(n => n === ctx.me ? 'you' : esc(n)).join(' and ')}.` : m.wonBy ? `You won the game with ${esc(m.wonBy)}.` : 'You are the last one standing.') : `${m.wonBy ? `${esc(m.winner)} won the game with ${esc(m.wonBy)}. ` : ''}Better luck next game.`}</p><!-- R15 live-modes: a team win is not "the last one standing" -->
-      <div class="tw-over-stats">
+      <p class="tw-dim">${quit ? `For the others the game ended without a winner. ${m.drawReason ? esc(m.drawReason) : ''}` : m.draw ? esc(drawText(m)) : won ? (Array.isArray(m.winners) && m.winners.length > 1 ? `Your team wins: ${m.winners.map(n => n === ctx.me ? 'you' : esc(n)).join(' and ')}.` : m.wonBy ? `You won the game with ${esc(m.wonBy)}.` : 'You are the last one standing.') : `${m.wonBy ? `${esc(m.winner)} won the game with ${esc(m.wonBy)}. ` : ''}${gaveUp ? `You conceded${gaveUp.turn ? ` on turn ${gaveUp.turn}` : ''}.` : 'Better luck next game.'}`}</p><!-- R15 live-modes: a team win is not "the last one standing" -->
+      ${m.practiceGame ? '' : `<div class="tw-over-deck" ${led.length ? '' : 'hidden'}>${led.map(() => '<img class="tw-over-pic" alt="" hidden>').join('')}<div>${led.length ? `<b>${esc(led.map(c => c.name.split(' // ')[0]).join(' & '))}</b>` : ''}<p class="tw-over-num" aria-live="polite" hidden></p></div></div>`}
+      <div class="tw-over-stats tw-three">
         <div title="${myTurns != null ? `Turns of the game; ${myTurns} of them were yours` : 'Turns of the game'}"><b>${m.turns ?? ctx.state?.turn ?? '?'}</b><span>Turns${myTurns != null && seatStats.length <= 1 ? ` · ${myTurns} yours` : ''}</span></div><!-- R17 mana: "8 yours" only when the "Turns taken" line below doesn't say it -->
         <div><b>${timeStat[0]}</b><span>${timeStat[1]}</span></div>
         <div title="Questions the game asked you"><b>${decisions}</b><span>Decisions</span></div>
-        <div title="${root.classList.contains('tw-touch') || device.touch ? 'Taps' : 'Clicks'} in this window"><b>${mt.clicks}</b><span>${root.classList.contains('tw-touch') || device.touch ? 'Taps' : 'Clicks'}</span></div>
-        <div title="Priorities passed for you without asking"><b>${autoPassed}</b><span>Auto-passes</span></div>
-        <div title="Routine questions this window answered for you"><b>${mt.autoAnswered}</b><span>Auto-answers</span></div>
       </div>
       ${seatStats.length > 1 ? `<p class="tw-dim tw-over-seats">Turns taken: ${seatStats.map(([n, v]) => `<b>${esc(n === ctx.me ? 'You' : n)}</b> ${v.turns}`).join(' · ')}</p>` : ''}
-      <p class="tw-dim tw-over-num" aria-live="polite" hidden></p>
       ${sandbox.overHtml(m)}
       ${recap.html(m.state || ctx.state, ctx.me)}
+      <details class="tw-over-more"><summary>More numbers</summary>${[[mt.clicks, root.classList.contains('tw-touch') || device.touch ? 'tap' : 'click'], [autoPassed, 'moment', ' passed for you'], [mt.autoAnswered, 'small question', ' answered for you']].map(([n, w, t = '']) => `<span><b>${n}</b> ${w}${n === 1 ? '' : 's'}${t}</span>`).join('')}</details>
       ${supportNote(m, ctx.me)}
       ${(m.eliminated || []).length ? `<h4 class="tw-over-elim-h">Out of the game, in order</h4><ul class="tw-over-elim">${m.eliminated.map(e => `<li><b>${esc(e.player === ctx.me ? 'You' : e.player)}</b> — ${esc(outHow(e, ctx.me))}${e.turn ? `, turn ${e.turn}` : ''}</li>`).join('')}</ul>` : ''}
       <p class="tw-dim tw-over-note"></p>
       <div class="tw-over-btns"><button class="tw-btn tw-over-board">${icon('eye')} View board</button><button class="tw-btn tw-over-exit">${icon('exit')} Exit</button>${canSaveLog ? `<button class="tw-btn tw-over-log" title="Save the whole game as a text file (to read later or give to an AI)">${icon('download')} Save log</button>` : ''}<button class="tw-primary-btn tw-ready tw-over-again">Rematch</button></div>
     </div>`;
     over.hidden = false;
+    led.forEach((c, i) => import('./images.js').then(x => x.imageUrl(c)).then(url => { const p = over.querySelectorAll('.tw-over-pic')[i]; if (p && url) { p.onload = () => { p.hidden = false; }; p.src = url; } }).catch(() => { /* no picture */ }));
     if (!isRemote && !m.practiceGame && !m.houseRules) numbersLine(over.querySelector('.tw-over-num'));
     bindSupportNote(over);   // R10: the occasional support line after a win (supportnote.js)
     over.querySelector('.tw-over-again').onclick = () => { send({ type: 'newGame' }); over.querySelector('.tw-over-note').textContent = ''; over.querySelector('.tw-over-again').textContent = 'Starting…'; over.querySelector('.tw-over-again').disabled = true; };
@@ -4742,7 +4760,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   /** 0.3.6 (Your numbers): what this game did to the deck's record, once the server has it on file. */
   function numbersLine(p) {
     const since = Date.now();
-    import('../common/numbers.js').then(n => n.resultLine(since)).then(text => { if (text && p.isConnected) { p.textContent = text; p.hidden = false; } }).catch(() => { /* no line */ });
+    import('../common/numbers.js').then(n => n.resultLine(since)).then(text => { if (text && p.isConnected) { p.textContent = text; p.hidden = false; p.closest('.tw-over-deck').hidden = false; } }).catch(() => { /* no line */ });
   }
   /** 0.3.3: the result takes the keyboard (Tab started behind it): the box itself has the focus, so Tab goes to its buttons, and a
    *  Space still meant for the game never starts the next one (seen in a real game when Rematch had the focus). Esc leaves. */

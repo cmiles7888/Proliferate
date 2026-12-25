@@ -42,8 +42,8 @@ public class LiveTests {
             });
             OUT.flush();
         }, "suite-exit-guard"));
-        // 2026-12-17: the project's release.properties says online=off (the public build). The online / network tests run
-        // with online play forced on (Release.onlineEnabled); HouseRulesTests.onlineOff sets "off" for its own duration.
+        // The project's release.properties says online=on since 0.3.6. The online / network tests run with online play forced on
+        // whatever it says (Release.onlineEnabled); HouseRulesTests.onlineOff sets "off" for its own duration.
         if (System.getProperty("proliferate.online") == null) System.setProperty("proliferate.online", "on");
         LiveGame.initForge();
         if (only.contains("e8Probe")) run("e8Probe", only, E8Probe::run);
@@ -400,6 +400,7 @@ public class LiveTests {
         run("rematchRivalFile", only, RematchDeckTests::rivalFile);   // 0.3.3: Rematch reads a rival's saved deck again
         run("rivalCopyOfPrecon", only, RematchDeckTests::copyOfPrecon);
         run("onlineOffPublicBuild", only, HouseRulesTests::onlineOff);
+        run("onlineOnQuietAtStart", only, HouseRulesTests::onlineOnQuietAtStart);   // 0.3.6: online play for everybody
         run("updaterKeepsFlavour", only, HouseRulesTests::updaterFlavour);
         run("lutriNotCompanionInCommander", only, HouseRulesTests::lutriNotCompanion);
         // R10 formats (FormatTests.java): Brawl, Oathbreaker, Planechase, Archenemy, Team battle
@@ -547,6 +548,7 @@ public class LiveTests {
         for (String[] t : StopsSpreeTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsSpreeTests.run(t[0]));
         for (String[] t : StopsUntargetedTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsUntargetedTests.run(t[0]));
         for (String[] t : Reports036Tests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> Reports036Tests.run(t[0]));
+        for (String[] t : SmallRulesTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> SmallRulesTests.run(t[0]));   // 0.3.6: small open player reports
         for (String[] t : NightBugTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> NightBugTests.run(t[0]));
         for (String[] t : BigBoardTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> BigBoardTests.run(t[0]));
         for (String[] t : HuntStopsTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntStopsTests.run(t[0]));

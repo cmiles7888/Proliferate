@@ -2,9 +2,9 @@
 # (The app was called Stackwise before 0.2.0; ProliferateMain copies an old Documents\Stackwise folder on first start.)
 # Usage:  powershell -ExecutionPolicy Bypass -File tools\package-app.ps1 [-Zip] [-OwnerDecks] [-OutDir <folder>] [-Friends]
 #   -Zip         also make dist\Proliferate-<version>-windows.zip (the file you share)
-#   -Friends     2026-12-17: the friends build: online play on (release.properties online=on in bridge.jar's copy only;
-#                the project file stays online=off) and the zip is named Proliferate-<version>-windows-friends.zip.
-#                Without it the build is the public one (online=off: Play with friends says "Coming soon").
+#   -Friends     the private test version (beta): flavour=friends in bridge.jar's copy of release.properties, so it never takes
+#                a public release by itself, and the zip is named Proliferate-<version>-windows-friends.zip. Without it the
+#                build is the public one (flavour=public). Online play (online=on) is in every build since 0.3.6.
 #   -OwnerDecks  include everything in my-decks\ as starter decks (default: only the public example deck)
 #   -OutDir      R14 release: build into another folder instead of dist\ (test builds; make-release.ps1 reads dist\)
 #   -Store       2026-12-18: the Microsoft Store build (release.properties store=on in bridge.jar's copy only): the
@@ -65,13 +65,14 @@ Copy-Item (Join-Path $root "version.txt") "$stage\classes\mtgar\bridge\version.t
 # 0.3.2: this version's release notes, for the one-time "What's new" panel after an update (Release.notes)
 $notesMd = Join-Path $root "docs\release-notes\$Version.md"
 if (Test-Path $notesMd) { Copy-Item $notesMd "$stage\classes\mtgar\bridge\release-notes.md" }
-# 2026-12-17: the build flavour (Release.onlineEnabled): online=on only in the friends build, online=off otherwise,
-# whatever the project file says (a line is added when the file has none)
-$relLines = @(Get-Content (Join-Path $root "release.properties") | Where-Object { $_ -notmatch '^\s*(online|store)\s*=' })
-$relLines += "online=" + $(if ($Friends) { "on" } else { "off" })
+# 0.3.6: online play is on in every Windows build; flavour = which updates it takes (Release.flavour): friends only for a
+# private test version. Both written here, whatever the project file says
+$relLines = @(Get-Content (Join-Path $root "release.properties") | Where-Object { $_ -notmatch '^\s*(online|flavour|store)\s*=' })
+$relLines += "online=on"
+$relLines += "flavour=" + $(if ($Friends) { "friends" } else { "public" })
 $relLines += "store=" + $(if ($Store) { "on" } else { "off" })   # 2026-12-18: Release.storeBuild
 [IO.File]::WriteAllText("$stage\classes\mtgar\bridge\release.properties", (($relLines -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
-Write-Host ("   build flavour: " + $(if ($Friends) { "friends (online play on)" } elseif ($Store) { "Microsoft Store (public; the Store installs updates)" } else { "public (online play off: Coming soon)" }))
+Write-Host ("   build flavour: " + $(if ($Friends) { "private test version (takes no public updates)" } elseif ($Store) { "Microsoft Store (public; the Store installs updates)" } else { "public" }))
 & "$jdk\bin\jar.exe" --create --file "$stage\lib\bridge.jar" -C "$stage\classes" .
 Copy-Item $forgeJar.FullName "$stage\lib\forge.jar"
 
@@ -119,11 +120,11 @@ $repoLine = Get-Content (Join-Path $root "release.properties") | Where-Object { 
 $repo = ($repoLine -replace '^\s*repo\s*=\s*', '').Trim()
 $forgeCommit = (Get-Content (Join-Path $root "engine\FORGE_COMMIT") -Raw).Trim()
 # 0.3.3: the unofficial notice; it no longer says the Fan Content Policy permits the app (rule 4: not for other games)
-# 2026-12-18 final QA (7): online rooms are named only in the friends build (the public build has no online play)
-$onlineNote = if ($Friends) { ", online rooms (only when you host or join one)" } else { "" }
-$linkNote = if ($Friends) { "`nBefore you delete Proliferate: switch off Settings > Data > Friends' links open Proliferate." } else { "" }   # 0.3.6: JoinLink.java
+# 0.3.6: JoinLink.java writes a registry entry in the zip only (the Store's package brings its own and takes it away again)
+$linkNote = if ($Store) { "" } else { "`nBefore you delete Proliferate: switch off Settings > Data > Friends' links open Proliferate." }
+$testNote = if ($Friends) { "`nThis is a private test version: it does not take new versions by itself. Please don't pass it on." } else { "" }
 @"
-Proliferate $Version - free, unofficial fan-made card game table (rules engine: Forge, GPL-3.0).
+Proliferate $Version - free, unofficial fan-made card game table (rules engine: Forge, GPL-3.0).$testNote
 Original Proliferate by Smiles. Copyright (C) 2026 Smiles; credits and the attribution term: NOTICE.txt.
 Double-click Proliferate.exe. The first start reads the card database (up to a minute).
 $(if ($Store) { "Installed from the Microsoft Store." } else { 'Windows may say "Windows protected your PC" (the app is not code-signed): click More info > Run anyway.' + "`nIf nothing happens at all: move this folder to a plain path such as C:\Proliferate (Windows cannot start it from a folder`nwhose name has a semicolon, or letters your Windows language does not use, for example inside some user folders)." })
@@ -138,7 +139,8 @@ Licence: GNU GPL v3 (LICENSE-GPL3.txt). Bundled components and their licences: T
 Source code of this version (Proliferate and its changes to Forge in engine/patches): https://github.com/$repo
 (tag v$Version). Forge: https://github.com/Card-Forge/forge at commit $forgeCommit.
 Privacy: no account, no tracking. Network use: card images/prices (Scryfall), update checks (GitHub), optional deck
-insights (Commander Spellbook, only when switched on)$onlineNote.
+insights (Commander Spellbook, only when switched on), Play with friends (our online rooms, your home network): only when you
+open it, and at the start once somebody is in your friends list.
 "@ | Set-Content "$out\README.txt" -Encoding utf8
 
 Write-Host "== 6/6 done"

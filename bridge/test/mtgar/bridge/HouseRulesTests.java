@@ -35,7 +35,7 @@ import static mtgar.bridge.LiveTests.check;
 
 /**
  * 2026-12-17: the "Allow banned cards" house rule (HouseRules), the public / friends build switch (Release.onlineEnabled:
- * online play off), the updater keeping the build's flavour, and Lutri as a companion in Commander (engine patch).
+ * online play off, or on and quiet), the updater keeping the build's flavour, and Lutri as a companion in Commander (engine patch).
  * LiveTests runs everything else with -Dproliferate.online=on; the online-off tests set "off" for their own duration.
  */
 final class HouseRulesTests {
@@ -177,8 +177,7 @@ final class HouseRulesTests {
         System.setProperty("proliferate.online", "off");
         WebSocketClientChannel table = null;
         try {
-            check(!Release.onlineEnabled() && "public".equals(Release.flavour()) && !Release.onlineInBuild(),
-                    "online off; the project's release.properties says online=off (public build)");
+            check(!Release.onlineEnabled() && "public".equals(Release.flavour()), "online play is off here");
             Path tmp = Files.createTempDirectory("online-off");
             Path decks = tmp.resolve("my-decks");
             Files.createDirectories(decks);
@@ -244,6 +243,92 @@ final class HouseRulesTests {
             if (before == null) System.clearProperty("proliferate.online");
             else System.setProperty("proliferate.online", before);
         }
+    }
+
+    /**
+     * 0.3.6, online play in every download: an app that was only started (its pages ask /api/status all the time) opens no line, no port and
+     * asks nobody on the network. The friends list opens its line when Play with friends is opened, and with the app only for somebody who has friends in it.
+     */
+    static void onlineOnQuietAtStart() throws Exception {
+        String before = System.getProperty("proliferate.online"), data = System.getProperty("proliferate.data");
+        System.setProperty("proliferate.online", "on");
+        java.util.Properties build = new java.util.Properties();
+        try (java.io.Reader r = Files.newBufferedReader(LiveTests.bridge.resolve("../release.properties"))) { build.load(r); }
+        check("on".equals(build.getProperty("online")) && "public".equals(build.getProperty("flavour")), "the project's own file: online play for everybody, the public updates: " + build);
+        Path tmp = Files.createTempDirectory("online-quiet");
+        try (java.net.ServerSocket relay = new java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress());
+             java.net.DatagramSocket wifi = new java.net.DatagramSocket(null)) {
+            wifi.setReuseAddress(true);   // (a running Proliferate on this PC may answer here too)
+            wifi.bind(new java.net.InetSocketAddress(0));
+            int discovery = LanDiscovery.port;
+            LanDiscovery.port = wifi.getLocalPort();   // whoever looks for games on the Wi-Fi asks here
+            java.util.concurrent.atomic.AtomicInteger lines = new java.util.concurrent.atomic.AtomicInteger(), questions = new java.util.concurrent.atomic.AtomicInteger();
+            Thread a = new Thread(() -> { try { while (true) { relay.accept().close(); lines.incrementAndGet(); } } catch (java.io.IOException over) { /* closed */ } });
+            Thread b = new Thread(() -> { try { while (true) { wifi.receive(new java.net.DatagramPacket(new byte[2000], 2000)); questions.incrementAndGet(); } } catch (java.io.IOException over) { /* closed */ } });
+            a.setDaemon(true); b.setDaemon(true); a.start(); b.start();
+            try {
+                HttpClient http = HttpClient.newHttpClient();
+                String line = "ws://127.0.0.1:" + relay.getLocalPort();
+                java.lang.reflect.Field onF = AppServer.class.getDeclaredField("online"), appF = TesterServer.class.getDeclaredField("app");
+                onF.setAccessible(true);
+                appF.setAccessible(true);
+
+                // a new player: every page of the app but Play with friends
+                System.setProperty("proliferate.data", tmp.resolve("new").toString());
+                int port = OnlineTests.freePort(), lan = OnlineTests.freePort();
+                AppServer app = quietApp(tmp.resolve("new"), port, lan, line, appF);
+                String base = "http://127.0.0.1:" + port;
+                JsonObject st = null;
+                for (int i = 0; i < 12; i++) { st = JsonParser.parseString(get(http, base + "/api/status").body()).getAsJsonObject(); Thread.sleep(250); }
+                check(st.get("online").getAsBoolean() && "public".equals(st.get("flavour").getAsString()), "/api/status: online play is there: " + st);
+                get(http, base + "/api/online/link");   // Settings
+                check(get(http, base + "/app/join.html").body().contains("connectLobby"), "join.html is the real join page");
+                check(onF.get(app) == null && lines.get() == 0 && questions.get() == 0, "nothing was opened: " + lines + " lines, " + questions + " questions");
+                check(!Files.exists(tmp.resolve("new/friends")), "no friends key either");
+                try (java.net.ServerSocket s = new java.net.ServerSocket()) { s.setReuseAddress(false); s.bind(new java.net.InetSocketAddress("0.0.0.0", lan)); }
+
+                // the page is opened: its own relay is asked, nothing listens and the router is left alone; and only now
+                get(http, base + "/api/online/info");
+                check(lines.get() == 0, "reading the settings asks nobody");
+                post(http, base + "/api/online/friends/open", "{\"name\":\"Ann\",\"relay\":\"\"}");
+                for (int i = 0; i < 40 && lines.get() == 0; i++) Thread.sleep(100);
+                check(lines.get() > 0, "Play with friends opened: now the friends line");
+                try (java.net.ServerSocket s = new java.net.ServerSocket()) { s.setReuseAddress(false); s.bind(new java.net.InetSocketAddress("0.0.0.0", lan)); }
+                ((OnlineHost) onF.get(app)).friends().end();
+
+                // the next start: nobody in the list = quiet again; somebody in it = the line comes with the app
+                for (boolean friend : new boolean[] {false, true}) {
+                    if (friend) {
+                        Path f = tmp.resolve("new/friends/friends.json");
+                        JsonObject o = JsonParser.parseString(Files.readString(f)).getAsJsonObject(), p = new JsonObject();
+                        p.addProperty("id", "A".repeat(22)); p.addProperty("code", "ABCDEFGHJKLM"); p.addProperty("name", "Bob");
+                        com.google.gson.JsonArray l = new com.google.gson.JsonArray(); l.add(p); o.add("friends", l);
+                        Files.writeString(f, o.toString());
+                    }
+                    Thread.sleep(500);
+                    lines.set(0);
+                    int again = OnlineTests.freePort();
+                    AppServer next = quietApp(tmp.resolve("new"), again, OnlineTests.freePort(), line, appF);
+                    for (int i = 0; i < 12; i++) { get(http, "http://127.0.0.1:" + again + "/api/status"); Thread.sleep(250); }
+                    check(friend == lines.get() > 0, (friend ? "a friend in the list: the line opens" : "an empty list: no line") + " (" + lines + ")");
+                    if (onF.get(next) != null) ((OnlineHost) onF.get(next)).friends().end();
+                }
+                check(questions.get() == 0, "nobody looked for games on the Wi-Fi: " + questions);
+            } finally {
+                LanDiscovery.port = discovery;
+            }
+        } finally {
+            if (before == null) System.clearProperty("proliferate.online"); else System.setProperty("proliferate.online", before);
+            if (data == null) System.clearProperty("proliferate.data"); else System.setProperty("proliferate.data", data);
+        }
+    }
+
+    private static AppServer quietApp(Path dir, int port, int lan, String relay, java.lang.reflect.Field appF) throws Exception {
+        TesterServer t = TesterServer.forHost(Files.createDirectories(dir.resolve("my-decks")).toFile(), dir.resolve("results").toFile(), LiveTests.bridge.resolve("web/tester.html").toFile(), OnlineTests.freePort(), null, null);
+        AppServer app = (AppServer) appF.get(t);
+        app.configureOnline(lan, "0.0.0.0", relay);
+        t.start(port);
+        return app;
     }
 
     // ------------------------------------------------------------------ the updater keeps the build's flavour

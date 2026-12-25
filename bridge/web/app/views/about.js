@@ -5,7 +5,7 @@ import { LEGAL_HTML } from '../common/legal.js';
 import { TURN_HTML, BUTTONS_HTML, TABLE_KEYS_HTML } from '../common/howto.js';   // R15 newcomer: the same text as the table's "?" panel
 import { androidApp } from '../common/platform.js';   // R21 android
 import { onlineKnownOff } from '../common/features.js';
-import { WALKTHROUGH_URL, YOUTUBE_CHANNEL_URL } from '../common/store.js';   // 2026-12-20 owner: video guides   // 2026-12-17: public build (Play with friends: Coming soon)
+import { WALKTHROUGH_URL, YOUTUBE_CHANNEL_URL } from '../common/store.js';   // 2026-12-20 owner: video guides   
 
 export function render(view) {
   const droid = androidApp || document.documentElement.classList.contains('android');   // R29 screens (m05): no PC words in the phone app
@@ -23,7 +23,7 @@ export function render(view) {
       <section class="panel">
         <h2>${icon('keyboard')} Keyboard shortcuts</h2>
         <div class="keys">
-          <span><kbd>Alt</kbd> + <kbd>1</kbd>–<kbd>7</kbd></span><span>Go to Home, Play, Deck Library, Deck Lab, Settings, Support, About</span>
+          <span><kbd>Alt</kbd> + a number</span><span class="alt-nums">${[[1, 'Home'], [2, 'Play'], [0, 'Play with friends'], [3, 'Deck Library'], [8, 'My Collection'], [9, 'Deck Builder'], [4, 'Deck Lab'], [5, 'Settings'], [6, 'Support'], [7, 'About & Help']].map(([n, t]) => `<span><kbd>${n}</kbd> ${esc(t)}</span>`).join('')}</span>
           <span><kbd>/</kbd></span><span>Jump to the search box on this screen</span>
           <span><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd></span><span>Move between controls (focus is always visible)</span>
           <span><kbd>↑</kbd> <kbd>↓</kbd></span><span>Move through deck and precon lists; <kbd>←</kbd> <kbd>→</kbd> switch Deck Lab tabs</span>
