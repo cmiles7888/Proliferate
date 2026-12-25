@@ -964,7 +964,7 @@ final class RowsAffordTests {
             { "Blood Artist", "Titans' Nest;Lotus Petal", "stays", "K-20, {1}{B}: the Petal is what the Nest exiles" },
             { "Angel of Deliverance", "Mystic Gate;Mystic Gate;Plains;Plains", "ends", "two filter lands, nothing hidden" },
             { "Angel of Deliverance", "Plains;Island;Azorius Signet;" + treasure + ";Blood Artist|Tapped", "ends", "Blood Artist doesn't answer a Treasure" },
-            { "Angel of Deliverance", "Plains;" + spawn + ";Blood Artist|Tapped", "ends", "he answers a Spawn, but with life, not mana" },
+            { "Angel of Deliverance", "Plains;" + spawn + ";Blood Artist|Tapped", "free", "he answers a Spawn, but with life, not mana: that is a play of its own (fb-0256)" },
             { "Craw Wurm", "Forest;Chromatic Star", "ends", "its card isn't mana" },
             { "Agency Coroner", "Bottomless Vault;Swamp", "ends", "no storage counters" },
             { "Angel of Deliverance", "Pitiless Plunderer|Tapped;" + treasure + ";Plains", "ends", "a Treasure is no creature" },
@@ -980,6 +980,7 @@ final class RowsAffordTests {
             HuntStopsTests.Seat you = ends(what, lines);
             String s = cast(w[0], lines);
             if (w[2].equals("ends")) c.is(!you.asked("T1 MAIN1") && !you.asked("T1 MAIN2") && you.told("\"idle\":true,\"turn\":1,") && s.startsWith("no: Not enough mana"), what + ": the turn ends by itself, and the card says: " + s + " " + you.asks);
+            else if (w[2].equals("free")) c.is(you.asked("T1 MAIN1") && s.startsWith("no: Not enough mana"), what + ": your turn stays for the free ability, and the card says: " + s + " " + you.asks);
             else c.is(you.asked("T1 MAIN1") && (s.equals("yes") || s.startsWith("maybe")), what + ": your turn stays, and the card says: " + s + " " + you.asks);
         }
         c.done();
