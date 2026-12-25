@@ -4,7 +4,7 @@
 // table shows the game and picks among the options Forge offers. Messages apply instantly; animations
 // catch up on their own queue and never hold a reply back.
 
-import { el, esc, icon, extraTurnWords, sameCard, seenHidden, veil, nameOrBack, clamp, isLand, isCreature, isType, initials, loadSettings, saveSettings, PHASES, phaseIndex, reasonText, outHow, wonLine, drawText, cleanStackText, cleanForge, tidyDecision, fmtNum, poolHtml, appDialogOpen, windowKey, topWindow as findTop, taxTag, taxNext, unpackStack, sameGame } from './util.js';   // R14 table: fmtNum
+import { el, esc, icon, foldStack, extraTurnWords, sameCard, seenHidden, veil, nameOrBack, clamp, isLand, isCreature, isType, initials, loadSettings, saveSettings, PHASES, phaseIndex, reasonText, outHow, wonLine, drawText, cleanStackText, cleanForge, tidyDecision, fmtNum, poolHtml, appDialogOpen, windowKey, topWindow as findTop, taxTag, taxNext, unpackStack, sameGame } from './util.js';   // R14 table: fmtNum
 import { setGameServer } from './images.js';
 import { createAnimator } from './anim.js';
 import { createArrows } from './arrows.js';
@@ -327,6 +327,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   const pzWraps = new Map();   // R11 "Playable now" tray: card id -> its wrapper (see renderPlayZone)
   let pzTurn = null;
   const expanded = new Set();          // pile keys opened by the player (or by a decision)
+  let stackRuns = new Map();   // 0.3.6: the entry of each run of the same trigger (renderStack)
   const stackEls = new Map();
   let stackTopId = null;               // R12: the stack list scrolls back up when this changes
   ctx.pileMembers = id => pileMembers.get(id) || [];
@@ -1138,7 +1139,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     ctx.hideCasting();
     for (const e of cards.cardEls.values()) e.remove();
     for (const e of phasedEls.values()) e.remove(); phasedEls.clear();
-    cards.cardEls.clear(); stackEls.clear(); expanded.clear(); aimSplit = null;
+    cards.cardEls.clear(); stackEls.clear(); stackRuns.clear(); expanded.clear(); aimSplit = null;
     pileMembers = new Map(); pileRep = new Map();
     root.querySelectorAll('.tw-opp').forEach(x => x.remove());
     $('.tw-me').innerHTML = '';                       // rebuilt (command zone included) by renderMe
@@ -3540,11 +3541,20 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const list = $('.tw-stack-list');
     const items = ctx.gameIsOver ? [] : (s.stack || []);   // R15 table-polish (LO-18): nothing resolves after the game is over
     $('.tw-stack').classList.toggle('tw-empty', !items.length);
-    $('.tw-stack-n').textContent = items.length ? items.length : '';
+    $('.tw-stack-n').textContent = items.length ? fmtNum(items.length) : '';
     const seen = new Set();
-    const els = items.map((it, i) => {
+    // 0.3.6: a run of the same trigger is one entry with its number (util.js foldStack), so what waits behind it is in sight. Not
+    // while something on the stack is to be chosen: then each one can be pointed at
+    const each = ((incoming || ctx.decision)?.options || []).some(o => o.stackId != null);
+    const rows = each ? items.map(item => ({ item, n: 1 })) : foldStack(items);
+    const runs = new Map();
+    const els = rows.map(({ item: it, n, key }, i) => {
       seen.add(it.id);
       let w = stackEls.get(it.id);
+      if (n > 1 && !runs.has(key)) {   // the entry stays the same one while the run gets shorter: only its number changes
+        const old = stackRuns.get(key);
+        if (old && old !== w && !rows.some(x => x.item.id !== it.id && stackEls.get(x.item.id) === old)) { stackEls.delete(old._sid); w = old; stackEls.set(it.id, w); w.dataset.sid = it.id; }
+      }
       const src = it.source || {};
       if (!w) {
         w = el('div', 'tw-sitem');
@@ -3552,8 +3562,10 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         w.addEventListener('contextmenu', ev => { if (ev.target.closest('.tw-card')) return; ev.preventDefault(); const c = ctx.findCard(src.id) || src; inspect.togglePin(c); }, { signal });
         stackEls.set(it.id, w);
       }
+      w._sid = it.id;
+      if (n > 1 && !runs.has(key)) runs.set(key, w);
       const cardE = it.spell && src.id != null ? cards.get(Object.assign({}, src)) : (w._copy && w._copyName === src.name ? w._copy : (w._copy = cards.copy(src), w._copyName = src.name, w._copy));
-      const sig = [it.text, it.controller, i === 0, ctx.settings.stops.yieldTo.includes(src.name), ctx.isOut(), !!it.noTargetLeft].join('|');
+      const sig = [it.text, it.controller, i === 0, ctx.settings.stops.yieldTo.includes(src.name), ctx.isOut(), !!it.noTargetLeft, n > 1].join('|');
       if (w._sig !== sig || w.firstChild !== cardE) {
         w._sig = sig;
         w.classList.toggle('tw-top-item', i === 0);
@@ -3569,10 +3581,15 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
           y.onclick = ev => { ev.stopPropagation(); ctx.setYield(src.name, !yielded); };
           txt.append(y);
         }
+        if (n > 1) txt.querySelector('b').after(' ', el('span', 'tw-sitem-n'));
         w.replaceChildren(cardE, txt);
       }
+      w.classList.toggle('tw-srun', n > 1);
+      if (n > 1 && w._n !== n) { const c = w.querySelector('.tw-sitem-n'); c.textContent = `×${fmtNum(n)}`; c.title = `${fmtNum(n)} of the same, one after another`; }
+      w._n = n > 1 ? n : 0;
       return w;
     });
+    stackRuns = runs;
     for (const [sid] of stackEls) if (!seen.has(sid)) stackEls.delete(sid);
     if (castingEl) els.unshift(castingEl);
     replaceIfChanged(list, els);
