@@ -56,6 +56,9 @@ final class PrintingTests {
         eq("Archidekt", has("1x Sol Ring (c21) 263 *F* [Ramp]", "Sol Ring"), "{C21 263=1}");
         eq("two printings of a basic", has("3 Forest (MH3) 319\n4 Forest (BLB) 278", "Forest"), "{BLB 278=4, MH3 319=3}");
         eq("Scryfall's code for a set Forge calls MPS_GRN", has("1 Garruk, Apex Predator (MED) WS5", "Garruk, Apex Predator"), "{MPS_WAR WS5=1}");
+        // fb-0158: Secret Lair by number, as Moxfield and Archidekt write it
+        eq("Secret Lair", has("1 Lightning Bolt (SLD) 83", "Lightning Bolt") + has("1x Lightning Bolt (sld) 675 *F*", "Lightning Bolt") + has("1 Command Tower [SLD] 710", "Command Tower"), "{SLD 83=1}{SLD 675=1}{SLD 710=1}");
+        eq("Secret Lair with a star or a foil sign", has("1 Griselbrand (SLD) 160\u2605", "Griselbrand") + has("1 Propaganda (SLD) 381\u2607", "Propaganda"), "{SLD 160\u2605=1}{SLD 381\u2607=1}");
         eq("a number this version doesn't list", has("1 Sol Ring (SLD) 88889", "Sol Ring"), "{SLD 88889=1}");
         eq("that number is another card's: the set's own", has("1 Sol Ring (C21) 1", "Sol Ring"), "{C21 263=1}");
         eq("an unknown set: the usual one", has("1 Sol Ring (QQQ) 5", "Sol Ring"), has("1 Sol Ring", "Sol Ring"));

@@ -614,6 +614,48 @@ final class PlayerReportTests {
         check(plain.equals(List.of("1")), "nobody answers: the arrow stays, also while the spell kills its target: " + plain);
     }
 
+    /** fb-0320: a counterspell paid by creatures that tap for mana, paid automatically or tapped by hand; Inga and Esika's mana is for creature spells only. */
+    static void creaturesPayCounter() throws Exception {
+        for (String mine : new String[] { "Birds of Paradise;Birds of Paradise", "Island;Birds of Paradise", "Inga and Esika;Grizzly Bears;Grizzly Bears" }) for (boolean byHand : new boolean[] { false, true }) {
+            boolean no = mine.startsWith("Inga");
+            boolean[] cast = { false }, tapped = { false };
+            List<String> log = new ArrayList<>();
+            Bot you = new Bot(d -> {
+                if (turn(d) >= 4) return concede();
+                if (is(d, "target")) return pick(d, 0);
+                if (opt(d, "BLUE") >= 0) return pick(d, opt(d, "BLUE"));
+                if (!is(d, "priority") || BoardsQaTests.stackEmpty(d)) return null;
+                int tap = byHand ? opt(d, "Tap for mana") : -1, c = opt(d, "Cast Counterspell");
+                log.add(ScriptPolicy.str(d, "stop") + (c >= 0 ? " castable" : " no"));
+                if (tap >= 0) { tapped[0] = true; return pick(d, tap); }
+                if (c >= 0 && !cast[0]) { cast[0] = true; return pick(d, c); }
+                return null;
+            });
+            you.smartStops = true;
+            BoardsQaTests.play(BigNumberTests.board("turn=1", "activeplayer=p1", "p0life=40", "p0hand=Counterspell", "p0battlefield=" + mine, "p1life=40", "p1hand=Craw Wurm", "p1battlefield=" + many("Forest", 7), "p0library=" + many("Plains", 9), "p1library=" + many("Plains", 9)), 60,
+                    new BoardsQaTests.S("You", you), new BoardsQaTests.S("Opponent", null));
+            List<String> grave = names(you.lastState, "graveyard");
+            System.out.println("  COUNTER " + mine + " by hand " + byHand + ": " + log + ", tapped " + tapped[0] + ", cast " + cast[0] + ", your graveyard " + grave);
+            check(grave.contains("Counterspell") != no, (no ? "that mana can't pay for it: " : "the Counterspell is cast: ") + grave + log);
+        }
+    }
+
+    /** fb-0310: Enduring Tenacity dies blocking: back as an enchantment that is no creature, and never castable. */
+    static void enduringInCombat() throws Exception {
+        boolean[] castable = { false }, blocked = { false };
+        Bot you = new Bot(d -> {
+            if (is(d, "block") && !blocked[0]) { blocked[0] = true; return pick(d, 0); }
+            if (is(d, "priority") && opt(d, "Cast Enduring Tenacity") >= 0) castable[0] = true;
+            return turn(d) >= 4 ? concede() : null;
+        });
+        BoardsQaTests.play(BigNumberTests.board("turn=1", "activeplayer=p1", "p0life=40", "p0hand=", "p0battlefield=Enduring Tenacity;" + many("Swamp", 7), "p1life=40", "p1hand=", "p1battlefield=Juggernaut", "p0library=" + many("Swamp", 9), "p1library=" + many("Plains", 9)), 60,
+                new BoardsQaTests.S("You", you), new BoardsQaTests.S("Opponent", null));
+        String c = "";
+        for (var x : BoardsQaTests.player(you.lastState, "You").getAsJsonArray("battlefield")) if ("Enduring Tenacity".equals(ScriptPolicy.str(x.getAsJsonObject(), "name"))) c = x.toString();
+        System.out.println("  ENDURING in combat: castable " + castable[0] + ", graveyard " + names(you.lastState, "graveyard") + ", now " + c.substring(0, Math.min(120, c.length())));
+        check(blocked[0] && !castable[0] && c.contains("\"types\":[\"Enchantment\"]"), "back as an enchantment that is no creature: " + c);
+    }
+
     /** fb-0324: attacked, and nothing of yours may block: the reason is said; with a creature that can, the question comes and nothing is said. */
     static void noBlockSaid() throws Exception {
         String[][] boards = { { "Serra Angel", "Grizzly Bears;Hill Giant", "Serra Angel has flying" }, { "Phantom Warrior", "Grizzly Bears", "Phantom Warrior can't be blocked by them" },

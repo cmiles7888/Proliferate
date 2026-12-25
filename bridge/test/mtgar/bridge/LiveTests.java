@@ -170,6 +170,8 @@ public class LiveTests {
         run("ajaniLaterDeath", only, PlayerReportTests::ajaniLaterDeath);
         run("privateDeckMissing", only, PlayerReportTests::privateDeckMissing);   // fb-0317
         run("noBlockSaid", only, PlayerReportTests::noBlockSaid);   // fb-0324
+        run("creaturesPayCounter", only, PlayerReportTests::creaturesPayCounter);   // fb-0320
+        run("enduringInCombat", only, PlayerReportTests::enduringInCombat);   // fb-0310
         run("discardBelowZero", only, PlayerReportTests::discardBelowZero);
         run("sameTriggers", only, PlayerReportTests::sameTriggers);
         if (!only.isEmpty()) run("sameTriggersBig", only, PlayerReportTests::sameTriggersBig);   // the player's 390, a measurement: only when named
