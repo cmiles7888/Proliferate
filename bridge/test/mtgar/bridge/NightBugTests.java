@@ -10,7 +10,9 @@ import com.google.gson.JsonObject;
 final class NightBugTests {
     private NightBugTests() {}
 
-    static final String[][] TESTS = { { "nightAtreus", "always" }, { "nightGathering", "always" }, { "nightSquirrels", "named" }, { "nightRulebreaker", "always" } };
+    static final String[][] TESTS = { { "nightAtreus", "always" }, { "nightGathering", "always" }, { "nightSquirrels", "named" }, { "nightRulebreaker", "always" },
+        { "nightBorrowed", "always" }, { "nightGhyrson", "always" }, { "nightOptimizeTwice", "always" },
+        { "nightMabel", "named" }, { "nightTroi", "named" }, { "nightEnduring", "always" }, { "nightCatsWipe", "always" }, { "nightRiteCounter", "always" }, { "nightMainStop", "always" } };
 
     static void run(String name) throws Exception {
         switch (name) {
@@ -18,6 +20,15 @@ final class NightBugTests {
             case "nightGathering" -> gathering();
             case "nightSquirrels" -> squirrels();
             case "nightRulebreaker" -> rulebreaker();
+            case "nightBorrowed" -> borrowed();
+            case "nightGhyrson" -> ghyrson();
+            case "nightOptimizeTwice" -> optimizeTwice();
+            case "nightMabel" -> mabel();
+            case "nightTroi" -> troi();
+            case "nightEnduring" -> enduring();
+            case "nightCatsWipe" -> catsWipe();
+            case "nightRiteCounter" -> riteCounter();
+            case "nightMainStop" -> mainStop();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
     }
@@ -114,5 +125,218 @@ final class NightBugTests {
         String identity = "";
         for (var e : r.getAsJsonArray("issues")) if ("identity".equals(e.getAsJsonObject().get("kind").getAsString())) identity = e.getAsJsonObject().get("text").getAsString();
         LiveTests.check("Outside the commander's colour identity: Serra Angel.".equals(identity), "the deck check names only Serra Angel: " + r.getAsJsonArray("issues"));
+    }
+
+    /** What the AI attacked with, over all its turns of this board. */
+    private static String attacks(AiChoiceTests.Seat s) {
+        StringBuilder b = new StringBuilder();
+        synchronized (s.log) { for (String l : s.log) if (l.startsWith("ATTACK Opponent")) b.append(l).append(' '); }
+        return b.toString();
+    }
+
+    /** fb-0326: what the AI takes until end of turn, it attacks with. */
+    static void borrowed() throws Exception {
+        List<String> bad = new ArrayList<>();
+        String reds = "p1battlefield=" + BoardsQaTests.many("Mountain", 8), theirs = ";Craw Wurm;Wall of Stone;Giant Spider;Giant Spider;Hill Giant";
+        for (String card : new String[] { "Mass Mutiny", "Act of Treason", "Zealous Conscripts", "Insurrection", "Hijack" }) for (int players : new int[] { 2, 4 }) {
+            if (players == 4 && !card.startsWith("Mass") && !card.startsWith("Ins")) continue;
+            List<String> lines = new ArrayList<>(List.of("activeplayer=p" + (players == 2 ? 0 : 1), "p1hand=" + card, reds));
+            for (int i = 0; i < players; i++) if (i != 1) lines.add("p" + i + "battlefield=Forest" + theirs);
+            AiChoiceTests.Seat a = AiChoiceTests.board(players, 3, null, lines.toArray(new String[0]));
+            boolean cast = !a.cast("Opponent", card).isEmpty();
+            String with = attacks(a);
+            System.out.println("  " + card + ", " + players + " players: " + (cast ? "cast" : "not cast") + ", attacks: " + with);
+            if (cast && !with.contains("Craw Wurm")) bad.add(card + "/" + players);
+            if (!cast) bad.add(card + "/" + players + " not cast");
+        }
+        LiveTests.check(bad.isEmpty(), "cast, and attacks with what it took; not so: " + bad);
+    }
+
+    /** fb-0298: Ghyrson Starn stays home when a blocker would kill it, and the pinger is used. */
+    static void ghyrson() throws Exception {
+        List<String> bad = new ArrayList<>();
+        for (String own : new String[] { "Prodigal Sorcerer", "Prodigal Sorcerer;Goblin Fireslinger;Hill Giant;Craw Wurm", "Hill Giant;Craw Wurm;Grizzly Bears" })
+            for (String theirs : new String[] { "Hill Giant", "Giant Spider;Grizzly Bears", "Craw Wurm", "Grizzly Bears" }) {
+                AiChoiceTests.Seat a = AiChoiceTests.board(2, 5, null, "p1battlefield=Island;Mountain;Island;Ghyrson Starn, Kelermorph;" + own, "p0battlefield=Forest;" + theirs, "p0life=20", "p1life=20");
+                String with = attacks(a);
+                int pings = a.cast("Opponent", "Prodigal").size() + a.cast("Opponent", "Goblin Fire").size();
+                System.out.println("  with " + own + " against " + theirs + ": pings " + pings + ", attacks " + with);
+                if (with.contains("Ghyrson")) bad.add(own + " / " + theirs);
+                if (own.contains("Prodigal") && pings == 0) bad.add("no ping: " + own + " / " + theirs);
+            }
+        LiveTests.check(bad.isEmpty(), "Ghyrson isn't sent into a blocker that kills it: " + bad);
+    }
+
+    /** fb-0229: after saving the Deck Lab's own swaps, the next look doesn't take out what it just put in, nor bring back what it took out. */
+    static void optimizeTwice() throws Exception {
+        List<String> bad = new ArrayList<>();
+        int[] shown = { 0 };
+        String more = System.getenv("OPT_ALL");
+        List<String> names = new ArrayList<>(List.of("Klingon Fury [TRC]", "Desert Bloom", "Built from Scratch [C14]", "Veloci-Ramp-Tor"));
+        if (more != null) {   // every precon whose number fits: OPT_ALL=7/1
+            java.io.File[] all = LiveGame.precon("Desert Bloom").getParentFile().listFiles((dir, f) -> f.endsWith(".dck"));
+            java.util.Arrays.sort(all);
+            names.clear();
+            for (int i = 0; i < all.length; i++) if (i % Integer.parseInt(more.split("/")[0]) == Integer.parseInt(more.split("/")[1])) names.add(all[i].getName().replace(".dck", ""));
+        }
+        for (String n : names) for (Integer bracket : new Integer[] { null, 3, 4 }) {
+            forge.deck.Deck d = forge.deck.io.DeckSerializer.fromFile(LiveGame.precon(n));
+            java.util.Set<String> added = new java.util.HashSet<>(), removed = new java.util.HashSet<>();
+            java.util.Map<String, String> why = new java.util.HashMap<>();
+            StringBuilder told = new StringBuilder();
+            for (int round = 1; round <= 3; round++) {
+                JsonObject p = OptimizerPlan.plan(d, OptimizerTests.data(), null, bracket, null, List.of(), new ArrayList<>(added), false);
+                List<String> in = LabPicksTests.names(p, "adds"), out = LabPicksTests.names(p, "cuts");
+                told.append("  round ").append(round).append(" +").append(in.size()).append(" -").append(out.size());
+                for (String c : out) if (added.contains(c)) bad.add(n + " B" + bracket + " round " + round + " cuts its own " + c + " " + p.getAsJsonArray("cuts").asList().stream().filter(x -> x.toString().contains(c)).toList() + " added as " + why.get(c));
+                for (String c : in) if (removed.contains(c)) bad.add(n + " B" + bracket + " round " + round + " brings back " + c);
+                for (var a : p.getAsJsonArray("adds")) why.put(a.getAsJsonObject().get("name").getAsString(), a.toString());
+                added.addAll(in);
+                removed.addAll(out);
+                d = OptimizerPlan.apply(d, out, in);
+                for (; shown[0] < bad.size(); shown[0]++) System.out.println("  BAD " + bad.get(shown[0]));
+            }
+            System.out.println("  " + n + ", Bracket " + bracket + ":" + told);
+        }
+        LiveTests.check(bad.isEmpty(), bad.size() + " swaps undo an earlier one");
+    }
+
+    private static List<String> zone(JsonObject state, String who, String zone) {
+        List<String> out = new ArrayList<>();
+        for (var x : BoardsQaTests.player(state, who).getAsJsonArray(zone)) out.add(ScriptPolicy.str(x.getAsJsonObject(), "name"));
+        return out;
+    }
+
+    /** fb-0007: Mabel wears Swiftfoot Boots (hexproof) and three AI opponents hold every kind of exile. What is it that exiles her? */
+    static void mabel() throws Exception {
+        String lands = BoardsQaTests.many("Plains", 5) + ";" + BoardsQaTests.many("Swamp", 5);
+        String[] hands = { "Path to Exile;Swords to Plowshares;Despark;Vindicate", "Winds of Abandon;Anguished Unmaking;Utter End", "Farewell", "Merciless Eviction", "Settle the Wreckage", "Vraska's Contempt;Fateful Absence;Disenchant" };
+        for (String hand : hands) for (int players : new int[] { 2, 4 }) {
+            List<String> lines = new ArrayList<>(List.of("p0battlefield=Mountain;Plains;Mabel, Heir to Cragflame|Id:801;Swiftfoot Boots|AttachedTo:801;Heartfire Hero;Emberheart Challenger"));
+            for (int i = 1; i < players; i++) { lines.add("p" + i + "hand=" + hand); lines.add("p" + i + "battlefield=" + lands + ";Craw Wurm"); }
+            AiChoiceTests.Seat a = AiChoiceTests.board(players, 1 + 2 * players, d -> BoardsQaTests.is(d, "attack") && BoardsQaTests.opt(d, "Mabel") >= 0 ? BoardsQaTests.pick(d, BoardsQaTests.opt(d, "Mabel")) : null, lines.toArray(new String[0]));
+            List<String> casts = new ArrayList<>();
+            synchronized (a.log) { for (String l : a.log) if (l.startsWith("CAST") && !l.startsWith("CAST You")) casts.add(l.substring(5, Math.min(l.length(), 90))); }
+            System.out.println("  MABEL against " + hand + ", " + players + " players: here " + zone(a.seen, "You", "battlefield").contains("Mabel, Heir to Cragflame") + ", exile " + zone(a.seen, "You", "exile") + ", casts " + casts);
+            for (String c : casts) LiveTests.check(!c.contains("-> Mabel"), "nobody targets Mabel in her boots: " + c);
+        }
+    }
+
+    /** fb-0288: Cmdr. Troi: on an opponent's turn he may cast a spell for free; the AI does. */
+    static void troi() throws Exception {
+        List<String> bad = new ArrayList<>();
+        for (String hand : new String[] { "Grizzly Bears;Shock;Divination", "Craw Wurm", "Serra Angel;Murder", "Shivan Dragon;Wrath of God;Forest", "Sol Ring;Rampant Growth" }) for (int players : new int[] { 2, 4 }) {
+            boolean[] used = { false };
+            List<String> lines = new ArrayList<>(List.of("p0battlefield=Cmdr. Troi, Outgoing Empath;Grizzly Bears"));
+            for (int i = 1; i < players; i++) lines.add("p" + i + "hand=" + hand);
+            AiChoiceTests.Seat a = AiChoiceTests.board(players, 4, d -> {
+                if (BoardsQaTests.is(d, "target")) return BoardsQaTests.pick(d, 0);
+                if (!BoardsQaTests.is(d, "priority") || used[0] || BoardsQaTests.turn(d) != 2 || !BoardsQaTests.stackEmpty(d)) return null;
+                int o = BoardsQaTests.opt(d, "Troi");
+                if (o < 0) return null;
+                used[0] = true;
+                return BoardsQaTests.pick(d, o);
+            }, lines.toArray(new String[0]));
+            long free = a.log.stream().filter(l -> l.startsWith("CAST ") && !l.startsWith("CAST You") && l.contains("turn 2")).count();
+            System.out.println("  TROI " + hand + ", " + players + " players: used " + used[0] + ", cast on that turn " + free);
+            if (used[0] && free == 0) bad.add(hand + "/" + players);
+            if (!used[0]) bad.add("not used " + hand + "/" + players);
+        }
+        LiveTests.check(bad.isEmpty(), "the AI takes the free spell: " + bad);
+    }
+
+    /** Casts these in order on your first turn, then ends; asked = how often a question names `about`. */
+    private static AiChoiceTests.Seat casts(String about, List<String> asked, String field, String hand, String... cards) throws Exception {
+        int[] next = { 0 };
+        return AiChoiceTests.board(2, 3, d -> {
+            String prompt = ScriptPolicy.str(d, "prompt").replace('\n', ' ');
+            if (BoardsQaTests.is(d, "confirm") && (prompt.contains(about) || BoardsQaTests.sourceName(d).contains(about))) { asked.add("asked"); return BoardsQaTests.pick(d, 0); }
+            if (BoardsQaTests.is(d, "priority")) {
+                if (BoardsQaTests.opt(d, "Cast " + about) >= 0) asked.add("CASTABLE");
+                if (!BoardsQaTests.stackEmpty(d) || BoardsQaTests.turn(d) != 1 || next[0] >= cards.length) return null;
+                int o = BoardsQaTests.opt(d, cards[next[0]]);
+                if (o < 0) return null;
+                next[0]++;
+                return BoardsQaTests.pick(d, o);
+            }
+            if (BoardsQaTests.is(d, "number")) return null;
+            for (String mine : new String[] { "Savannah Lions", about }) if (BoardsQaTests.opt(d, mine) >= 0 && !BoardsQaTests.is(d, "attack")) return BoardsQaTests.pick(d, BoardsQaTests.opt(d, mine));
+            return null;
+        }, "p0battlefield=" + field, "p0hand=" + hand);
+    }
+
+    /** fb-0310, other ways to die: a board wipe, -13/-13, sacrificed as a cost, damage: back as an enchantment, never castable. */
+    static void enduring() throws Exception {
+        List<String> bad = new ArrayList<>();
+        String lands = ";" + BoardsQaTests.many("Swamp", 6) + ";" + BoardsQaTests.many("Mountain", 6);
+        for (String how : new String[] { "Damnation", "Tragic Slip", "Languish", "Village Rites", "Fleshbag Marauder", "Blasphemous Act", "Deadly Dispute" }) {
+            List<String> asked = new ArrayList<>();
+            AiChoiceTests.Seat a = casts("Enduring Tenacity", asked, "Enduring Tenacity" + lands, how, "Cast " + how);
+            String c = "";
+            for (var x : BoardsQaTests.player(a.seen, "You").getAsJsonArray("battlefield")) if ("Enduring Tenacity".equals(ScriptPolicy.str(x.getAsJsonObject(), "name"))) c = x.toString();
+            boolean here = zone(a.seen, "You", "graveyard").contains(how), ok = c.contains("\"types\":[\"Enchantment\"]") && asked.isEmpty();
+            System.out.println("  ENDURING by " + how + ": cast " + (here || a.cast("You", how).size() > 0) + ", " + asked + ", enchantment only " + c.contains("\"types\":[\"Enchantment\"]"));
+            if (!ok && !how.equals("Tragic Slip")) bad.add(how);
+        }
+        LiveTests.check(bad.isEmpty(), "back as an enchantment that is no creature: " + bad);
+    }
+
+    /** fb-0286, fb-0295: Ajani and Sephiroth when several creatures die at once, or with him. */
+    static void catsWipe() throws Exception {
+        List<String> bad = new ArrayList<>();
+        String lands = ";" + BoardsQaTests.many("Swamp", 6) + ";" + BoardsQaTests.many("Mountain", 6);
+        for (String how : new String[] { "Electrickery", "Village Rites", "Deadly Dispute", "Goblin Bombardment", "Shock" }) {
+            List<String> asked = new ArrayList<>();
+            casts("Ajani", asked, "Ajani, Nacatl Pariah|Counters:P1P1=3;Savannah Lions;Savannah Lions;Goblin Bombardment" + lands, how, how.startsWith("Goblin") ? how : "Cast " + how);
+            System.out.println("  AJANI by " + how + ": " + asked);
+            if (!how.equals("Electrickery") && !asked.contains("asked")) bad.add("Ajani " + how);
+        }
+        LiveTests.check(bad.isEmpty(), "asked each time a Cat died: " + bad);
+    }
+
+    /** fb-0320: a counterspell paid by tapping creatures that Cryptolith Rite or Springleaf Drum lets tap for mana, automatically and by hand. */
+    static void riteCounter() throws Exception {
+        List<String> bad = new ArrayList<>();
+        for (String mine : new String[] { "Cryptolith Rite;Grizzly Bears;Grizzly Bears", "Cryptolith Rite;Grizzly Bears;Island", "Springleaf Drum;Grizzly Bears;Island", "Relic of Legends;Yuriko, the Tiger's Shadow;Island" }) for (boolean byHand : new boolean[] { false, true }) {
+            boolean[] cast = { false };
+            List<String> stops = new ArrayList<>();
+            BoardsQaTests.Bot you = new BoardsQaTests.Bot(d -> {
+                if (BoardsQaTests.turn(d) >= 3) return BoardsQaTests.concede();
+                if (BoardsQaTests.is(d, "target")) return BoardsQaTests.pick(d, 0);
+                if (BoardsQaTests.opt(d, "BLUE") >= 0) return BoardsQaTests.pick(d, BoardsQaTests.opt(d, "BLUE"));
+                if (!BoardsQaTests.is(d, "priority") || BoardsQaTests.stackEmpty(d)) return null;
+                int tap = byHand ? BoardsQaTests.opt(d, "Tap for mana") : -1, c = BoardsQaTests.opt(d, "Cast Counterspell");
+                stops.add((c >= 0 ? "castable" : "no") + (tap >= 0 ? " tap" : ""));
+                if (tap >= 0) return BoardsQaTests.pick(d, tap);
+                if (c >= 0 && !cast[0]) { cast[0] = true; return BoardsQaTests.pick(d, c); }
+                return null;
+            });
+            you.smartStops = true;
+            BoardsQaTests.play(BigNumberTests.board("turn=1", "activeplayer=p1", "p0life=40", "p0hand=Counterspell", "p0battlefield=" + mine, "p1life=40", "p1hand=Craw Wurm", "p1battlefield=" + BoardsQaTests.many("Forest", 7), "p0library=" + BoardsQaTests.many("Island", 9)), 40,
+                    new BoardsQaTests.S("You", you), new BoardsQaTests.S("Opponent", null));
+            boolean worked = zone(you.lastState, "Opponent", "graveyard").contains("Craw Wurm");
+            System.out.println("  RITE " + mine + ", by hand " + byHand + ": " + stops + ", countered " + worked);
+            if (!worked) bad.add(mine + "/" + byHand);
+        }
+        LiveTests.check(bad.isEmpty(), "the Counterspell is cast: " + bad);
+    }
+
+    /** fb-0283: with anything to do in main phase 1 the turn stops there, before the attack, whatever it is. */
+    static void mainStop() throws Exception {
+        List<String> bad = new ArrayList<>();
+        String[][] boards = { { "Forest", "Grizzly Bears" }, { "Grizzly Bears", "Forest;Forest" }, { "Divination", "Island;Island;Island;Grizzly Bears" }, { "", "Thraben Inspector;Forest;Forest;Forest;Sakura-Tribe Elder;Whisper, Blood Liturgist|Id:5;Swamp" },
+            { "", "Mazemind Tome;Island;Island;Grizzly Bears" }, { "Shock", "Mountain;Grizzly Bears" }, { "Counterspell", "Island;Island;Grizzly Bears" }, { "", "Forest;Grizzly Bears" } };
+        for (String[] b : boards) for (boolean auto : new boolean[] { true, false }) {
+            List<String> stops = new ArrayList<>();
+            HuntStopsTests.Seat you = new HuntStopsTests.Seat("{'autoEndTurn':" + auto + "}", d -> {
+                if (BoardsQaTests.turn(d) >= 4) return BoardsQaTests.concede();
+                if (BoardsQaTests.turn(d) == 3) stops.add(BoardsQaTests.phase(d) + (BoardsQaTests.is(d, "priority") ? "" : ":" + ScriptPolicy.str(d, "kind")));
+                return null;
+            });
+            HuntStopsTests.go(HuntStopsTests.board(2, "p0hand=" + b[0], "p0battlefield=" + b[1], "p0library=" + BoardsQaTests.many("Wastes", 9)), null, forge.game.GameType.Constructed, 4, you, HuntStopsTests.bot());
+            System.out.println("  MAIN hand " + b[0] + " | field " + b[1] + ", auto end " + auto + ": " + stops);
+            if (stops.isEmpty() || !stops.get(0).equals("MAIN1")) bad.add(b[0] + " | " + b[1] + " " + auto + " " + stops);
+        }
+        LiveTests.check(bad.isEmpty(), "a stop in main phase 1 first (a Wastes is drawn each turn): " + bad);
     }
 }
