@@ -139,6 +139,17 @@ public final class BuilderTests {
         check("its bracket", ga.getAsJsonObject("bracket").get("bracket").getAsInt() == 3 && ga.getAsJsonObject("bracket").get("asked").getAsInt() == 2, ga.get("bracket"));
         ga = call("build", "{'commander':'Grand Arbiter Augustin IV','bracket':3}");
         check("and a Bracket 3 deck needs no excuse", total(ga) == 100 && ga.getAsJsonArray("changed").isEmpty() && ga.getAsJsonObject("bracket").get("bracket").getAsInt() == 3, ga.get("changed"));
+        // High power keeps its word: fast mana is in it, and lands leave only for fast mana
+        for (String c : new String[] { "Krenko, Mob Boss", "Lathril, Blade of the Elves", "Edgar Markov", "Meren of Clan Nel Toth", "Talrand, Sky Summoner" }) {
+            JsonObject hi = call("build", "{'commander':'" + c + "','bracket':4}");
+            List<String> l = names(hi);
+            int lands = 0, fast = 0;
+            for (JsonElement e : hi.getAsJsonArray("cards")) if (e.getAsJsonObject().get("pile").getAsString().equals("lands")) lands += e.getAsJsonObject().get("count").getAsInt();
+            for (String f : List.of("Mana Vault", "Grim Monolith", "Ancient Tomb")) if (l.contains(f)) fast++;
+            check("High power " + c + " is Bracket 4 and has fast mana", total(hi) == 100 && l.contains("Mana Vault") && hi.getAsJsonObject("bracket").get("bracket").getAsInt() == 4, hi.get("bracket"));
+            check("High power " + c + " has the lands it needs", lands + fast >= 36, lands + " lands, " + fast + " fast mana");
+            check("no fast mana below High power: " + c, !names(call("build", "{'commander':'" + c + "','bracket':3}")).contains("Mana Vault"), "");
+        }
         changed("more wipes than removal", "{'commander':'Krenko, Mob Boss','slots':{'removal':2,'wipes':5}}", "wipes");
         changed("four lands", "{'commander':'Krenko, Mob Boss','slots':{'lands':4}}", "20 lands");
         changed("a type nobody supports", "{'commander':'Teferi, Temporal Archmage','style':'tribal'}", "Tribal");
