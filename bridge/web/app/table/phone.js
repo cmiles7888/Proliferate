@@ -362,7 +362,7 @@ export function createPhone(ctx, { root, signal }) {
     // thinking dot is on the opponent's chip. A stalled game ("Still waiting", Reconnect) or a loop running does show.
     const idleP = !d && !acts.querySelector('.tw-prompt.tw-loop-run, .tw-prompt.tw-out-prompt, .tw-prompt.tw-bad-prompt') && !dynN
       || (!!acts.querySelector('.tw-prompt.tw-idle:not(.tw-loop-run):not(.tw-out-prompt)') && !dynN);   // R29 (m3): no "Waiting…" banner
-    const ask = !idleP && (!!d && (d.kind !== 'priority' || opt || chips) || out || dynN > 0 || !!acts.querySelector('.tw-prompt.tw-loop-run'));
+    const ask = !idleP && (!!d && (d.kind !== 'priority' || opt || chips || d.canBlock != null) || out || dynN > 0 || !!acts.querySelector('.tw-prompt.tw-loop-run'));
     if (root.classList.contains('tw-p2-ask') !== ask) requestAnimationFrame(() => ctx.refit?.());   // R30 (M3): the hand's room changes with the banner
     root.classList.toggle('tw-p2-ask', ask);
     root.classList.toggle('tw-p2-idle', (!d || idleP) && !out);

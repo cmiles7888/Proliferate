@@ -380,7 +380,7 @@ export function createDecider(ctx) {
     els.primary.disabled = !fn;
     // 0.3.3 (table audit: a double-click on "To combat" also answered the attack question 6 ms later with "No attacks";
     // Space twice on "To main 2" ended the turn): the big button ignores a press within 350 ms of a new question
-    els.primary.onclick = fn ? () => { if (ctx.decisionAt && performance.now() - ctx.decisionAt < 350) return; fn(); } : null;
+    els.primary.onclick = fn ? () => { if (ctx.decisionAt && performance.now() - ctx.decisionAt < (opts.wait || 350)) return; fn(); } : null;
     els.primary.classList.toggle('tw-ready', !!fn && !opts.quiet);
     els.primary.classList.toggle('tw-danger', !!opts.danger);
   }
@@ -905,14 +905,16 @@ export function createDecider(ctx) {
     if (top) label = top.controller !== ctx.me ? 'Let it resolve' : top.spell === false ? 'Resolve ability' : `Resolve ${shortName(top.source?.name || 'top')}`;
     else if (mine) label = ({ MAIN1: hasAttackers() ? 'To combat' : 'To main 2', COMBAT_DECLARE_ATTACKERS: 'To blocks', COMBAT_DECLARE_BLOCKERS: 'To damage', MAIN2: 'End turn', END_OF_TURN: 'Pass' })[st.phase] || 'Next';
     // R15 newcomer: attacked, with an untapped creature: "Pass" read like giving up; the next step is your block
-    else label = st.phase === 'COMBAT_DECLARE_ATTACKERS' && /attacks you/i.test(d.stop || '') && (ctx.player(ctx.me)?.battlefield || []).some(c => isCreature(c) && !c.tapped) ? 'To blocks' : 'Pass';
+    else label = d.canBlock != null ? (d.canBlock ? 'To blocks' : 'Pass')   // fb-0324: the server knows whether blocks come next
+      : st.phase === 'COMBAT_DECLARE_ATTACKERS' && /attacks you/i.test(d.stop || '') && (ctx.player(ctx.me)?.battlefield || []).some(c => isCreature(c) && !c.tapped) ? 'To blocks' : 'Pass';
     const pass = passOption(d);
     primary(label, pass ? () => choose(pass.id) : null);
     if (label === 'End turn') els.endTurn.style.visibility = 'hidden';   // R15 table-polish (N6): one "End turn" button, not two (E still works)
     const why = capFirst(d.stop || '');
     const can = root.classList.contains('tw-offline') ? '' : playable ? `${playable} card${playable > 1 ? 's' : ''} can be played${maybe ? ` (+${maybe} you may not afford)` : ''}. ` : maybe ? `Nothing affordable (${maybe} marked "?"). ` : cant ? 'Nothing you can afford yet. ' : '';
     const byHand = ctx.settings.autoPay && handMana(d) && d.options.some(o => o.mana) ? `${ctx.phone?.active ? 'Tap' : 'Click'} a land to tap it for mana. ` : '';
-    setPrompt(why, `${can}${byHand}Space: ${label}`);
+    const next = top || d.canBlock == null ? '' : d.canBlock ? 'Next you choose your blockers. ' : d.noBlock ? `${d.noBlock} ` : '';   // fb-0324
+    setPrompt(why, `${next}${can}${byHand}Space: ${label}`);
     // R17 finish: the mid-table banner showed exactly the dock's tag ("Bob attacks you with 3 creatures") a second time;
     // the dock says it (and the arrows show it), so the banner stays hidden here
   }
@@ -988,6 +990,8 @@ export function createDecider(ctx) {
         // first one untapped the last one tapped
         if (tc?.tapped && d.undo?.can && d.undo.label === `Tap ${tc.name} for mana` && (d.undo.cardId == null || d.undo.cardId === id)) { reply({ undo: true }); return; }   // the server's "Undone: ..." toasts
         if (tc?.tapped && d.undo?.can && d.undo.label === `Tap ${tc.name} for mana` && d.undo.cardId !== id) { ctx.anim.shake(cardEl(id), 0.4); ctx.toast(`Undo untaps the last ${tc.name} you tapped first (Z)`); return; }
+        const early = !real.length && earlyBlock(id);
+        if (early) { ctx.anim.shake(cardEl(id), 0.4); ctx.toast(early); return; }
         if (!real.length) { const why = whyNot(id); if (why) { ctx.anim.shake(cardEl(id), 0.5); ctx.toast(why); } return; }
         // #17 / N11: a card Forge thinks you cannot pay for does not open a dead payment screen on a misclick:
         // the first click says why, a second click within 4 s tries anyway (Forge's check can be wrong)
@@ -2298,6 +2302,10 @@ export function createDecider(ctx) {
       const list = [...names].map(([x, n]) => n > 1 ? `${x} ×${n}` : x);
       if (list.length) chip(`${icon('sword')} Not blocked: ${esc(list.slice(0, 4).join(', '))}${list.length > 4 ? ` and ${list.length - 4} more` : ''}`, 'tw-chip-warn tw-chip-long tw-unclamp');
     }
+    // fb-0324: one blocker on a creature with menace was refused, and every block of the answer was gone: said before it is sent
+    const short = (d.needs || []).filter(x => blockersOf.has(x.attacker) && blockersOf.get(x.attacker).length < x.need);
+    const shortSays = x => `${ctx.findCard(x.attacker)?.name || 'That attacker'} needs ${x.need} blockers, it has ${blockersOf.get(x.attacker).length}`;
+    for (const x of short) chip(`${icon('shield')} ${esc(shortSays(x))}`, 'tw-chip-warn tw-chip-long tw-unclamp');
     if (shaky) chip(`${icon('warn')} Damage may change after first strike`, 'tw-chip-warn tw-chip-long tw-unclamp').title = 'A creature that makes others bigger or smaller dies before the regular damage';
     for (const [pw, [n, sure]] of planeswalkers) {
       const dead = sure - (pw.preventNext > 0 ? pw.preventNext : 0) >= pw.loyalty;   // a shield on it takes its part first
@@ -2373,12 +2381,38 @@ export function createDecider(ctx) {
         return;
       }
       mustBArm = null;
+      if (short.length && needArm && needArm.seq === d.seq && tooSoon(needArm.at)) return;
+      if (short.length && !(needArm && needArm.seq === d.seq && performance.now() - needArm.at < 4000)) {
+        needArm = { seq: d.seq, at: performance.now() };
+        ctx.toast(`${shortSays(short[0])}. Add one more or take it back.`);
+        return;
+      }
+      needArm = null;
       if ((lethal || maybeLethal) && confirmLethal && tooSoon(confirmLethal)) return;
       if (lethal && !confirmSure || maybeLethal && !confirmLethal) { confirmLethal = performance.now(); confirmSure = lethal; ctx.toast(`That damage ${lethal ? 'is' : 'may be'} lethal. Press again to take it.`); return; }
       confirmLethal = 0; confirmSure = false;
       choose([...blocks.values(), ...extraIds()]);
-    });
+    }, blockCount() ? {} : { wait: 1000 });   // fb-0324: Space pressed again and again ran from the attack straight through "No blocks"
   }
+  /** fb-0324: a creature picked at the stop as you are attacked, one step before the blocks: what to press, or why it can't block. '' = something else. */
+  function earlyBlock(id) {
+    const d = ctx.decision;
+    if (d?.kind !== 'priority' || d.canBlock == null || !ctx.visibleEl(id)?.closest('[data-row]')) return '';
+    const c = ctx.findCard(id), mine = c && isCreature(c) && ctx.controllerOf?.(id) === ctx.me;
+    if (!mine && !(ctx.state.combat || []).some(x => x.id === id && x.attacking === ctx.me)) return '';
+    return mine && whyCantBlock(d, id) || (!d.canBlock ? d.noBlock || 'Nothing of yours can block.' : `Not yet: press "${els.primary.textContent.trim()}" first, then choose who blocks.`);
+  }
+  /** Why this creature of yours can't block (that attacker), in the server's words; '' = it can, or an older server that doesn't say. */
+  function whyCantBlock(d, bid, foes = null) {
+    const l = d.cantBlock || [], all = l.find(x => x.card === bid);
+    if (all) return all.why;
+    const pairs = l.filter(x => (x.cards || []).includes(bid));
+    if (foes) return pairs.find(x => foes.includes(x.attacker))?.why || '';
+    if (!pairs.length || (d.kind === 'block' ? d.options.some(o => o.card.id === bid) : pairs.length < (ctx.state.combat || []).filter(x => x.attacking === ctx.me).length)) return '';
+    const says = [...new Set(pairs.map(x => x.why))];
+    return says.length > 1 ? `${says[0]} The other attackers can't be blocked by it either.` : says[0];
+  }
+  let needArm = null;                     // fb-0324: {seq, at} of a first press with one blocker on an attacker that needs two
   let mustBArm = null;                    // R15 table-prompts2: {seq, at} of a first press that left a must-block creature out
   function blockClick(cardId, ev) {
     const d = ctx.decision;
@@ -2409,7 +2443,11 @@ export function createDecider(ctx) {
       // R7 QA: say why a click does nothing (an attacker nothing of yours can block, or a creature that can't block)
       const c = ctx.findCard(cardId);
       const attacking = (ctx.state.combat || []).some(x => x.id === cardId);
-      if (attacking) ctx.toast(`None of your creatures can block ${c?.name || 'that attacker'}.`);
+      const at = attacking && (ctx.state.combat || []).find(x => x.id === cardId)?.attacking, whys = [...new Set((d.cantBlock || []).filter(x => x.attacker === cardId).map(x => x.why))];
+      const no = !attacking && whyCantBlock(d, cardId);
+      if (attacking && at && at !== ctx.me && ctx.player(at)) ctx.toast(`${c?.name || 'It'} attacks ${at}, not you.`);
+      else if (attacking) ctx.toast(whys.length === 1 ? whys[0] : `None of your creatures can block ${c?.name || 'that attacker'}.`);
+      else if (no) ctx.toast(no);
       else if (c && ctx.controllerOf?.(cardId) === ctx.me && (ctx.player(ctx.me)?.battlefield || []).some(x => x.id === cardId)) ctx.toast((c.keywords || []).some(k => /^decayed/i.test(k)) ? `${c.name} has decayed: it can't block.` : `${c.name} can't block right now.`);
       else if (c) ctx.toast(`${c.name || 'It'} isn't attacking.`);   // 0.3.3
       return;
@@ -2420,7 +2458,7 @@ export function createDecider(ctx) {
     if (blocks.has(cardId) && !more && (blockFocus == null || focusPile.includes(attackersOf(d, cardId)[0]))) { blocks.delete(cardId); extraBlocks.delete(cardId); return render(); }
     if (blockFocus != null && !cands.some(o => focusPile.includes(o.attacker.id))) {
       // R7 QA: never quietly block a different attacker than the one picked
-      ctx.toast(`${ctx.findCard(cardId)?.name || 'That creature'} can't block ${ctx.findCard(blockFocus)?.name || 'that attacker'}.`);
+      ctx.toast(whyCantBlock(d, cardId, focusPile) || `${ctx.findCard(cardId)?.name || 'That creature'} can't block ${ctx.findCard(blockFocus)?.name || 'that attacker'}.`);
       return;
     }
     const o = cands.find(o => o.attacker.id === target) || (cands.length === 1 ? cands[0] : null);
@@ -2796,7 +2834,7 @@ export function createDecider(ctx) {
   }
 
   return { payHint, clickHint,
-    render, reply, choose, autoAnswer, onCardClick, undo, onPlayerClick, pickOption, endTurn, resolveAll, toggleHold, stopsOff, escape, stopPassing,
+    render, reply, choose, autoAnswer, onCardClick, earlyBlock, undo, onPlayerClick, pickOption, endTurn, resolveAll, toggleHold, stopsOff, escape, stopPassing,
     closeMenu, pendingArrows, dragStart, dropPlay, dropAttack, passNow, reset, bottomCount, startBottom, replayQueued,
     queuePrimary: () => queueInput({ type: 'primary' }),
     onLoop,   // R26 loops: {"type":"loop"} messages (table.js)

@@ -79,6 +79,50 @@ for (const phone of [false, true]) {
     const t = await table(b, question([token(101, 'Bear Token')], [...tribbles(3), ...some(3, 610, i => token(i, 'Tribble Token', { power: 1, toughness: 1, ...flying }))], (x, a) => a.id < 610), phone);
     eq(at + 'attackers you can block and those you can\'t are two piles', await t.cards('Tribble'), ['×3', '×3']); await t.close();
   };
+  /** fb-0324: the stop as you are attacked, which comes before the block question. */
+  const stop = (q, x) => ({ ...JSON.parse(JSON.stringify(q)), kind: 'priority', seq: q.seq - 1, prompt: 'Priority', stop: 'Bob attacks you with 1 creature', options: [{ id: 0, label: 'Pass', button: 'pass' }], min: 1, max: 1, state: { ...q.state, phase: 'COMBAT_DECLARE_ATTACKERS', stack: [] }, ...x });
+  const bear = token(101, 'Grizzly Bears', { token: false }), giant = token(102, 'Hill Giant', { token: false, tapped: true, power: 3, toughness: 3 }), angel = token(500, 'Serra Angel', { token: false, power: 4, toughness: 4, ...flying });
+  const tapped = { card: 102, why: "Hill Giant is tapped, so it can't block." }, flies = { attacker: 500, cards: [101], why: 'Serra Angel has flying: only creatures with flying or reach can block it.' };
+  const said = t => t.toasts().then(l => l.at(-1) || ''), dock = t => t.p.evaluate(() => (document.querySelector('.tw-prompt').offsetHeight ? document.querySelector('.tw-prompt').innerText : 'hidden').replace(/\s+/g, ' ').trim()), main = t => t.p.evaluate(() => document.querySelector('.tw-primary-btn').innerText);
+  cases[at + 'one step early'] = async b => {
+    const [q] = question([bear, giant], [wurm], c => c.id === 101), t = await table(b, [stop(q, { canBlock: true, cantBlock: [tapped] }), q], phone);
+    eq(at + 'attacked: the button and the text say that blocks come next', [await main(t), /Next you choose your blockers/.test(await dock(t))], ['To blocks', true]);
+    await t.click(101); eq(at + 'a creature clicked too early: what to press', await said(t), 'Not yet: press "To blocks" first, then choose who blocks.');
+    await t.click(102); eq(at + '... a tapped one: why not', await said(t), tapped.why);
+    await t.click(500); eq(at + '... the attacker', await said(t), 'Not yet: press "To blocks" first, then choose who blocks.'); await t.shot('block-early');
+    if (phone) {   // a finger lifts the card on a phone: the same words stand on it
+      await sleep(400); await t.p.locator('.tw-card[data-cid="101"]').first().tap({ position: { x: 20, y: 40 } }); await sleep(400);
+      eq(at + '... with a finger', await t.p.evaluate(() => document.querySelector('.tw-lift-why')?.innerText.trim()), 'Not yet: press "To blocks" first, then choose who blocks.');
+      await t.p.locator('.tw-lift-x').tap(); await sleep(800);
+    }
+    await t.press(/^To blocks/); await sleep(1100); await t.click(101); eq(at + '... then it blocks', await main(t), 'Block (1)'); await t.close();
+  };
+  cases[at + 'nothing can block'] = async b => {
+    const [q] = question([bear, giant], [angel], () => false), no = 'None of your creatures can block: Serra Angel has flying.', t = await table(b, [stop(q, { canBlock: false, noBlock: no, cantBlock: [tapped, flies] })], phone);
+    eq(at + 'nothing can block: said before you pass', [await main(t), (await dock(t)).includes(no)], ['Pass', true]);
+    await t.click(101); eq(at + '... and on the creature', await said(t), flies.why); await t.shot('block-none'); await t.close();
+  };
+  cases[at + 'why not'] = async b => {
+    const [q] = question([bear, giant], [wurm, angel], (x, a) => x.id === 101 && a.id === 500 && a.name === 'Craw Wurm'); q.state.combat[1].id = q.state.players[1].battlefield.at(-1).id = 501; q.cantBlock = [tapped, { ...flies, attacker: 501 }];
+    q.state.players[1].battlefield.push(token(502, 'Tribble Token')); q.state.combat.push({ ...token(502, 'Tribble Token'), attacking: q.state.players[1].name, blockedBy: [] });   // (only its owner is there to stand for the third player)
+    const t = await table(b, [q], phone);
+    await t.click(102); eq(at + 'a tapped creature says so', await said(t), tapped.why);
+    await t.click(501); eq(at + 'an attacker nothing can block says why', await said(t), flies.why);
+    await t.click(502); eq(at + 'an attacker of somebody else', await said(t), `Tribble Token attacks ${q.state.players[1].name}, not you.`); await t.close();
+  };
+  cases[at + 'menace'] = async b => {
+    const [q] = question([bear, token(103, 'Giant Spider', { token: false })], [wurm]); q.needs = [{ attacker: 500, need: 2 }];
+    const t = await table(b, [q], phone), short = 'Craw Wurm needs 2 blockers, it has 1'; await sleep(700);
+    await t.click(101); eq(at + 'one blocker on menace: the box says it needs two', (await t.chips()).includes(short), true);
+    await t.press(/^Block/); eq(at + '... it is not sent, and nothing is lost', [await said(t), await t.sent(), await main(t)], [short + '. Add one more or take it back.', null, 'Block (1)']); await t.shot('block-menace');
+    await t.click(103); await t.press(/^Block/); eq(at + '... with a second one it goes', await t.sent(), '101>500 103>500'); await t.close();
+  };
+  cases[at + 'space twice'] = async b => {
+    const [q] = question([bear], [wurm]), t = await table(b, [stop(q, { canBlock: true, cantBlock: [] }), q], phone);
+    await t.p.keyboard.press('Space'); await sleep(550); await t.p.keyboard.press('Space'); await sleep(300);
+    eq(at + 'Space pressed twice does not run through the blocks', [await main(t), (await t.p.evaluate(() => window.__replies.length))], ['No blocks', 1]);
+    await sleep(700); await t.p.keyboard.press('Space'); await sleep(300); eq(at + '... a press you meant does', await t.p.evaluate(() => window.__replies.length), 2); await t.close();
+  };
 }
 
 const b = await browser();
