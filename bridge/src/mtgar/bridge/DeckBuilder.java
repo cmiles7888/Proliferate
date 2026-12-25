@@ -1425,6 +1425,10 @@ final class DeckBuilder {
         s.lands = s.base.total;
         s.spent = 0;
         for (BuilderPool.Card c : main(s)) if (!Double.isNaN(s.price(c))) s.spent += s.price(c);
+        double all = s.spent;
+        for (BuilderPool.Card c : s.commanders) if (!Double.isNaN(s.price(c))) all += s.price(c);
+        if (!s.noBudget && req.budget != null && req.budget > 0 && all > req.budget + 0.5 && (!asked.isEmpty() || lands || !keep.isEmpty()))
+            s.changed.add("With these wishes the cards to get cost about " + BuilderWords.money(all) + ", more than your budget of " + BuilderWords.money(req.budget) + ".");
         LandBuilder.need(s, s.base);
         List<String> off = new ArrayList<>();
         for (String p : PILES) if (asked.contains(p) && s.count(p) != aim.get(p) && !p.equals("removal")) off.add(s.count(p) + " " + PILE_LABEL.get(p).toLowerCase(Locale.ROOT) + ", not " + aim.get(p));

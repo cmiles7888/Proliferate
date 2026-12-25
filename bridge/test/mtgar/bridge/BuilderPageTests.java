@@ -132,6 +132,11 @@ public final class BuilderPageTests {
         check("add it by hand", call("cuts", with(maular, deck, ",'add':'" + avacyn + "'")).has("cuts"), "");
         check("not Serra Angel", call("cuts", with(maular, deck, ",'add':'" + serra + "'")).has("error"), "");
         check("found by name", list(call("cards", "{" + maular + ",'text':'avacyn, ang'}"), "cards").stream().anyMatch(c -> s(c, "name").equals(avacyn)), "");
+        JsonObject dear = call("build", "{'commanders':['Akiri, Line-Slinger','Sakashima of a Thousand Faces'],'collection':true,'decks':[],'budget':25,'style':'artifacts','bracket':3}");
+        if (dear.has("money") && dear.getAsJsonObject("money").has("cost") && dear.getAsJsonObject("money").get("cost").getAsDouble() > 26) {
+            JsonObject more = call("adjust", with("'commanders':['Akiri, Line-Slinger','Sakashima of a Thousand Faces'],'collection':true,'decks':[],'budget':25,'style':'artifacts','bracket':3", deck(dear), ",'slots':{'draw':12}"));
+            check("over the budget after a change of numbers: it is said", more.get("changed").toString().contains("more than your budget"), more.get("changed"));
+        } else System.out.println("  (no prices here: the sentence about the budget wasn't checked)");
         check("not for Krenko", list(call("cards", "{'commander':'Krenko, Mob Boss','text':'avacyn, ang'}"), "cards").isEmpty(), "");
     }
 
