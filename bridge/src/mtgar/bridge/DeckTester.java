@@ -129,6 +129,17 @@ public final class DeckTester {
 
     /** All precon names with their commanders' color identity, e.g. "Mutant Menace" -> "UBG". Loaded once. */
     private static Map<String, String> preconColors;
+    /** Their commanders' names, for the pictures and the search; filled with preconColors. */
+    private static final Map<String, List<String>> preconCommanders = new java.util.concurrent.ConcurrentHashMap<>();
+
+    static List<String> preconCommanders(String name) { return preconCommanders.getOrDefault(name, List.of()); }
+
+    /** The set a precon belongs to, from the code in its name: "Abzan Armor [TDC] [2025]" -> "Tarkir: Dragonstorm Commander" ("" = none known). */
+    static String preconSet(String name) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\[([^\\]]+)\\] \\[\\d{4}\\]$").matcher(name);
+        forge.card.CardEdition e = m.find() ? forge.StaticData.instance().getEditions().get(m.group(1)) : null;
+        return e == null ? "" : e.getName();
+    }
 
     static synchronized Map<String, String> preconColors() {
         if (preconColors != null) return preconColors;
@@ -147,6 +158,7 @@ public final class DeckTester {
                 }
             }
             m.put(name, colors.toString());
+            preconCommanders.put(name, d.getCommanders().stream().map(PaperCard::getName).toList());
         }
         preconColors = m;
         return m;

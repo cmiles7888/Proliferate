@@ -1355,6 +1355,10 @@ public class LiveTests {
         JsonObject decks = JsonParser.parseString(get.apply("/api/decks")).getAsJsonObject();
         check(decks.get("ready").getAsBoolean() && decks.getAsJsonArray("mine").toString().contains("example-mutant-menace.txt")
                 && decks.getAsJsonArray("precons").size() > 100, "/api/decks: my decks + precons");
+        JsonObject abzan = java.util.stream.StreamSupport.stream(decks.getAsJsonArray("precons").spliterator(), false).map(com.google.gson.JsonElement::getAsJsonObject)
+                .filter(p -> p.get("name").getAsString().equals("Abzan Armor [TDC] [2025]")).findFirst().orElseThrow();
+        check(abzan.has("commanders") && abzan.getAsJsonArray("commanders").toString().equals("[\"Felothar the Steadfast\"]") && abzan.get("set").getAsString().equals("Tarkir: Dragonstorm Commander"),
+                "/api/decks: a precon with its commander and its set");
         // the paste-box check: a typo comes back with did-you-mean; picking a commander moves it out of the deck
         java.util.function.BiFunction<String, String, JsonObject> postJson = (path, json) -> {
             try {

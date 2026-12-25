@@ -4,6 +4,8 @@ import { numbers, record, recordWords, share, howLong, formStrip, plural, FEW } 
 import { deckInfo, tileCards, preconCommanders, tileShort, tileBracket, bracketWords, ensureExtras } from '../common/decktile.js';
 import { fillDeckMeta } from '../common/decksave.js';
 import { cardImage } from '../common/images.js';
+import { decks as deckList } from '../common/api.js';
+import { preconTitle } from '../common/precons.js';
 import { openInLab } from './home.js';
 
 const SHOWN = 6;   // decks before "Show all"
@@ -102,7 +104,7 @@ export async function render(view) {
     const open = !!(d.file || d.precon), enough = d.games >= FEW;
     const el = h(`<${open ? 'button type="button"' : 'div'} class="nb-deck"${open ? ` title="Open ${esc(d.name)} in the Deck Lab"` : ''}>
       <span class="nb-pic" aria-hidden="true"></span>
-      <span class="nb-name"><b>${esc(d.name)}</b><small>${plural(d.games, 'game')} · ${timeAgo(d.lastAt)}</small></span>
+      <span class="nb-name"><b>${esc(d.precon ? preconTitle(d.name) : d.name)}</b><small>${plural(d.games, 'game')} · ${timeAgo(d.lastAt)}</small></span>
       <span class="nb-track" aria-hidden="true"><i style="width:${share(d)}%"></i></span>
       <span class="nb-rec"><b aria-label="${esc(recordWords(d))}">${record(d)}</b><small>${enough ? share(d) + '%' : ''}</small></span></${open ? 'button' : 'div'}>`);
     el._deck = d;
@@ -114,8 +116,8 @@ export async function render(view) {
   /** 0.3.6 my-cards: the colors and the bracket, as on the deck's tile. */
   function marks(el) {
     const d = el._deck, key = d.file ? 'file:' + d.file : 'precon:' + d.precon, line = el.querySelector('.nb-name small');
-    ensureExtras().then(() => {
-      const b = tileShort(key), colors = d.file && deckInfo({ file: d.file }).colors;
+    Promise.all([ensureExtras(), d.precon ? deckList().catch(() => null) : null]).then(([, all]) => {
+      const b = tileShort(key), colors = d.file ? deckInfo({ file: d.file }).colors : (((all || {}).precons || []).find(p => p.name === d.precon) || {}).colors;
       if (colors && !line.querySelector('.pips')) line.prepend(h(`<span>${pips(colors)}</span>`), ' ');
       if (b && !line.querySelector('.nb-br')) line.append(h(`<span class="nb-br" title="Bracket ${esc(bracketWords(tileBracket(key)))}">${b}</span>`));
     });

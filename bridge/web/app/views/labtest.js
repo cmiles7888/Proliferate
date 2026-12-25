@@ -7,6 +7,8 @@ import { lineChart } from '../common/charts.js';
 import { deckTile, keepTiles } from '../common/decktile.js';   // R14 final: the deck choice before a test
 import { fillDeckMeta } from '../common/decksave.js';
 import { makePicker } from '../common/picker.js';
+import { preconItems, preconOptions, preconTitle } from '../common/precons.js';
+import { colourFilter, wireColourFilter } from '../common/deckfilters.js';
 import { deckItems, goneLine, savedDeckView } from '../common/saveddeck.js';
 import * as nudge from '../common/supportnudge.js';   // 2026-12-17: a finished test counts as using the app (Home's quiet support line)
 import { bindWatchButton, noCommanderText } from './labwatch.js';   // R18 watch: "Watch a game" next to Run test
@@ -42,9 +44,10 @@ export function renderTestChooser(body, { openName = '', onPick }) {
     const tile = f => deckTile(f, { manage: false, label: x => `Test ${x.name}`, onOpen: x => onPick({ spec: f, label: x.name }) });
     if (!files.length) grid.innerHTML = '<div class="empty small" style="grid-column:1/-1">No decks of your own yet: pick a precon, or import a list in the Deck Library.</div>';
     else { keepTiles(grid, files, tile); fillDeckMeta(files, f => { const old = [...grid.children].find(t => t.dataset && t.dataset.file === f); if (old) old.replaceWith(tile(f)); }, () => alive); }
-    const items = (d.precons || []).map(p => ({ value: p.name, label: p.name, colors: p.colors || '' }));
-    makePicker($('[data-pane="precon"]'), items, { placeholder: `Search ${items.length} precons…`, label: 'Precons', maxHeight: 360,
-      onPick: v => onPick({ spec: 'precon:' + v, label: v }) });
+    const items = preconItems(d.precons || []);
+    const pick = makePicker($('[data-pane="precon"]'), items, { placeholder: 'Name, commander, set or year…', label: 'Precons', tiles: true, beside: colourFilter(), total: items.length,
+      onPick: v => onPick({ spec: 'precon:' + v, label: preconTitle(v) }) });
+    wireColourFilter($('[data-pane="precon"]'), want => pick.setItems(items.filter(p => [...want].every(c => p.colors.includes(c)))));
     if (!files.length) body.querySelector('[data-src="precon"]').click();
   }).catch(e => { if (alive) $('.tchoose-grid').innerHTML = `<p class="small" style="color:var(--bad)">${esc(e.message)}</p>`; });
   return () => { alive = false; };
@@ -161,10 +164,10 @@ export function renderTest(body, ctx) {
       // 0.3.2 (owner: "pick which one plays the other"): your own decks can sit in any seat too, mirrors included
       const sel = h(`<select aria-label="Opponent ${i + 1} (seat ${i + 2})"><option value="random">Random precon (new each game)</option>
         ${mine.length ? `<optgroup label="My decks">${deckItems(mine).map(f => `<option value="${esc(f.value)}">${esc(f.label)}</option>`).join('')}</optgroup>` : ''}
-        <optgroup label="Precons">${precons.map(p => `<option value="precon:${esc(p.name)}">${esc(p.name)}${p.colors ? ' · ' + esc(p.colors) : ''}</option>`).join('')}</optgroup></select>`);
+        ${preconOptions(precons, esc)}</select>`);
       sel.value = o.opps[i] || 'random';
       // 0.3.3 (hunt): a deck that is gone showed "Random precon" while the test still asked for the old file
-      const gone = sel.value || !(String(o.opps[i]).startsWith('precon:') ? precons.length : loaded) ? '' : deckTitle(String(o.opps[i]).replace(/^precon:/, ''));
+      const gone = sel.value || !(String(o.opps[i]).startsWith('precon:') ? precons.length : loaded) ? '' : preconTitle(deckTitle(String(o.opps[i]).replace(/^precon:/, '')));
       if (!sel.value) sel.value = 'random';
       if (gone) { sel.value = 'random'; o.opps[i] = 'random'; save(); }
       const goneNote = document.createElement('div');

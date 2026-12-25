@@ -50,7 +50,7 @@ const onlineOff = () => document.documentElement.classList.contains('online-off'
 const SOON = 'Coming soon: playing with friends online is being tested and will come in a free update. Until then, every seat but yours is Forge\'s AI.';
 const STEPS = [
   { route: 'home', hash: '#/home', title: 'Home',
-    text: 'Your starting point: start a game, run a test or open a deck in one click. The menu on the left reaches every screen.',
+    text: 'Your starting point: start a game, run a test or open a deck in one click. The menu on the left reaches every screen: My Collection knows the paper cards you own, the Deck Builder makes a deck around a commander.',
     phoneText: 'Your starting point: start a game, run a test or open a deck in one tap. The bar at the bottom reaches every screen (a deck opens in the Deck Lab; Settings and Help are under More).',
     landText: 'Your starting point: start a game, run a test or open a deck in one tap. The icons on the left reach every screen (Settings and Help are under More, the last icon).',   // R29 screens (m13): a phone on its side has the rail, not the bottom bar   // R21 mscreens; R22 mobileux: the Lab is no longer a tab on a phone
     // R21 mscreens: on a phone the six game modes fill the screen: ring the Play buttons and the tab bar instead

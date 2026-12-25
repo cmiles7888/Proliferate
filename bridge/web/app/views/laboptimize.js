@@ -12,6 +12,7 @@
 import { esc, icon, cardName, toast, dialog, promptDialog } from '../common/ui.js';
 import { api, post, askAgainIn } from '../common/api.js';
 import { readJson, writeJson } from '../common/store.js';
+import { bracketFull } from '../common/bracket.js';
 import { insights, insightsOn, setInsights, buyLink, valueText, STORES } from '../common/insights.js';   // R13 online deck insights
 
 const STYLE_ID = 'op-style-r12';
@@ -34,7 +35,8 @@ const CSS = `
 .op-goals .gl { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-dim); margin-right: 2px; }
 .op-chip { font: inherit; font-size: 12.5px; color: var(--ink); background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px; cursor: pointer; }
 .op-chip:hover { border-color: rgba(244, 184, 96, .6); }
-.op-chip.on { background: #f4b860; color: #1b1204; border-color: #f4b860; font-weight: 650; }
+.op-chip.on { background: var(--panel-hi); color: #ffe0ab; border-color: #e2c38a; font-weight: 650; box-shadow: inset 0 0 0 1px rgba(226, 195, 138, .35); }
+.op-says { font-size: 12.5px; color: var(--ink-dim); margin-left: 4px; }
 .op-chip:disabled { opacity: .55; cursor: default; }
 .op-chip .cur { font-size: 10px; opacity: .8; margin-left: 4px; }
 .op-goals select, .op-goals input[type=number] { font: inherit; font-size: 12.5px; background: #121a2e; color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 3px 8px; }
@@ -141,7 +143,6 @@ function edhrecSlug(name) {
 // ladder says "Bracket 5 · <name>" (it read "cEDH · cEDH") and the plan's price date reads "10 Dec" like the summary.
 // Brackets 2026-12 (Wizards' Dec 14 2026 update): Bracket 5 is "Unlimited" (old 4 Optimized and 5 cEDH merged), so the
 // goal chips say 5, not cEDH; the names come from the server (BracketAnalyzer).
-const BRACKET_NAME = { 1: 'Exhibition', 2: 'Battlecruiser', 3: 'Clash', 4: 'High-Power', 5: 'Unlimited' };
 const ROLE_NAME = { proactive: 'Proactive', wincon: 'Finisher', reactive: 'Reactive', wipe: 'Board wipe', ramp: 'Ramp', draw: 'Card draw', tutor: 'Tutor', land: 'Land' };
 const drop = n => `${/^(8|11|18)$/.test(String(n)) || /^8\d$/.test(String(n)) ? 'an' : 'a'} ${n}-drop`;
 
@@ -294,10 +295,10 @@ export function renderOptimize(body, ctx) {
     const leftOut = r.leftOut || [], needs = r.needs || [];   // 0.3.3 (lab + optimize audits): both were worked out and never shown
     body.innerHTML = `
       <div class="op">
-        ${leftOut.length ? `<div class="notice warn">${icon('warn')}<div>Not counted: ${leftOut.length} line${leftOut.length === 1 ? '' : 's'} the game does not recognise (${leftOut.slice(0, 5).map(n => esc(n)).join(', ')}${leftOut.length > 5 ? '…' : ''}). Every number here leaves ${leftOut.length === 1 ? 'it' : 'them'} out.</div></div>` : ''}
+        ${leftOut.length ? `<div class="notice warn">${icon('warn')}<div>Not counted: ${leftOut.length} line${leftOut.length === 1 ? '' : 's'} the game does not recognize (${leftOut.slice(0, 5).map(n => esc(n)).join(', ')}${leftOut.length > 5 ? '…' : ''}). Every number here leaves ${leftOut.length === 1 ? 'it' : 'them'} out.</div></div>` : ''}
         <section class="op-sum" aria-label="Summary">
           <div>
-            <div class="k">Bracket</div><div class="v">${esc(b.label ? b.label.replace(' (estimated)', '') : intro.bracket || '–')} <span class="tiny dim">(our estimate)</span>${spellbookLine()}</div>
+            <div class="k">Bracket</div><div class="v">${esc(b.bracket && b.name && !(b.banned || []).length ? bracketFull(b.bracket, b.name) : b.label ? b.label.replace(' (estimated)', '') : intro.bracket || '–')} <span class="tiny dim">(our estimate)</span>${spellbookLine()}</div>
             <div class="k">Scored as</div><div class="v" title="${esc((r.style && r.style.blurb) || '')}">${esc(r.style ? r.style.label : '–')}${r.style && r.style.mode === 'auto' ? ' <span class="tiny dim">(your plan)</span>' : ''}</div>
           </div>
           <div>
@@ -321,7 +322,8 @@ export function renderOptimize(body, ctx) {
             ${others.length ? `<select id="opMoreStyles" aria-label="Other styles"><option value="">More styles…</option>${others.map(s => `<option value="${esc(s.id)}"${goal.style === s.id ? ' selected' : ''}>${esc(s.label)}</option>`).join('')}</select>` : ''}
           </div>
           <div class="grp" role="group" aria-label="Bracket"><span class="gl">Bracket</span>
-            ${[2, 3, 4, 5].map(n => `<button type="button" class="op-chip${tgt === n ? ' on' : ''}" data-bracket="${n}"${goal.lands ? ' disabled' : ''} title="${goal.lands ? 'Lands only keeps your deck\u2019s bracket. ' : ''}Bracket ${n} · ${BRACKET_NAME[n]}: ${n === curBracket ? 'where your deck is now' : n > curBracket ? 'step up' : 'step down'} (estimated)">${n}${n === curBracket ? '<span class="cur">now</span>' : ''}</button>`).join('')}
+            ${[2, 3, 4, 5].map(n => `<button type="button" class="op-chip${tgt === n ? ' on' : ''}" data-bracket="${n}"${goal.lands ? ' disabled' : ''} title="${goal.lands ? 'Lands only keeps your deck\u2019s bracket. ' : ''}${bracketFull(n)}: ${n === curBracket ? 'where your deck is now' : n > curBracket ? 'step up' : 'step down'} (estimated)">${n}${n === curBracket ? '<span class="cur">now</span>' : ''}</button>`).join('')}
+            <span class="op-says">${esc(bracketFull(tgt).replace(/^Bracket \d · /, ''))}</span>
           </div>
           <label class="switch small" title="Only swaps lands for lands, basic and special: your spells, the number of lands and the bracket stay as they are"><input type="checkbox" id="opLands"${goal.lands ? ' checked' : ''}><span class="track"></span><span>Lands only</span></label><!-- 0.3.4 (fb-0106) -->
           <div class="grp" role="group" aria-label="Budget"><span class="gl">Budget</span>
@@ -439,7 +441,7 @@ export function renderOptimize(body, ctx) {
     if (planErr) return `<div class="notice bad">${icon('warn')}<div>${esc(planErr)}</div></div>`;
     if (!plan) return `<section class="op-panel"><div class="row small dim"><span class="spinner"></span> Building a plan for this goal…</div></section>`;
     const p = plan, cost = p.cost || {}, pr = p.prices || {};
-    const goalName = `${esc(p.style ? p.style.label : '')}${p.goal.lands ? ' · Lands only' : ''} · Bracket ${p.goal.bracket} · ${BRACKET_NAME[p.goal.bracket] || ''} · ${p.goal.budget == null ? 'no budget limit' : budgetApplied(p) ? 'up to $' + p.goal.budget : 'budget not applied'}`;   // 0.3.3 (optimize audit): a "$25" plan cost $588 with no prices
+    const goalName = `${esc(p.style ? p.style.label : '')}${p.goal.lands ? ' · Lands only' : ''} · ${bracketFull(p.goal.bracket)} · ${p.goal.budget == null ? 'no budget limit' : budgetApplied(p) ? 'up to $' + p.goal.budget : 'budget not applied'}`;   // 0.3.3 (optimize audit): a "$25" plan cost $588 with no prices
     const before = p.before || {}, after = p.after || {};
     const n = (p.adds || []).length;
     const ringRows = RING_IDS.map(id => {
