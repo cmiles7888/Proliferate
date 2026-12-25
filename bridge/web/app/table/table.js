@@ -340,18 +340,27 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // Round 6: an opponent whose board is not shown (Focus / Split view) is reached through their tab
   const oppPanel = name => root.querySelector(`.tw-opp[data-name="${CSS.escape(name)}"]`);
   const oppTab = name => root.querySelector(`.tw-otab[data-name="${CSS.escape(name)}"]`);
+  // 0.3.6 (phone): is a player's chip on screen? Asking the browser between two marks made it work out the table's styles again,
+  // twice for each player: the answer holds for the rest of this step, as long as no class above the chip changes
+  let chips = null;
+  const chipShown = t => {
+    if (!chips) { chips = new Map(); queueMicrotask(() => { chips = null; }); }
+    const k = `${t.isConnected} ${t.hidden} ${t.parentElement?.hidden} ${t.parentElement?.className} ${root.className}`, had = chips.get(t);
+    if (had && had.k === k) return had.on;
+    const on = !!t.offsetParent; chips.set(t, { k, on }); return on;
+  };
   ctx.playerAnchor = name => {
     if (name === ctx.me) return $('.tw-me [data-anchor]');
     const p = oppPanel(name);
     // R29 (owner: "I couldn't target a player"): on the phone table an opponent IS their chip (the board's own header is
     // hidden): targets, attack lines and arrows end at the chip, never at a hidden (0 x 0) avatar
-    if (ctx.phone?.active) { const t = oppTab(name); return t && t.offsetParent ? t.querySelector('[data-anchor]') : (p?.querySelector('[data-anchor]') || null); }
+    if (ctx.phone?.active) { const t = oppTab(name); return t && chipShown(t) ? t.querySelector('[data-anchor]') : (p?.querySelector('[data-anchor]') || null); }
     return p && !p.hidden ? p.querySelector('[data-anchor]') : (oppTab(name)?.querySelector('[data-anchor]') || p?.querySelector('[data-anchor]') || null);
   };
   ctx.playerPanel = name => {
     if (name === ctx.me) return $('.tw-me .tw-me-chip');
     const p = oppPanel(name);
-    if (ctx.phone?.active) { const t = oppTab(name); return t && t.offsetParent ? t : p; }   // R29: the chip (see playerAnchor)
+    if (ctx.phone?.active) { const t = oppTab(name); return t && chipShown(t) ? t : p; }   // R29: the chip (see playerAnchor)
     return p && !p.hidden ? p : (oppTab(name) || p);
   };
   ctx.findCard = id => {

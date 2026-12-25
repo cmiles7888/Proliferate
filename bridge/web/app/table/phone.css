@@ -834,7 +834,7 @@
 .tw-table.tw-p2 .tw-dlg-body > .tw-offer { flex: none !important; overflow: visible !important; }
 .tw-table.tw-p2.tw-m-land .tw-dlg-body:has(> .tw-offer + .tw-offer-info) { display: grid !important; grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; align-content: start; align-items: center; }
 .tw-table.tw-p2.tw-m-land .tw-dlg-body:has(> .tw-offer + .tw-offer-info) > .tw-offer { grid-row: span 2; --cw: clamp(58px, calc((100cqh - 190px) / 1.396), 110px) !important; margin: 0; }
-.tw-table.tw-p2.tw-m-land .tw-dlg-body:has(> .tw-offer + .tw-offer-info) > :not(.tw-offer) { text-align: left; grid-column: 2; }
+.tw-table.tw-p2.tw-m-land .tw-dlg-body > .tw-offer + .tw-offer-info, .tw-table.tw-p2.tw-m-land .tw-dlg-body > .tw-offer + .tw-offer-info ~ * { text-align: left; grid-column: 2; }
 /* m8: the "..." menu leaves out Undo where the server has none (it showed a disabled "no undo yet" row) */
 .tw-table.tw-p2 .tw-actions.tw-p2-menu > .tw-undo[title*="no undo yet"] { display: none !important; }
 /* m11: no text under 11 px on the phone table: "Playable now" tags, the stack pill's label, damage markers, small notes */
