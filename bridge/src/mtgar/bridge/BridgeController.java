@@ -3863,7 +3863,7 @@ public class BridgeController extends PlayerControllerHuman {
      * says no while a "must be blocked if able" attacker is unblocked, so with Canopy Stalker attacking none of your creatures
      * could block anything else. validateBlocks still refuses the finished blocks when such an attacker is left unblocked.
      */
-    private static boolean mayBlock(Card attacker, Card blocker, Combat combat) {
+    static boolean mayBlock(Card attacker, Card blocker, Combat combat) {
         return CombatUtil.canBeBlocked(attacker, combat, blocker.getController()) && CombatUtil.canBlock(blocker, combat)
                 && CombatUtil.canBlock(attacker, blocker);
     }

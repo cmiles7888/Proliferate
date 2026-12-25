@@ -1307,6 +1307,9 @@ public class Decider {
         if (event instanceof GameEventTurnBegan tb && tb.turnOwner() != null && tb.turnOwner().getId() == player.getId()) {
             turnsTaken++;
         }
+        if (event instanceof GameEventTurnPhase tp && tp.phase() == forge.game.phase.PhaseType.COMBAT_DECLARE_BLOCKERS && game != null && watch == null && !hasConceded()) {
+            try { String why = NoBlock.why(game, player); if (why != null) note("notice", why); } catch (RuntimeException e) { /* only a hint */ }   // fb-0324
+        }
         // Simple updates (just "event" + state + log) and detailed ones for animations (see ViewJson.eventDetails).
         JsonObject details = ViewJson.eventDetails(game, event, player.getView());
         // Round 8 pacing: how long a person needs to see this opponent action (0 = none; see presentationMs). The pause

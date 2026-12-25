@@ -169,6 +169,7 @@ public class LiveTests {
         run("enduringComesBack", only, PlayerReportTests::enduringComesBack);
         run("ajaniLaterDeath", only, PlayerReportTests::ajaniLaterDeath);
         run("privateDeckMissing", only, PlayerReportTests::privateDeckMissing);   // fb-0317
+        run("noBlockSaid", only, PlayerReportTests::noBlockSaid);   // fb-0324
         run("discardBelowZero", only, PlayerReportTests::discardBelowZero);
         run("sameTriggers", only, PlayerReportTests::sameTriggers);
         if (!only.isEmpty()) run("sameTriggersBig", only, PlayerReportTests::sameTriggersBig);   // the player's 390, a measurement: only when named

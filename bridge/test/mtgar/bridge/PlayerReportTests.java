@@ -614,6 +614,24 @@ final class PlayerReportTests {
         check(plain.equals(List.of("1")), "nobody answers: the arrow stays, also while the spell kills its target: " + plain);
     }
 
+    /** fb-0324: attacked, and nothing of yours may block: the reason is said; with a creature that can, the question comes and nothing is said. */
+    static void noBlockSaid() throws Exception {
+        String[][] boards = { { "Serra Angel", "Grizzly Bears;Hill Giant", "Serra Angel has flying" }, { "Phantom Warrior", "Grizzly Bears", "Phantom Warrior can't be blocked by them" },
+            { "Craw Wurm", "Grizzly Bears|Tapped", "Grizzly Bears is tapped" }, { "Craw Wurm", "", null }, { "Craw Wurm", "Grizzly Bears", null }, { "Serra Angel", "Giant Spider", null } };
+        for (String[] b : boards) {
+            int[] blocks = { 0 };
+            Bot you = new Bot(d -> { if (is(d, "block")) blocks[0]++; return turn(d) >= 3 ? concede() : null; });
+            BoardsQaTests.play(BigNumberTests.board("turn=1", "activeplayer=p1", "p0life=40", "p0hand=", "p0battlefield=" + b[1], "p1life=40", "p1hand=", "p1battlefield=" + b[0], "p0library=" + many("Plains", 9), "p1library=" + many("Plains", 9)), 60,
+                    new BoardsQaTests.S("You", you), new BoardsQaTests.S("Opponent", null));
+            List<String> said = new ArrayList<>();
+            for (JsonObject n : you.kept) if (ScriptPolicy.str(n, "text").contains("block")) said.add(ScriptPolicy.str(n, "text"));
+            int life = BoardsQaTests.player(you.lastState, "You").get("life").getAsInt();
+            System.out.println("  " + b[0] + " attacks " + (b[1].isEmpty() ? "nobody" : b[1]) + ": asked " + blocks[0] + ", said " + said + ", life " + life);
+            if (b[2] == null) check(said.isEmpty(), "nothing to explain: " + said);
+            else check((blocks[0] == 0 || b[1].endsWith("Tapped")) && !said.isEmpty() && said.get(0).contains(b[2]), "why nothing can block: " + said);
+        }
+    }
+
     /** fb-0317: without the private deck its tests say so and are left out; they are neither failed nor counted as passed. */
     static void privateDeckMissing() throws Exception {
         if (CurveStats.appDir == null) CurveStats.appDir = LiveTests.bridge.resolve("web").resolve("app");
