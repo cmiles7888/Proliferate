@@ -16,7 +16,7 @@ export function createInspector(ctx) {
   const pin = root.querySelector('.tw-pin');
   const viewer = root.querySelector('.tw-viewer');
   let timer = 0, hovered = null, pinnedId = null;
-  let touchPrev = false, lpTimer = 0, lpUpAt = 0;   // R21 mtable: the long-press preview (it stays until the next tap)
+  let touchPrev = false;   // R21 mtable: the long-press preview (it stays until the next tap)
   const oracle = new Map();          // name -> lookup answer (or pending promise)
 
   /** Rules text: card.text, then a cached lookup, then the decision options' ability text. */
@@ -143,44 +143,70 @@ export function createInspector(ctx) {
     });
     // R8: a press (click or the start of a drag) hides the preview at once and cancels a pending one
     e.addEventListener('pointerdown', () => hide());
-    // R21 mtable: a finger has no hover. Held still on a card for ~0.43 s it shows the same big preview, in the same spot;
-    // the preview stays after the finger lifts, with a Details button (the right-click panel), and the next tap anywhere
-    // closes it. Lifting the finger plays nothing (table.js checks e._lpAt); moving it first scrolls / drags as before.
-    e.addEventListener('pointerdown', ev => {
-      if (ev.pointerType !== 'touch' && ev.pointerType !== 'pen') return;
-      clearTimeout(lpTimer);
-      const x0 = ev.clientX, y0 = ev.clientY, id = ev.pointerId;
-      const off = () => { clearTimeout(lpTimer); e._touchPress = false; removeEventListener('pointermove', mv, true); removeEventListener('pointerup', up, true); removeEventListener('pointercancel', off, true); };
-      const mv = m => { if (m.pointerId === id && Math.hypot(m.clientX - x0, m.clientY - y0) > 10) off(); };
-      const up = u => { if (u.pointerId !== id) return; if (e._lpAt && Date.now() - e._lpAt < 5000) lpUpAt = Date.now(); off(); };
-      e._touchPress = true;
-      addEventListener('pointermove', mv, true); addEventListener('pointerup', up, true); addEventListener('pointercancel', off, true);
-      lpTimer = setTimeout(() => longPress(e), LONG_MS);
-    });
+    e._insp = true;   // a finger held on it: see "a finger held" below
     // R8 (owner): right-click opens the detail panel; right-click on the same card again (or anywhere else) closes it,
     // another card switches to it. While an arrow is live the arrow layer puts it away first (arrows.js), then this runs.
     e.addEventListener('contextmenu', ev => {
-      // R21 mtable: a phone's own long press (Android fires contextmenu) is the long-press preview, never a second panel
-      if (ev.pointerType === 'touch' || e._touchPress || Date.now() - (e._lpAt || 0) < 1500) {
-        ev.preventDefault(); ev.stopPropagation();
-        if (!(Date.now() - (e._lpAt || 0) < 1500)) { clearTimeout(lpTimer); longPress(e); }
-        return;
-      }
       if (ctx.arrows.aiming && !e.closest('.tw-modal, .tw-pin, .tw-viewer')) return;
       ev.preventDefault(); ev.stopPropagation(); hide(); togglePin(e._card);
     });
   }
 
-  /** R21 mtable: the long-press preview (see bind). */
-  function longPress(e) {
-    if (ctx.dragging || !e.isConnected || quiet(e)) return;
-    e._lpAt = root._lpAt = Date.now();
+  // ---------------------------------------------------------------- a finger held (R21 mtable, R27 touch; 0.3.6: one place for it)
+  // A finger has no hover: held still for LONG_MS on a card it opens the card's details (touch.js touchLongPress), on a card
+  // chip in the details the big preview. What opened stays when the finger lifts, and lifting it does nothing else.
+  // 0.3.6 (owner, on an Android phone: "it flashes for a second and then goes away"): Android sends its own contextmenu a moment
+  // after LONG_MS. By then the details lie under the finger, so it was taken for a right-click beside a card, which closes them.
+  // A finger's contextmenu now never reaches the table: it only opens the details if they are not open yet.
+  // A slow phone is often still busy drawing when the finger comes down: how long it was held is read from the events' own
+  // times, not from when the page got round to them (a hold of a second counted as a tap).
+  let finger = null, last = null, liftAt = 0;   // the finger on the screen {id, x, y, e, at, timer, done}; the one before; when a finger that had opened something lifted
+  const touchy = ev => ev.pointerType === 'touch' || ev.pointerType === 'pen';
+  const on = (t, fn) => addEventListener(t, fn, { capture: true, signal: ctx.signal });
+  function heldOn(t) {
+    for (let e = t.closest?.('*'); e && e !== root; e = e.parentElement) if (e._insp) return e;
+    if (t.closest?.('button')) return null;
+    const it = t.closest?.('.tw-sitem') || t.closest?.('.tw-p2 .tw-stack:not(.tw-p2-sopen)')?.querySelector('.tw-sitem');   // the words of a spell on the stack, or the folded stack: its (top) card
+    return it?.querySelector('.tw-card') || null;
+  }
+  on('pointerdown', ev => {
+    if (!touchy(ev)) { finger = null; return; }
+    if (!ev.isPrimary) { if (finger) clearTimeout(finger.timer); return; }   // a second finger: pinching, not holding
+    if (finger) clearTimeout(finger.timer);
+    finger = last = null; liftAt = 0;
+    if (!root.contains(ev.target)) return;
+    const f = finger = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, e: heldOn(ev.target), at: ev.timeStamp, done: false, timer: 0 };
+    if (f.e) f.timer = setTimeout(() => holdNow(f), Math.max(120, LONG_MS - Math.max(0, performance.now() - ev.timeStamp)));
+  });
+  on('pointermove', ev => { if (finger && ev.pointerId === finger.id && !finger.done && Math.hypot(ev.clientX - finger.x, ev.clientY - finger.y) > 10) { clearTimeout(finger.timer); finger.e = null; } });
+  on('pointerup', ev => { if (finger && ev.pointerId === finger.id) { clearTimeout(finger.timer); if (!finger.done && ev.timeStamp - finger.at >= LONG_MS) holdNow(finger); if (finger.done) liftAt = Date.now(); last = finger; finger = null; } });
+  on('pointercancel', ev => { if (finger && ev.pointerId === finger.id) { clearTimeout(finger.timer); finger = null; } });
+  on('contextmenu', ev => {
+    if (!root.contains(ev.target) || ev.target.closest?.('input, textarea')) return;
+    if (!touchy(ev) && !finger && Date.now() - liftAt > 700) return;   // the mouse
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    const f = finger || last;   // (a phone set to a shorter hold; or it comes after the finger has lifted)
+    if (f?.e && !f.done) { clearTimeout(f.timer); holdNow(f); if (f.done && !finger) liftAt = Date.now(); }
+  });
+  // the click of the finger that was held does nothing (a phone may still send one)
+  on('click', ev => { if (liftAt && Date.now() - liftAt < 450) { liftAt = 0; ev.stopImmediatePropagation(); ev.preventDefault(); } });
+
+  function holdNow(f) {
+    let e = f.e;
+    if (!e || f !== finger && f !== last || f.done || ctx.dragging) return;
+    // the game went on while the finger was down and the card was drawn anew: the one that stands for it now
+    if (!e.isConnected && e._card) e = ctx.visibleEl?.(e._card.id) || e;
+    if (!e.isConnected || quiet(e)) return;
+    f.done = true;
+    root._lpAt = Date.now();
+    for (let x = f.e; x && x !== root; x = x.parentElement) x._lpAt = root._lpAt;   // table.js: lifting the finger plays nothing
+    e._lpAt = root._lpAt;
     clearTimeout(timer);
+    try { navigator.vibrate?.(10); } catch { /* not allowed */ }
     // R27 touch: a tap already shows the card (touch.js); a long press is the right-click: the details panel
-    if (e._card && !e.closest('.tw-pin, .tw-preview') && ctx.touchLongPress?.(e)) { try { navigator.vibrate?.(10); } catch { /* not allowed */ } return; }
+    if (e._card && !e.closest('.tw-pin, .tw-preview') && ctx.touchLongPress?.(e)) return;
     hovered = e; touchPrev = true;
     show(e);
-    try { navigator.vibrate?.(10); } catch { /* not allowed */ }
   }
   // the next tap anywhere but the preview closes it; that tap still does what it does (like the right-click panel)
   root.addEventListener('pointerdown', ev => { if (touchPrev && !preview.hidden && !ev.target.closest?.('.tw-preview')) hide(); }, true);
@@ -190,9 +216,6 @@ export function createInspector(ctx) {
     hide();
     if (b && c) openPin(ctx.findCard(c.id) || c);
   });
-  // a click that comes from the finger that ended a long press does nothing (Android may still send one)
-  addEventListener('click', ev => { if (Date.now() - lpUpAt < 450) { lpUpAt = 0; ev.stopPropagation(); ev.preventDefault(); } }, { capture: true, signal: ctx.signal });
-
   /**
    * No preview while dragging, or for table cards behind an open question dialog. Cards inside the dialog (galleries,
    * choices, reveals) do get it (R8), in the same fixed spot.
@@ -305,7 +328,7 @@ export function createInspector(ctx) {
     // R30 (p3): the cost is drawn as pips in front of the label: the label does not say "{1}{U}{B}:" again
     const optLabel = o => ctx.decision?.kind === 'target' ? 'Choose as the target' : esc(String(o.ability && o.kindOf === 'ability' ? o.ability : shortLabel(o.label).replace(` (${o.cost})`, '')).replace(/^\s*(?:\{[^}]+\}\s*,?\s*)+:\s*/, ''));
     const yielded = ctx.settings.stops.yieldTo.includes(c.name);
-    pin.innerHTML = `<button class="tw-x" title="Close (Esc)">${icon('close')}</button>
+    const html = `<button class="tw-x" title="Close (Esc)">${icon('close')}</button>
       <div class="tw-pin-img">${imgHtml(c, true) || `<div class="tw-prev-frame">${esc(c.name)}</div>`}</div>
       <div class="tw-pin-body">${detailsHtml(c, true)}
         ${opts.length ? `<h4>Available now</h4><div class="tw-pin-opts">${opts.map(o => `<button data-oid="${o.id}" class="${o.affordable === false ? 'tw-unaff' : ''}">${priceHtml(o)}<span>${optLabel(o)}${[extraWords(o, optLabel(o)), grantWords(o), taxWords(o)].filter(Boolean).map(t => ` <i class="tw-dim">${esc(t)}</i>`).join('')}</span>${o.affordable === false ? `<i>${esc(whyCant(o, opts))}</i>` : ''}</button>`).join('')}</div>` : ''}
@@ -313,6 +336,19 @@ export function createInspector(ctx) {
         ${!mine && c.name ? `<h4>Stops</h4><label class="tw-check"><input type="checkbox" class="tw-yield" ${yielded ? 'checked' : ''}> Always let ${esc(c.name)} resolve <i class="tw-dim">(in this game; still stops if it targets you)</i></label>` : ''}
         ${ctx.holdUp ? ctx.holdUp.detailsHtml(c, esc) : ''}
       </div>`;
+    // 0.3.6: the open panel was built anew with every message of the game: its picture blinked, and a press on one of its
+    // buttons at that moment was lost. Nothing new: it stays as it is; else at least the picture stays.
+    const key = html + JSON.stringify(related.map(t => [t.id, t.tapped, t.power, t.toughness, t.counters]));
+    if (same && pin._key === key) return;
+    pin._key = key;
+    const pic = pin.querySelector('.tw-pin-img');
+    pin.innerHTML = html;
+    const now = pin.querySelector('.tw-pin-img'), img = now.querySelector('img'), small = cachedUrl(c); now._html = now.innerHTML;
+    if (same && pic && now._html === pic._html) now.replaceWith(pic);
+    else if (img && small && root.classList.contains('tw-m') && largeUrl(small) !== small && !img.complete) {   // a phone's slow line: the picture the table has already, until the big one is there
+      const big = new Image(), src = largeUrl(small); img.src = small; big.src = src;
+      big.decode().then(() => { if (img.isConnected) img.src = src; }, () => {});
+    }
     ctx.holdUp?.bindDetails(pin, c);   // R26 mana: "Keep mana open for <card>" (a card in your hand)
     const relBox = pin.querySelector('.tw-pin-rel');
     for (const t of related) relBox.append(ctx.cards.copy(t));
@@ -335,11 +371,14 @@ export function createInspector(ctx) {
   root.addEventListener('pointerdown', ev => {
     if (pin.hidden || ev.button !== 0 || ev.target.closest?.('.tw-pin')) return;
     closePin();
+    if (touchy(ev)) ctx.touch?.swallow(ev);   // 0.3.6: a finger's tap beside it only closes it (it played or chose what lay there)
   }, true);
   root.addEventListener('contextmenu', ev => {
     if (pin.hidden || ev.target.closest?.('.tw-card, .tw-sitem')) return;      // their own handlers open / switch / close
     closePin();
   });
+  // 0.3.6: on a phone the panel fills the screen, there is no "beside it": a tap on its picture closes it too
+  pin.addEventListener('click', ev => { if (root.classList.contains('tw-m') && ev.target.closest?.('.tw-pin-img')) closePin(); });
   /** Round 6: right-click toggles: the same card again closes the panel, another card switches to it. */
   function togglePin(c) {
     if (!c) return;
