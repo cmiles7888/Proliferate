@@ -88,6 +88,9 @@ export const tellCrash = p => p.on('crash', () => console.log(`PAGE CRASHED (${+
 export async function browser() {
   await enoughMemory();
   const b = await chromium.launch({ channel: process.env.CHANNEL || 'msedge', headless: true, args: ['--mute-audio'] });
+  // Chrome's own reason for a crashed page: e0000008 = no memory left (what Windows may still hand out, not what is free), c0000005 = a fault in Chrome
+  const cdp = await b.newBrowserCDPSession(); await cdp.send('Target.setDiscoverTargets', { discover: true });
+  cdp.on('Target.targetCrashed', e => console.log(`CRASH CODE ${(e.errorCode >>> 0).toString(16)} (${e.status})`));
   const errors = [];
   const start = async (server, { web = path.join(root, 'bridge/web'), phone = false, state = {}, hash = '#/home' } = {}) => {
     await enoughMemory();
