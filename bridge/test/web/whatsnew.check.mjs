@@ -28,11 +28,11 @@ export default async ({ eq, page, root }) => {
     eq('Deck Lab: Watch a game is off while it starts', [/bindWatchButton\(\$\('#watchGame'\)/.test(src('views/labtest.js')), /btn\.disabled = true;/.test(src('views/labwatch.js'))], [true, true]);
     eq('this start is counted before the panel looks', shell.indexOf('\ncountSession();') > 0 && shell.indexOf('\ncountSession();') < shell.indexOf('initWhatsNew()'), true);
     // the notes themselves
-    const notes = fs.readFileSync(path.join(root, 'docs/release-notes/0.3.3.md'), 'utf8'), points = inShort(notes).split('\n').filter(Boolean);
-    eq('0.3.3: 6 to 8 points', [points.length >= 6 && points.length <= 8, points.every(p => p.startsWith('- '))], [true, true]);
-    eq('0.3.3: short points', points.filter(p => p.length > 190), []);
-    eq('0.3.3: saved decks for AI rivals is there', /AI rivals your own saved decks/.test(points.join()), true);
-    if (fs.readFileSync(path.join(root, 'version.txt'), 'utf8').trim() === '0.3.3') eq('0.3.3: every point is proven and the marks are gone', notes.match(/<!--.{0,60}/g) || [], []);
+    const notes = fs.readFileSync(path.join(root, 'docs/release-notes/0.3.6.md'), 'utf8'), points = inShort(notes).split('\n').filter(Boolean);
+    eq('0.3.6: 6 to 8 points', [points.length >= 6 && points.length <= 8, points.every(p => p.startsWith('- '))], [true, true]);
+    eq('0.3.6: short points', points.filter(p => p.length > 190), []);
+    eq('0.3.6: Deck Builder and friends are there', /Deck Builder[\s\S]*Play with friends/.test(points.join()), true);
+    if (fs.readFileSync(path.join(root, 'version.txt'), 'utf8').trim() === '0.3.6') eq('0.3.6: every point is proven and the marks are gone', notes.match(/<!--.{0,60}/g) || [], []);
     // every version's notes need "In short": without it the panel shows the download and install lines to people who just updated
     const now = fs.readFileSync(path.join(root, 'version.txt'), 'utf8').trim(), list = inShort(fs.readFileSync(path.join(root, `docs/release-notes/${now}.md`), 'utf8')).split('\n').filter(Boolean);
     eq('this version: "In short" has 3 to 8 short points', [list.length >= 3 && list.length <= 8, list.filter(p => !p.startsWith('- ') || p.length > 190)], [true, []]);

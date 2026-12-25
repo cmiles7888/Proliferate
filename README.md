@@ -1,8 +1,8 @@
 # Proliferate
 
-A free app for **Windows and Mac**: play Magic: The Gathering **Commander** (and other formats) against AI opponents, and
-test your deck over many simulated games. The rules and the AI are [Forge](https://github.com/Card-Forge/forge)
-(GPL-3.0). Proliferate adds its own table, Deck Lab and deck testing, on top of Tyler Domingue's original bridge
+A free app for **Windows and Mac**: play Magic: The Gathering **Commander** (and other formats) against AI opponents or
+with friends online, build decks and test them. The rules and the AI are [Forge](https://github.com/Card-Forge/forge)
+(GPL-3.0). Proliferate adds its own table, Deck Builder, Deck Lab and collection on top of Tyler Domingue's original bridge
 between Forge and a web table. Website: [proliferatemtg.com](https://proliferatemtg.com/)
 
 **Proliferate is a free, unofficial fan project. It is not approved or endorsed by Wizards of the Coast.
@@ -17,12 +17,7 @@ It is free: no ads, no paid features, no account. Optional tips (Ko-fi) never un
 **Windows 10/11 (64-bit):** get it free from the [Microsoft Store](https://apps.microsoft.com/detail/9PHPQQ023R9X). It
 updates itself.
 
-**Mac (macOS 11 or later, Apple silicon and Intel):**
-
-1. Download `Proliferate-<version>-mac.dmg` from the **Releases** page, open it and drag Proliferate into Applications.
-2. Open Proliferate. macOS says it can't check the app, because it isn't notarized by Apple. Close the message.
-3. Open **System Settings > Privacy & Security**, scroll down, press **Open Anyway** and confirm. You only do this once.
-   (On macOS 14 or older, right-click > **Open** works too.)
+**Mac (macOS 11 or later):** see [Download and run (Mac)](#download-and-run-mac-macos-11-or-later) below.
 
 **Windows without the Store (portable ZIP):**
 
@@ -57,7 +52,7 @@ One app for Apple silicon and Intel Macs.
 2. Open it and drag **Proliferate** into **Applications**.
 3. Open Proliferate. The first time, macOS checks apps that come from outside the App Store: if it says it can't
    check Proliferate, press **Done**, then open **System Settings > Privacy & Security** and press **Open Anyway**
-   next to Proliferate. You only do this once.
+   next to Proliferate. You only do this once. (On macOS 14 or older, right-click > **Open** works too.)
 
 Or install it from Terminal in one line (no Open Anyway step; it checks the download's SHA-256 first, and you can
 read [the script](tools/mac/install.sh) before running it):
@@ -77,8 +72,15 @@ More: [docs/MAC.md](docs/MAC.md).
   against Forge's AI, with undo, auto-pay, smart stops and a full game log.
 - **Deck Lab**: import a list (Moxfield, Archidekt, MTGO, Arena or plain names), check it, estimate its bracket, see a
   "real" mana curve, run hundreds of AI games and read the results.
-- **Play with friends** online, free: one link or room code, and friends without the app join in a browser. See [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
+- **Play with friends** online, free: one link or room code, friends without the app join in a browser, own decks, chat, AI
+  opponents in empty seats. See [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
   Phone, web and Linux versions are on the list too. No dates.
+- Friends list, open tables you can find, and invite links that open the app.
+- **Deck Builder**: help choosing a commander, from your own cards or any budget, brackets 2 to 4, exact numbers if you want
+  them, shopping list for TCGplayer or Card Kingdom.
+- **My Collection**: import from other apps' lists or CSV.
+- **Card art**: pick any printing; lists keep the versions they name.
+- **Your numbers**: what your finished games add up to.
 - Automatic updates (signed) and new card scripts from Forge.
 - Player guide: [docs/PROLIFERATE-GUIDE.md](docs/PROLIFERATE-GUIDE.md).
 
@@ -87,7 +89,8 @@ More: [docs/MAC.md](docs/MAC.md).
 No account, no analytics, no tracking. Details: [PRIVACY.md](PRIVACY.md). In short, the app connects to:
 Scryfall (card images and, in the Deck Lab, prices), GitHub (checking for app and card updates), Commander Spellbook
 and Scryfall data (only when you switch on online deck insights), and our relay or your friends' computers (only when you
-open Play with friends, and at the start once somebody is in your friends list). Everything else stays on your computer.
+open Play with friends, and at the start once somebody is in your friends list). Everything else,
+your collection included, stays on your computer.
 
 ## Reporting bugs
 
@@ -102,6 +105,7 @@ don't want to share). Security problems: see
 - **Original Proliferate by Smiles.** Copyright (C) 2026 Smiles; credits and the attribution term in [NOTICE.md](NOTICE.md).
 - [Forge](https://github.com/Card-Forge/forge) and its contributors: the rules engine and AI (GPL-3.0).
 - **RageOfAbyss:** ideas and findings for smarter AI opponents, from their own GPL-3.0 work on Proliferate's AI.
+- **julianneil:** found a graphics memory leak while bringing the app to a tablet.
 - **Tyler Domingue:** the original bridge between Forge and a web table, Copyright (C) 2026, GPL-3.0-or-later, used and
   extended with permission.
 - [Scryfall](https://scryfall.com): card images and data (loaded at runtime, never bundled). Proliferate is not
