@@ -346,6 +346,39 @@ cases.prices = async () => {   // somebody who never had a price list: asked onc
   is('no errors', t.errs, []); await t.end();
 };
 
+cases.small = async () => {   // 0.3.6 leftovers: the picture beside the list, a deck without Game Changers, the shopping list on a phone
+  const WHERE = process.env.SHOTS;
+  for (const [w, h] of [[1920, 950], [1366, 700]]) {
+    const t = await open({ w, h, cards: true }), { p } = t;
+    await p.route('**/api/collection', r => r.fulfill({ json: { ok: true, owned: 500, names: 400 } }));
+    await p.route('**/api/builder/commanders', async r => { const a = await r.fetch(), j = await a.json(); (j.items || j.list || j.commanders || []).forEach((c, i) => { c.yours = { have: 90 - i, exact: true }; }); r.fulfill({ json: j }); });
+    await t.home(); await p.click('[data-a=door][data-v=mine]'); await p.waitForSelector('.dbk .ct .l2 .n'); await p.waitForTimeout(400);
+    const n = await t.count('.dbk .grid .ct:not(.ghostt)');
+    for (const i of [0, 2, n - 1]) {
+      await p.mouse.move(w - 30, h / 2); await p.mouse.move(w - 60, h / 2 + 20); await p.hover(`.dbk .grid .ct:not(.ghostt) >> nth=${i}`); await p.waitForSelector('#dbprev:not([hidden])');
+      is(`${w}: card ${i}: no "of 100" is covered`, await p.evaluate(() => { const q = document.getElementById('dbprev').getBoundingClientRect(); return [...document.querySelectorAll('.dbk .ct .l2 .n')].filter(e => { const b = e.getBoundingClientRect(); return b.width && b.right > q.left && b.left < q.right && b.bottom > q.top && b.top < q.bottom; }).length; }), 0);
+      is(`${w}: and it is on the screen`, await p.evaluate(() => { const q = document.getElementById('dbprev').getBoundingClientRect(); return q.left >= 0 && q.top >= 0 && q.bottom <= innerHeight && q.width > 240; }));
+    }
+    if (WHERE) await p.screenshot({ path: `${WHERE}/builder-mine-${w}.png` });
+    is('no errors', t.errs, []); await t.end();
+  }
+  const g = await open({ w: 1366, h: 700 });
+  await g.home(); await g.pick('Yuma, Proud Protector'); await g.p.click('[data-a=br][data-v="3"]'); await g.p.click('[data-a=fine], [data-a=open][data-v=fine]'); await g.p.click('[data-a=gc][data-v="0"]');
+  is('without Game Changers: what that means', /mostly counts as Bracket 2/.test(await g.text('.lims')));
+  if (WHERE) await g.p.screenshot({ path: `${WHERE}/builder-gc-1366.png` });
+  await g.p.click('[data-a=gc][data-v="1"]'); is('with them: what they are', /official list/.test(await g.text('.lims'))); is('no errors', g.errs, []); await g.end();
+  const m = await open({ phone: true }), { p } = m;
+  await m.home(); await m.pick('Yuma, Proud Protector'); await m.build(); await p.evaluate(() => 0);
+  if (!await p.isVisible('[data-a=dlg][data-v=shop]')) await p.click('[data-a=open][data-v=more]');
+  await p.click('[data-a=dlg][data-v=shop]'); await p.click('#dbdlg .nmb >> nth=0'); await p.waitForSelector('#dbdlg .shc .cd');
+  is('phone: a tap shows the card, no shop opens', [m.stores.length, await m.count('#dbdlg .shc')], [0, 1]);
+  await p.waitForTimeout(1500); if (WHERE) await p.screenshot({ path: `${WHERE}/builder-shop-phone.png` });
+  await p.click('#dbdlg .nmb >> nth=1'); is('phone: one card at a time', await m.count('#dbdlg .shc'), 1);
+  await p.click('#dbdlg .shc a'); await p.waitForTimeout(300); is('phone: the button opens the shop', m.stores.length, 1);
+  await p.click('#dbdlg .nmb >> nth=1'); is('phone: a second tap closes it', await m.count('#dbdlg .shc'), 0);
+  is('no errors', m.errs, []); await m.end();
+};
+
 for (const [n, f] of Object.entries(cases)) {
   if (only.length && !only.includes(n)) continue;
   const g = good, b = bad, t0 = Date.now();
