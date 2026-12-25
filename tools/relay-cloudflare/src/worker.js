@@ -22,7 +22,7 @@ export default {
     if (request.method !== 'GET') return text(405, 'method not allowed');
     const path = new URL(request.url).pathname;
     if (path === '/health') return text(200, 'ok');
-    if (path === '/') return text(200, 'Proliferate relay');
+    if (path === '/') return page(200, 'Proliferate: play with friends', 'To join a game, open the whole link your host sent you. It ends in six letters, like /K7QP4M.');
     if (path === '/host' || path === '/friends' || /^\/g\/[A-Za-z0-9]{6}$/.test(path)) {
       if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return text(400, 'WebSocket only');   // (refused here: costs no Durable Object request)
       const to = new Request(request);
@@ -42,6 +42,7 @@ export default {
       return new Response(null, { status: 302, headers: { Location: 'https://discord.gg/' + links[Number(await r.text()) - 1], 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
     }
     if (/^\/[A-Za-z0-9]{6}\/?$/.test(path)) return env.ASSETS.fetch(new Request(new URL('/app/join.html', request.url)));
+    if (/^\/[^/]{1,40}\/?$/.test(path)) return page(404, 'This link is not complete', 'A game link ends in six letters or numbers, like /K7QP4M. Copy the whole link your host sent you, or ask for it again.');
     return text(404, 'not found');
   },
 };

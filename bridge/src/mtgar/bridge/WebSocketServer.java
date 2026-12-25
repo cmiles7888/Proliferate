@@ -441,8 +441,10 @@ public class WebSocketServer {
     private void stillAsked(Seat seat, JsonObject question, boolean named, long since) {
         synchronized (lines) {
             if (stopping || seat.pendingDecision != question || seat.connection == null) return;
-            JsonObject w = line(named ? seat.name : "another player");
-            if (named) w.addProperty("seat", seat.number);
+            boolean first = firstTurn(question);
+            JsonObject w = line(named || first ? seat.name : "another player");
+            if (named || first) w.addProperty("seat", seat.number);
+            if (first) w.addProperty("first", true);
             w.addProperty("for", since / 1000);
             boolean known = since >= NAME_AFTER_MS, anybody = false;
             if (known) {
@@ -459,6 +461,13 @@ public class WebSocketServer {
             n.addProperty("auto", true);
             seat.tell(n);
         }
+    }
+
+    /** The winner of the coin toss is asked who goes first. Everybody sees that at a real table, and the board is still empty: the others are told what is going on. */
+    static boolean firstTurn(JsonObject question) {
+        String ask = question.has("title") ? question.get("title").toString() : "";
+        if (question.has("prompt")) ask += question.get("prompt").toString();
+        return ask.contains("Who would you like to start this game") && !question.toString().contains("\"stack\":[{");
     }
 
     /** Is it plain from the board that this player has to do something now? Their own turn with nothing on the stack, blocks, opening hands. */

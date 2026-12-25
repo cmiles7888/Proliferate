@@ -86,6 +86,8 @@ Where things are:
 - **The host's answer to a joining friend gets lost** (0.3.6): the page makes up a long random number for each join (`"ask"` in the
   `hello`, kept in the tab until the key is here) and sends the same one at every try, also when Join is pressed again. The host
   gives the same seat for it, and forgets the number as soon as the page has shown that it has the key. The same for a return code.
+- **Before the game** a seat nobody is at any more isn't kept for ever: a friend with the same name takes it over after 4 seconds (the link opened
+  in the chat app's own browser, then in the real one), and when the room is full somebody new gets it after a minute.
 - Nobody else gets the seat: without the key or a return code a running game takes nobody in. The token the game itself
   knows never leaves the host's PC.
 
@@ -224,7 +226,7 @@ that was cancelled while it was paid for, is never named (`UndoSupport.seen`).
 |---|---|
 | Wrong code, or the room is closed | Check the code with your host, or ask for a new link |
 | The host made a new code | Ask them for the new link |
-| Every seat for a friend is taken | Ask your host to add one, then press Join again |
+| Every seat for a friend is taken | The host reads who wants to come in and has a button **Seat for one more friend**; then press Join again |
 | The game is running | A return code if you were in it, else Join again when it is over |
 | Another lobby protocol | Who has to update |
 | Your own internet is off | Check your Wi-Fi; it goes back by itself |
