@@ -939,6 +939,7 @@ final class DeckBuilder {
             }
             if (c.noAi) v -= 0.035;    // the AI can't play it when it pilots this deck (Test vs AI); a person can, so only a small minus
             if (s.gameChanger(c)) v += q.bracket == 3 ? 0.05 : q.bracket >= 4 ? 0.12 : 0;
+            if (q.bracket >= 4) v += FAST.getOrDefault(c.name, 0.0);
             // what nearly every deck of these colors plays (Sol Ring, Arcane Signet): in every version, and among the first things a small budget buys
             double all = c.land() ? 0 : OptimizerPool.baseline(c.name, s.mask);
             if (all >= 0.55) v += 0.5 * (all - 0.4);
@@ -960,6 +961,8 @@ final class DeckBuilder {
         return both >= 0.4 ? 1.15 : both >= 0.2 ? 0.8 : 0.45;
     }
 
+    /** High power only: fast mana that is right in every deck. The table counts precons, which never hold it, so without this no deck got any. The Moxen cost a card each and stay out. */
+    private static final Map<String, Double> FAST = Map.of("Mana Vault", 0.5, "Ancient Tomb", 0.8, "Grim Monolith", 0.25);
     private static final double MATE = 0.5;   // how much the cards of a deck already begun count (0.15-0.7 tried on 138 precons: little difference)
 
     private static double hash(String name, int version) {
@@ -1238,7 +1241,8 @@ final class DeckBuilder {
         remove(s, worst);
     }
 
-    /** Lands = 37 + 2 x (average cost - 3.3) - 0.28 x (cheap ramp - 10), inside the style's range (ENGINE.md, section 2). */
+    /** Lands = 37 + 2 x (average cost - 3.3) - 0.28 x (cheap ramp - 10), inside the style's range (ENGINE.md, section 2).
+     *  High power: one less for each fast mana card that is really in, two at most (two less without any left about one game in six stuck on three lands). */
     private static int lands(State s) {
         if (s.landsLocked) return s.lands;
         double sum = 0;
@@ -1246,7 +1250,7 @@ final class DeckBuilder {
         for (BuilderPool.Card c : s.picks) if (!c.land()) { n++; sum += c.cost(); if (c.pile().equals("ramp") && c.cost() <= 2) cheap++; }
         double l = 37 + 2 * (sum / Math.max(1, n) - 3.3) - 0.28 * (cheap - 10);
         int lo = s.style.landsLo(), hi = s.style.landsHi();
-        if (s.req.bracket >= 4) { l -= 2; lo -= 3; } else lo = Math.max(33, lo);
+        if (s.req.bracket >= 4) { l -= Math.min(2, s.fast); lo -= 3; } else lo = Math.max(33, lo);
         return (int) Math.round(Math.max(lo, Math.min(hi, l)));
     }
 
