@@ -140,7 +140,7 @@ final class BuilderMore {
         List<String> kept = List.copyOf(q.keep);
         DeckBuilder.State s = DeckBuilder.resume(q, cards);
         if (s.commanders.contains(in)) throw new DeckBuilder.Cant(in.name + " already leads this deck.");
-        if ((in.mask & ~s.mask) != 0) throw new DeckBuilder.Cant(in.name + " has a colour " + s.cmdName() + " doesn't allow.");
+        if (!s.allows(in)) throw new DeckBuilder.Cant(in.name + " has a colour " + s.cmdName() + " doesn't allow.");
         if (!in.basic && (s.in.get(in.id) || s.base.lands.contains(in))) throw new DeckBuilder.Cant(in.name + " is already in this deck.");
         s.pinned.clear();
         for (String k : kept) { BuilderPool.Card c = BuilderPool.find(k); if (c != null) s.pinned.add(c.id); }
@@ -229,7 +229,7 @@ final class BuilderMore {
         double po = s.price(out), pi = s.price(in);
         if (never.contains(BuilderPool.key(out.name))) return "You didn't want " + o + ".";
         if (wanted.contains(BuilderPool.key(in.name))) return "You asked for it.";
-        if ((out.mask & ~s.mask) != 0) return o + " has a colour this commander doesn't allow.";
+        if (!s.allows(out)) return o + " has a colour this commander doesn't allow.";
         if (s.gameChanger(out) && !s.gameChanger(in) && s.gc >= BracketAnalyzer.gcLimit(s.req.bracket)) return o + " is too strong for the strength you chose.";
         if (s.gameChanger(in) && !s.gameChanger(out)) return "One of the strongest cards there are, for a stronger deck.";
         if (s.req.owned != null && s.owns(in) && !s.owns(out)) return "You already own this one.";

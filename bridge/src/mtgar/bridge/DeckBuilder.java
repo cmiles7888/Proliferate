@@ -91,6 +91,16 @@ final class DeckBuilder {
     static final class State {
         Req req;
         List<BuilderPool.Card> all, commanders = new ArrayList<>();
+        /**
+         * May this deck hold the card? The same check as the Deck Lab's (DeckCheck): a "Rulebreaker" commander lets some cards of other
+         * colours in (Maular: any creature of 7 mana and more). The builder itself picks only what the deck's lands can pay for; these cards
+         * come in when the player asks for them.
+         */
+        boolean allows(BuilderPool.Card c) {
+            if ((c.mask & ~mask) == 0) return true;
+            for (BuilderPool.Card l : commanders) if (l.rules.getDeckRules() != null) return DeckCheck.inIdentity(c.rules, mask, commanders.stream().map(x -> x.rules).toList());
+            return false;
+        }
         int mask, colours, size;                // size = 99, or 98 with two commanders
         OptimizerStyles.Style style, style2;
         String tribe, styleWhy;
@@ -801,7 +811,7 @@ final class DeckBuilder {
             BuilderPool.Card c = BuilderPool.find(n);
             if (c == null) { s.changed.add(stays(n)); continue; }
             if (s.commanders.contains(c) || c.basic || with.contains(c)) continue;
-            if ((c.mask & ~s.mask) != 0) { foreign.add(c); continue; }
+            if (!s.allows(c)) { foreign.add(c); continue; }
             if (!c.land() && ++spells > most) { over++; continue; }
             with.add(c);
         }
@@ -889,7 +899,7 @@ final class DeckBuilder {
         boolean hate = s.style.id().equals("gravehate");
         if (hate) wPlan = 0.22;
         for (BuilderPool.Card c : s.all) {
-            if ((c.mask & ~s.mask) != 0) continue;
+            if (!s.allows(c)) continue;
             double own = 0;
             if (known) {
                 double with = Math.max(0, OptimizerPool.with(cmd, c.name)), lift = Math.max(0, with - c.usual);
@@ -1354,7 +1364,7 @@ final class DeckBuilder {
         s.notes.clear();
         if (req.mine != null) s.changed.addAll(req.mine.changed);
         s.pinned.clear();
-        for (String n : keep) { BuilderPool.Card c = BuilderPool.find(n); if (c != null && (c.mask & ~s.mask) == 0 && !s.commanders.contains(c)) s.pinned.add(c.id); }
+        for (String n : keep) { BuilderPool.Card c = BuilderPool.find(n); if (c != null && s.allows(c) && !s.commanders.contains(c)) s.pinned.add(c.id); }
         s.aimCost = Math.max(1.5, s.nonland == 0 ? 3 : (double) s.costSum / s.nonland);   // it stays as cheap or as dear as it is
         s.lambda = req.budget != null && req.budget > 0 ? 0.004 : 0;
         s.lands = s.base.total;
@@ -1366,7 +1376,7 @@ final class DeckBuilder {
         Set<Integer> never = new HashSet<>();
         for (String n : req.never) { BuilderPool.Card c = BuilderPool.find(n); if (c != null) never.add(c.id); }
         for (BuilderPool.Card c : main(s)) {
-            if (c.basic || !(never.contains(c.id) || (c.mask & ~s.mask) != 0 || !s.pinned.contains(c.id) && (tooDear(s, c) || req.noGc && s.gameChanger(c)))) continue;
+            if (c.basic || !(never.contains(c.id) || !s.allows(c) || !s.pinned.contains(c.id) && (tooDear(s, c) || req.noGc && s.gameChanger(c)))) continue;
             if (c.land()) LandBuilder.drop(s, s.base, c, true); else remove(s, c);
             s.banned.add(c.id);
         }
@@ -1452,7 +1462,7 @@ final class DeckBuilder {
             BuilderPool.Card c = BuilderPool.find(e.getKey());
             if (c != null && s.commanders.contains(c)) continue;
             if (c == null) cut.add(gone(e.getKey(), e.getValue(), "Isn't allowed in Commander."));
-            else if ((c.mask & ~s.mask) != 0) { cut.add(gone(c.name, e.getValue(), "Has a colour " + s.cmdName() + " doesn't allow.")); if (s.in.get(c.id)) remove(s, c); else if (s.base.lands.contains(c)) LandBuilder.drop(s, s.base, c, true); }
+            else if (!s.allows(c)) { cut.add(gone(c.name, e.getValue(), "Has a colour " + s.cmdName() + " doesn't allow.")); if (s.in.get(c.id)) remove(s, c); else if (s.base.lands.contains(c)) LandBuilder.drop(s, s.base, c, true); }
             else if (!c.basic && e.getValue() > 1) cut.add(gone(c.name, e.getValue() - 1, "Only one copy is allowed."));
         }
         s.aimCost = s.style.curveTarget();

@@ -109,7 +109,7 @@ final class BuilderPage {
             double x = front.equals(t) || name.equals(t) ? 9 : name.startsWith(t) ? 4 : (" " + name).contains(" " + t) ? 2 : name.contains(t) ? 1 : -1;
             if (x < 0) { boolean all = true; for (String w : words) all &= (" " + name).contains(" " + w); if (all) x = 1; }
             if (x < 0 || s.commanders.contains(c)) continue;
-            if (!s.commanders.isEmpty() && (c.mask & ~s.mask) != 0) { if (x >= 2 && (foreign == null || c.pop > foreign.pop || x == 9)) foreign = c; continue; }
+            if (!s.commanders.isEmpty() && !s.allows(c)) { if (x >= 2 && (foreign == null || c.pop > foreign.pop || x == 9)) foreign = c; continue; }
             v.put(c, x + Math.max(0, c.pop) + (s.req.owned != null && s.owns(c) ? 0.2 : 0));
         }
         List<BuilderPool.Card> l = new ArrayList<>(v.keySet());

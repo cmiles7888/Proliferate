@@ -120,6 +120,35 @@ public final class BuilderPageTests {
         }
     }
 
+    /** Maular lets creatures of 7 mana and more of any colour in: when the player asks for them, by the same check as the Deck Lab. */
+    private static void rulebreakers() {
+        String maular = "'commander':'Maular, the Next Evolution'", avacyn = "Avacyn, Angel of Hope", serra = "Serra Angel";
+        JsonObject o = call("build", "{" + maular + ",'bracket':3,'keep':['" + avacyn + "','" + serra + "']}");
+        check("Maular: Avacyn stays in the deck", o.get("total").getAsInt() == 100 && list(o, "cards").stream().anyMatch(c -> s(c, "name").equals(avacyn)), o.get("changed"));
+        check("Serra Angel (5 mana) doesn't, and it is said", list(o, "cards").stream().noneMatch(c -> s(c, "name").equals(serra)) && o.get("changed").toString().contains(serra), o.get("changed"));
+        check("what the builder picks by itself is green", list(o, "cards").stream().allMatch(c -> s(c, "name").equals(avacyn) || s(c, "ci").replace("G", "").isEmpty()), list(o, "cards").stream().filter(c -> !s(c, "ci").replace("G", "").isEmpty()).map(c -> s(c, "name")).toList());
+        JsonObject deck = new JsonObject();
+        for (JsonObject c : list(o, "cards")) if (!s(c, "name").equals(avacyn)) deck.addProperty(s(c, "name"), c.get("count").getAsInt());
+        check("add it by hand", call("cuts", "{" + maular + ",'deck':" + deck + ",'add':'" + avacyn + "'}").has("cuts"), "");
+        check("not Serra Angel", call("cuts", "{" + maular + ",'deck':" + deck + ",'add':'" + serra + "'}").has("error"), "");
+        check("found by name", list(call("cards", "{" + maular + ",'text':'avacyn, ang'}"), "cards").stream().anyMatch(c -> s(c, "name").equals(avacyn)), "");
+        check("not for Krenko", list(call("cards", "{'commander':'Krenko, Mob Boss','text':'avacyn, ang'}"), "cards").isEmpty(), "");
+    }
+
+    /** The page the browser is sent to with a shopping list; and the printing a price belongs to. */
+    private static void stores() {
+        String tcg = "https://www.tcgplayer.com/massentry?productline=Magic&c=1%20Sol%20Ring%7C%7C1%20Fire%20%2F%2F%20Ice";
+        check("TCGplayer's page", String.valueOf(store("tcgplayer", "url", tcg)).contains("productline=Magic&amp;c=1%20Sol%20Ring"), store("tcgplayer", "url", tcg));
+        for (String u : new String[] { "https://evil.example/massentry?productline=Magic&c=1", "https://www.tcgplayer.com/massentry?productline=Magic&c=\"><script>", "http://www.tcgplayer.com/massentry?productline=Magic&c=1", "" }) check("refused: " + u, store("tcgplayer", "url", u) == null, u);
+        String ck = store("cardkingdom", "c", "1 \"Lifetime\" Pass Holder||1 <b>");
+        check("Card Kingdom's form", ck.contains("value=\"1 &quot;Lifetime&quot; Pass Holder||1 &lt;b&gt;\"") && ck.contains("action=\"https://www.cardkingdom.com/builder\""), ck);
+        check("no other store", store("other", "c", "1 Sol Ring") == null, "");
+        JsonObject c = list(call("cards", "{'commander':'Krenko, Mob Boss','text':'sol ring'}"), "cards").get(0);
+        ScryfallBulk.Info i = ScryfallBulk.card("Sol Ring");
+        check("the printing the price is for", i == null || i.set() == null ? !c.has("priceSet") : s(c, "priceSet").equals(i.set()) && s(c, "priceNumber").equals(i.number()), c);
+    }
+    private static String store(String store, String key, String value) { JsonObject q = new JsonObject(); q.addProperty("store", store); q.addProperty(key, value); return TesterServer.storePage(q); }
+
     public static void main(String[] a) throws Exception {
         LiveGame.initForge();
         LiveTests.bridge = Path.of(a[0]);
@@ -127,7 +156,7 @@ public final class BuilderPageTests {
         if (a.length > 1) { OptimizerPrices.setDir(Path.of(a[1])); ScryfallBulk.setDir(Path.of(a[1])); }
         data = OptimizerTests.data();
         BuilderPool.warm();
-        adjust(); names(); types(); partners();
+        adjust(); names(); types(); partners(); rulebreakers(); stores();
         System.out.println(bad == 0 ? "ALL " + ok + " CHECKS OF THE BUILDER PAGE'S CALLS PASSED" : bad + " FAILED, " + ok + " passed");
         System.exit(bad == 0 ? 0 : 1);
     }
