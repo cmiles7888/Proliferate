@@ -4,7 +4,7 @@ import { api, get, post } from '../common/api.js';
 import { h, esc, icon, glyph, toast, confirmDialog, deckTitle, isDeckFile } from '../common/ui.js';
 import { audioWithFriends } from '../common/audio.js';
 import { mountGame, unmountGame, gameMounted, gameState, lastWs } from '../common/game.js';
-import { QUICK_CHAT, guestTarget, cleanRelay, connectLobby, rememberSeat, seatLine, saveRoom, savedSeats, forgetRoom, seatGone, muted, muteButton, talk } from '../common/lobby.js';
+import { QUICK_CHAT, guestTarget, cleanRelay, connectLobby, rememberSeat, seatLine, styleWord, saveRoom, savedSeats, forgetRoom, seatGone, muted, muteButton, talk } from '../common/lobby.js';
 import { returnCode } from '../common/backcode.js';
 import { qrSvg } from '../common/qr.js';            // R21 connect: the invite as a QR code (made here, no outside service)
 import { androidApp } from '../common/platform.js';   // R21 connect: "this phone" wording when the phone app hosts
@@ -271,6 +271,11 @@ export async function render(view, params = {}) {
   /** What an AI seat plays, as the menu's value. */
   const pickOf = d => !d || d.random ? '' : d.precon ? 'precon:' + d.precon : d.file ? 'file:' + d.file : d.offered ? 'offer:' + d.offered : '';
   const pickSpec = v => v.startsWith('offer:') ? { offered: v.slice(6) } : specOf(v) || { random: true };
+  /** The decks for an AI seat. The one it has stays in the menu, also when the friend who offered it has gone. */
+  function aiMenu(s, offers) {
+    const now = pickOf(s.spec), html = aiDeckOptions(now, offers);
+    return !now || html.includes(`value="${esc(now)}"`) ? html : `<option value="${esc(now)}" selected>${esc(s.deck || 'The deck it has')}</option>` + html;
+  }
   /** One seat of my table. draft = there is no room yet. The buttons say what they do in data-do, see seatClicks. */
   function tableRow(s, v, draft) {
     const live = !v.started, me = s.kind === 'host', open = s.kind === 'open', ai = s.kind === 'ai', name = s.name || '', more = v.seats.length > 2;
@@ -283,8 +288,8 @@ export async function render(view, params = {}) {
     const sw = !live || me || left ? '' : `<div class="seg ol-kind" role="group" aria-label="Seat ${s.seat}"><button type="button" data-do="friend" aria-pressed="${!ai}">Friend</button><button type="button" data-do="ai" aria-pressed="${ai}">AI</button></div>`;
     const x = !live || me || left || s.kind === 'friend' ? '' : `<button type="button" class="btn sm ghost ol-x" data-do="remove" aria-label="Remove seat ${s.seat}" title="Take this seat away" ${more ? '' : 'disabled'}>${icon('close', 'sm')}</button>`;
     const deck = me && live ? `<select class="ol-pick" id="${draft ? 'olDeck' : 'olMyDeck'}" aria-label="Your deck">${deckOptions(opts.deck || '')}</select>`
-      : ai && live ? `<select class="ol-pick ol-aideck" data-do="deck" aria-label="${esc(name)}'s deck">${aiDeckOptions(pickOf(s.spec), v.seats.filter(o => o.offers && o.id))}</select>
-        <select class="ol-style" data-do="style" aria-label="${esc(name)}'s personality" title="How this AI plays">${styles.map(o => `<option value="${esc(o.id)}" title="${esc(o.about || '')}" ${o.id === (s.style || 'Default') ? 'selected' : ''}>${esc(o.name || o.id)}</option>`).join('')}</select>`
+      : ai && live ? `<select class="ol-pick ol-aideck" data-do="deck" aria-label="${esc(name)}'s deck" title="${esc(s.deck || '')}">${aiMenu(s, v.seats.filter(o => o.offers && o.id))}</select>
+        <select class="ol-style" data-do="style" aria-label="How ${esc(name)} plays" title="How ${esc(name)} plays. ${esc(styles.find(o => o.id === (s.style || 'Default'))?.about || '')}">${styles.map(o => `<option value="${esc(o.id)}" title="${esc(o.about || '')}" ${o.id === (s.style || 'Default') ? 'selected' : ''}>${esc(styleWord(o.id))}</option>`).join('')}</select>`
       : ai ? `<span class="dim small ol-pick">${esc(s.deck || '')}</span>` : '';
     const choice = left ? `<div class="ol-choice"><button type="button" class="btn sm" data-do="ai">Let an AI play</button><button type="button" class="btn sm" data-do="keep">Keep the seat open</button></div>` : '';
     const again = back ? `<div class="ol-again"><b>${esc(back.name)} is back and asks for this seat.</b><button type="button" class="btn sm primary" data-do="back" data-id="${esc(back.id)}">Give it back</button><button type="button" class="btn sm" data-do="noback" data-id="${esc(back.id)}">Let the AI play on</button></div>` : '';
@@ -318,7 +323,8 @@ export async function render(view, params = {}) {
     let sid = 0;
     const seat = (kind, spec = { random: true }, style = '') => ({ sid: 'd' + ++sid, kind: kind === 'ai' ? 'ai' : 'open', spec, style });
     const kinds = Array.isArray(opts.seats) && opts.seats.length ? opts.seats.slice(0, 5) : (fmt === 'commander' ? ['friend', 'friend', 'ai'] : ['friend']);
-    let seats = kinds.map((k, i) => { const d = String((opts.aiDecks || [])[i] || ''); return seat(k, pickSpec(d.startsWith('offer:') ? '' : d), (opts.aiStyles || [])[i] || ''); });   // (an offer was for that room)
+    const known = aiDeckOptions('');   // (a deck deleted since the last table: a random one)
+    let seats = kinds.map((k, i) => { const d = String((opts.aiDecks || [])[i] || ''); return seat(k, pickSpec(!d.startsWith('offer:') && known.includes(`value="${esc(d)}"`) ? d : ''), (opts.aiStyles || [])[i] || ''); });   // (an offer was for that room)
     const relayOn = !!relay();
     body.innerHTML = `
       ${!info.ready ? `<div class="notice">${icon('hourglass')}<div>The card database is still loading…</div></div>` : ''}
@@ -473,7 +479,7 @@ export async function render(view, params = {}) {
           <div id="olAdd"></div>
           <div class="fr-seek" id="olSeek" aria-live="polite" hidden></div>
           <div id="olInvite"></div>
-          <div class="row ol-find" id="olFindRow" hidden><button type="button" class="btn sm" id="olFind">${icon('search', 'sm')} Find players</button><span class="small dim">Puts your table on the open list. You say yes or no to each.</span></div>
+          <div class="row ol-find" id="olFindRow" hidden><button type="button" class="btn sm" id="olFind" title="Puts your table on the open list. You say yes or no to each.">${icon('search', 'sm')} Find players</button><span class="small dim">Puts your table on the open list. You say yes or no to each.</span></div>
           <details class="fr-fold" id="olOther"><summary>Other ways to join</summary>
             <div class="ol-code-wrap"><div class="ol-code-label">Room code</div><div class="ol-code" id="olCode">······</div>
               <button type="button" class="btn sm ghost" id="olNewCode" title="The old code and link let nobody else in. Whoever is here stays.">New code</button></div>
@@ -529,12 +535,15 @@ export async function render(view, params = {}) {
     };
     /** The one line that says what comes next, and which button is the gold one: 'copy', 'start' or none. */
     function stepOf(v) {
-      const asks = [...((F.view && F.view.knocks) || []), ...(v.door || []).filter(d => !d.seat)], back = (v.door || []).filter(d => d.seat), gone = v.seats.filter(s => s.left && s.kind === 'open').map(s => s.left).concat(v.seats.filter(s => s.away >= 4).map(s => s.name)), here = v.seats.filter(s => s.kind === 'friend'), free = v.seats.filter(s => s.kind === 'open').length;
+      const asks = [...((F.view && F.view.knocks) || []), ...(v.door || []).filter(d => !d.seat)], back = (v.door || []).filter(d => d.seat), left = v.seats.filter(s => s.left && s.kind === 'open'), off = v.seats.filter(isAway), here = v.seats.filter(s => s.kind === 'friend'), free = v.seats.filter(s => s.kind === 'open').length;
       const is = (l, one, many) => `${names(l.map(s => s.name))} ${l.length > 1 ? many : one}`;
       if (v.started) return ['The game is on.'];
       if (asks.length && free) return [`${is(asks, 'asks', 'ask')} to join. Let them in?`];
       if (back.length) return [`${is(back, 'is', 'are')} back. An AI has the seat.`];
-      if (gone.length) return [`${names(gone)} ${gone.length > 1 ? 'are' : 'is'} gone. Let an AI play, or keep the seat open.`];
+      if (left.length + off.length) {   // (the same words as in the row)
+        const went = l => names(l.map(s => s.left)), some = [left.filter(s => s.how !== 'removed'), left.filter(s => s.how === 'removed')];
+        return [`${some[0].length ? went(some[0]) + ' left' : some[1].length ? 'You removed ' + went(some[1]) : is(off, 'is gone', 'are gone')}. Choose what happens to the seat.`];
+      }
       if (!here.length && !free && !asks.length) return ['Only AIs play. To invite somebody, set a seat to Friend.', 'start'];
       const picking = here.filter(s => !s.deck), late = here.filter(s => s.deck && !s.ready);
       if (v.turnedAway && !free) return [`Add a seat for ${v.turnedAway}, or start without them.`];
@@ -819,6 +828,7 @@ export async function render(view, params = {}) {
   function friendChips(s) {
     const badges = [];
     if (s.ai) badges.push('<span class="chip ol-warn" title="They can take the seat back at any time">The AI plays for them</span>');   // 0.3.6
+    if (s.phone) badges.push('<span class="chip" title="On a phone it is still a bit rough: give them a little more time">On a phone</span>');
     if (s.kind === 'friend') {
       badges.push(s.inGame ? '<span class="chip ol-good">Playing</span>' : s.ready ? `<span class="chip ol-good">${icon('check', 'sm')} Ready</span>` : '<span class="chip ol-wait">Not ready</span>');
       // R15 live-friends (M4): how long the game has waited for this friend; idle past the limit = a warning

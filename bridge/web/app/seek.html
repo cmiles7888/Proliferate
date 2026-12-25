@@ -29,7 +29,9 @@
   <p id="ownAppNo" class="small dim" role="status" hidden>Nothing opened? No problem: type your name and ask right here.</p>
 </main>
 <script type="module">
+import { phoneNote } from '/app/common/phonenote.js';
 const $ = s => document.querySelector(s);
+phoneNote($('#nameRow'));
 const link = (location.pathname.split('/')[2] || '').toUpperCase(), at = `/t/${link}`;
 const POWER = ['any strength of deck', 'casual decks', 'strong decks', 'no limits on decks'];
 const WHY = { no: 'The host said no this time. Look in the channel on Discord for another table.', full: 'Somebody else was faster: every seat is taken right now.', away: 'The host is away for a moment. Try again in half a minute.',

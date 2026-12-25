@@ -136,6 +136,17 @@ touched; a seat somebody has just taken is refused instead of changed. A seat re
 host is asked in that seat's row. The host's view adds `sid`, `spec`, `how`, `away`; everybody's view adds `left` and `style`. The relay knows
 nothing of this.
 
+How an AI plays is shown in words a newcomer knows (`styleWord` in common/lobby.js): Default = Balanced, Cautious = Careful, Reckless = Aggressive. A deck
+a friend offered stays with the AI when that friend leaves. Pages and apps without any of this (0.3.5, the page of December 24) join, get ready and play
+in such a room; only the words while somebody waits for an old seat need the new `join.html` (the old page goes on saying "Connecting…").
+
+Tests: `OnlineSeatTests.java` (`seatRules`, `seatComeback`, `seatRaces`: the same moment as a join, a ready, a start), `friendslist.browser.mjs`
+("the seats, before there is a room", "the seats of the open room", the same on a phone).
+
+**On a phone** (0.3.6: phones are not announced yet) `join.html` and `seek.html` have one line before the name, "Best on a computer for now…", with "Send
+myself the link" (`common/phonenote.js`; a phone = a finger and a short side up to 600 px, so no tablet and no narrow window). It stops nobody. The hello
+says `phone:true`, and only the host's view of that seat has it ("On a phone").
+
 ### Look for players on Discord (0.3.6)
 
 A host who picks **Anyone** can also look for players in one channel of the Proliferate Discord, for 5, 10 or 20 minutes. One message goes there: name, format, strength, free seats, whether the
@@ -476,6 +487,7 @@ and the open decision again).
 | `GET /api/online/info` | `{relayDefault, relayConfigured, lanPort, bind, addresses[], ready, hosting, graceSeconds, appVersion, protocol, idleWarnSeconds, tailscale[]}` (`tailscale` = this PC's 100.64.0.0/10 addresses, shown on the host screen) |
 | `POST /api/online/host` | `{name, format, deck:<spec as /api/game/start>, seats:[{kind:"friend"}|{kind:"ai",deck}], lan, online, relay, strict, strongAi}`: open the room (or change it before the start; same code) |
 | `GET /api/online/lobby` | the host's view: `{hosting, code, format, started, lan:{enabled, listening, port, addresses, invite, link, error}, online:{enabled, status:"connecting|ready|error|off", code, relay, error}, seats[] (with "id", "app" and, in the game, "deciding": seconds the game has waited for that friend), chat[]}` |
+| `POST /api/online/seat` | One seat of the open room (0.3.6), not during a game: `{add:true, kind}`, or `{sid, ...}` with `remove`, `keep`, `kind`, `deck`, `style`. Answers the host's view, or `{ok:false, error}` and nothing has changed. See "The seats of the open room" |
 | `POST /api/online/start` | `{force}`: start; `{notReady:true}` when friends are not ready (force = AI takes their seats). Answers `{ws, players}` like `/api/game/start` |
 | `POST /api/online/code` | a new room code; who has a seat keeps it (0.3.6) |
 | `POST /api/online/kick` | `{id}`, or `{seat}` from the host's table (0.3.6): before the start the friend leaves the room; during the game their seat concedes (`WebSocketServer.forfeit`) and their token can't rejoin |

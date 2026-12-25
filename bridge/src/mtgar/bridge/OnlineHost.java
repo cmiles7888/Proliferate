@@ -262,6 +262,7 @@ final class OnlineHost {
         String backCode;
         long backUntil;
         String name, deckName, commander, legality, via;
+        boolean phone;   // 0.3.6: their page says it is on a phone; only the host reads it
         /** 2026-12-17: "Contains 2 banned cards (allowed by house rules): X, Y" (null = none). */
         String bannedNote;
         Deck deck;
@@ -1507,6 +1508,7 @@ final class OnlineHost {
                     if (g.deckName != null) s.addProperty("deck", strangers && g.ownDeck && viewer != g ? "Own deck" : g.deckName);
                     if (!g.friend.isEmpty()) s.addProperty("friend", g.friend);
                     if (forHost && g.proven) s.addProperty("stranger", true);
+                    if (forHost && g.phone) s.addProperty("phone", true);
                     if (g.commander != null) s.addProperty("commander", g.commander);
                     s.addProperty("ready", g.ready);
                     s.addProperty("connected", g.lobby != null);
@@ -1854,6 +1856,7 @@ final class OnlineHost {
                     System.err.println("Online: " + g.name + " joined room " + r.code + " (" + conn.via() + ")");
                 }
                 Session old = g.lobby;
+                g.phone = bool(msg, "phone", false);
                 g.lobby = this;   // (first: closing the old one must not count as leaving)
                 g.awaySince = 0;
                 if (old != null && old != this) {

@@ -59,7 +59,9 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <script type="module">
 import { connectLobby, rememberSeat, QUICK_CHAT, seatLine, saveRoom, savedSeats, forgetRoom, seatGone, muted, muteButton, talk } from '/app/common/lobby.js';
+import { phoneNote } from '/app/common/phonenote.js';
 const $ = s => document.querySelector(s);
+phoneNote($('#nameRow'));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const path = location.pathname.split('/').filter(Boolean), atHost = path[0] === 'r' && path.length > 1;   // /r/<CODE> = from the host's PC, /<CODE> = from the relay
 const code = (path[atHost ? 1 : 0] || '').toUpperCase();
