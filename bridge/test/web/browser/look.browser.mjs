@@ -41,6 +41,26 @@ for (const phone of [false, true]) {
       await t.close();
     }
   };
+  cases[at + 'the card that made you look'] = async b => {   // owner: Tibalt's Trickery stood at the top left, too small to read
+    const source = { id: 77, name: "Tibalt's Trickery", types: ['Instant'], colors: ['R'], manaCost: '{1}{R}', text: 'Counter target spell. Its controller mills that many cards, then exiles cards from the top of their library.' };
+    for (const [w, h] of phone ? [[390, 844], [844, 390]] : [[1366, 700], [1920, 950], [2560, 950]]) for (const n of [1, 2, 3, 10]) {
+      const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB, phone }); await ctx.route('**/fixtures/made-up.json', r => r.fulfill({ json: [look(n, { source }), question] })); await p.setViewportSize({ width: w, height: h });
+      await p.goto(`${ORIGIN}/app/table/standalone.html?fixture=made-up`); await p.waitForSelector('.tw-look-ok'); await sleep(900);
+      const g = await p.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(), s = r('.tw-look-src .tw-card'), c = r('.tw-look-grid .tw-card'), k = r('.tw-look-ok'), G = document.querySelector('.tw-look-grid');
+        return { share: s.height / c.height, wide: Math.round(s.width), scrolls: G.scrollHeight - G.clientHeight > 1, button: k.bottom <= innerHeight && !!document.elementFromPoint(k.x + k.width / 2, k.y + k.height / 2)?.closest('.tw-look-ok') }; });
+      const small = phone && w < h && n > 1;   // (upright only one card has room for it: else in the heading, a tap shows it big)
+      eq(`${w}x${h}, ${n}: readable beside the cards (${g.share.toFixed(2)}, ${g.wide} px)`, small ? g.wide >= 50 : g.share >= .6 && g.share <= 1 && g.wide >= (phone ? 90 : 135), true);
+      eq(`${w}x${h}, ${n}: the button in reach, nothing scrolls`, [g.button, g.scrolls && !(phone && n > 3)], [true, false]); await close();
+    }
+  };
+  if (!phone) cases['the card a question is about'] = async b => {
+    for (const [f, wide] of [['qa2-confirm-src', 135], ['qa2-x', 135], ['r15p2-longlabel', 135], ['qa3b-scry1', 105], ['qa2-group', 90]]) {   // (the last one fills the window already: it stays as it was)
+      const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB }); await ctx.route('**/fixtures/made-up.json', r => r.fulfill({ json: fixture(f) })); await p.setViewportSize({ width: 1366, height: 700 });
+      await p.goto(`${ORIGIN}/app/table/standalone.html?fixture=made-up`); await p.waitForSelector('.tw-dlg .tw-src-tile'); await sleep(900);
+      const g = await p.evaluate(() => { const d = document.querySelector('.tw-dlg'), R = d.getBoundingClientRect(); return [Math.round(document.querySelector('.tw-dlg .tw-src-tile .tw-card').getBoundingClientRect().width), R.bottom <= innerHeight && R.top >= 0]; });
+      eq(`${f}: readable (${g[0]} px), the window stays inside`, [g[0] >= wide, g[1]], [true, true]); await close();
+    }
+  };
   cases[at + 'two looks, a reveal'] = async b => {
     const t = await table(b, [look(1), look(2), { ...look(1), look: undefined, text: 'Player 2 reveals a card' }, question], phone);
     eq(at + 'the button says there is one more', await t.p.locator('.tw-look-ok').innerText(), 'Next');

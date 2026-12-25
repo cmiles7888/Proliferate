@@ -32,16 +32,17 @@ export default async ({ eq, page, root }) => {
       settings.autoPickSingle = true;
       const ctx = { root: el, me: 'You', state: { turn: 3, phase: 'MAIN1', activePlayer: 'You', players, stack: [], combat: [] }, decision: null, settings, metrics: { autoAnswered: 0, actions: 0, clicks: 0 }, phone: null,
         saveSettings() {}, toast: (t, c, ms) => toasts.push([t, ms]), send: m => sent.push(m), player: n => players.find(p => p.name === n), findCard: none, controllerOf: () => 'You', visibleEl: none, stackEl: none,
-        playerAnchor: n => n === 'Bob' ? bob : null, playerPanel: n => n === 'Bob' ? bob : null, pileMembers: () => [], splitPiles() {}, collapseAuto() {}, expandFor() {}, showCasting: none, hideCasting() {}, poisonMax: () => 10, anim: { shake() {}, speed: 1 }, isOut: () => false,
+        playerAnchor: () => bob, playerPanel: () => bob, pileMembers: () => [], splitPiles() {}, collapseAuto() {}, expandFor() {}, showCasting: none, hideCasting() {}, poisonMax: () => 10, anim: { shake() {}, speed: 1 }, isOut: () => false,
         arrows: { aiming: false, snap: null, startAim() {}, stopAim() {}, settle() {}, follow() {} }, dialogs: { current: null, open() {}, close() {} } };
       const decide = createDecider(ctx);
       timers.length = 0;
       ctx.decision = { type: 'decision', seq: 5, min: 1, max: 1, kind: 'target', prompt: 'Choose a target', options: [{ id: 0, label: 'Bob', player: 'Bob' }], ...extra };
       decide.render();
-      return { decide, toasts, sent, timed: () => timers.includes(900), row: () => (at['.tw-optrow'] || new Node_()).textContent + ' ' + (at['.tw-dyn'] || new Node_()).textContent };
+      return { decide, toasts, sent, timed: () => timers.includes(900) || timers.includes(0), late: () => timers.includes(900), row: () => (at['.tw-optrow'] || new Node_()).textContent + ' ' + (at['.tw-dyn'] || new Node_()).textContent };
     };
     const cycleOffer = { source: 'Kiki-Jiki, Mirror Breaker', steps: 3, rounds: 3, cap: 200, answer: [0], summary: 'Activate' }, loopOffer = { source: 'Vito', kind: 'target', count: 4, cap: 500, answer: 0, players: ['Bob'] };
-    eq('the only legal target is taken after 0.9 s', table({}).timed(), true);
+    eq('the only legal target is taken, at once', [table({}).timed(), table({}).late()], [true, false]);
+    eq('... you yourself for damage: after 0.9 s', table({ options: [{ id: 0, label: 'You', player: 'You' }], source: { id: 3, name: 'Shock', text: 'Shock deals 2 damage to any target.' } }).late(), true);
     const c = table({ cycleOffer });
     eq('... not while a combo repeat is on offer', c.timed(), false);
     eq('... nor a loop repeat', table({ loopOffer }).timed(), false);

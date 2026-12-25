@@ -33,7 +33,8 @@ final class CommanderList {
         final BuilderPool.Card c;
         final BuilderPool.Wants wants;
         final double[] fits = new double[BuilderStyles.ALL.size()];   // per style, 0-1; Tribal stays 0 (it depends on the type)
-        final double easy, fame;   // fame: how many known decks it leads, 0-1
+        final double fame;         // how many known decks it leads, 0-1
+        final CommanderLevel.Level level;
         final String key;          // "The Ur-Dragon" = "the ur dragon"
         private String why;
         Lead(BuilderPool.Card c) {
@@ -42,7 +43,7 @@ final class CommanderList {
             fame = Math.min(1, OptimizerPool.most(c.name) / 10500.0);
             wants = BuilderPool.wants(List.of(c.rules));
             for (int i = 0; i < fits.length; i++) if (!BuilderStyles.ALL.get(i).id().equals(OptimizerStyles.TRIBAL)) fits[i] = CommanderPick.fit(c, wants, BuilderStyles.ALL.get(i), null);
-            easy = CommanderPick.easy(c);
+            level = CommanderLevel.of(c, k -> fits[BuilderStyles.ALL.indexOf(BuilderStyles.byId(k))]);
         }
         String why() { if (why == null) why = CommanderPick.sentence(c); return why; }
         /** Asked for Dragons, a commander of Angels, Demons and Dragons speaks of the Dragons. */
@@ -75,18 +76,30 @@ final class CommanderList {
             return fits[BuilderStyles.ALL.indexOf(k.style())];
         }
         boolean suits(Kind k) { return fit(k) >= ENOUGH; }
+        /** How hard it is to play: level 1-5, and what makes it hard. */
+        void tell(JsonObject o) {
+            o.addProperty("level", level.level());
+            if (!level.why().isEmpty()) o.addProperty("levelWhy", level.why());
+            o.addProperty("easy", level.level() <= 2);
+        }
     }
-    private static final double ENOUGH = 0.3;
+    static final double ENOUGH = 0.3;
     private static List<Lead> all;
 
     static synchronized List<Lead> all() {
         if (all == null) {
             List<Lead> l = new ArrayList<>();
             for (BuilderPool.Card c : BuilderPool.cards()) if (!c.land() && DeckFormat.Commander.isLegalCommander(c.rules) && !c.rules.canBeBackground()) l.add(new Lead(c));
+            Map<BuilderPool.Card, Lead> m = new HashMap<>();
+            for (Lead x : l) m.put(x.c, x);
+            byCard = m;
             all = List.copyOf(l);
         }
         return all;
     }
+    private static volatile Map<BuilderPool.Card, Lead> byCard;
+    /** null = it can't lead a deck. */
+    static Lead lead(BuilderPool.Card c) { if (byCard == null) all(); return byCard.get(c); }
 
     /** "lifegain", "type:Vampire" (or "Vampires"). */
     static Kind kind(String id) {
@@ -131,26 +144,49 @@ final class CommanderList {
         return x -> x.called(name) > 0 || k.stream().anyMatch(x::suits);
     }
 
-    /** colours as in suggest; mine = start with the decks the player's own cards fill best. */
-    static JsonObject list(DeckBuilder.Req q, String colours, boolean easy, String text, boolean mine, int page, int size) { return list(q, colours, easy, text, mine, false, page, size); }
+    // ------------------------------------------------------------------ how easy it should be
 
-    /** have = only commanders the player owns. */
-    static JsonObject list(DeckBuilder.Req q, String colours, boolean easy, String text, boolean mine, boolean have, int page, int size) {
-        List<Kind> kinds = kinds(q);
-        int want = CommanderPick.mask(colours);
+    /** Fewer than this at exactly the level asked for: those one step easier or harder come after them. */
+    static final int FEW = 12;
+    /** level 0 = any, 1-5, -2 = "easy" as older pages ask for it (1 and 2). */
+    static List<Lead> levelled(List<Lead> l, int level) {
+        if (level == 0) return l;
+        if (level < 0) return l.stream().filter(x -> x.level.level() <= -level).toList();
+        List<Lead> e = l.stream().filter(x -> x.level.level() == level).toList();
+        return e.size() >= FEW ? e : l.stream().filter(x -> Math.abs(x.level.level() - level) <= 1).toList();
+    }
+
+    private static boolean owned(DeckBuilder.Req q, Lead x) { return q.owned != null && q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0; }
+    /** Everybody the player may still choose from, before the kinds of deck, the colours and the level. */
+    static List<Lead> base(DeckBuilder.Req q, boolean have) {
         java.util.Set<String> never = new java.util.HashSet<>();
         for (String x : q.never) never.add(BuilderPool.key(x));
-        java.util.function.Predicate<Lead> words = text == null ? x -> true : says(text);
-        List<Lead> base = all().stream().filter(x -> (!have || q.owned != null && q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0) && (!easy || x.easy >= 0.6) && !never.contains(BuilderPool.key(x.c.name)) && words.test(x)).toList();
+        return all().stream().filter(x -> (!have || owned(q, x)) && !never.contains(BuilderPool.key(x.c.name))).toList();
+    }
+    /** What a click on the kind leaves. */
+    static List<Lead> pick(List<Lead> base, java.util.Set<Lead> kind, int want, int level) {
+        return levelled(coloured(base.stream().filter(kind::contains).toList(), want, new boolean[1]), level);
+    }
+
+    static java.util.function.Predicate<Lead> words(String text) { return text == null ? x -> true : says(text); }
+
+    /** colours as in suggest; mine = start with the decks the player's own cards fill best. */
+    static JsonObject list(DeckBuilder.Req q, String colours, int level, String text, boolean mine, int page, int size) { return list(q, colours, level, text, mine, false, page, size); }
+
+    /** have = only commanders the player owns. */
+    static JsonObject list(DeckBuilder.Req q, String colours, int level, String text, boolean mine, boolean have, int page, int size) {
+        List<Kind> kinds = kinds(q);
+        int want = CommanderPick.mask(colours);
+        List<Lead> everybody = base(q, have), base = everybody.stream().filter(words(text)).toList();
         boolean near = false;
         if (text != null && base.isEmpty()) {   // a name with a slip of the finger
             String n = CardLookup.key(text);
-            base = all().stream().filter(x -> x.nearly(n) && (!have || q.owned != null && q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0) && (!easy || x.easy >= 0.6) && !never.contains(BuilderPool.key(x.c.name))).toList();
+            base = everybody.stream().filter(x -> x.nearly(n)).toList();
             near = !base.isEmpty();
         }
         List<Lead> fits = base.stream().filter(x -> kinds.stream().allMatch(x::suits)).toList();
         boolean[] exact = new boolean[1];
-        List<Lead> l = coloured(fits, want, exact);
+        List<Lead> anyLevel = coloured(fits, want, exact), l = levelled(anyLevel, level);
         boolean own = q.owned != null && !q.owned.isEmpty();
         Yours yours = own ? Yours.of(q) : null;
         Map<Lead, Double> v = new HashMap<>();
@@ -161,15 +197,15 @@ final class CommanderList {
             for (Kind k : kinds) s += 0.4 * x.fit(k);
             if (kinds.size() == 2) s += 0.3 * Math.min(x.fit(kinds.get(0)), x.fit(kinds.get(1)));   // both, rather than one of them a lot
             if (!t.isEmpty()) { double n = x.called(t); s += n; if (n > 0 || near) s += 0.9 * x.fame; }   // "krenko" = Krenko, Mob Boss: the one most people mean
-            if (own) { has.put(x, yours.have(x, kinds)); if (mine) s = has.get(x) / 8.0 + (q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0 ? 1 : 0) + 0.3 * s; }
-            v.put(x, s);
+            if (own) { has.put(x, yours.have(x, kinds, q)); if (mine) s = has.get(x) / 8.0 + (q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0 ? 1 : 0) + 0.3 * s; }
+            v.put(x, level > 0 && x.level.level() != level ? s - 100 : s);   // exactly the level first
         }
         List<Lead> order = new ArrayList<>(l);
         order.sort(Comparator.comparingDouble((Lead x) -> -v.get(x)).thenComparing(x -> x.c.name));
         if (own && mine) {   // the best one of every colour first, then the second best of every colour ...: no wall of near twins
             Map<Integer, Integer> n = new HashMap<>();
             Map<Lead, Integer> round = new HashMap<>();
-            for (Lead x : order) round.put(x, n.merge(x.c.mask, 1, Integer::sum));
+            for (Lead x : order) round.put(x, n.merge(x.c.mask, 1, Integer::sum) + (level > 0 && x.level.level() != level ? 1000 : 0));
             order.sort(Comparator.comparingInt((Lead x) -> round.get(x)).thenComparingDouble(x -> -v.get(x)).thenComparing(x -> x.c.name));
         }
         JsonObject o = new JsonObject();
@@ -177,7 +213,12 @@ final class CommanderList {
         o.addProperty("total", order.size());
         o.addProperty("exact", exact[0]);
         if (near) o.addProperty("near", true);
+        if (level > 0) o.addProperty("atLevel", l.stream().filter(x -> x.level.level() == level).count());
+        JsonArray levels = new JsonArray();   // how many there are at each level with all other choices as they are
+        for (int i = CommanderLevel.LOWEST; i <= CommanderLevel.HIGHEST; i++) { int k = i; levels.add(anyLevel.stream().filter(x -> x.level.level() == k).count()); }
+        o.add("levels", levels);
         if (own) o.addProperty("mine", all().stream().filter(x -> q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0).count());   // commanders the player owns
+        if (own) o.addProperty("mineFit", l.stream().filter(x -> owned(q, x)).count());   // and how many of those fit the other choices
         o.addProperty("page", page);
         o.addProperty("pages", (order.size() + size - 1) / size);
         JsonArray a = new JsonArray();
@@ -187,11 +228,10 @@ final class CommanderList {
             y.addProperty("colours", BuilderAnswer.letters(x.c.mask));
             y.addProperty("cost", x.c.info.printed());
             y.addProperty("why", x.why(kinds));
-            y.addProperty("easy", x.easy >= 0.6);
             BuilderPage.facts(y, x.c);
             if (own) {
                 y.addProperty("owned", q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0);
-                y.add("yours", yours.tell(x, kinds, has.get(x)));
+                y.add("yours", yours.tell(x, kinds, q, has.get(x)));
                 if (q.mine != null && q.owned.getOrDefault(BuilderPool.key(x.c.name), 0) > 0) {   // the version the player has, and where it lies
                     q.mine.tell(y, x.c, 1, Double.NaN);
                     y.addProperty("mark", q.mine.onlyInDecks(x.c) ? "deck" : "yours");
@@ -207,12 +247,12 @@ final class CommanderList {
         for (int i = 0; i < 6; i++) {
             int m = i == 5 ? want == 0 ? -1 : 0 : want <= 0 ? 1 << i : (want ^ 1 << i) == 0 ? -1 : want ^ 1 << i;
             boolean[] e = new boolean[1];
-            List<Lead> n = coloured(fits, m, e);
+            List<Lead> n = levelled(coloured(fits, m, e), level);
             next.addProperty(String.valueOf("WUBRGC".charAt(i)), e[0] ? n.size() : 0);
         }
         o.add("next", next);
         if (kinds.size() < 2) {
-            List<Lead> in = coloured(base, want, new boolean[1]).stream().filter(x -> kinds.stream().allMatch(x::suits)).toList();
+            List<Lead> in = levelled(coloured(base, want, new boolean[1]), level).stream().filter(x -> kinds.stream().allMatch(x::suits)).toList();
             JsonObject also = new JsonObject();
             for (int i = 0; i < BuilderStyles.ALL.size(); i++) {
                 Kind k = new Kind(BuilderStyles.ALL.get(i), null);
@@ -227,7 +267,7 @@ final class CommanderList {
     // ------------------------------------------------------------------ how much of its deck the player owns
 
     /**
-     * "89 of 99 are yours" without building the deck: how many good cards for it there are among the player's own (a quick count, marked
+     * "89 of 100 are yours" without building the deck: how many good cards for it there are among the player's own (a quick count, marked
      * exact:false); a deck that was really built puts the exact number in its place (put).
      */
     static final class Yours {
@@ -250,17 +290,18 @@ final class CommanderList {
             return y;
         }
 
-        private static String id(BuilderPool.Card c, List<Kind> kinds) { StringBuilder b = new StringBuilder(c.name); for (Kind k : kinds) b.append('|').append(k.id()); return b.toString(); }
+        /** The strength and the cards to leave out make another deck, so they belong to the number. */
+        private static String id(BuilderPool.Card c, List<Kind> kinds, DeckBuilder.Req q) { StringBuilder b = new StringBuilder(c.name); for (Kind k : kinds) b.append('|').append(k.id()); return b.append('#').append(q.bracket).append(' ').append(q.budget).append(new java.util.TreeSet<>(q.never)).append(new java.util.TreeSet<>(q.keep)).toString(); }
 
-        void put(BuilderPool.Card c, List<Kind> kinds, int have) { exact.put(id(c, kinds), have); }
-        Integer known(BuilderPool.Card c, List<Kind> kinds) { return exact.get(id(c, kinds)); }
-        int have(Lead x, List<Kind> kinds) { Integer n = known(x.c, kinds); return n != null ? n : guessed.computeIfAbsent(id(x.c, kinds), k -> guess(x, kinds)); }
+        void put(BuilderPool.Card c, List<Kind> kinds, DeckBuilder.Req q, int have) { exact.put(id(c, kinds, q), have); }
+        Integer known(BuilderPool.Card c, List<Kind> kinds, DeckBuilder.Req q) { return exact.get(id(c, kinds, q)); }
+        int have(Lead x, List<Kind> kinds, DeckBuilder.Req q) { Integer n = known(x.c, kinds, q); return n != null ? n : guessed.computeIfAbsent(id(x.c, kinds, q), k -> guess(x, kinds, q.budget != null && q.budget == 0)); }
 
-        JsonObject tell(Lead x, List<Kind> kinds, int have) {
+        JsonObject tell(Lead x, List<Kind> kinds, DeckBuilder.Req q, int have) {
             JsonObject o = new JsonObject();
             o.addProperty("have", have);
-            o.addProperty("of", 99);
-            o.addProperty("exact", known(x.c, kinds) != null);
+            o.addProperty("of", 100);
+            o.addProperty("exact", known(x.c, kinds, q) != null);
             return o;
         }
 
@@ -277,11 +318,11 @@ final class CommanderList {
             for (Kind k : kinds) plan.or(BuilderPool.onPlan(k.style(), k.tribe(), Set.of()));
             for (int i = 0; i < x.wants.features.size() && i < 4; i++) plan.or(x.wants.features.get(i).hits());
             for (String t : x.wants.tribes) plan.or(BuilderPool.tribe(t));
-            double fun = 0, ramp = 0, draw = 0, answers = 0;
+            double fun = 0, ramp = 0, draw = 0, answers = 0, lands = 0;
             for (int i = can.nextSetBit(0); i >= 0; i = can.nextSetBit(i + 1)) {
                 BuilderPool.Card c = all.get(i);
                 double good = Math.min(1, 0.25 + 2 * c.pop);
-                if (c.land()) continue;
+                if (c.land()) { lands += good; continue; }
                 switch (c.pile()) {
                     case "ramp" -> ramp += good;
                     case "draw" -> draw += good;
@@ -289,16 +330,19 @@ final class CommanderList {
                     default -> { if (plan.get(i)) fun += good; }
                 }
             }
-            return new double[] { fun, ramp, draw, answers };
+            return new double[] { fun, ramp, draw, answers, lands };
         }
 
-        private int guess(Lead x, List<Kind> kinds) {
+        private int guess(Lead x, List<Kind> kinds, boolean own) {
             double[] p = parts(x, kinds);
-            int more = Math.max(1, Integer.bitCount(x.c.mask)) - 1;   // colours besides the first: fewer basic lands
-            double v = 33 + 10 * full(p[0], 60) + 9 * full(p[1], 25) + 24 * full(p[2], 40) + 5 * full(p[3], 25) - 10 * more;
-            return (int) Math.max(0, Math.min(99, Math.round(v)));
+            double room = 100 - BASICS[Integer.bitCount(x.c.mask)];   // basic lands nobody wrote down are not "yours"
+            // "only my cards" fills up with what is there; with cards to buy, good ones from the shop push the player's own out
+            double v = room * (own ? 0.63 + 0.06 * full(p[0], 60) + 0.2 * full(p[1], 25) + 0.02 * full(p[2], 40) + 0.02 * full(p[3], 25) + 0.13 * full(p[4], 5)
+                    : 0.15 * full(p[0], 60) + 0.24 * full(p[1], 25) + 0.11 * full(p[2], 40) + 0.06 * full(p[3], 25) + 0.57 * full(p[4], 162));
+            return (int) Math.max(0, Math.min(room, Math.round(v)));
         }
-        /** Fitted to 200 decks really built from two collections (400 and 3,000 cards): off by 7 of 99 on average, the order is right. */
+        private static final double[] BASICS = { 12, 30, 16, 10, 7, 5 };   // in a deck of so many colours
+        /** Fitted to 172 decks of each sort really built from collections of 400, 3,000 and 12,000 cards; for 86 others it was off by 3 of 100 ("only my cards") and 7 on average. */
         private static double full(double have, double much) { return 1 - Math.exp(-have / much); }
     }
 }

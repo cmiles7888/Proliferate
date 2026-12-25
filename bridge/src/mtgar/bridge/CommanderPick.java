@@ -112,7 +112,7 @@ final class CommanderPick {
                 enough = 0.5 * Math.min(1, can.cardinality() / 90.0) + 0.5 * Math.min(1, plan.cardinality() / 30.0);
                 if (only && can.cardinality() < 63) continue;                  // not enough cards for a whole deck
             }
-            double v = 0.40 * fit + (mine ? 0.35 : 0.05) * enough + 0.30 * Math.min(1, 1.15 * c.pop) + (has ? 0.12 : 0) + (beginner ? 0.22 * easy(c) : 0) - (c.info.printed() >= 7 ? 0.05 : 0);
+            double v = 0.40 * fit + (mine ? 0.35 : 0.05) * enough + 0.30 * Math.min(1, 1.15 * c.pop) + (has ? 0.12 : 0) + (beginner ? 0.22 * (CommanderLevel.HIGHEST - CommanderList.lead(c).level.level()) / 4 : 0) - (c.info.printed() >= 7 ? 0.05 : 0);
             if (only && Integer.bitCount(c.mask) >= 3) {                       // many colours need lands that make several of them
                 int lands = 0, many = Integer.bitCount(c.mask);
                 for (BuilderPool.Card x : all) if (x.land() && !x.basic && (x.mask & ~c.mask) == 0 && Integer.bitCount(OptimizerPlan.makes(x.rules, c.mask)) >= 2 && q.owned.getOrDefault(BuilderPool.key(x.name), 0) > 0) lands++;
@@ -159,7 +159,7 @@ final class CommanderPick {
             if (also != null) x.addProperty("also", also.id());
             if (p.tribe() != null && p.style().id().equals(OptimizerStyles.TRIBAL)) x.addProperty("tribe", p.tribe());
             if (mine) x.addProperty("owned", q.owned.getOrDefault(BuilderPool.key(p.c().name), 0) > 0);
-            x.addProperty("easy", easy(p.c()) >= 0.6);
+            CommanderList.lead(p.c()).tell(x);
             OptimizerPrices.Quote pr = OptimizerPrices.quote(p.c().name);
             if (pr != null && pr.usd() != null) x.addProperty("price", pr.usd());
             a.add(x);
@@ -180,18 +180,6 @@ final class CommanderPick {
         int m = 0;
         for (char ch : colours.toUpperCase().toCharArray()) { int i = "WUBRG".indexOf(ch); if (i >= 0) m |= 1 << i; }
         return m;
-    }
-
-    /** 0-1: one or two colours, not too expensive, little text, no fiddly words. */
-    static double easy(BuilderPool.Card c) {
-        double v = 0;
-        String t = BuilderPool.own(c.rules);
-        int n = Integer.bitCount(c.mask);
-        if (n >= 1 && n <= 2) v += 0.25;
-        if (c.info.printed() >= 2 && c.info.printed() <= 5) v += 0.25;
-        if (t.length() < 200) v += 0.25; else if (t.length() < 300) v += 0.1;
-        if (!t.matches("(?is).*(?:\\bcopy\\b|\\bchoose\\b|each player can't|extra turn|instead|can't cast|face down|as though).*")) v += 0.25;
-        return v;
     }
 
     /** One plain sentence: what this commander does or likes. */

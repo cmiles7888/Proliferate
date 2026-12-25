@@ -21,16 +21,16 @@ export class Relay extends Real {
 }
 export default { fetch: (q, env) => new URL(q.url).pathname.startsWith('/test/') ? env.RELAY.getByName('relay').fetch(q) : front.fetch(q, env) };`;
 
-export function start({ port, state, roomMb, ipMbDay, roomsPerIp, header, probe, talk, talkRest }) {
+export function start({ port, state, roomMb, ipMbDay, roomsPerIp, header, probe, talk, talkRest, more }) {
   const pages = existsSync(join(root, 'public'));
   return new Miniflare(convertV4MiniflareOptions({
     host: '127.0.0.1', port, telemetry: { enabled: false },
-    modules: [...(probe ? [{ type: 'ESModule', path: join(root, 'src', 'probe.js'), contents: PROBE }] : []), ...['worker.js', 'relay.js', 'address.js', 'friends.js', 'names.js'].map(f => ({ type: 'ESModule', path: join(root, 'src', f) }))], modulesRoot: join(root, 'src'),
+    modules: [...(probe ? [{ type: 'ESModule', path: join(root, 'src', 'probe.js'), contents: PROBE }] : []), ...['worker.js', 'relay.js', 'address.js', 'friends.js', 'names.js', 'seek.js'].map(f => ({ type: 'ESModule', path: join(root, 'src', f) }))], modulesRoot: join(root, 'src'),
     compatibilityDate: '2026-12-01',
     durableObjects: { RELAY: { className: 'Relay', useSQLite: true } },
-    durableObjectsPersist: state || false,
+    ...(state ? { resourcePersistencePath: state } : {}),   // ("durableObjectsPersist" is silently ignored by this Miniflare: a relay started again had forgotten everything)
     ...(pages ? { assets: { directory: join(root, 'public'), binding: 'ASSETS', routerConfig: { has_user_worker: true }, assetConfig: { html_handling: 'none', not_found_handling: 'none' } } } : {}),
-    bindings: { ROOM_MB: roomMb || '3072', IP_MB_DAY: ipMbDay || '6144', ROOMS_PER_IP: roomsPerIp || '3', CLIENT_IP_HEADER: header || '', TALK_LINKS: talk || '', TALK_REST_MS: talkRest || '' },
+    bindings: { ROOM_MB: roomMb || '3072', IP_MB_DAY: ipMbDay || '6144', ROOMS_PER_IP: roomsPerIp || '3', CLIENT_IP_HEADER: header || '', TALK_LINKS: talk || '', TALK_REST_MS: talkRest || '', ...more },
   }));
 }
 
@@ -47,7 +47,8 @@ export async function ready(mf, port) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const o = {};
   for (let i = 2; i + 1 < process.argv.length; i += 2) o[process.argv[i].replace(/^--/, '')] = process.argv[i + 1];
-  const mf = start({ port: Number(o.port || 7874), state: o.state, roomMb: o['room-mb'], ipMbDay: o['ip-mb-day'], roomsPerIp: o['rooms-per-ip'], header: o['trust-proxy'] === 'true' ? 'X-Forwarded-For' : '', probe: o.probe === 'true' });
+  const mf = start({ port: Number(o.port || 7874), state: o.state, roomMb: o['room-mb'], ipMbDay: o['ip-mb-day'], roomsPerIp: o['rooms-per-ip'], header: o['trust-proxy'] === 'true' ? 'X-Forwarded-For' : '', probe: o.probe === 'true', talk: o.talk,
+    more: { ...(o.discord ? { DISCORD_TABLES_WEBHOOK: o.discord } : {}), ...(o['seek-minute'] ? { SEEK_MINUTE_MS: o['seek-minute'] } : {}), ...(o['seek-rest'] ? { SEEK_REST_MS: o['seek-rest'] } : {}), ...(o['seek-away'] ? { SEEK_AWAY_MS: o['seek-away'] } : {}) } });
   await ready(mf, Number(o.port || 7874));
   console.log('Proliferate relay (Cloudflare version) on 127.0.0.1:' + (o.port || 7874));
 }

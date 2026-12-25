@@ -165,6 +165,36 @@ for (const [what, state, want, w] of [   // 0.3.6: the four speeds; Smart for wh
   }
   await close();
 }
+// 0.3.6 (owner: "I don't need a pause when I equip it to my commander"): the only legal target is picked at once; only what may hurt
+// you or yours is lit up for a moment first
+for (const [what, prompt, name, text, foe, quick] of [
+  ['equip, your only creature', 'Equip - Select target creature you control', 'Swiftfoot Boots', 'Equipped creature has hexproof and haste.\nEquip {1}', false, true],
+  ['their only creature', 'Murder - Select target creature', 'Murder', 'Destroy target creature.', true, true],
+  ['your own creature, about to die', 'Murder - Select target creature', 'Murder', 'Destroy target creature.', false, false],
+]) {
+  const s = started({}).state, me = s.players.find(p => p.name === s.you), them = s.players.find(p => p.name !== s.you), src = { id: 9301, name, types: ['Artifact'], colors: [], text };
+  const bear = { id: 9300, name: 'Grizzly Bears', types: ['Creature'], colors: ['G'], power: 2, toughness: 2, text: '', controller: (foe ? them : me).name };
+  (foe ? them : me).battlefield.push(bear); s.turn = 8; s.activePlayer = s.priorityPlayer = s.you;
+  const t = await table({ type: 'update', event: 'TurnPhase', turn: 8, log: [], state: s }, false, 1366, 768);
+  await t.p.evaluate(m => { const at = performance.now(), S = window.__sock, send = S.send.bind(S); window.__took = null; S.send = x => { if (/"choose"/.test(typeof x === 'string' ? x : JSON.stringify(x))) window.__took ??= performance.now() - at; return send(x); }; S.emit(m); },
+    { type: 'decision', seq: 501, kind: 'target', prompt, source: src, min: 1, max: 1, canCancel: true, options: [{ id: 0, label: `Grizzly Bears (${bear.controller}, #9300)`, card: bear }], state: s });
+  await sleep(1500); const took = await t.p.evaluate(() => window.__took);
+  eq(`${what}: ${quick ? 'picked at once' : 'shown first'} (${Math.round(took)} ms)`, took != null && (quick ? took < 250 : took > 700), true); await t.close();
+}
+// 0.3.6 (owner: "While you were away" came after one press of a button): "What just happened", and only when something did
+for (const [what, wait, change, shown] of [
+  ['asked again after 7 seconds of the same turn, an opponent cast something', 7000, s => s, false],
+  ['... a turn went by', 7000, s => { s.turn++; }, true],
+  ['... you lost life', 7000, s => { s.players.find(p => p.name === s.you).life -= 3; }, true],
+  ['asked again after a second', 1000, s => { s.turn++; }, false],
+]) {
+  const s = started({}).state, ask = (seq, state) => ({ type: 'decision', seq, kind: 'priority', prompt: 'Priority', min: 1, max: 1, options: [{ id: 0, label: 'Pass', button: 'pass' }], state });
+  s.activePlayer = s.priorityPlayer = 'Player 2'; const t = await table({ type: 'update', event: 'TurnPhase', turn: 8, log: [], state: s }, false, 1366, 768); await t.emit(ask(501, s));
+  await t.p.locator('.tw-primary-btn').first().click(); const from = Date.now();
+  const n = copy(s); change(n); await t.emit({ type: 'update', event: 'SpellAbilityCast', turn: 8, player: 'Player 2', name: 'Sol Ring', card: 9400, spell: true, log: [], state: s });
+  await sleep(Math.max(0, wait - (Date.now() - from))); await t.emit(ask(502, n));
+  eq(`${what}: ${shown ? 'told' : 'nothing to tell'}`, await t.p.evaluate(() => { const e = document.querySelector('.tw-away'); return e.hidden ? '' : e.querySelector('header b').textContent; }), shown ? 'What just happened' : ''); await t.close();
+}
 eq('no page errors', b.errors, []);
 await b.close();
 console.log(`${failed ? 'FAILED' : 'ALL PASSED'}: ${passed} passed, ${failed} failed`);

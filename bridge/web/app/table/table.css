@@ -674,9 +674,16 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-arrow-attack.tw-amany .tw-aflow { stroke-width: 2.4; stroke-opacity: .55; }
 .tw-arrow-attack.tw-aaway .tw-aline { stroke-dasharray: 6 5; }
 .tw-amore text { font-weight: 800; }
+/* 0.3.6: declared blocks stay until the damage is done: dashed blue as while you choose them, thinner, moving slowly */
+.tw-arrow-block.tw-aheld:not(.tw-pending) .tw-aline { stroke-width: 2.4; stroke-dasharray: 5 7; opacity: .9; animation: tw-flow-held 2.2s linear infinite; }
+.tw-arrow-block.tw-aheld .tw-aflow { display: none; }
+.tw-arrow-block.tw-aheld.tw-amany:not(.tw-pending) .tw-aline { stroke-width: 1.7; opacity: .75; filter: none; }
+.tw-arrow-block.tw-aheld.tw-amany:not(.tw-pending) .tw-ashadow { stroke-width: 3.6; }
+.tw-arrow-block.tw-aheld.tw-alead:not(.tw-pending) .tw-aline { stroke-width: 3.4; opacity: 1; }
+@keyframes tw-flow-held { to { stroke-dashoffset: -24; } }
 /* R20 arrows: the one head that several lines to the same target merge into (arrows.js lanes()) carries a slightly bolder stem */
 .tw-arrow-attack.tw-amerge:not(.tw-pending) .tw-aline, .tw-arrow-block.tw-amerge:not(.tw-pending) .tw-aline, .tw-arrow-stack.tw-amerge:not(.tw-asec) .tw-aline { stroke-width: 3.2; }
-@media (prefers-reduced-motion: reduce) { .tw-aflow { display: none; } }
+@media (prefers-reduced-motion: reduce) { .tw-aflow { display: none; } .tw-arrow-block.tw-aheld .tw-aline { animation: none !important; } }
 .tw-aiming, .tw-aiming * { cursor: not-allowed !important; }
 .tw-aiming .tw-choosable, .tw-aiming .tw-choosable *, .tw-aiming .tw-targetable, .tw-aiming .tw-targetable *, .tw-aiming .tw-actions, .tw-aiming .tw-actions *, .tw-aiming .tw-top *, .tw-aiming .tw-modal * { cursor: crosshair !important; }
 .tw-aiming .tw-actions button, .tw-aiming .tw-top button { cursor: pointer !important; }
@@ -981,14 +988,25 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-look { position: absolute; inset: 0; z-index: 71; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; background: rgba(4, 6, 10, .6); }
 .tw-look[hidden] { display: none; }
 .tw-look-box { width: min(1180px, 94%); max-height: 92%; box-sizing: border-box; display: flex; flex-direction: column; padding: 18px 22px 16px; border-radius: 18px; border: 1px solid var(--t-line); box-shadow: var(--t-shadow); background: linear-gradient(var(--t-panel), var(--t-panel)), var(--t-bg1); animation: tw-dlgin var(--t-med) var(--t-ease); }
-.tw-look-box:has([data-n="1"]), .tw-look-box:has([data-n="2"]) { width: min(680px, 94%); }
+.tw-look-box:has([data-n="1"]), .tw-look-box:has([data-n="2"]) { width: max-content; min-width: min(680px, 94%); max-width: 94%; }
 .tw-look-box header { flex: none; display: flex; gap: 14px; align-items: center; }
-.tw-look-src { --cw: 54px; } .tw-look-src:empty { display: none; }
+/* 0.3.6 (owner: "I couldn't read the card it came from"): the card that made you look stands beside what you see, two thirds as high */
+.tw-look-box { --lw: clamp(120px, min(15vw, 27vh), 220px); }
+.tw-look-box:has([data-n="1"]), .tw-look-box:has([data-n="2"]) { --lw: clamp(150px, min(38vw, 42vh), 300px); }
+.tw-look-box:has([data-n="9"]) { width: min(1360px, 94%); --lw: clamp(100px, min(11vw, 23vh), 170px); }
+.tw-look-row { flex: 0 1 auto; min-height: 0; display: flex; gap: 22px; align-items: stretch; justify-content: center; margin-top: 10px; }
+.tw-look-src { flex: none; align-self: center; } .tw-look-src:empty { display: none; }
+.tw-look-src .tw-src-tile { --cw: max(calc(var(--lw) * .66), 96px); }
+/* a phone held upright has room beside one card only: else it stands small in the heading (a tap shows it big) */
+.tw-table.tw-p2.tw-m-port .tw-look-box:has(.tw-src-tile):not(:has([data-n="1"])) { position: relative; }
+.tw-table.tw-p2.tw-m-port .tw-look-box:has(.tw-src-tile):not(:has([data-n="1"])) header { padding-left: 68px; min-height: 76px; }
+.tw-table.tw-p2.tw-m-port .tw-look-box:not(:has([data-n="1"])) .tw-look-src { position: absolute; left: 20px; top: 18px; }
+.tw-table.tw-p2.tw-m-port .tw-look-box:not(:has([data-n="1"])) .tw-src-tile { --cw: 54px; }
+.tw-table.tw-p2.tw-m-land .tw-look-box:is(:has([data-n="1"]), :has([data-n="2"])) { --lw: clamp(96px, 31vh, 150px); }
+.tw-table:not(.tw-p2) .tw-look-src .tw-src-tile { --cw: max(calc(var(--lw) * .66), min(150px, 20vh)); }
 .tw-look-box header p { margin: 6px 0 0; font-size: 17px; font-weight: 650; }
 .tw-look-box .tw-why { display: inline-flex; gap: 5px; align-items: center; color: var(--t-info); background: color-mix(in srgb, var(--t-info) 16%, transparent); }
-.tw-look-grid { --cw: clamp(120px, min(15vw, 27vh), 220px); flex: 0 1 auto; min-height: 0; overflow-y: auto; }
-.tw-look-grid[data-n="1"], .tw-look-grid[data-n="2"] { --cw: clamp(150px, min(38vw, 42vh), 300px); }
-.tw-look-grid[data-n="9"] { --cw: clamp(100px, min(11vw, 23vh), 170px); }
+.tw-look-grid { --cw: var(--lw); flex: 0 1 auto; min-width: 0; min-height: 0; align-content: flex-start; overflow-y: auto; }
 .tw-look-box footer { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 13px; }
 .tw-look-ok { min-width: 150px; min-height: 44px; font-size: 15px; font-weight: 700; background: var(--t-accent); color: var(--t-accent-ink); border-color: transparent; }
 .tw-ask { position: absolute; inset: 0; z-index: 97; display: grid; place-items: center; background: rgba(4, 6, 10, .55); }
@@ -1130,7 +1148,7 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-aff { color: var(--t-good); display: inline-flex; gap: 3px; align-items: center; }
 .tw-warn-text { color: var(--t-warn, #f4b860); display: inline-flex; gap: 3px; align-items: center; }
 
-/* QA #27: what happened (feed) and "While you were away" */
+/* QA #27: what happened (feed) and "What just happened" */
 .tw-b-feed { position: relative; }
 .tw-feed-n { position: absolute; top: -5px; right: -5px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--t-bad); color: #fff; font-size: 10px; font-weight: 800; line-height: 17px; }
 .tw-feed { position: absolute; right: 8px; top: 50px; z-index: 69; width: min(370px, 42vw); max-height: min(62%, 560px); display: flex; flex-direction: column; border-radius: 14px; border: 1px solid var(--t-line); box-shadow: var(--t-shadow); background: linear-gradient(var(--t-panel), var(--t-panel)), var(--t-bg1); animation: tw-drop var(--t-med) var(--t-ease); }
@@ -1617,7 +1635,7 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 /* R19 table: your seat box at 720p: marks + two stat rows pushed the mana pool past the box's bottom edge (712 > 705) */
 .tw-me-chip { row-gap: 4px; }
 @media (max-height: 820px) { .tw-me-main { gap: 4px; } .tw-pool { min-height: 18px; } }
-/* R19 table: a "Revealed" / "While you were away" chip at the bottom of the stack column covered the stack's last item and
+/* R19 table: a "Revealed" / "What just happened" chip at the bottom of the stack column covered the stack's last item and
    its border: the stack keeps that room free while a chip shows */
 .tw-mid:has(.tw-dock .tw-chipped:not([hidden])) .tw-stack { padding-bottom: 44px; }
 .tw-mid:has(.tw-dock .tw-away.tw-chipped:not([hidden])):has(.tw-dock .tw-reveal.tw-chipped:not([hidden])) .tw-stack { padding-bottom: 84px; }
@@ -1919,7 +1937,7 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-table.tw-m-port .tw-dlg:has(.tw-mull-sum, .tw-keepgrid) .tw-tiles-big, .tw-table.tw-m-port .tw-tiles-big, .tw-table.tw-m-port .tw-tiles-big.tw-gallery { --cw: clamp(80px, calc((100vw - 80px) / 3), 150px); }
 .tw-table.tw-m .tw-min { min-height: 40px; padding: 6px 12px; font-size: 13px; }
 .tw-table.tw-m .tw-st { font-size: max(11px, 1em); }
-/* notices (While you were away, revealed cards): on a phone the dock is a full-width strip at the bottom of your board,
+/* notices (What just happened, revealed cards): on a phone the dock is a full-width strip at the bottom of your board,
    not a 170 px column where the text broke after every word */
 .tw-table.tw-m-port .tw-dock { top: 30%; left: 2px; right: 2px; bottom: 2px; width: auto; justify-content: flex-end; }
 .tw-table.tw-m-port .tw-dock .tw-away, .tw-table.tw-m-port .tw-dock .tw-reveal-box { font-size: 13px; padding: 10px 12px; border-radius: 14px; }
@@ -2230,7 +2248,7 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-table:not(.tw-m) .tw-field .tw-row { box-sizing: border-box; height: calc(var(--cw) * 1.396 + 8px); min-height: 0; }
 .tw-table.tw-dock-grow:not(.tw-m) .tw-actions { position: absolute; right: 0; bottom: 0; width: clamp(250px, 23vw, 340px); height: var(--dock-row);
   z-index: 40; box-shadow: 0 -12px 28px rgba(0, 0, 0, .5); }
-/* 2026-12-18 (QA: the "While you were away" chip covered the grown dock's heading): the notices column ends above it */
+/* 2026-12-18 (QA: the "What just happened" chip covered the grown dock's heading): the notices column ends above it */
 .tw-table.tw-dock-grow:not(.tw-m) .tw-dock { bottom: var(--dock-lift, 0px); }
 .tw-table:not(.tw-m) .tw-loop-offer .tw-loop-what { white-space: normal; overflow: visible; text-overflow: clip; }
 .tw-table:not(.tw-m) .tw-actions > .tw-optrow:has(.tw-loop-offer) { flex: none; overflow: visible; }

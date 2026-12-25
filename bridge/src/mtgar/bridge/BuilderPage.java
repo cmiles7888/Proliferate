@@ -38,11 +38,19 @@ final class BuilderPage {
         if (i == null && c.name.contains(" // ")) i = ScryfallBulk.card(c.name.substring(0, c.name.indexOf(" // ")));
         String buy = i == null ? null : i.buy().get("tcgplayer");
         if (buy != null) { java.util.regex.Matcher m = PRODUCT.matcher(buy); if (m.find()) o.addProperty("tcg", Long.parseLong(m.group(1))); }
-        if (i != null && i.set() != null) {   // the picture beside a price must be the same printing
+        PaperCard twin = i == null || i.name().isEmpty() || CardLookup.key(i.name()).startsWith(CardLookup.key(c.rules.getMainPart().getName())) ? null : Printings.ownName(c.paper);
+        if (twin != null && !twin.getFunctionalVariant().isEmpty()) twin = null;
+        if (twin != null) {   // Scryfall has it under another name: the picture is the printing with this name on it, the price is that of the same card
+            o.addProperty("priceSet", ScryfallBulk.setCode(twin));
+            o.addProperty("priceNumber", twin.getCollectorNumber());
+        }
+        else if (i != null && i.set() != null) {   // the picture beside a price must be the same printing
             o.addProperty("priceSet", i.set());
             o.addProperty("priceNumber", i.number());
             if (i.borderless()) o.addProperty("borderless", true);
         }
+        CommanderList.Lead lead = CommanderList.lead(c);
+        if (lead != null) lead.tell(o);
         if (c.rules.canBePartnerCommander() && !c.rules.canBeBackground() && DeckFormat.Commander.isLegalCommander(c.rules)) o.addProperty("pair", true);
     }
 
@@ -63,6 +71,7 @@ final class BuilderPage {
     // ------------------------------------------------------------------ creature types
 
     private static volatile JsonArray types;
+    private static volatile Map<String, Set<CommanderList.Lead>> leads;   // type -> the commanders that suit it
 
     /** Every creature type a commander can be chosen by: {id "Elf", name "Elves", n = commanders that suit}. The same rule as in "commanders". */
     static JsonArray types() {
@@ -76,6 +85,7 @@ final class BuilderPage {
             if (BuilderPool.CHOSEN_TYPE.matcher(x.c.hay).find()) chosen.add(x);
         }
         a = new JsonArray();
+        Map<String, Set<CommanderList.Lead>> kept = new java.util.HashMap<>();
         for (Map.Entry<String, Set<CommanderList.Lead>> e : m.entrySet()) {
             if (!e.getKey().equals(DeckBuilder.type(e.getKey())) || BuilderPool.tribeCreatures(e.getKey()).cardinality() < 12) continue;
             Set<CommanderList.Lead> all = new HashSet<>(e.getValue());
@@ -84,10 +94,28 @@ final class BuilderPage {
             o.addProperty("id", e.getKey());
             o.addProperty("name", DeckBuilder.many(e.getKey()));
             o.addProperty("n", all.size());
+            kept.put(e.getKey(), all);
             a.add(o);
         }
+        BuilderTypes.tell(a);
+        leads = kept;
         types = a;
         return a;
+    }
+
+    /** How many commanders each type would leave with the other choices as they are now: the number the list shows after a click on it. */
+    static JsonObject typeCounts(DeckBuilder.Req q, String colours, int level, String text, boolean have) {
+        JsonObject n = new JsonObject(), o = new JsonObject();
+        int want = CommanderPick.mask(colours);
+        List<CommanderList.Kind> with = CommanderList.kinds(q);
+        List<CommanderList.Lead> base = CommanderList.base(q, have).stream().filter(CommanderList.words(text)).filter(x -> with.stream().allMatch(x::suits)).toList();
+        for (com.google.gson.JsonElement e : types()) {
+            String id = e.getAsJsonObject().get("id").getAsString();
+            n.addProperty(id, CommanderList.pick(base, leads.get(id), want, level).size());
+        }
+        o.addProperty("ok", true);
+        o.add("counts", n);
+        return o;
     }
 
     // ------------------------------------------------------------------ a card by its name

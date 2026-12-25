@@ -114,6 +114,56 @@ Where things are:
 - **Block** takes the person out of the list and the room, on a new code. They are not told.
 - A host whose PC falls asleep leaves the list after about two minutes; one who closes the table at once.
 
+### The way to a game: first page, table, guest (0.3.6)
+
+- **First page** (`views/friends.js friendsTab`): name and deck, then three ways: *Play with a friend* (friends who are there, **Make a link for a friend**), *Find players*, *I have a link or a code*. Friend codes are under "Add a friend",
+  three lines under "How it works". The row of tabs is hidden here (it is there on the pages behind it; `data-tab` still works). Without a deck chosen it is the newest one of mine, else "A ready-made deck" (settled to a named one when the table opens).
+- **A new table for friends copies its link by itself** (`copyDue`, `copyLink`) and says so. If the browser says no, the gold button is there; if that fails too, the link is marked for Ctrl+C. An invite from the list copies nothing.
+- **One line says what is next** (`stepOf` in `views/online.js`), and only the button of that step is gold. An empty seat: the button reads "Start with an AI", with a line below the seats; no question any more. Friends who are here and not ready are still asked about.
+- Room code, Wi-Fi, QR, Tailscale and router are under "Other ways to join" (opens by itself while the online rooms can't be reached), who can join, house rules and my deck under "Table options", mute, block, remove and "Other device" under the three dots in a person's row.
+- An explanation goes away once the person has done it (`opts.did`: link, find, join).
+- **After a game**: one line "Add Pia as a friend" for app players who are not in the list yet (`online.played` in sessionStorage; in the room, and on the first page for the last one).
+- **Guest in a browser** (`join.html`): name, Join, "I'm ready". A ready-made deck comes by itself, once; another one or an own list is below the button, and a pasted list goes in by itself.
+
+### The seats of the open room (0.3.6)
+
+The host's page is one list of seats, the same before and after "Make a link" (`tableRow`/`paintRows` in views/online.js). In the open room every
+change goes to `POST /api/online/seat` (`OnlineHost.seat`): `{add, kind}`, or `{sid, ...}` with `remove`, `keep`, `kind:"ai"` (`deck`, `style`,
+`instead`: the guest it is about, `gone`: only if they are still away), `kind:"friend"`, or `deck`/`style` of an AI. `POST /api/online/host` without
+`seats` leaves the seats as they are. Rules: a guest keeps the seat (`SeatPlan.guest`), whatever changes around it; nobody else's "I'm ready" is
+touched; a seat somebody has just taken is refused instead of changed. A seat remembers who left it (`left`): with their key, their friend code or
+(friends only) their name they get it back while it is free. If an AI has it and no other seat is free they wait at the door (`Visitor.seat`) and the
+host is asked in that seat's row. The host's view adds `sid`, `spec`, `how`, `away`; everybody's view adds `left` and `style`. The relay knows
+nothing of this.
+
+How an AI plays is shown in words a newcomer knows (`styleWord` in common/lobby.js): Default = Balanced, Cautious = Careful, Reckless = Aggressive. A deck
+a friend offered stays with the AI when that friend leaves. Pages and apps without any of this (0.3.5, the page of December 24) join, get ready and play
+in such a room; only the words while somebody waits for an old seat need the new `join.html` (the old page goes on saying "Connecting…").
+
+Tests: `OnlineSeatTests.java` (`seatRules`, `seatComeback`, `seatRaces`: the same moment as a join, a ready, a start), `friendslist.browser.mjs`
+("the seats, before there is a room", "the seats of the open room", the same on a phone).
+
+**On a phone** (0.3.6: phones are not announced yet) `join.html` and `seek.html` have one line before the name, "Best on a computer for now…", with "Send
+myself the link" (`common/phonenote.js`; a phone = a finger and a short side up to 600 px, so no tablet and no narrow window). It stops nobody. The hello
+says `phone:true`, and only the host's view of that seat has it ("On a phone").
+
+### Look for players on Discord (0.3.6)
+
+A host who picks **Anyone** can also look for players in one channel of the Proliferate Discord, for 5, 10 or 20 minutes. One message goes there: name, format, strength, free seats, whether the
+table talks on Discord (with its voice room), a link to ask, and Discord's own countdown. It follows the free seats and goes away when the time is up, the table is full, the game starts, the host stops
+or closes the room, or the host's app or room has been away for half a minute. A table for friends is never written anywhere.
+
+- The relay writes (`tools/relay-cloudflare/src/seek.js`), through one webhook that is a secret of the Worker. Without it the relay says nothing about this in its `ready`, and the app shows nothing of it.
+- **The link** `https://<relay>/t/<16 letters>` opens `seek.html`: who is looking, a name, **Ask to join**. It is a number of its own for each search and opens nothing by itself: whoever comes with it
+  asks the host like somebody from Find a game. The room's code goes out only with the host's yes (then `seek.html` goes on to `join.html` with the pass). Afterwards the link says that the table is not looking any more.
+- A browser has no friends key, so the page makes one for this visit; the host reads "from a web browser" and has no "Add friend" or "Block" for that person, only "No" and "Remove".
+- With the app: **Open in Proliferate** (`proliferate://table/<16 letters>`, `JoinLink.java`), or the link pasted under Join. The app shows the table under Find a game; the person presses Ask to join. The phone app does not take this link yet: there the browser page is used.
+- "We talk on Discord" gives the table its voice room although strangers sit there (`Room.voice`). The chat stays with the ready phrases.
+- Limits (relay): one message for each table, a minute between two, ten an hour and three at a time for each internet address, 40 in all, 15 new or changed ones a minute.
+- `/api/online/friends/seek {on, minutes, talk}` and `peek {table}`; `POST /api/online/host` takes `"seek":{"on":true,"minutes":10,"talk":false}`. The list view has `seek {where, talk, on, up, left, why, wait}` and `link`.
+
+Tests: `tools/relay-cloudflare/test/seek.test.mjs` (with a small Discord on this PC, `discord.mjs`), `FriendsListTests.lookingForPlayers`, `friendslist.browser.mjs` ("look for players").
+
 Routes (127.0.0.1 only): `GET /api/online/friends` (what the page shows) and `POST /api/online/friends/<what>`: `open {name, relay, here}`, `add {code}`, `accept|refuse|remove {id}`,
 `forget|unblock {code}`, `block {id | code, name | guest}`, `invite {id}`, `answer {id, ok}`, `look {on}`, `knock {table}`, `unknock`, `let {id, ok}`, `state {playing}`, `seen`,
 `proof {room, ask}` (for the hello of a room we join). `POST /api/online/host` takes `open` and `power` (0 any, 1 casual, 2 strong, 3 no limits); without them the table stays as it is.
@@ -437,6 +487,7 @@ and the open decision again).
 | `GET /api/online/info` | `{relayDefault, relayConfigured, lanPort, bind, addresses[], ready, hosting, graceSeconds, appVersion, protocol, idleWarnSeconds, tailscale[]}` (`tailscale` = this PC's 100.64.0.0/10 addresses, shown on the host screen) |
 | `POST /api/online/host` | `{name, format, deck:<spec as /api/game/start>, seats:[{kind:"friend"}|{kind:"ai",deck}], lan, online, relay, strict, strongAi}`: open the room (or change it before the start; same code) |
 | `GET /api/online/lobby` | the host's view: `{hosting, code, format, started, lan:{enabled, listening, port, addresses, invite, link, error}, online:{enabled, status:"connecting|ready|error|off", code, relay, error}, seats[] (with "id", "app" and, in the game, "deciding": seconds the game has waited for that friend), chat[]}` |
+| `POST /api/online/seat` | One seat of the open room (0.3.6), not during a game: `{add:true, kind}`, or `{sid, ...}` with `remove`, `keep`, `kind`, `deck`, `style`. Answers the host's view, or `{ok:false, error}` and nothing has changed. See "The seats of the open room" |
 | `POST /api/online/start` | `{force}`: start; `{notReady:true}` when friends are not ready (force = AI takes their seats). Answers `{ws, players}` like `/api/game/start` |
 | `POST /api/online/code` | a new room code; who has a seat keeps it (0.3.6) |
 | `POST /api/online/kick` | `{id}`, or `{seat}` from the host's table (0.3.6): before the start the friend leaves the room; during the game their seat concedes (`WebSocketServer.forfeit`) and their token can't rejoin |

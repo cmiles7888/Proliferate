@@ -93,8 +93,10 @@ final class BuilderApi {
             return switch (route) {
                 case "options" -> options(q);
                 case "suggest" -> CommanderPick.suggest(req(q, data, mine), str(q, "colours"), yes(q, "beginner"), 5);
-                case "commanders" -> CommanderList.list(req(q, data, mine), str(q, "colours"), yes(q, "easy"), str(q, "text"), yes(q, "mine"), yes(q, "have"), has(q, "page") ? Math.max(0, Math.min(1000, whole(q.get("page"), "page"))) : 0, has(q, "size") ? Math.max(1, Math.min(100, whole(q.get("size"), "size"))) : 20);
+                case "commanders" -> CommanderList.list(req(q, data, mine), str(q, "colours"), level(q), str(q, "text"), yes(q, "mine"), yes(q, "have"), has(q, "page") ? Math.max(0, Math.min(1000, whole(q.get("page"), "page"))) : 0, has(q, "size") ? Math.max(1, Math.min(100, whole(q.get("size"), "size"))) : 20);
                 case "yours" -> job(q, data, mine, BuilderMore::yours);
+                case "types" -> BuilderPage.typeCounts(req(q, data, mine), str(q, "colours"), level(q), str(q, "text"), yes(q, "have"));
+                case "counts" -> job(q, data, mine, r -> BuilderMore.counts(r, names(q, "ways")));
                 case "ways" -> job(q, data, mine, BuilderMore::ways);
                 case "build" -> build(q, data, mine);
                 case "cuts" -> BuilderMore.cuts(req(q, data, mine), deck(q, "deck"), str(q, "add"));
@@ -132,7 +134,7 @@ final class BuilderApi {
         o.addProperty("ok", true);
         o.addProperty("ready", warm);
         o.add("styles", BuilderStyles.catalog());
-        if (warm) o.add("types", BuilderPage.types());
+        if (warm) { o.add("types", BuilderPage.types()); o.add("typeGroups", BuilderTypes.groups()); }
         o.addProperty("prices", ScryfallBulk.hasCards());
         if (ScryfallBulk.cardsAt() > 0) o.addProperty("pricesFrom", ScryfallBulk.cardsAt());
         if (ScryfallBulk.refreshing()) o.addProperty("pricesComing", true);
@@ -154,6 +156,14 @@ final class BuilderApi {
         o.addProperty("out", out.name);
         o.add("instead", a);
         return o;
+    }
+
+    /** "How easy should it be?": 1-5, 0 = any; "easy" is what pages before 0.3.6 asked for. */
+    private static int level(JsonObject q) {
+        if (!has(q, "level")) return yes(q, "easy") ? -2 : 0;
+        int n = whole(q.get("level"), "level");
+        if (n < 0 || n > CommanderLevel.HIGHEST) throw new DeckBuilder.Cant("The level is a number from 1 (very easy) to 5 (for experts).");
+        return n;
     }
 
     private static Map<String, Integer> deck(JsonObject q, String k) {

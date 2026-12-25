@@ -19,6 +19,23 @@ async function page(b, at, { phone = false, w = 1280, h = 860 } = {}) {
 }
 const wide = p => p.evaluate(() => document.scrollingElement.scrollWidth > innerWidth);
 
+cases['a phone: one calm line, and the link for a computer'] = async b => {
+  for (const at of ['/' + CODE, '/r/' + CODE]) {
+    const { p, joins, close, sees } = await page(b, at, { phone: true, w: 390, h: 844 });
+    eq(at + ': the line stands before the name', await p.evaluate(() => { const n = document.querySelector('.ol-phone-note'), r = document.querySelector('#nameRow'); return [n.querySelector('span').textContent, n.nextElementSibling === r, scrollY]; }), ["Best on a computer for now. On a phone it works, but it's still a bit rough.", true, 0]);
+    eq('no page wider than the phone', await wide(p), false); await shot(p, 'phone-note' + (at.length > 8 ? '-home' : ''));
+    await p.evaluate(() => { window.shared = []; navigator.share = async x => { window.shared.push(x.url); }; }); await p.click('.ol-phone-note .btn'); eq('shares the link', await p.evaluate(() => window.shared), [ORIGIN + at]);
+    await p.evaluate(() => { navigator.share = undefined; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.shared.push(t); } } }); }); await p.click('.ol-phone-note .btn'); await sleep(100);
+    eq('or copies it, and says so', [await p.evaluate(() => window.shared[1]), await p.locator('.ol-phone-note span').textContent()], [ORIGIN + at, 'Link copied. Send it to yourself and open it on your computer.']);
+    await p.fill('#name', 'Gus'); await p.click('#go'); await sleep(400); eq('joining goes on as ever, and the line is gone in the room', [joins.length, await sees('.ol-phone-note')], [1, false]); await close();
+  }
+  for (const phone of [true, false]) {   // the page of a link on Discord
+    const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB, phone }); await ctx.route(/\/t\/[A-Z0-9]+(\/info)?$/, r => /info$/.test(r.request().url()) ? r.fulfill({ json: { open: true, name: 'Hana', format: 'commander', people: 4, free: 2, power: 1 } }) : r.fulfill({ body: fs.readFileSync(path.join(WEB, 'app/seek.html')), contentType: 'text/html' }));
+    await p.goto(ORIGIN + '/t/ABCDEFGH23'); await sleep(400); eq('ask to join' + (phone ? ', a phone: the line before the name' : ', a computer: nothing'), await p.evaluate(() => { const n = document.querySelector('.ol-phone-note'); return n ? n.nextElementSibling.id : ''; }), phone ? 'nameRow' : ''); eq('not too wide', await wide(p), false); await shot(p, 'phone-note-ask' + (phone ? '' : '-pc')); await close();
+  }
+  for (const [w, h, phone, what] of [[1280, 800, true, 'a tablet'], [800, 1280, true, 'a tablet upright'], [500, 800, false, 'a narrow window on a computer'], [1280, 860, false, 'a computer']]) { const { p, close } = await page(b, '/' + CODE, { phone, w, h }); eq(what + ': nothing', await p.locator('.ol-phone-note').count(), 0); await close(); }
+};
+
 cases['the button'] = async b => {
   const { p, joins, close, sees } = await page(b, '/' + CODE.toLowerCase());
   eq('it is there, quiet, beside the way in the browser', [await sees('#ownAppOpen'), await sees('#ownAppCopy'), await sees('#go'), await p.locator('#ownAppOpen').getAttribute('class'), await sees('#ownAppNo')], [true, true, true, 'btn sm', false]);

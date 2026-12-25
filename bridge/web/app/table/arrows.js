@@ -178,7 +178,7 @@ export function createArrows(root, svg, signal) {
   function sync(g) {
     const t = document.timeline?.currentTime ?? performance.now();
     for (const p of g.querySelectorAll('.tw-aflow')) p.style.animationDelay = `${-(t % FLOW_MS).toFixed(0)}ms`;
-    for (const p of g.querySelectorAll('.tw-aline')) p.style.animationDelay = `${-(t % DASH_MS).toFixed(0)}ms`;
+    for (const p of g.querySelectorAll('.tw-aline')) p.style.animationDelay = `${-(t % (p.parentNode.classList.contains('tw-aheld') ? FLOW_MS : DASH_MS)).toFixed(0)}ms`;
   }
   /** Puts list ([key, html, fades]) on screen in order, touching only what changed. True if an arrow started fading. */
   function place(list, now) {
@@ -244,6 +244,41 @@ export function createArrows(root, svg, signal) {
     const x = vert ? (L + Rt) / 2 : dir.x > 0 ? Rt - inset : L + inset;
     const y = vert ? (dir.y > 0 ? B - inset : T + inset) : (T + B) / 2;
     return { ...p, x: x - R.left, y: y - R.top };
+  }
+  /**
+   * 0.3.6: a declared block runs from edge to edge: it leaves the blocker and meets the attacker on the sides that face each
+   * other (two boards side by side: both at the bottom), in the middle of what can be seen of a card its neighbour covers, and
+   * rises the higher the further it goes. Lines between two crowded rows stay apart that way; to the middle of the cards they ran into one.
+   */
+  const strips = new WeakMap();
+  function strip(p, side, R) {
+    if (!p.e?.classList?.contains('tw-card')) {   // a phone's chip (their board is not on screen): from its edge, not from the name
+      const chip = root.classList.contains('tw-p2') && !p.chipEdge && p.e?.closest?.('.tw-otab, .tw-opp-head, .tw-me-chip')?.getBoundingClientRect();
+      return chip ? { ...p, y: (chip.top > R.top + R.height / 2 ? chip.top - 2 : chip.bottom + 2) - R.top } : p;
+    }
+    const f = (p.e.querySelector(':scope > .tw-face') || p.e).getBoundingClientRect(), c = p.clip;
+    const L = Math.max(f.left, c.left), Rt = Math.min(f.right, c.right), T = Math.max(f.top, c.top), B = Math.min(f.bottom, c.bottom);
+    if (Rt - L < 6 || B - T < 6) return p;
+    const y = side > 0 ? B : T, key = [L, Rt, y].map(Math.round).join();
+    let x = strips.get(p.e);
+    if (!x || x.key !== key) {
+      const seen = [], n = 12, at = side > 0 ? B - Math.min(14, (B - T) / 4) : T + Math.min(14, (B - T) / 4);
+      for (let i = 0; i < n; i++) { const px = L + (Rt - L) * (i + .5) / n; if (document.elementsFromPoint(px, at).find(z => z.classList?.contains('tw-card')) === p.e) seen.push(px); }
+      x = { key, x: seen.length ? (seen[0] + seen[seen.length - 1]) / 2 : (L + Rt) / 2 }; strips.set(p.e, x);
+    }
+    return { ...p, x: x.x - R.left, y: y - R.top + side * 1 };
+  }
+  function heldLines(group, R) {
+    const b0 = group[0].b, O = centroid(group.map(g => g.a)), h = b0.r?.height || 0, dy = O.y - b0.y;
+    const level = Math.abs(dy) < h * .8, out = level ? 1 : Math.sign(dy);   // out: which way the lines leave the attacker (+ = below it)
+    const b = strip(b0, out, R);
+    for (const g of group) {
+      g.a = strip(g.a, level ? 1 : -out, R);
+      g.b = b; g.short = 8;
+      const dx = b.x - g.a.x, d = b.y - g.a.y;
+      g.ctl = level ? { x: g.a.x + dx * .5, y: Math.max(g.a.y, b.y) + Math.min(90, 26 + Math.abs(dx) * .1) } : { x: g.a.x + dx * .55, y: g.a.y + d * .5 - (out > 0 ? Math.min(130, Math.abs(dx) * .13) : 0) };
+    }
+    group.forEach((g, i) => { if (i) g.noHead = true; });   // one head for all of them
   }
   /**
    * R19 combat (owner: "all arrows to the same target share one look ... nested in order like lanes ... no crossings,
@@ -377,7 +412,11 @@ export function createArrows(root, svg, signal) {
       byTarget.get(toEl).push(g);
     }
     const trunks = [];
-    for (const [toEl, group] of byTarget) for (const t of lanes(group, R) || []) trunks.push({ ...t, toEl });
+    for (const [toEl, all] of byTarget) {
+      const held = all.filter(g => /\btw-aheld\b/.test(g.o.cls || '')), group = held.length ? all.filter(g => !held.includes(g)) : all;
+      if (held.length) heldLines(held, R);
+      if (group.length) for (const t of lanes(group, R) || []) trunks.push({ ...t, toEl });
+    }
     const used = new Set();
     const list = items.map((g, i) => {
       const opts = g.ctl ? { ...g.o, ctl: g.ctl, short: g.short ?? g.o.short, size: g.o.size ?? (g.m > 5 ? 9 : undefined), noHead: g.noHead || g.o.noHead } : g.o;

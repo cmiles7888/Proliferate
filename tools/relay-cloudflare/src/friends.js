@@ -13,9 +13,14 @@
 //                      One table for each person: who asks at a second one, or opens an own one, has left the first ("unknock" to its host).
 //   What is kept       Nothing on disk. In memory, and on each line (so that it survives sleep), what its app said. Gone with the line.
 //
+//   With a link        A table that looks for players on Discord (seek.js) has a link; who comes with it knocks with that number, as from the list.
+//
 // Messages (JSON, "t" = kind), app -> relay:  hi list state refuse invite uninvite answer table find knock unknock let
 //                              relay -> app:  prove ready on off ask unask gone no sent invite uninvite answer table tables knock unknock let
 import { cleanName } from './names.js';
+
+/** The number in the link of a message on Discord (seek.js); an open table's own number is another shape. */
+const TICKET = /^[A-HJ-NP-Z2-9]{16}$/;
 
 const MIN = 60_000;
 export const FRAME = 16 * 1024, MAX_FRIENDS = 200, MAX_WANTS = 20, MAX_BLOCKED = 200;
@@ -38,7 +43,7 @@ const pick = (list, re, max) => new Set((Array.isArray(list) ? list : []).filter
 /** Whose table it is, for a fair list: an IPv6 connection often has many /64 (address.js), so its /48 counts. */
 const home = ip => ip.endsWith('::/64') ? ip.split(':').slice(0, 3).join(':') : ip;
 /** Is it the list this line has? (A number, so that it survives sleep and nobody is told twice.) */
-const sum = t => { let h = 1; for (let i = 0; i < t.length; i++) h = Math.imul(h, 31) + t.charCodeAt(i) | 0; return h || 1; };
+export const sum = t => { let h = 1; for (let i = 0; i < t.length; i++) h = Math.imul(h, 31) + t.charCodeAt(i) | 0; return h || 1; };
 const whole = (n, from, to) => Number.isInteger(n) && n >= from && n <= to ? n : 0;
 
 /** What is signed: made for this relay and this one line, so it is worth nothing anywhere else. */
@@ -147,11 +152,12 @@ export class People {
     if (!ok) return this.relay.end(c, 4003, 'not proven');
     const before = this.by.get(who.id), were = before ? [...before.links] : [];
     if (before) { this.leave(before, true); this.relay.end(before, 4000, 'replaced'); }
-    c.p = { ...who, name: cleanName(m.name), s: m.s === 'game' ? 'game' : 'online', table: null, look: false, told: 0, knock: '', at: '' };
+    c.p = { ...who, name: cleanName(m.name), s: m.s === 'game' ? 'game' : 'online', table: null, look: false, told: 0, knock: '', at: '', host: c.host, ...(m.web === true ? { web: true } : {}) };
     this.lists(c, m);
     this.enter(c);
     this.save(c);
-    this.say(c, { t: 'ready', v: 1, id: who.id, code: who.code, name: c.p.name });
+    this.say(c, { t: 'ready', v: 1, id: who.id, code: who.code, name: c.p.name, ...(this.relay.seeking.offer() ? { seek: this.relay.seeking.offer() } : {}) });
+    if (this.relay.seeking.offer()) this.relay.seeking.tell(c);
     this.relate(c);
     for (const q of were) if (!c.links.has(q)) this.say(q, { t: 'off', id: who.id });
   }
@@ -243,6 +249,9 @@ export class People {
     for (const m of [this.news, this.invites, this.knocks, this.asks]) for (const [who, times] of m) if (now - times[times.length - 1] > ASKS_MS) m.delete(who);
   }
 
+  /** Somebody at the door, for the host. web = in a browser, with a key for this visit only: nobody to add or to block. */
+  atDoor(q) { return { t: 'knock', from: q.p.id, code: q.p.code, name: q.p.name, ...(q.p.web ? { web: true } : {}) }; }
+
   often(map, c, max, now) { return this.rate(map, c.p.id, max, MIN, now) && this.rate(map, 'ip ' + c.ip, max * PER_IP, MIN, now); }
 
   // ------------------------------------------------------------------ open tables
@@ -303,6 +312,7 @@ export class People {
         this.say(c, { t: 'let', ok: false, why });
         if (h) this.say(h, { t: 'unknock', from: c.p.id });
       }
+      this.relay.seeking.check(now);
       if (again && !this.later) this.later = setTimeout(() => { this.later = 0; this.changed(); }, HOLD / 3);
     }, 250);
   }
@@ -351,19 +361,19 @@ const DO = new Map(Object.entries({
   answer(c, m) { const q = this.there(c, m.to); if (q) this.say(q, { t: 'answer', from: c.p.id, ok: m.ok === true }); },
   table(c, m) {
     const held = this.held.get(c.p.id), was = c.p.table || held && held.until > Date.now() && held.table, no = why => { c.p.table = null; this.save(c); if (was) this.changed(); this.say(c, { t: 'table', ok: false, why }); };
-    if (m.open !== true) { this.held.delete(c.p.id); if (was) { c.p.table = null; this.save(c); this.changed(); } return; }
+    if (m.open !== true) { this.relay.seeking.stop(c.p.id, 'closed'); this.held.delete(c.p.id); if (was) { c.p.table = null; this.save(c); this.changed(); } return; }
     const r = ROOM.test(m.code) && this.relay.rooms.get(m.code), people = whole(m.people, 2, 6);
     if (!r || !r.host || typeof m.key !== 'string' || !this.same(r.key, m.key)) return no('room');
     if (!people) return no('bad');
     if (!c.p.table) { let mine = 0; for (const q of this.by.values()) if (q.p.table && q.ip === c.ip) mine++; if (mine >= TABLES_PER_IP) return no('many'); }
     c.p.table = { id: was ? was.id : b64(crypto.getRandomValues(new Uint8Array(9))), at: was ? was.at : Date.now(), code: m.code, format: m.format === 'constructed' ? 'constructed' : 'commander',
-      power: whole(m.power, 1, 3), people, free: whole(m.free, 1, people - 1) };
+      power: whole(m.power, 1, 3), people, free: whole(m.free, 1, people - 1), hold: whole(m.hold, 1, 5) };   // (hold = seats promised to somebody who is on the way)
     this.held.delete(c.p.id);
     if (c.p.knock || c.p.at) this.leaves(c);               // (one table for each person)
     this.save(c);
     this.changed();
     this.say(c, { t: 'table', ok: true });
-    if (held) for (const q of this.by.values()) if (q.p.knock === c.p.id) this.say(c, { t: 'knock', from: q.p.id, code: q.p.code, name: q.p.name });   // (his new line knows nobody at his door)
+    if (held) for (const q of this.by.values()) if (q.p.knock === c.p.id) this.say(c, this.atDoor(q));   // (his new line knows nobody at his door)
   },
   find(c, m) {
     c.p.look = m.on === true;
@@ -374,12 +384,25 @@ const DO = new Map(Object.entries({
     const no = why => this.say(c, { t: 'let', ok: false, why });
     if (c.p.table) return no('own');
     if (!this.often(this.knocks, c, KNOCKS, now)) return no('slow');
-    const h = [...this.by.values()].find(q => q !== c && q.p.table && q.p.table.id === m.table);
+    // with the link of a message on Discord (seek.js): the same question to the same host
+    const link = typeof m.table === 'string' && TICKET.test(m.table) ? this.relay.seeking.host(m.table) : null;
+    if (typeof link === 'string') return no(link);
+    const h = link ? (link === c ? null : link) : [...this.by.values()].find(q => q !== c && q.p.table && q.p.table.id === m.table);
     if (!h || !this.open(h) || this.apart(c, h)) return no('gone');
     if (c.p.knock !== h.p.id || c.p.at) this.leaves(c);
     c.p.knock = h.p.id;
     this.save(c);
-    this.say(h, { t: 'knock', from: c.p.id, code: c.p.code, name: c.p.name });
+    this.say(h, this.atDoor(c));
+  },
+  /** What is it with this link? (The app shows it before it asks.) */
+  peek(c, m) {
+    if (typeof m.table !== 'string' || !TICKET.test(m.table)) return;
+    this.say(c, { t: 'peek', table: m.table, ...this.relay.seeking.info(m.table) });
+  },
+  /** "Look for players on Discord", for so many minutes; or no more. */
+  seek(c, m, now) {
+    if (m.on === true) this.relay.seeking.start(c, m, now);
+    else this.relay.seeking.stop(c.p.id, 'stopped');
   },
   unknock(c) {
     this.leaves(c);

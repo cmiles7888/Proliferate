@@ -182,7 +182,7 @@ public final class BuilderMoreTests {
         cant("compare", "{'commander':'Krenko, Mob Boss'}", "both decks");
     }
 
-    /** "89 of 99 are yours": the quick number, the exact one, and that it is kept. */
+    /** "89 of 100 are yours": the quick number, the exact one, and that it is kept. */
     private static void yours() {
         java.util.Random r = new java.util.Random(5);
         JsonObject own = new JsonObject();
@@ -219,12 +219,13 @@ public final class BuilderMoreTests {
                 b.add("owned", own); b.add("commander", who.get(i));
                 JsonObject d = BuilderApi.call("build", b, data);
                 int n = 0;
-                for (JsonObject c : list(d, "cards")) if (c.get("owned").getAsBoolean()) n += c.get("count").getAsInt();
+                for (JsonObject c : list(d, "commanders")) if (c.get("owned").getAsBoolean()) n++;   // of all 100, the commander too; basic lands only when they were counted
+                for (JsonObject c : list(d, "cards")) if (c.get("owned").getAsBoolean() && (!s(c, "type").startsWith("Basic") || own.has(s(c, "name")))) n += c.get("count").getAsInt();
                 check("the exact number is that of the deck", n == have, n + " and " + have);
                 check("marks", list(d, "cards").stream().allMatch(c -> s(c, "mark").equals(c.get("owned").getAsBoolean() ? "yours" : "get")), "");
             }
         }
-        System.out.println("  the quick number is off by " + Math.round(off * 10) / 10.0 + " of 99 on average");
+        System.out.println("  the quick number is off by " + Math.round(off * 10) / 10.0 + " of 100 on average");
         check("the quick number is near", off < 16, off);
         t = System.nanoTime();
         check("asked again: the same", BuilderApi.call("yours", z, data).equals(y) && System.nanoTime() - t < 200_000_000L, "");

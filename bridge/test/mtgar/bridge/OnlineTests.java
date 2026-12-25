@@ -214,6 +214,7 @@ final class OnlineTests {
             cmd = new ArrayList<>(List.of(node, relay.getParent().resolveSibling("relay-cloudflare").resolve("test").resolve("serve.mjs").toString(), "--port", String.valueOf(port),
                     "--state", Path.of(System.getProperty("java.io.tmpdir"), "relay-cloudflare-" + ProcessHandle.current().pid() + "-" + port).toString()));
         }
+        if (cloudflare && System.getProperty("relay.discord") != null) cmd.addAll(List.of("--discord", System.getProperty("relay.discord"), "--talk", "voice1,voice2", "--seek-minute", "2000", "--seek-rest", "300", "--seek-away", "4000"));   // (FriendsListTests.lookingForPlayers)
         cmd.addAll(List.of(extra));   // R15 live-friends: limits for the budget test
         Process p = new ProcessBuilder(cmd)
                 .redirectErrorStream(true).redirectOutput(LiveTests.bridge.resolve("out").resolve("relay-test.log").toFile()).start();

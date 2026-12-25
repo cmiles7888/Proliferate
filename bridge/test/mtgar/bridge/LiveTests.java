@@ -340,6 +340,9 @@ public class LiveTests {
         run("emptySeats", only, JoinJourneyTests::emptySeats);   // 0.3.6: the ways into a friend's room, played through (JoinJourneyTests.java)
         run("roomForOneMore", only, JoinJourneyTests::roomForOneMore);
         run("lastSeatGoneIsTold", only, JoinJourneyTests::lastSeatGoneIsTold);
+        run("seatRules", only, OnlineSeatTests::seatRules);   // 0.3.6: the seats of the open room (OnlineSeatTests.java)
+        run("seatComeback", only, OnlineSeatTests::seatComeback);
+        run("seatRaces", only, OnlineSeatTests::seatRaces);
         run("deckWithoutHeadings", only, JoinJourneyTests::deckWithoutHeadings);
         run("whoGoesFirstIsTold", only, JoinJourneyTests::whoGoesFirstIsTold);
         run("friendSettings", only, FriendsLinkTests::friendSettings);   // 0.3.6: play with friends, the connection (FriendsLinkTests.java)
@@ -375,6 +378,7 @@ public class LiveTests {
         run("effectNamesPlain", only, FriendSeatTests::effectNamesPlain);
         run("friendsList", only, FriendsListTests::friendsList);   // friends list, open tables (FriendsListTests.java)
         run("openTables", only, FriendsListTests::openTables);
+        run("lookingForPlayers", only, FriendsListTests::lookingForPlayers);
         run("friendsAtTable", only, FriendsListTests::friendsAtTable);
         run("friendsKey", only, FriendsListTests::friendsKey);
         run("friendsOldRelay", only, FriendsListTests::friendsOldRelay);
@@ -597,6 +601,9 @@ public class LiveTests {
         run("watchPauseLeave", only, WatchTests::watchPauseLeave);   // R18 watch: Pause holds the game, Leave ends it cleanly
         run("watchNext", only, WatchTests::watchNext);   // 0.3.6: Next while paused: exactly one visible thing, then held again
         run("paceSmart", only, PaceTests::paceSmart);   // 0.3.6: Smart and Slow, longer for what matters to you
+        run("ownPlaysNoWait", only, OwnPaceTests::ownPlaysNoWait);   // 0.3.6: your own cast, equip, land, ability: no presentation pause at any speed
+        run("blocksThroughDamage", only, OwnPaceTests::blocksThroughDamage);   // 0.3.6: who blocks whom stays in the state until the damage is dealt
+        if (!only.isEmpty()) run("paceOwnProbe", only, OwnPaceTests::paceOwnProbe);   // measuring only, when named
         if (!only.isEmpty()) run("paceProbe", only, PaceTests::paceProbe);   // measuring only, when named
         if (!only.isEmpty()) run("watchPaceProbe", only, WatchTests::watchPaceProbe);   // measuring only, when named
         run("watchStrongAiRealGame", only, WatchTests::watchStrongAiRealGame);   // 0.3.3: Strong AI's simulated copies never take over the watched view (Discord, MythNight)

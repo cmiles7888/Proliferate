@@ -203,6 +203,61 @@ public class FriendsListTests {
         }
     }
 
+    static void lookingForPlayers() throws Exception {
+        if (!cloudflare()) { System.out.println("  (needs RELAY=cloudflare; not run)"); return; }
+        int port = OnlineTests.freePort();
+        java.util.List<String> wrote = new java.util.concurrent.CopyOnWriteArrayList<>();   // "POST text", "PATCH text", "DELETE"
+        com.sun.net.httpserver.HttpServer discord = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        discord.createContext("/", x -> {
+            String b = new String(x.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            wrote.add(x.getRequestMethod() + (b.isEmpty() ? "" : " " + com.google.gson.JsonParser.parseString(b).getAsJsonObject().getAsJsonArray("embeds").get(0).getAsJsonObject().get("description").getAsString()));
+            byte[] a = "{\"id\":\"77\"}".getBytes();
+            boolean del = x.getRequestMethod().equals("DELETE");
+            x.sendResponseHeaders(del ? 204 : 200, del ? -1 : a.length);
+            if (!del) x.getResponseBody().write(a);
+            x.close();
+        });
+        discord.start();
+        System.setProperty("relay.discord", "http://127.0.0.1:" + discord.getAddress().getPort() + "/api/webhooks/1/x");
+        Process relay = null;
+        try {
+            relay = OnlineTests.startRelay(port);
+            try (App hana = new App("Hana", port); App ben = new App("Ben", port)) {
+                hana.open(); ben.open();
+                OnlineTests.waitFor(() -> hana.view().has("seek"), 8000, "the relay offers it");
+                // asked for with the table: it goes out as soon as the table is on the list
+                String code = str(hana.host("'open':true,'power':1,'seats':[{'kind':'friend'},{'kind':'friend'}],'seek':{'on':true,'minutes':20,'talk':true}"), "code");
+                OnlineTests.waitFor(() -> wrote.size() == 1 && "true".equals(str(hana.view().getAsJsonObject("seek"), "up")), 8000, () -> "the message: " + wrote + hana.view());
+                check(wrote.get(0).contains("Hana is looking for 2 more players") && wrote.get(0).contains("2 of 3 seats open") && wrote.get(0).contains("voice room") && !wrote.get(0).contains(code), wrote.get(0));
+                check(str(hana.on.hostView(), "talk").endsWith("/talk/" + code), "this table has a voice room");
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("/t/([A-Z2-9]{16})\\)").matcher(wrote.get(0));
+                check(m.find(), "the link");
+                ben.does("peek", "{'table':'" + m.group(1) + "'}");
+                OnlineTests.waitFor(() -> "Hana".equals(str(ben.view().getAsJsonObject("link"), "name")), 5000, () -> "what Ben sees: " + ben.view());
+                ben.does("knock", "{'table':'" + m.group(1) + "'}");
+                hana.does("let", "{'id':'" + str(hana.gets("knocks", "Ben"), "id") + "','ok':true}");
+                OnlineTests.waitFor(() -> "in".equals(str(ben.view().getAsJsonObject("knock"), "state")), 5000, "Ben is let in");
+                var b = ben.join(code, str(ben.view().getAsJsonObject("knock"), "pass"));
+                OnlineTests.waitFor(() -> wrote.get(wrote.size() - 1).contains("1 of 3 seats open"), 8000, () -> "the seats follow: " + wrote);
+                hana.does("seek", "{'on':false}");
+                OnlineTests.waitFor(() -> wrote.get(wrote.size() - 1).equals("DELETE") && "stopped".equals(str(hana.view().getAsJsonObject("seek"), "why")), 8000, () -> "stopped: " + wrote + hana.view());
+                Thread.sleep(400);
+                hana.does("seek", "{'on':true,'minutes':20}");
+                OnlineTests.waitFor(() -> "true".equals(str(hana.view().getAsJsonObject("seek"), "up")), 8000, "again");
+                check(!hana.on.hostView().has("talk"), "without voice this time");
+                hana.on.stopHosting("over");
+                OnlineTests.waitFor(() -> wrote.get(wrote.size() - 1).equals("DELETE"), 8000, () -> "closed: " + wrote);
+                // friends among themselves: nothing is ever written
+                int n = wrote.size();
+                hana.host("'seats':[{'kind':'friend'}],'seek':{'on':true,'minutes':5}");
+                check(!FriendSeatTests.ok(hana.on.friendsApi("seek", OnlineTests.obj("{'on':true,'minutes':5}"))), "a table for friends can't look for strangers");
+                Thread.sleep(1500);
+                check(wrote.size() == n, "nothing written for friends: " + wrote);
+                b.stop = true;
+            }
+        } finally { System.clearProperty("relay.discord"); if (relay != null) relay.destroy(); discord.stop(0); }
+    }
+
     static void openTables() throws Exception {
         if (!cloudflare()) { System.out.println("  (needs RELAY=cloudflare; not run)"); return; }
         int port = OnlineTests.freePort();

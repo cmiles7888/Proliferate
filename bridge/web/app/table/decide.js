@@ -1444,8 +1444,9 @@ export function createDecider(ctx) {
     ctx.arrows.stopAim();
     render();
   }
-  // R2-24: exactly one legal target and only one to choose: light it up, say so, and pick it after a short
-  // pause (Esc or right-click cancels in that time). Setting: "Auto-pick a single legal target" (default on).
+  // R2-24: exactly one legal target and only one to choose: it is picked for you. 0.3.6 (owner: Swiftfoot Boots on the only
+  // creature "took like a second"): at once; only what would hurt you or yours is lit up for a short pause first
+  // (Esc or right-click cancels in that time). Setting: "Auto-pick a single legal target" (default on).
   let autoPick = null;                    // {seq, timer, el}
   const AUTOPICK_MS = 900;
   function autoPickSingle(d, targets, ok) {
@@ -1455,6 +1456,12 @@ export function createDecider(ctx) {
     if (real.length !== 1 || others.length || targets.length !== 1) return;
     const t = targets[0], o = real[0];
     const name = o.card ? o.card.name : o.player === ctx.me ? 'you' : o.player;
+    if (!hurtsMine(d, o)) {
+      if (autoPick && autoPick.seq === d.seq) return;
+      cancelAutoPick();
+      autoPick = { seq: d.seq, el: t, timer: setTimeout(() => { autoPick = null; if (ctx.decision === d) picked(); }, 0) };   // (after this drawing)
+      return;
+    }
     t.classList.add('tw-snap', 'tw-autopick');
     setPrompt('Only one legal target', `Targeting ${name}… (Esc cancels)`, 'tw-aim-prompt', whatOf(d));   // R16 prompt
     if (autoPick && autoPick.seq === d.seq) return;          // already counting down (render runs often)
@@ -1462,10 +1469,20 @@ export function createDecider(ctx) {
     autoPick = { seq: d.seq, el: t, timer: setTimeout(() => {
       const ap = autoPick; autoPick = null;
       ap?.el.classList.remove('tw-autopick', 'tw-snap');
-      if (ctx.decision !== d) return;
-      ctx.toast(`Targeted ${name}`); autoTargets.did(d, ctx.state);
-      if (optOf.has(t)) pickTarget(t); else choose(o.id);
+      if (ctx.decision === d) picked();
     }, AUTOPICK_MS) };
+    function picked() {
+      ctx.toast(`Targeted ${name}`); autoTargets.did(d, ctx.state);
+      if (optOf.has(t)) pickTarget(t, true); else choose(o.id);
+    }
+  }
+  /** The only legal target is you or yours, and this may well harm it (Murder with only your creature on the table). */
+  function hurtsMine(d, o) {
+    const mine = o.card ? (o.card.controller || ctx.controllerOf(o.card.id)) === ctx.me : o.player === ctx.me;
+    if (!mine) return false;
+    const src = d.source || ctx.lastSourceCard || {}, t = `${d.prompt || ''}\n${src.text || src.oracleText || (src.id != null && ctx.findCard(src.id)?.text) || ''}`;
+    if (/\bequip\b|attach to target/i.test(String(d.prompt || ''))) return false;
+    return !t.trim() || /destroy|exile|damage|sacrific|return|counter target|tap target|gains? control|fight|loses?\b|discard|mill|gets? [-\u2212+]\S*[-\u2212]\d|gets? [-\u2212]|can.t|doesn.t|shuffle|library|goad/i.test(t);
   }
   function cancelAutoPick() {
     if (!autoPick) return;

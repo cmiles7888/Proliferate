@@ -115,6 +115,13 @@ final class Printings {
         return a != null && b != null && a.getEdition().equals(b.getEdition()) && Objects.equals(a.getCollectorNumber(), b.getCollectorNumber());
     }
 
+    /** The printing with the card's own name on it: the usual one of "Eleven, the Mage" is the one that says "Cecily, Haunted Mage". */
+    static PaperCard ownName(PaperCard p) {
+        if (p == null || p.getFunctionalVariant() == null || p.getFunctionalVariant().isEmpty()) return p;
+        for (PaperCard q : FModel.getMagicDb().getCommonCards().getAllCards(p.getName())) if (q.getFunctionalVariant() == null || q.getFunctionalVariant().isEmpty()) return q;
+        return p;
+    }
+
     /** The set code to write for this printing: Scryfall's (other sites read it too) when it leads back to it, else Forge's; null when neither does. */
     static String code(PaperCard p) {
         String number = p.getCollectorNumber();

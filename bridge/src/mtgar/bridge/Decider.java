@@ -265,6 +265,8 @@ public class Decider {
     private volatile boolean standing = false;
     private int passedTurn = -1;   // ... or, passed on their own turn, until it is over
     boolean standsIn() { return standing; }
+    /** A person looks at this seat's table right now. */
+    boolean present() { return !standing && !disconnected && !channel.aiPlays(); }
     void standDown() { standing = passedTurn >= 0 && game != null && game.getPhaseHandler().getTurn() == passedTurn && !aiWanted(); if (!standing) passedTurn = -1; }
     boolean aiWanted() { return watch == null && !isOut() && channel.aiPlays(); }
     private final GoneSeat goneSeat = new GoneSeat();
@@ -1321,6 +1323,7 @@ public class Decider {
         // owed for the PREVIOUS action is paid first, so each action stays on screen before the next one shows.
         // Round 9: plus a short beat when this action is of another kind than the previous one (cast -> resolve ...).
         weighAgain(event);
+        myPlay(event);
         int present = presentationMs(event, details);
         if (present > 0) present = weigh(event, present);
         if (event instanceof GameEventGameOutcome) cancelOwedPause();
@@ -1347,7 +1350,8 @@ public class Decider {
                 pending.add(msg);
                 // Round 6 (b): one game view per COALESCE_MS during a burst; at once before a pause and at game end.
                 // Round 8: a paced action is sent at once, so the client shows it while the pause runs.
-                if (COALESCE_MS <= 0 || pace > 0 || stepped || event instanceof GameEventGameOutcome || now - lastStateAt >= coalesceMs()) {
+                // 0.3.6: blocks too, your own as well: their lines stand on the table from the moment they are declared
+                if (COALESCE_MS <= 0 || pace > 0 || stepped || event instanceof GameEventBlockersDeclared || event instanceof GameEventGameOutcome || now - lastStateAt >= coalesceMs()) {
                     flushPendingLocked(null);
                 }
             }
@@ -1769,11 +1773,13 @@ public class Decider {
         presentKind = "";
         unshown = false;
         try {
-            if (event instanceof forge.game.event.GameEventLandPlayed e) return kind("land", byOpponent(e.player()) ? PACE_LAND : 0);
+            if (event instanceof GameEventTurnBegan e) { unshown = true; return kind("turn", breath(e.turnOwner()) ? PACE_TURN : 0); }
+            if (event instanceof forge.game.event.GameEventLandPlayed e) return kind("land", byOpponent(e.player()) && !person(e.player()) ? PACE_LAND : 0);
             if (event instanceof forge.game.event.GameEventSpellAbilityCast e) {
                 if (e.si() == null || e.sa() == null || !byOpponent(e.si().getActivatingPlayer())) return 0;
                 var host = e.sa().getHostCard();
                 if (host != null && host.getName() != null && stops.yields(host.getName())) return 0;
+                if ((e.si().isTrigger() && setOffByMe || person(e.si().getActivatingPlayer())) && !concernsMe(e)) { swift.add(e.sa().getId()); return 0; }   // your play goes on, and so does a friend's
                 if (e.si().isTrigger()) return kind("trigger", repeatDamped("trigger|" + (host == null ? "" : host.getName()), PACE_TRIGGER));
                 boolean targets = false, unseen = false;
                 for (var si = e.si(); si != null && !targets && !unseen; si = si.getSubInstance()) {
@@ -1795,6 +1801,7 @@ public class Decider {
                 var host = e.spell() == null ? null : e.spell().getHostCard();
                 boolean shown = e.spell() != null && shownTargeted.remove(e.spell().getId());   // R19 pause
                 if (host == null || !byOpponent(host.getController())) return 0;
+                if (e.spell() != null && swift.remove(e.spell().getId()) && !weights.touchedMe()) return 0;
                 return kind("resolve", host.getName() != null && stops.yields(host.getName()) ? 0
                         : repeatDamped("resolve|" + host.getName(), shown ? PACE_RESOLVE_SHOWN : PACE_RESOLVE));
             }
@@ -1829,6 +1836,37 @@ public class Decider {
             // a view Forge can't describe right now: no pause rather than a broken event
         }
         return 0;
+    }
+
+    /**
+     * 0.3.6 (owner: "I know what I want to do ... things don't need to be slow on my turn"; Norin the Wary across the table
+     * held Swiftfoot Boots for 2 s): what an opponent's cards do by themselves because of your play (a trigger that isn't
+     * aimed at you or yours) has no time of its own, at any speed: your card is on the table at once. What an opponent
+     * decides to do in answer, and a trigger that costs you something, keep their time.
+     */
+    private boolean setOffByMe = false;
+    /** The game between two turns of the AIs on Smart: the next player's first play comes this much later (before the weight). */
+    static final int PACE_TURN = 600;
+    private boolean breath(forge.game.player.PlayerView owner) {
+        if (!byOpponent(owner) || person(owner)) return false;   // (your own turn begins at once)
+        return paceSink != null || weighs() && (watch != null ? watch.factor() : stops.paceFactor()) <= 1;
+    }
+    /** A friend at this table: they play at a person's speed anyway, and what they do doesn't wait for your eyes either. */
+    private boolean person(forge.game.player.PlayerView p) { return watch == null && p != null && pause != null && pause.person(p.getId()); }
+    private final Set<Integer> swift = new HashSet<>();
+
+    /** Was the last thing anybody did in this step yours? (A trigger is nobody's doing.) */
+    private void myPlay(GameEvent event) {
+        if (watch != null || player == null) return;
+        if (event instanceof GameEventTurnBegan || event instanceof GameEventTurnPhase) { setOffByMe = false; swift.clear(); }
+        else if (event instanceof forge.game.event.GameEventLandPlayed e) setOffByMe = !byOpponent(e.player());
+        else if (event instanceof forge.game.event.GameEventSpellAbilityCast e && e.si() != null && !e.si().isTrigger()) setOffByMe = !byOpponent(e.si().getActivatingPlayer());
+        else if (event instanceof forge.game.event.GameEventAttackersDeclared e) setOffByMe = !byOpponent(e.player());
+    }
+
+    private boolean concernsMe(forge.game.event.GameEventSpellAbilityCast e) {
+        for (var s : game.getStack()) if (s.getId() == e.si().getId()) return s.getSpellAbility() != null && PaceWeight.cast(s.getSpellAbility(), player).compareTo(PaceWeight.W.LONG) >= 0;
+        return false;
     }
 
     private int kind(String k, int ms) {
@@ -1884,7 +1922,7 @@ public class Decider {
 
     private boolean weighs() { return watch != null ? watch.weighted() : stops.paceWeighted() && !hasConceded(); }
 
-    private long scaled(int base, double f) { return weight == null ? Math.round(base * f) : PaceWeight.ms(f > 1, weight, base); }
+    private long scaled(int base, double f) { return weight == null ? Math.round(base * f) : PaceWeight.ms(f > 1, weight, base, lastKind); }
 
     /** Every event, before it is presented: the action on screen may turn out bigger than it looked (creatures die after a spell has resolved). */
     private void weighAgain(GameEvent event) {

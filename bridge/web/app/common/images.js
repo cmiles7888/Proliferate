@@ -8,7 +8,7 @@
 // deck banners use Scryfall's own art_crop image of the card.
 // While an image loads (or if none exists) a styled text frame shows the card name.
 import { url as apiUrl } from './api.js';
-import { peekCard } from './cards.js';
+import { peekCard, lookupCard } from './cards.js';
 import { scrySet, foreignPicked, tokenNames } from './printfacts.js';
 
 const SS_KEY = 'stackwise.img.v2';
@@ -168,7 +168,14 @@ async function resolveExact(c, version, t) {
   }
   if (c.token) return null;
   // 3. Scryfall's default printing for the name (English)
-  return imageOf(await scryJson(`/cards/named?exact=${encodeURIComponent(c.name)}`, t), c.name, version);
+  const u = imageOf(await scryJson(`/cards/named?exact=${encodeURIComponent(c.name)}`, t), c.name, version);
+  if (u || t.transient) return u;
+  // 4. a card Scryfall calls by another name ("Eleven, the Mage" is "Cecily, Haunted Mage" there): the game knows the set and number
+  //    of the printing with this name on it, and that is the same card
+  const own = await lookupCard(c.name).catch(() => null);
+  if (!own || !own.set || !own.collectorNumber || own.set === c.set && String(own.collectorNumber) === String(c.collectorNumber)) return null;
+  const j = await scryJson(`/cards/${encodeURIComponent(scrySet(own.set))}/${encodeURIComponent(own.collectorNumber)}`, t);
+  return j && (j.lang || 'en') === 'en' ? imageOf(j, c.name, version) : null;
 }
 
 // 2026-12-18: a lookup that got no answer (network error, Scryfall busy or failing) is tried again a little later, a few

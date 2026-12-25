@@ -25,22 +25,25 @@ final class JoinLink {
     private JoinLink() {}
 
     /** The whole address, in the room codes' own letters (OnlineHost.CODE_CHARS, lobby.js CODE_RE). */
-    private static final Pattern ADDRESS = Pattern.compile("(?i)proliferate://join/([A-HJ-NP-Z2-9]{6})/?");
+    private static final Pattern ADDRESS = Pattern.compile("(?i)proliferate://(?:join/([A-HJ-NP-Z2-9]{6})|table/([A-HJ-NP-Z2-9]{16}))/?");
 
-    /** The room code of a join address, or null for anything else. */
+    /**
+     * The room code of a join address, or null for anything else. Also the 16 letters of a table that looks for players on Discord
+     * (proliferate://table/..., web/app/seek.html): the app shows that table under Find a game, and the person presses "Ask to join".
+     */
     static String code(String address) {
         if (address == null || address.length() > 64) return null;
         Matcher m = ADDRESS.matcher(address);
-        return m.matches() ? m.group(1).toUpperCase(Locale.ROOT) : null;
+        return m.matches() ? (m.group(1) != null ? m.group(1) : m.group(2)).toUpperCase(Locale.ROOT) : null;
     }
 
     /** The code this program was started with: exactly one argument, and that a join address; else null (it starts as from its icon). */
     static String code(String[] args) { return args != null && args.length == 1 ? code(args[0]) : null; }
 
-    static String address(String code) { return "proliferate://join/" + code; }
+    static String address(String code) { return "proliferate://" + (code.length() > 6 ? "table/" : "join/") + code; }
 
     /** Where the app's window opens for it (views/online.js). */
-    static String place(String code) { return "#/online?join=" + code; }
+    static String place(String code) { return "#/online?" + (code.length() > 6 ? "table=" : "join=") + code; }
 
     // ------------------------------------------------------------------ one window for one link
 

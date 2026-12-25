@@ -147,7 +147,7 @@ final class CardLookup {
 
     /** The card as JSON, with the same field names as cards in the game state (ViewJson). */
     static JsonObject card(String name) {
-        PaperCard paper = FModel.getMagicDb().getCommonCards().getCard(name);   // Forge's default printing
+        PaperCard paper = Printings.ownName(FModel.getMagicDb().getCommonCards().getCard(name));   // Forge's default printing, with the card's own name on it
         CardRules rules = paper.getRules();
         JsonObject j = face(rules.getMainPart());
         j.addProperty("type", "card");
