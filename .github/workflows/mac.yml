@@ -2,8 +2,10 @@
 #
 #   build     (macos-15, Apple silicon): builds Forge, packs the cards, packages the app (tools/package-mac.sh) and uploads it
 #             as ...-mac-UNTESTED (Actions -> this run -> Artifacts).
-#   mac-tests (macos-15, three machines at the same time, 0.3.6: one alone would need about 100 minutes): the bridge's rules
-#             test suite on macOS, a third of the names each. Each builds Forge itself, so none waits for another.
+#   mac-tests (three machines at the same time, 0.3.6: one alone would need about 100 minutes): the bridge's rules test suite on
+#             macOS. Two on Apple silicon with 4 of 10 names each, one on Intel with 2 of 10 (it needs nearly twice the time for
+#             a test, but such a machine is easier to get). Each builds Forge itself, so none waits for another.
+#   An account may use 5 Macs at once: these and the smoke tests. A second run beside this one makes it wait.
 #   smoke     (macos-15 = Apple silicon, macos-15-intel = Intel): tools/mac/smoke.sh, the end-user paths:
 #             the app starts, serves its pages (checked in headless Chrome), the Deck Lab bracket check, a game against
 #             1 AI, the app window opened like a user opens the app, and Quit.
@@ -225,11 +227,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]   # as many as PARTS below
-    runs-on: ${{ inputs.intel && 'macos-15-intel' || 'macos-15' }}
+        part: [1, 2, 3]
+    runs-on: ${{ (inputs.intel || matrix.part == 3) && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 120
     env:
-      PARTS: '3'
+      EVEN: ${{ inputs.intel }}   # all three alike: the same number of names
       PART: ${{ matrix.part }}
     steps:
       - name: Get the source
@@ -267,16 +269,17 @@ jobs:
           cd engine/forge
           mvn -B -q -pl forge-gui-desktop -am -DskipTests package
 
-      - name: Every third test
+      - name: This machine's share of the tests
         run: |
           set +e
           LIVETESTS_LIST=1 java bridge/Launcher.java test > list.txt 2>&1
           sed -n 's/^TEST \([A-Za-z0-9_]*\)$/\1/p' list.txt | awk '!seen[$0]++' > known.txt
           all=$(grep -c . known.txt)
           if [ "$all" -lt 1000 ]; then echo "The list of tests was not made:"; tail -40 list.txt; exit 1; fi
-          awk -v n="$PARTS" -v p="$PART" '(NR - 1) % n + 1 == p' known.txt > names.txt
+          share=1212312123; if [ "$EVEN" = true ]; then share=123; fi   # which part takes the 1st, 2nd, 3rd ... name, over and over
+          awk -v p="$PART" -v s="$share" 'substr(s, (NR - 1) % length(s) + 1, 1) == p' known.txt > names.txt
           mine=$(grep -c . names.txt)
-          echo "Part $PART of $PARTS: $mine of $all tests on commit $GITHUB_SHA"
+          echo "Part $PART: $mine of $all tests on commit $GITHUB_SHA"
           java bridge/Launcher.java test $(cat names.txt) 2>&1 | tee live-tests.txt
           again=""; skipped=""
           for t in $(cat names.txt); do
