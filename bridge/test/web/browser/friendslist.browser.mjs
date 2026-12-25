@@ -1,0 +1,189 @@
+// Play with friends > Friends, Find a game and what the host sees when somebody asks to join, against a made-up server: every click does what it says, and it fits every screen.  Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
+//   node bridge/test/web/browser/friendslist.browser.mjs [case ...]      WEB=<another copy's bridge/web>; SHOTS=<folder> keeps pictures
+// exit code 0 = every case passed. Not part of run.mjs: it needs Playwright and an Edge or Chrome.
+import fs from 'node:fs'; import path from 'node:path';
+import { browser, fakeServer, sleep, go, toasts, press, root, ORIGIN } from './fake.mjs';
+const WEB = process.env.WEB || path.join(root, 'bridge/web'), only = process.argv.slice(2), SHOTS = process.env.SHOTS;
+let passed = 0, failed = 0;
+const eq = (name, got, want) => { if (JSON.stringify(got) === JSON.stringify(want)) { passed++; return; } failed++; console.log(`FAIL ${name}\n     got:  ${JSON.stringify(got)}\n     want: ${JSON.stringify(want)}`); };
+const ROOM = 'K7QP4M', RELAY = ORIGIN.replace('http', 'ws'), id = c => c.repeat(22), code = c => c.repeat(12), DECK = 'Goblins at home.txt';
+const person = (c, name, state, more) => ({ id: id(c), code: code(c), name, ...(state ? { state } : {}), ...more });
+const EMPTY = () => ({ ok: true, status: 'ready', code: 'K7QP4MXAW2TB', name: 'Hana', friends: [], asks: [], wants: [], blocked: [], invites: [], tables: [], knocks: [] });
+const FULL = () => ({ ...EMPTY(), friends: [person('A', 'Ben', 'online'), person('B', 'Olga the Unyielding', 'online', { invited: 'sent' }), person('C', 'Cat', 'game'), person('D', 'Dan', 'offline'), person('E', 'Bartholomew the Great', 'offline')],
+  asks: [person('F', 'Kim')], wants: [{ id: '', code: code('G'), name: '' }], blocked: [person('H', 'Loud Guy')], invites: [person('A', 'Ben', '', { code: 'W3XZ9T', free: 1, format: 'commander', at: 1 })] });
+const TABLES = [{ id: 'table-aaaa', name: 'Pal', format: 'commander', power: 1, people: 4, free: 2, friend: true }, { id: 'table-bbbb', name: 'Bartholomew the Great', format: 'constructed', power: 2, people: 2, free: 1 }, { id: 'table-cccc', name: 'Zoe', format: 'commander', power: 0, people: 3, free: 1 }, { id: 'table-dddd', name: 'Max Power', format: 'commander', power: 3, people: 2, free: 1 }];
+
+/** The app with a friends list. s.F = what the list says, s.sent = every request [what, body], s.room = the open room. */
+async function app(b, { F = FULL(), room = null, phone = false, w = 1920, h = 1080, state = {}, relay = RELAY, hash = '#/online' } = {}) {
+  const s = fakeServer({ decks: { [DECK]: 'Commander\n1 Krenko, Mob Boss\n\nDeck\n99 Mountain' } }), orig = s.answer;
+  Object.assign(s, { F, room, sent: [], people: null, door: [], open: false, online: 'ready', more: {} });
+  const view = () => { if (!s.room) return { ok: true, hosting: false }; const r = s.room, seats = [{ seat: 1, kind: 'host', name: 'Hana', deck: 'Goblins at home', commander: 'Krenko, Mob Boss', ready: true, friend: s.F.code }];
+    r.seats.forEach((x, i) => seats.push(x.kind === 'ai' ? { seat: i + 2, kind: 'ai', name: 'Aria', deck: 'Random precon' } : (s.guests || [])[i] ? { seat: i + 2, kind: 'friend', connected: true, via: 'online', ...s.guests[i] } : { seat: i + 2, kind: 'open' }));
+    return { ok: true, hosting: true, code: ROOM, format: r.format, open: !!r.open, power: r.power || 0, free: seats.filter(x => x.kind === 'open').length, ...(r.open ? { quick: true } : {}), seats, chat: [], started: false, door: s.door, lan: { enabled: false }, online: { enabled: true, status: s.online, relay: 'wss://relay.example' }, internet: { enabled: false }, ...s.more }; };
+  s.answer = r => { const u = new URL(r.request().url()).pathname, body = () => JSON.parse(r.request().postData() || '{}'), f = /^\/api\/online\/friends(?:\/(\w+))?$/.exec(u);
+    if (f) { const what = f[1]; if (!what) return r.fulfill({ json: s.F }); const x = body(); if (what === 'proof') return r.fulfill({ json: { ok: true, proof: 'PROOF.' + x.room } });
+      s.sent.push([what, x]); const no = s.on?.(what, x); return r.fulfill({ json: no ? { ...s.F, ok: false, error: no } : s.F }); }
+    if (u === '/api/online/host') { s.room = body(); s.sent.push(['HOST', s.room]); return r.fulfill({ json: view() }); }
+    if (u === '/api/online/stop') { s.room = null; s.sent.push(['STOP', {}]); return r.fulfill({ json: { ok: true } }); }
+    if (u === '/api/online/lobby') return r.fulfill({ json: view() });
+    const j = { '/api/status': { ready: true, status: 'idle', done: 0, total: 0, platform: 'desktop', os: 'windows', online: true, ...(s.people ? { people: s.people } : {}) }, '/api/online/info': { ok: true, ready: true, hosting: !!s.room, relayDefault: relay, lanPort: 7780, addresses: [], graceSeconds: 180, appVersion: '0.3.6' }, '/api/online/discover': { ok: true, games: [] } }[u];
+    return j ? r.fulfill({ json: j }) : orig(r); };
+  const x = await b.open(s, { web: WEB, phone, state: { 'app.online': JSON.stringify({ name: 'Hana', deck: 'file:' + DECK, people: 2 }), 'app.backHint': '9', ...state } });
+  await x.page.setViewportSize({ width: w, height: h }); if (hash) await go(x.page, hash);
+  // the host of a room we join
+  const got = [], socks = []; let answer = (ws, m) => {};
+  await x.ctx.routeWebSocket(/\/g\/[A-Z0-9]{6}$/, ws => { socks.push(ws); ws.onMessage(t => { const m = JSON.parse(t); got.push(m); answer(ws, m); }); });
+  const lobby = (you = {}, more) => ({ type: 'lobby', room: ROOM, format: 'commander', host: 'Ben', name: 'Hana', key: 'KEY', started: false, protocol: 1, app: '0.3.6', chat: [], seats: [{ seat: 1, kind: 'host', name: 'Ben', deck: 'Mutant Menace', commander: 'The Wise Mothman', ready: true, friend: code('A') }, { seat: 2, kind: 'friend', name: 'Hana', you: true, connected: true, via: 'online', ready: false, friend: s.F.code, ...you }], ...more });
+  return { s, p: x.page, ctx: x.ctx, got, socks, lobby, answers: f => { answer = f; }, close: x.close, did: (...what) => s.sent.filter(y => what.includes(y[0])), clear: () => { s.sent.length = 0; } };
+}
+const news = 1900;   // (the page looks every 1.5 s)
+const act = (p, a, i = 0) => p.locator(`#olBody [data-act="${a}"]`).nth(i);
+/** What is wider than the screen, cut off, or lies on a panel's corner ornament. */
+const misfits = p => p.evaluate(() => {
+  const bad = [], W = innerWidth, main = document.querySelector('#main'); if (main.scrollWidth > main.clientWidth + 1) bad.push(`scrolls sideways: ${main.scrollWidth} > ${main.clientWidth}`);
+  for (const e of document.querySelectorAll('#main button, #main input, #main select, #main h1, #main h2, #main h3, #main p, #main .ol-row, #main .ol-who, #main .chip, #main .notice, #main code')) {
+    const r = e.getBoundingClientRect(); if (!r.width || !r.height) continue; const n = (e.textContent || e.placeholder || '').trim().slice(0, 30);
+    if (r.right > W + 1 || r.left < -1) bad.push('outside: ' + n);
+    if (e.scrollWidth > e.clientWidth + 1 && !/INPUT|SELECT|CODE/.test(e.tagName)) bad.push('cut off: ' + n);
+    const q = e.closest('.panel')?.getBoundingClientRect(); if (q && /BUTTON|INPUT|H2|SELECT/.test(e.tagName)) if (W > 700) for (const [x, y] of [[q.left, q.top], [q.right - 25, q.top], [q.left, q.bottom - 25], [q.right - 25, q.bottom - 25]]) if (r.left < x + 25 && r.right > x && r.top < y + 25 && r.bottom > y && r.left < x + 18 && r.right > x + 7 && r.top < y + 18 && r.bottom > y + 7) bad.push('on a corner: ' + n);
+  }
+  return [...new Set(bad)];
+});
+
+const cases = {};
+cases['friends: every button'] = async b => {
+  const { s, p, did, clear, close } = await app(b);
+  eq('the friends are the first tab', await p.locator('[data-tab][aria-selected="true"]').textContent(), 'Friends2');
+  eq('opened with my name', did('open')[0]?.[1], { name: 'Hana', relay: RELAY, here: true });
+  eq('who is there', await p.locator('.fr-list').first().locator('.ol-who').allTextContents(), ['Ben', 'Olga the Unyielding', 'Cat', 'Dan', 'Bartholomew the Great']);
+  eq('what they do', await p.locator('.fr-list').first().locator('.ol-main .dim').allTextContents(), ['Online', 'Invited, waiting for an answer', 'In a game', 'Not online', 'Not online']);
+  eq('only who is there can be invited', await p.locator('.fr-list').first().locator('[data-act="invite"]').count(), 2);
+  eq('my code, readable', await p.locator('#frCode').textContent(), 'K7QP-4MXA-W2TB');
+  clear(); await act(p, 'accept').click(); await act(p, 'refuse').click(); await act(p, 'no').click(); await act(p, 'forget').click(); await sleep(200);
+  eq('accept, no thanks, not now, take it back', did('accept', 'refuse', 'answer', 'forget').map(x => [x[0], x[1].id || x[1].code, x[1].ok]), [['accept', id('F'), undefined], ['refuse', id('F'), undefined], ['answer', id('A'), false], ['forget', code('G'), undefined]]);
+  clear(); await act(p, 'more').click(); await p.locator('.fr-under [data-act="remove"]').click(); await press(p, 'Remove'); await p.locator('.fr-under [data-act="block"]').click(); await press(p, 'Block');
+  eq('remove and block ask first', did('remove', 'block').map(x => [x[0], x[1].id]), [['remove', id('A')], ['block', id('A')]]);
+  await p.locator('.fr-blocked summary').click(); await act(p, 'unblock').click(); await sleep(150); eq('unblock', did('unblock')[0]?.[1].code, code('H'));
+  clear(); await p.fill('#frAddCode', 'g7qp-4mxa-w2tb'); await p.keyboard.press('Enter'); await sleep(200); eq('add by code', [did('add')[0]?.[1], await p.inputValue('#frAddCode')], [{ code: 'g7qp-4mxa-w2tb' }, '']);
+  s.on = w => w === 'add' && 'A friend code has 12 letters and numbers.'; await p.fill('#frAddCode', 'nonsense'); await p.keyboard.press('Enter'); await sleep(200);
+  eq('a wrong code: the reason, and it stays to be corrected', [(await toasts(p)).at(-1), await p.inputValue('#frAddCode')], ['A friend code has 12 letters and numbers.', 'nonsense']); s.on = null;
+  await p.fill('#frName', ''); await p.keyboard.press('Tab'); clear(); await p.keyboard.press('Shift+Tab'); await p.locator('#frAdd button').click(); await sleep(200); eq('without a name nothing goes out', did('add').length, 0);
+  s.F = { ...s.F, friends: s.F.friends.map(f => ({ ...f, state: 'offline', invited: undefined })), invites: [], asks: [] }; await sleep(news);
+  eq('they went away: seen without a click', [await p.locator('[data-act="invite"]').count(), await p.locator('.panel-title .dim').first().textContent(), await p.locator('[data-tab="friends"]').textContent()], [0, 'Nobody online right now', 'Friends']);
+  await close();
+};
+cases['invite with one click'] = async b => {
+  const { s, p, did, clear, close } = await app(b); s.online = 'connecting'; clear();
+  await act(p, 'invite').click(); await sleep(500);
+  eq('the table opens for friends only, 1 against 1, with my deck', did('HOST').map(x => [x[1].open, x[1].seats, x[1].deck, x[1].online, x[1].format]), [[false, [{ kind: 'friend' }], { file: DECK }, true, 'commander']]);
+  eq('and shows the room', await p.locator('#olCode').textContent(), ROOM);
+  eq('no invite before the link is there', did('invite').length, 0);
+  s.online = 'ready'; await sleep(900); eq('then it goes out', did('invite').map(x => x[1].id), [id('A')]);
+  s.F.friends[0].invited = 'sent'; await sleep(news); eq('the room says so', await p.locator('#olInvite .ol-row').first().textContent(), 'BenInvited, waiting for an answerInvited');
+  await p.click('[data-tab="friends"]'); eq('the list is there beside the room', await p.locator('.fr-mine .notice').textContent().then(t => /Your table is open/.test(t)), true);
+  clear(); await act(p, 'invite').click(); await sleep(700); eq('the next invite needs no new table', [did('HOST').length, did('invite').length], [0, 1]);
+  await close();
+  const n = await app(b, { state: { 'app.online': '{"name":"Hana"}' } }); n.clear(); await act(n.p, 'invite').click(); await sleep(300);
+  eq('without a deck: says so, opens nothing', [await n.p.locator('#frErr').textContent().then(t => t.trim()), n.did('HOST').length], ['Pick your deck first.', 0]); await n.close();
+};
+cases['join at an invite'] = async b => {
+  const x = await app(b), { p, got } = x; x.answers((ws, m) => { if (m.type === 'hello') ws.send(JSON.stringify(x.lobby())); if (m.type === 'deck') { ws.send(JSON.stringify({ type: 'deckOk', name: m.name, cards: 100 })); ws.send(JSON.stringify(x.lobby({ deck: m.name }))); } });
+  await act(p, 'join').click(); await p.waitForSelector('#olGList .ol-row'); await sleep(400);
+  const hi = got.find(m => m.type === 'hello');
+  eq('in with the room of the invite, proven', [hi.room, hi.friend, hi.name, hi.ask.length >= 32], ['W3XZ9T', 'PROOF.W3XZ9T', 'Hana', true]);
+  eq('the invite is answered', x.did('answer')[0]?.[1], { id: id('A'), ok: true });
+  eq('the deck of the drop-down goes in by itself: only "I\'m ready" is left', [got.find(m => m.type === 'deck')?.name, await p.locator('#olGReady').isDisabled()], ['Goblins at home', false]);
+  eq('a friend has no "Add friend", but Block', [await p.locator('#olGList [data-act="addFriend"]').count(), await p.locator('#olGList [data-act="block"]').count()], [0, 1]);
+  if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'guest room 1920x1080.png') });
+  x.clear(); await p.locator('#olGList [data-act="block"]').click(); await press(p, 'Block'); await sleep(500);
+  eq('blocking the host: out of the room', [x.did('block')[0]?.[1].code, got.at(-1).type, await p.locator('#olGList').count()], [code('A'), 'leave', 0]);
+  await x.close();
+};
+cases['find a game'] = async b => {
+  const x = await app(b, { F: { ...FULL(), invites: [], asks: [], tables: TABLES } }), { s, p, got, did } = x; await p.click('[data-tab="find"]'); await sleep(300);
+  eq('looks while the page is open', did('look').at(-1)[1], { on: true });
+  eq('the tables', await p.locator('.fr-table').allTextContents().then(l => l.map(t => t.replace(/\s+/g, ' ').trim())), ['Pal Friend2 seats free Commander4 peopleCasual decks Ask to join', 'Bartholomew the Great1 seat free Constructed1 against 1Strong decks Ask to join', 'Zoe1 seat free Commander3 peopleAny strength Ask to join', 'Max Power1 seat free Commander1 against 1No limits Ask to join']);
+  await act(p, 'knock', 1).click(); await sleep(200); eq('asks at that table', did('knock')[0][1], { table: 'table-bbbb' });
+  s.F = { ...s.F, knock: { table: 'table-bbbb', state: 'waiting', name: 'Bartholomew the Great' } }; await sleep(news);
+  eq('says that it waits; no second table meanwhile', [/Asking Bartholomew the Great/.test(await p.locator('.fr-knock').textContent()), await p.locator('[data-act="knock"]:not([disabled])').count()], [true, 0]);
+  if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'asking 1920x1080.png') });
+  for (const [st, words] of [['no', /said no/], ['full', /full/], ['gone', /closed/], ['late', /didn't answer/], ['slow', /Wait a minute/], ['busy', /Too many people/]]) { s.F = { ...s.F, knock: { ...s.F.knock, state: st } }; await sleep(news); eq('words for ' + st, words.test(await p.locator('.fr-knock').textContent()), true); }
+  x.answers((ws, m) => { if (m.type === 'hello') ws.send(JSON.stringify(x.lobby({}, { quick: true }))); });
+  s.F = { ...s.F, knock: { table: 'table-bbbb', name: 'Bartholomew the Great', state: 'in', code: ROOM, pass: 'PASS'.repeat(6), host: code('Z') } }; await p.waitForSelector('#olGList .ol-row', { timeout: 6000 });
+  const hi = got.find(m => m.type === 'hello'); eq('let in: goes in by itself, once, with the pass', [hi.room, hi.pass, got.filter(m => m.type === 'hello').length], [ROOM, 'PASS'.repeat(6), 1]);
+  eq('only the ready phrases there', [await p.locator('#olGChat form').isVisible(), await p.locator('.ol-quick-note').isVisible()], [false, true]);
+  await sleep(news); eq('still once', got.filter(m => m.type === 'hello').length, 1);
+  x.clear(); await p.click('#olGLeave'); await press(p, 'Leave'); await sleep(news); eq('left: the seat is given back, and not taken again', [did('unknock').length, got.filter(m => m.type === 'hello').length], [1, 1]);
+  await p.click('[data-tab="host"]'); await sleep(200); eq('away from the page: looks no more', s.sent.filter(y => y[0] === 'look').every(y => y[1].on === false) , true);
+  await x.close();
+  const e = await app(b, { F: EMPTY() }); await e.p.click('[data-tab="find"]'); await sleep(300); e.clear();
+  await e.p.click('[data-people="4"]'); await e.p.click('[data-power="2"]'); await act(e.p, 'open').click(); await sleep(400);
+  eq('nobody there: my own table for anyone', e.did('HOST').map(y => [y[1].open, y[1].power, y[1].seats.length]), [[true, 2, 3]]); await e.close();
+};
+cases['the door of my table'] = async b => {
+  const room = { open: true, power: 1, format: 'commander', seats: [{ kind: 'friend' }, { kind: 'friend' }, { kind: 'ai' }] };
+  const x = await app(b, { room, F: { ...FULL(), knocks: [person('K', 'Kim')], tableSays: 'listed' }, state: { 'app.online': JSON.stringify({ name: 'Hana', deck: 'file:' + DECK, seats: ['friend', 'friend', 'ai'], format: 'commander', online: true }) } }), { s, p, did } = x;
+  s.door = [{ id: 'link-123456789012', name: 'Web Guy' }]; s.guests = [{ id: 'g1', name: 'Nice Stranger', stranger: true, friend: code('N'), deck: 'Own deck', ready: false }]; await sleep(news);
+  eq('who asks', await p.locator('#olDoor .ol-who').allTextContents(), ['Kim', 'Web Guy']);
+  eq('somebody from a browser can only be let in or not', await p.locator('#olDoor .ol-row').nth(1).locator('button').allTextContents().then(l => l.map(t => t.trim())), ['Let in', 'No']);
+  eq('the list has it', await p.locator('#olWhoNote').textContent(), 'On the open list · Casual decks');
+  if (SHOTS) for (const [w, h] of [[2560, 1440], [1920, 1080], [1280, 720]]) { await p.setViewportSize({ width: w, height: h }); await sleep(250); eq(`${w}x${h}: the door fits`, await misfits(p), []); await p.screenshot({ path: path.join(SHOTS, `door ${w}x${h}.png`) }); }
+  x.clear(); await act(p, 'letIn').click(); await sleep(150); await act(p, 'letNo', 1).click(); await sleep(150); eq('let in, no', did('let').map(y => y[1]), [{ id: id('K'), ok: true }, { id: 'link-123456789012', ok: false }]);
+  await p.locator('#olList [data-act="addFriend"]').click(); await sleep(150); eq('add friend at the table', did('add')[0]?.[1], { code: code('N'), name: 'Nice Stranger' });
+  await p.locator('#olList [data-act="block"]').click(); await press(p, 'Block'); eq('block at the table names the seat', did('block')[0]?.[1], { guest: 'g1' });
+  await p.click('[data-wopen="0"]'); await sleep(300); eq('friends only again: the same table', did('HOST').map(y => [y[1].open, y[1].power, y[1].seats.length]), [[false, 1, 3]]);
+  eq('and the free chat is back', await p.locator('#olChat form').isVisible(), true);
+  await x.close();
+};
+cases['host setup'] = async b => {
+  const x = await app(b, { F: EMPTY() }), { p, did } = x; await p.click('[data-tab="host"]'); await p.waitForSelector('#olSeats .ol-seat');
+  eq('friends only, to begin with', [await p.locator('[data-open][aria-pressed="true"]').textContent(), await p.locator('#olAnyone').isVisible()], ['Friends only', false]);
+  await p.click('[data-size="2"]'); eq('1 against 1', await p.locator('#olSeats .ol-seat').count(), 2);
+  await p.click('[data-open="1"]'); await p.click('[data-hpower="3"]'); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'host setup anyone 1920x1080.png') });
+  eq('fits', await misfits(p), []); await p.click('#olOpen'); await sleep(300); eq('opened for anyone', did('HOST').map(y => [y[1].open, y[1].power, y[1].seats, y[1].online]), [[true, 3, [{ kind: 'friend' }], true]]);
+  await x.close();
+};
+cases['when the line is not there'] = async b => {
+  for (const [st, words] of [['old', /not switched on/], ['full', /Too many people/], ['error', /can't be reached/], ['elsewhere', /another Proliferate/], ['connecting', /Connecting/]]) {
+    const x = await app(b, { F: { ...EMPTY(), status: st } }); eq(`${st}: words, and it fits`, [words.test(await x.p.locator('#frMain').textContent()), await misfits(x.p)], [true, []]);
+    if (st === 'elsewhere') { x.clear(); await act(x.p, 'here').click(); await sleep(150); eq('use it here', x.did('open')[0]?.[1].here, true); } await x.close();
+  }
+  const x = await app(b, { relay: '' }); eq('no online rooms: Host first, the friends tab says why', await x.p.locator('[data-tab][aria-selected="true"]').textContent(), 'Host a game');
+  await x.p.click('[data-tab="friends"]'); eq('why', /needs the online rooms/.test(await x.p.locator('#olBody').textContent()), true); eq('nothing asked', x.did('open', 'look').length, 0); await x.close();
+};
+cases['on the other pages'] = async b => {
+  const x = await app(b, { hash: '' }), { s, p, did } = x; s.people = { playing: false, invites: [{ id: id('A'), name: 'Ben', code: 'W3XZ9T', free: 1, format: 'commander', at: 5 }], asks: [], knocks: [] }; await sleep(5600);
+  eq('an invite is said once, with a button, and stands at the menu', [(await toasts(p)).filter(t => /invites you/.test(t)), await p.locator('.nav-item[data-route="online"] .fr-badge').textContent()], [['Ben invites you to a game'], '1']);
+  if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'invite on Home 1920x1080.png') });
+  x.answers((ws, m) => { if (m.type === 'hello') ws.send(JSON.stringify(x.lobby())); }); await p.locator('.toast button', { hasText: 'Join' }).click(); await p.waitForSelector('#olGList .ol-row', { timeout: 8000 });
+  eq('Join goes straight to the table', x.got.find(m => m.type === 'hello').room, 'W3XZ9T');
+  s.people = { playing: false, invites: [], asks: [], knocks: [] }; await sleep(5200); eq('nothing new: no number', await p.locator('.nav-item .fr-badge').count(), 0); await x.close();
+};
+cases['the browser page at an open table'] = async b => {
+  const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB, phone: true }); let ws0;
+  await ctx.route(/\/r\/[A-Z0-9]{6}$/, r => r.fulfill({ body: fs.readFileSync(path.join(WEB, 'app/join.html')), contentType: 'text/html' }));
+  await ctx.routeWebSocket(/\/r\/[A-Z0-9]{6}$/, ws => { ws0 = ws; ws.onMessage(t => { if (JSON.parse(t).type === 'hello') ws.send('{"type":"waiting","text":"The host is asked whether you may join."}'); }); });
+  await p.goto(`${ORIGIN}/r/${ROOM}`); await p.fill('#name', 'Gus'); await p.click('#go'); await p.waitForSelector('#door:not([hidden])'); await sleep(200);
+  if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'browser waits phone.png') });
+  eq('waits, with words', [await p.locator('#lobby').isVisible(), /host is asked/.test(await p.locator('#door').textContent())], [false, true]);
+  ws0.send(JSON.stringify({ type: 'lobby', room: ROOM, format: 'commander', host: 'Hana', name: 'Gus', key: 'KEY', protocol: 1, app: '0.3.6', chat: [], quick: true, seats: [{ seat: 1, kind: 'host', name: 'Hana' }, { seat: 2, kind: 'friend', name: 'Gus', you: true }] })); await p.waitForSelector('#seats .ol-row');
+  eq('let in', [await p.locator('#door').isVisible(), await p.locator('#lobby').isVisible()], [false, true]); await close();
+};
+for (const [name, w, h, phone] of [['2560x1440', 2560, 1440], ['1920x1080', 1920, 1080], ['1280x720', 1280, 720], ['phone', 390, 844, true]]) cases['screen ' + name] = async b => {
+  const shot = (p, what) => SHOTS ? p.screenshot({ path: path.join(SHOTS, `${what} ${name}.png`) }) : null;
+  const x = await app(b, { w, h, phone, F: { ...FULL(), tables: TABLES } }), { p } = x; await sleep(200);
+  eq(name + ': friends fit', await misfits(p), []); await shot(p, 'friends');
+  if (phone) { await p.evaluate(() => { document.querySelector('#main').scrollTop = 9999; }); await sleep(200); await shot(p, 'friends end'); }
+  if (w >= 1920) eq(name + ': friends without scrolling', await p.evaluate(() => { const m = document.querySelector('#main'); return m.scrollHeight - m.clientHeight <= 2; }), true);
+  await p.click('[data-tab="find"]'); await sleep(300); eq(name + ': find a game fits', await misfits(p), []); await shot(p, 'find a game');
+  await x.close(); const e = await app(b, { w, h, phone, F: EMPTY() }); eq(name + ': the empty list fits', await misfits(e.p), []); await shot(e.p, 'friends empty');
+  await e.p.click('[data-tab="find"]'); await sleep(300); await shot(e.p, 'find a game empty'); eq(name + ': no tables fits', await misfits(e.p), []);
+  await e.p.click('[data-tab="host"]'); await sleep(300); await shot(e.p, 'host setup'); eq(name + ': host setup fits', await misfits(e.p), []); await e.close();
+};
+
+const b = await browser();
+for (const [name, run] of Object.entries(cases)) if (!only.length || only.some(o => name.startsWith(o))) try { await run(b); } catch (e) { failed++; console.log(`FAIL ${name} stopped: ${String(e.message || e).slice(0, 500)}`); }
+eq('no page error', b.errors, []);
+await b.close();
+console.log(`${passed} passed, ${failed} failed`);
+process.exit(failed || !passed ? 1 : 0);

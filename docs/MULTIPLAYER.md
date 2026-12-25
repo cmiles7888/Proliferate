@@ -89,6 +89,36 @@ Where things are:
 - Nobody else gets the seat: without the key or a return code a running game takes nobody in. The token the game itself
   knows never leaves the host's PC.
 
+## Friends list and open tables (0.3.6)
+
+**Play with friends** has four tabs: **Friends** (the first one), **Find a game**, **Host a game**, **Join a game**. Without online rooms (no relay) Host is first.
+
+| Part | Where |
+|---|---|
+| The list, the key, the line to the relay | `Friends.java` (in the app's data folder: `friends/key`, `friends/friends.json`) |
+| Seats promised to somebody, the door, block, what strangers see | `OnlineHost.java` |
+| The two tabs, the host's door, "Add friend" and "Block" beside people | `views/friends.js`, drawn by `views/online.js` |
+| Said on every page: invites, requests, somebody at your door | `common/friendnews.js`, from `people` in `/api/status` |
+| The relay's side | `tools/relay-cloudflare/src/friends.js`, `names.js` (the names' rules are also in `CleanNames.java`; `test/names.json` tests both) |
+
+- **Who you are** is a P-256 key the app makes the first time. It never leaves the PC. The friend code (12 letters) is a fingerprint of its public half. At the relay, and
+  in a room, the app signs a fresh question; a friend code that is only claimed counts for nothing.
+- **Friends**: both have to say yes. A request waits in the app that made it until the other one is there. "No thanks" is said once; asked again, nothing is said back.
+- **Invite** opens a table with the deck and the few choices on the page if none is open, waits for its link, and sends the invite. It needs the room's own key, so nobody can
+  try out room codes with it.
+- **Open tables**: "Anyone" puts the table on the list under Find a game (newest first, friends on top, at most three for each internet address). Who asks waits until the host
+  says yes; then a seat is promised for one minute. Somebody with the *link* of such a table waits for the host's yes too (`{"type":"waiting"}` in the guest protocol); friends come in at once.
+- **Among strangers** there are only the ready phrases, own deck names are not shown, there is no voice room, and what was said before is gone.
+- **Block** takes the person out of the list and the room, on a new code. They are not told.
+- A host whose PC falls asleep leaves the list after about two minutes; one who closes the table at once.
+
+Routes (127.0.0.1 only): `GET /api/online/friends` (what the page shows) and `POST /api/online/friends/<what>`: `open {name, relay, here}`, `add {code}`, `accept|refuse|remove {id}`,
+`forget|unblock {code}`, `block {id | code, name | guest}`, `invite {id}`, `answer {id, ok}`, `look {on}`, `knock {table}`, `unknock`, `let {id, ok}`, `state {playing}`, `seen`,
+`proof {room, ask}` (for the hello of a room we join). `POST /api/online/host` takes `open` and `power` (0 any, 1 casual, 2 strong, 3 no limits); without them the table stays as it is.
+
+Tests: `FriendsListTests.java` (`friendsList`, `openTables`, `friendsAtTable`, `friendsKey`, `friendsOldRelay`; the first four with `RELAY=cloudflare`), `tools/relay-cloudflare/test/friends.test.mjs`,
+`bridge/test/web/friendslist.check.mjs`, `bridge/test/web/browser/friendslist.browser.mjs`.
+
 ## Phones and PCs together (R22 p2p)
 
 Every combination works the same way: PC or phone app hosts, PC or phone app (or a plain browser) joins. The phone app

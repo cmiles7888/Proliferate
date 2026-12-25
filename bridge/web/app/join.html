@@ -45,6 +45,7 @@
       <div class="ol-chat-log" id="chat"></div>
       <div class="ol-quick" id="quick"></div>
     </div>
+    <div id="door" class="notice" role="status" hidden><span class="spinner"></span><div style="flex:1"><b>The host is asked whether you may join.</b><br><span class="small">This table is open to anyone, so the host says yes to each new player. Keep this page open.</span></div><button type="button" class="btn sm" id="doorNo">Stop waiting</button></div>
     <div id="err" style="margin-top:12px"></div>
   </section>
 </main>
@@ -122,8 +123,9 @@ function go(name, key, back = '') {
   note('#err', '', '');
   $('#nameRow').hidden = $('#backRow').hidden = $('#codeRow').hidden = true; $('#lobby').hidden = false;
   lobby = connectLobby(url, { room: code, name, key, back,
-    onStatus: (st, t) => { $('#status').textContent = st === 'open' ? 'Connected' : t || (st === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'); },
-    onLobby: m => { if (wasPlaying && !m.started && closeTable) { closeTable(); note('#deckNote', '', 'Back in the room. Keep your deck or pick another one, then press I\'m ready.'); } wasPlaying = !!m.started; sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); if (!atHost) checkVersion(m.app); },
+    onStatus: (st, t) => { $('#status').textContent = st === 'waiting' ? '' : st === 'open' ? 'Connected' : t || (st === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'); },
+    onWaiting: () => { $('#lobby').hidden = true; $('#door').hidden = false; },
+    onLobby: m => { $('#door').hidden = true; $('#lobby').hidden = false; if (wasPlaying && !m.started && closeTable) { closeTable(); note('#deckNote', '', 'Back in the room. Keep your deck or pick another one, then press I\'m ready.'); } wasPlaying = !!m.started; sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); if (!atHost) checkVersion(m.app); },
     onDeckOk: m => note('#deckNote', 'good', `${m.name}${m.commander ? ' · ' + m.commander : ''} · ${m.cards} cards${m.legality ? ' (not format-legal: ' + m.legality + ')' : ''}${m.banned ? '. ' + m.banned : ''}`),
     onDeckError: t => note('#deckNote', 'bad', t),
     onOffered: () => note('#deckNote', 'good', 'Your host can now let an AI play that deck. Your own deck is still the one you picked before.'),
@@ -133,7 +135,7 @@ function go(name, key, back = '') {
       if (seatGone(why)) { sessionStorage.removeItem('join.key.' + code); forgetRoom(url, (lobby && lobby.key) || 'none'); }
       // (the words of the app, and of the host's, say "update Proliferate": here is none, only this page)
       if (!atHost && (why === 'version' || /can't play together/.test(t))) t = "Your host's Proliferate and this page are too far apart to play together. Ask your host to update Proliferate, then reload this page.";
-      $('#status').textContent = '';
+      $('#status').textContent = ''; $('#door').hidden = true;
       $('#page').classList.remove('ol-in');
       note('#err', 'bad', t); $('#lobby').hidden = true; $('#nameRow').hidden = false; $('#codeRow').hidden = why !== 'back'; lobby = null; offerBack();
     },
@@ -163,6 +165,7 @@ $('#sendDeck').onclick = () => { const text = $('#deckText').value; if (!text.tr
 $('#offerDeck').onclick = () => { const text = $('#deckText').value; if (!text.trim()) { note('#deckNote', 'bad', 'Paste a deck list first.'); return; } note('#deckNote', '', 'The host is checking that deck…'); lobby.offer({ name: 'A second deck', text }); };
 $('#randomDeck').onclick = () => { note('#deckNote', '', 'Picking a deck for you…'); lobby.deck({ random: true }); };
 $('#ready').onclick = () => lobby && lobby.ready(!(me && me.ready));
+$('#doorNo').onclick = () => { if (lobby) lobby.leave(); lobby = null; $('#door').hidden = true; $('#nameRow').hidden = false; $('#status').textContent = ''; $('#page').classList.remove('ol-in'); };
 $('#name').addEventListener('keydown', e => { if (e.key === 'Enter') $('#go').click(); });
 </script>
 </body>
