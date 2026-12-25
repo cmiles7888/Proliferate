@@ -255,6 +255,8 @@ final class AppUpdate {
                 state = "ready";
                 message = "Proliferate " + latest.version + READY;
             }
+        } else if ("friendsManual".equals(outcome) && !friendsBuild()) {
+            lastCheck = null;   // 0.3.6: the public version was unzipped over a private test version: that one's answer is not ours, so look again soon
         } else if (outcome != null) {
             state = outcome.equals("available") ? "upToDate" : outcome;
             message = messageFor(state);

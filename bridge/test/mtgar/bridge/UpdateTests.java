@@ -672,6 +672,8 @@ public class UpdateTests {
     /** A program of its own for each installed app: its version and switches are read once, from its own app/bridge.jar. */
     static void asApp() throws Exception {
         AppUpdate.loadState();
+        String atStart = AppUpdate.state;
+        boolean due = AppUpdate.dueForCheck();
         AppUpdate.check(false);
         try {
             AppUpdate.startDownload();
@@ -681,6 +683,7 @@ public class UpdateTests {
         }
         JsonObject o = AppUpdate.status();
         o.addProperty("onlineWorks", Release.onlineEnabled());
+        o.addProperty("atStart", atStart + (due ? ", looks" : ""));
         System.out.println("APP " + o.toString());
         System.exit(0);
     }
@@ -805,6 +808,7 @@ public class UpdateTests {
             // the public zip unzipped over it, with the same data folder: an ordinary public app from then on
             unzip(appZip("0.3.6", PUBLIC, pub(feed.key)), dir.resolve("b2"));
             check(state(a = app(root, data, feed)).equals("upToDate"), "public now: " + a);
+            check(a.get("atStart").getAsString().equals("idle, looks"), "it does not show the test version's words, and looks at once: " + a.get("atStart"));
             feed.release("0.3.7", PUBLIC, null);
             check(state(a = app(root, data, feed)).equals("ready"), "and takes the next release: " + a);
 
