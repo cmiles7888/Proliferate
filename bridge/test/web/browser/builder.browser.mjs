@@ -63,6 +63,23 @@ cases.kept = async () => {   // the app closed and opened again with an empty br
   t = await open({ prefs: true }); p = t.p; await p.goto(APP + '#/builder'); await p.waitForSelector('#cols .r', { timeout: 30000 });
   is('the same deck', (await t.sum()).m, m); is('no errors', t.errs, []); await t.end();
 };
+cases.enter = async () => {   // Enter right after typing: never the first of the list before
+  const t = await open(), { p } = t;
+  await t.home(); await p.click('[data-a=door][data-v=know]');
+  await p.route('**/api/builder/commanders', async r => { await new Promise(s => setTimeout(s, 500)); await r.continue().catch(() => {}); });
+  await p.fill('#q', 'krenko, mob'); await p.waitForTimeout(250); await p.keyboard.press('Enter');
+  await p.waitForSelector('.dir'); is('the one that was typed', await t.peek('p => p.S.cmd'), 'Krenko, Mob Boss'); is('no errors', t.errs, []); await t.end();
+};
+cases.hasty = async () => {   // Build pressed at once, before the ways to play are there: a deck, not "That was stopped"
+  const t = await open(), { p } = t;
+  await t.home(); await p.route('**/api/builder/ways', async r => { await new Promise(s => setTimeout(s, 700)); await r.continue().catch(() => {}); });
+  await p.click('[data-a=door][data-v=know]'); await p.fill('#q', 'Atraxa, Praetors'); await p.waitForFunction(() => /^Atraxa/.test(document.querySelector('.dbk .ct:not(.ghostt)')?.dataset.c)); await p.click('.dbk .ct >> nth=0');
+  await p.click('.how [data-a=build]'); await p.waitForSelector('#cols .r', { timeout: 20000 });
+  const s = await t.sum(); is('a deck', [s.n, s.vers, /stopped/.test(s.say || '')], [100, 1, false]);
+  const u = await open(); await u.home(); await u.pick('Krenko, Mob Boss'); await p.click('.steps [data-v="1"]'); await t.pick('Meren of Clan Nel Toth');
+  await Promise.all([t.build(), u.build()]); is('two windows at once', [(await t.sum()).n, (await u.sum()).n], [100, 100]); await u.end();
+  is('no errors', t.errs, []); await t.end();
+};
 cases.back = async () => {   // Back goes one step back and forward again; the menu leads to the start; nothing is lost
   const t = await open(), { p } = t, step = () => t.peek('p => p.S.step');
   await t.home(); await t.pick('Talrand, Sky Summoner'); await t.build();

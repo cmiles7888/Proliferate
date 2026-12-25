@@ -745,3 +745,4 @@ dialog.dbk.modal .m-body, dialog.dbk.modal .m-body:focus-visible { outline: 0; b
 @media (max-width: 760px) { dialog.modal.dbk.w { width: 100%; max-width: 100%; } .dbk .db1 .seg button { padding-left: 4px; padding-right: 4px; } }
 @media (max-width: 760px) { .dbk .doors.tabs { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; } .dbk .doors.tabs button { flex: 0 1 auto; font-size: 14px; } }
 @media (min-width: 761px) and (max-width: 1400px) { .dbk .grid.pairg { max-height: calc(100vh - 274px); } }
+@media (min-width: 761px) { .dbk .pairs .r .nm.xl { white-space: normal; font-size: 12.5px; line-height: 1.08; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } }

@@ -108,12 +108,13 @@ const keyOf = w => JSON.stringify(w);
 
 /* decks built ahead: so "Build my deck" mostly answers at once, and Advanced shows the real numbers */
 const BUILT = new Map();
+const PAGEJOB = 'deck-builder-' + Math.random().toString(36).slice(2, 9);   // a newer build stops the older one of THIS page only, never one in another window or on the phone
 function built(w) {
   const k = keyOf(w);
   let e = BUILT.get(k);
   if (!e) {
     e = { r: null };
-    e.p = ask('build', { ...w, job: 'deck-builder' }).then(r => { if (r.stopped) { BUILT.delete(k); return null; } e.r = r; if (r.cards) hear(r); return r; }, x => { BUILT.delete(k); throw x; });
+    e.p = ask('build', { ...w, job: PAGEJOB }).then(r => { if (r.stopped) { BUILT.delete(k); return null; } e.r = r; if (r.cards) hear(r); return r; }, x => { BUILT.delete(k); throw x; });
     BUILT.set(k, e);
     if (BUILT.size > 24) BUILT.delete(BUILT.keys().next().value);
   }
@@ -335,7 +336,7 @@ const chip = (k, extra = '') => { const n = k.startsWith('t:') ? null : KIND[k];
 
 /* ---------------------------------------------------------------- step 1: the commanders that fit, page by page from the server */
 const G = { key: '', items: [], total: 0, exact: true, next: null, mine: 0, busy: false, err: '', n: 8, wl: 2, per: 16 };
-let gseq = 0;
+let gseq = 0, enterFor = '';   // enterFor: Enter was pressed before the answer to these words was there: its first commander is chosen when it comes
 const listReq = () => ({ ...kindsReq(S.kinds), ...(S.cols.length ? { colours: S.cols.join('') } : {}), ...(S.easy ? { easy: true } : {}), ...(S.door === 'know' && S.q.trim() ? { text: S.q.trim() } : {}), ...(S.door === 'mine' && hasCards ? { mine: true, ...(S.own ? { have: true } : {}) } : {}), ...mineReq() });
 async function loadGrid() {
   if (!ready) return;
@@ -350,7 +351,8 @@ async function loadGrid() {
   if (r.commanders) {
     if (!r.commanders.length && r.total && S.page) { S.page = Math.max(0, r.pages - 1); G.key = ''; loadGrid(); return; }
     r.commanders.forEach(learn);
-    Object.assign(G, { items: r.commanders, total: r.total, exact: r.exact, next: r.next, mine: r.mine || 0, at: S.page, pages: r.pages, got: true });
+    Object.assign(G, { items: r.commanders, total: r.total, exact: r.exact, next: r.next, mine: r.mine || 0, at: S.page, pages: r.pages, got: true, shown: key });
+    if (enterFor && enterFor === S.q && S.step === 1 && S.door === 'know') { enterFor = ''; if (G.items[0]) { chooseCmd(G.items[0].name); return; } }
     if (S.door === 'mine' && hasCards) exactNumbers(me);
   }
   if (S.step === 1) draw();
@@ -360,7 +362,7 @@ async function exactNumbers(me) {
   const l = G.items.filter(c => c.yours && !c.yours.exact).map(c => c.name);
   for (let i = 0; i < l.length; i += 4) {
     let r;
-    try { r = await ask('yours', { ...kindsReq(S.kinds), ...mineReq(), commanders: l.slice(i, i + 4), job: 'deck-builder-yours' }); } catch { return; }
+    try { r = await ask('yours', { ...kindsReq(S.kinds), ...mineReq(), commanders: l.slice(i, i + 4), job: PAGEJOB + '-yours' }); } catch { return; }
     if (me !== gseq || S.step !== 1 || !r.yours) return;
     for (const y of r.yours) { const c = G.items.find(x => x.name === y.name); if (c) c.yours = { ...y, exact: true }; }
     fillGrid();
@@ -382,7 +384,7 @@ function step1() {
   const know = `<section class="q" data-k="know"><h3>Who is it?</h3><div class="srch big">${ic('search')}<input id="q" type="search" placeholder="Atarka, Gonti ... or vampires" value="${esc(S.q)}" aria-label="Name of your commander" autocomplete="off" spellcheck="false"></div><p class="hint">A name, a part of it, or a word like "vampires".</p></section>`;
   const mine = `<section class="q" data-k="mine"><h3>From my cards</h3>${hasCards ? `<p class="hint">The closest deck in every colour comes first. The green number is how many of its cards are yours.</p><label class="tick"><input type="checkbox" id="own" ${S.own ? 'checked' : ''} ${G.mine || S.own ? '' : 'disabled'}><span>${G.mine === 1 ? 'Only the one commander I own' : G.mine ? `Only the ${G.mine} commanders I own` : 'You own no commander yet'}</span></label>${decksBox()}`
     : `<p class="hint">You have no cards in My Collection yet. Add them there and this list shows what you can build with them. Until then you can pick any commander.</p><a class="btn sm" href="#/collection">${ic('collection')} Add my cards</a>`}</section>`;
-  const n = G.total, wait = !ready, said = !G.got ? 'Commanders' : n ? `<b>${n.toLocaleString('en-US')}</b> commander${n === 1 ? ' fits' : 's fit'}` : 'No commander fits all of that';
+  const n = G.total, wait = !ready, said = !G.got ? 'Commanders' : S.door === 'mine' && hasCards && !S.own && n > 1 ? 'Your closest decks' : n ? `<b>${n.toLocaleString('en-US')}</b> commander${n === 1 ? ' fits' : 's fit'}` : 'No commander fits all of that';
   const note = !G.exact && n ? `None is only ${S.cols.map(x => COLOUR[x].toLowerCase()).join(' and ')}; these have it with other colours.` : '';
   const right = S.open === 'kinds' ? allKinds('kind') : S.open === 'types' ? allTypes() : wait ? `<div class="dbready" data-k="ready"><h2>Getting the cards ready</h2><p>The first time after a start, the builder reads every Magic card there is. That takes 15 to 30 seconds, only once. You can already choose ${phone() ? 'here' : 'at the left'}.</p><div class="dbbar"><i style="width:4%"></i></div></div>`
     : `<div class="rh" data-k="rh"><h2 aria-live="polite">${said}</h2><span class="dim">${note}</span><span class="grow"></span>${S.kinds.length || S.cols.length || S.easy || S.q || S.own ? `<button type="button" class="btn ghost sm" data-k="clr" ${act('clear')}>Clear choices</button>` : ''}<button type="button" class="btn sm" data-k="sur" ${act('surprise')} ${n ? '' : 'disabled'} title="Picks one of the best that fit">${ic('shuffle')} Surprise me</button></div>
@@ -436,7 +438,7 @@ async function ways() {
   Object.assign(W, { key, ways: null, good: null, err: '', wait: true });
   const me = ++wseq;
   let r;
-  try { r = await ask('ways', { ...q, job: 'deck-builder-ways' }); } catch (e) { r = { error: e.message }; }
+  try { r = await ask('ways', { ...q, job: PAGEJOB + '-ways' }); } catch (e) { r = { error: e.message }; }
   if (me !== wseq) return;
   W.wait = false;
   if (!r.ways) { W.err = r.error || 'Something went wrong.'; W.key = ''; draw(); return; }
@@ -462,7 +464,7 @@ let prepTimer = 0;
 function prepare() {
   clearTimeout(prepTimer);
   prepTimer = setTimeout(async () => {
-    if (S.step !== 2 || !S.cmd || !S.dir || !ready) return;
+    if (S.step !== 2 || !S.cmd || !S.dir || !ready || S.busy) return;   // never in the way of the build the player asked for
     const w = wish(false);
     try {
       const had = BUILT.get(keyOf(w))?.r, r = await built(w).p;
@@ -787,11 +789,13 @@ const build = () => {
   if (!ready) return;
   S.note = '';
   busy('build', async () => {
+    while (W.wait && S.step === 2) await sleep(30);   // pressed before the ways to play were there: the first of them, as the page would have shown it
+    if (S.step !== 2) return;
     const w = wish(), key = keyOf(w), old = now();
     if (old && old.key === key) { go(3); return; }   // nothing changed: the same deck, with everything done to it
     const same = S.vers.findIndex(x => x.key === key);
     if (same >= 0) { S.cur = same; go(3); return; }
-    const r = answer(await built(w).p), v = version(r, w, { key, adv: advKey(), had: hadKey() });
+    const r = answer(await built(w).p || await built(w).p), v = version(r, w, { key, adv: advKey(), had: hadKey() });
     if (S.step !== 2) return;   // went back meanwhile
     Object.assign(S, { pin: null, hover: null, add: null, swap: false, hi: null, adj: {} });
     if (!old) { S.vers = [v]; S.cur = 0; S.saved = false; S.busy = ''; go(3); return; }
@@ -803,7 +807,7 @@ const build = () => {
 const another = () => busy('another', async () => {
   const a = now(), w = { ...a.wish, ...mineReq(), keep: [...new Set([...S.must, ...S.keep])], never: [...S.never, ...S.out] };
   let v = Math.max(...S.vers.filter(x => keyOf({ ...x.wish, version: 0 }) === keyOf({ ...a.wish, version: 0 })).map(x => x.v || 0)), r = null;
-  for (let i = 0; i < 4; i++) { r = answer(await ask('build', { ...w, version: ++v, job: 'deck-builder' })); if (diff(a.m, Object.fromEntries(r.cards.map(c => [c.name, c.count]))).n) break; }
+  for (let i = 0; i < 4; i++) { r = answer(await ask('build', { ...w, version: ++v, job: PAGEJOB })); if (diff(a.m, Object.fromEntries(r.cards.map(c => [c.name, c.count]))).n) break; }
   hear(r);
   await compareWith(version(r, a.wish, { v, key: a.key + '#' + v, adv: a.adv, had: hadKey(), br: a.br, src: a.src, amt: a.amt }), { ...w, version: v });
 });
@@ -1046,7 +1050,7 @@ function wire(on) {
       if (e.key === 'Enter') { e.preventDefault(); if (b[i]) pick(t, b[i].dataset.pick); return; }
     }
     if (e.key === 'Enter' && t.id === 'kq') { const h = wordHits(S.kq, Object.values(KIND), types)[0]; if (h) { A.kind(h); $('#kq')?.focus(); } return; }
-    if (e.key === 'Enter' && t.id === 'q') { const c = G.items[0]; if (c && !typeTimerBusy()) chooseCmd(c.name); return; }
+    if (e.key === 'Enter' && t.id === 'q') { e.preventDefault(); if (typeTimerBusy()) enterFor = S.q; else if (G.items[0] && S.q.trim()) chooseCmd(G.items[0].name); return; }
     if (e.key === 'Enter' && (t.id === 'amtn' || t.id === 'dname')) { t.blur(); return; }
     if (e.key === 'Escape') {
       const l = $$('.tal').find(x => !x.hidden);
@@ -1083,6 +1087,6 @@ function wire(on) {
   on(window, 'collection-changed', async () => { await collection(); W.key = ''; draw(); if (S.step === 2) { ways(); prepare(); } if (now()) refresh(now()); });
   on(window, 'pagehide', persistNow);
 }
-const typeTimerBusy = () => { if (JSON.stringify({ ...listReq(), page: S.page, size: G.per }) === G.key && G.got) return false; return true; };
+const typeTimerBusy = () => { if (JSON.stringify({ ...listReq(), page: S.page, size: G.per }) === G.shown && G.got) return false; return true; };
 /** For the browser checks. */
 export const peek = { S, K, G, W, P, BUILT, nums, now, wish, stats, ownOf, card, shopPicked, theText, A, isReady: () => ready };
