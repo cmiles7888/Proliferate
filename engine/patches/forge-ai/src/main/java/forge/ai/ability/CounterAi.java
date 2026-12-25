@@ -188,7 +188,10 @@ public class CounterAi extends SpellAbilityAi {
         String ctrNamed = AiProfileUtil.getProperty(ai, AiProps.ALWAYS_COUNTER_SPELLS_FROM_NAMED_CARDS);
         boolean dontCounter = false;
 
-        if (tgtCMC == 1 && !MyRandom.percentTrue(ctrChanceCMC1)) {
+        final boolean deadly = tgtSA != null && worth(ai, tgtSA) >= 10; // Proliferate (RageOfAbyss): what kills the AI is countered, however cheap
+        if (deadly) {
+            dontCounter = false;
+        } else if (tgtCMC == 1 && !MyRandom.percentTrue(ctrChanceCMC1)) {
             dontCounter = true;
         } else if (tgtCMC == 2 && !MyRandom.percentTrue(ctrChanceCMC2)) {
             dontCounter = true;
@@ -198,7 +201,7 @@ public class CounterAi extends SpellAbilityAi {
 
         // TODO check against game changers
 
-        if (tgtSA != null && tgtCMC < AiProfileUtil.getIntProperty(ai, AiProps.MIN_SPELL_CMC_TO_COUNTER)) {
+        if (tgtSA != null && !deadly && tgtCMC < AiProfileUtil.getIntProperty(ai, AiProps.MIN_SPELL_CMC_TO_COUNTER)) {
             dontCounter = true;
             Card tgtSource = tgtSA.getHostCard();
             if ((tgtSource != null && tgtCMC == 0 && tgtSource.isPermanent() && !tgtSource.getManaAbilities().isEmpty() && ctrCmc0ManaPerms)
