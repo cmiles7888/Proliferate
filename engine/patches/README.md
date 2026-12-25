@@ -564,3 +564,5 @@ run don't have the script patches, so those tests put the patched script in plac
 - `forge-ai/.../AiAttackController.java` (`goesBackAtEndOfTurn`), `ability/UntapAllAi.java` (new copy, `borrowsEverything`; 0.3.6, fb-0326): a
   creature the AI took until end of turn (Mass Mutiny, Act of Treason, Zealous Conscripts, Hijack) attacks; before, it stayed home. And
   Insurrection is cast, before combat, when the power of all creatures decides something. Test: `nightBorrowed`.
+- `forge-ai/.../AiAttackController.java` (`isDamageEngine`; 0.3.6, fb-0298): a creature that pays off the damage of the AI's other sources
+  (Ghyrson Starn, Kelermorph) doesn't attack into a blocker that kills it, unless the attack wins. Test: `nightGhyrson`.

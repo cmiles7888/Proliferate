@@ -2286,7 +2286,7 @@ public class AiAttackController {
         }
 
         // a creature that pays off every upkeep (Nut Collector) is not traded away unless the attack can win
-        if (isUpkeepEngine(attacker) && canBeKilledByABlocker(attacker, defenders, combat) && !isAttackLethal(attacker, combat, defender)) {
+        if ((isUpkeepEngine(attacker) || isDamageEngine(attacker)) && canBeKilledByABlocker(attacker, defenders, combat) && !isAttackLethal(attacker, combat, defender)) {
             return false;
         }
 
@@ -2649,6 +2649,19 @@ public class AiAttackController {
                 || (!c.getOwner().equals(c.getController()) && "6".equals(c.getSVar("SacMe")));
     }
 
+    /**
+     * Turns the damage of the AI's other cards into more (Ghyrson Starn, Kelermorph): it works from home, and its own attack adds
+     * nothing to it (fb-0298).
+     */
+    private static boolean isDamageEngine(final Card c) {
+        for (final Trigger t : c.getTriggers()) {
+            final String source = t.getParamOrDefault("ValidSource", "");
+            if ((TriggerType.DamageDone.equals(t.getMode()) || TriggerType.DamageDoneOnce.equals(t.getMode()))
+                    && source.contains("Other") && source.contains("YouCtrl") && !source.contains("Self")) {
+                final SpellAbility effect = t.ensureAbility();
+                if (effect != null && (effect.getApi() == ApiType.DealDamage || effect.getApi() == ApiType.LoseLife
+                        || effect.getApi() == ApiType.Draw || effect.getApi() == ApiType.Token)) {
+                    return true;
                 }
             }
         }
