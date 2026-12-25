@@ -59,12 +59,15 @@ public final class MassTriggers {
     private boolean mayBeLight = true;   // the last look at the board, good until the next full check
     private boolean lastQuiet = false;
     private boolean disturbed = false;
+    private boolean asking = false;      // the top item waits for everybody's answer, however often goesOn is asked before that
     private int sinceCheck = 0;
     private CardCollection lands = null; // while light; plain tokens are never lands
     private final CardCollection sources = new CardCollection(), replacing = new CardCollection();
     private long sweptEver = 0;
     private int playersThen = 0;
-    /** Of each player: life, poison and library size before the last item, to see what the next one could do. */
+    /** What the last item of each kind took from each player: another kind may have resolved since (a token, its Impact Tremors, a token ...). */
+    private final Map<String, Map<Player, int[]>> took = new HashMap<>();
+    /** Of each player: life, poison and library size before the item that resolves now. */
     private final Map<Player, int[]> before = new HashMap<>();
     private final Map<Player, String> warned = new HashMap<>();
 
@@ -101,6 +104,7 @@ public final class MassTriggers {
 
     /** Everybody passed: the top item resolves. */
     public void resolving(final SpellAbilityStackInstance item) {
+        asking = false;
         final String key = keyOf(item);
         // (from the second one on, when the last one was quiet too: the first copied the whole last known state)
         final boolean again = enabled && !key.isEmpty() && passed.merge(key, 1, Integer::sum) > 1 && lastQuiet;
@@ -120,7 +124,18 @@ public final class MassTriggers {
     }
 
     public void resolved(final SpellAbilityStackInstance item) {
-        keys.remove(item);
+        final String key = keys.remove(item);
+        if (key == null || key.isEmpty()) {
+            return;
+        }
+        final Map<Player, int[]> loss = took.computeIfAbsent(key, k -> new HashMap<>());
+        for (final Map.Entry<Player, int[]> e : before.entrySet()) {
+            final int[] now = numbers(e.getKey()), lost = new int[now.length];
+            for (int i = 0; i < now.length; i++) {
+                lost[i] = e.getValue()[i] - now[i];
+            }
+            loss.put(e.getKey(), lost);
+        }
     }
 
     /** Somebody did something, or a new game: count again from here. */
@@ -128,8 +143,10 @@ public final class MassTriggers {
         passed.clear();
         keys.clear();
         before.clear();
+        took.clear();
         warned.clear();
         lastQuiet = false;
+        asking = false;
         stop();
         freshen();
     }
@@ -169,7 +186,8 @@ public final class MassTriggers {
                 return false;
             }
         }
-        if (passed.getOrDefault(keyOf(item), 0) < FIRST || couldFinish()) {
+        if (passed.getOrDefault(keyOf(item), 0) < FIRST || asking || couldFinish(keyOf(item))) {
+            asking = true;
             stop();
             return false;
         }
@@ -238,9 +256,19 @@ public final class MassTriggers {
         }
     }
 
-    /** One left the battlefield: nothing in a light item does that. */
+    private boolean someLeft = false;
+
+    /** One left the battlefield (its player conceded, a price was paid): nothing in a light item does that. */
     void left() {
-        disturbed = true;
+        disturbed = someLeft = true;
+    }
+
+    /** Since everything was copied: then the numbers of copies and cards say nothing about what is new. */
+    public boolean haveSomeLeft() {
+        return someLeft;
+    }
+    public void copiedAll() {
+        someLeft = false;
     }
 
     private static final Set<String> TYPES = Set.of("Land", "Creature", "Artifact", "Enchantment", "Planeswalker", "Battle");
@@ -283,12 +311,14 @@ public final class MassTriggers {
     private boolean canBeLight() {
         sources.clear();
         replacing.clear();
-        final boolean[] fine = { true };
+        final boolean[] fine = { true }, forAll = { false }, asks = { false };
         game.forEachCardInGame(c -> {
             final Zone zone = game.getZoneOf(c);
             final boolean here = zone != null && ZoneType.STATIC_ABILITIES_SOURCE_ZONES.contains(zone.getZoneType());
             for (final StaticAbility st : c.getStaticAbilities()) {
-                fine[0] &= !st.checkMode(StaticAbilityMode.Continuous) || !st.zonesCheck() || isHarmless(st, zone);
+                final boolean works = st.checkMode(StaticAbilityMode.Continuous) && st.zonesCheck();
+                fine[0] &= !works || isHarmless(st, zone);
+                forAll[0] |= works && !(st.isCharacteristicDefining() && !zoneIsBattlefield(zone)) && !OWN.contains(st.getParamOrDefault("Affected", ""));
             }
             for (final StaticAbility st : c.getHiddenStaticAbilities()) {
                 fine[0] &= !st.checkMode(StaticAbilityMode.Continuous) || !st.zonesCheck();
@@ -296,6 +326,7 @@ public final class MassTriggers {
             for (final Trigger t : c.getTriggers()) {
                 fine[0] &= t.getMode() != TriggerType.Always && t.getMode() != TriggerType.Immediate || !zoneIsBattlefield(zone);
             }
+            asks[0] = asks[0] || zoneIsBattlefield(zone) && asksForSize(c);
             fine[0] &= c.getStaticCommandList().isEmpty();
             if (!c.getReplacementEffects().isEmpty()) {
                 replacing.add(c);
@@ -305,7 +336,30 @@ public final class MassTriggers {
             }
             return fine[0];
         });
-        return fine[0];
+        return fine[0] && !(forAll[0] && asks[0]);
+    }
+
+    private static final Set<String> OWN = Set.of("Card.Self", "Creature.EquippedBy", "Creature.EnchantedBy", "Card.EquippedBy", "Card.EnchantedBy", "Creature.AttachedBy");
+    private static final java.util.regex.Pattern SIZE = java.util.regex.Pattern.compile("[pP]ower|[tT]oughness|\\.with|\\+with"), WORDS = java.util.regex.Pattern.compile("Description\\$[^|]*");
+
+    /** Glorious Anthem gives a token its size only at the next full check: nobody may ask for it before (Trostani, Elemental Bond). */
+    private static boolean asksForSize(final Card c) {
+        if (c.getTriggers().isEmpty()) {
+            return false;
+        }
+        for (final Trigger t : c.getTriggers()) {
+            for (final Map.Entry<String, String> p : t.getMapParams().entrySet()) {
+                if (!p.getKey().endsWith("Description") && SIZE.matcher(p.getValue()).find()) {
+                    return true;
+                }
+            }
+        }
+        for (final String value : c.getSVars().values()) {
+            if (SIZE.matcher(WORDS.matcher(value).replaceAll("")).find()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean zoneIsBattlefield(final Zone zone) {
@@ -374,18 +428,19 @@ public final class MassTriggers {
         return true;
     }
 
-    /** Would the next item, doing what the last one did, bring a player to the end? Everybody gets to answer that once. */
-    private boolean couldFinish() {
+    /** Would the next item, doing what the last one of its kind did, bring a player to the end? Everybody gets to answer that once. */
+    private boolean couldFinish(final String key) {
         boolean news = false;
+        final Map<Player, int[]> loss = took.getOrDefault(key, Map.of());
         for (final Player p : game.getPlayers()) {
-            final int[] was = before.get(p);
-            if (was == null) {
+            final int[] lost = loss.get(p);
+            if (lost == null) {
                 continue;
             }
             final int[] now = numbers(p);
             final StringBuilder near = new StringBuilder();
             for (int i = 0; i < now.length; i++) {
-                if (now[i] < was[i] && 2 * now[i] - was[i] <= 0) {
+                if (lost[i] > 0 && now[i] <= lost[i]) {
                     near.append(i);
                 }
             }
@@ -428,7 +483,7 @@ public final class MassTriggers {
 
     private static boolean isQuiet(SpellAbility sa) {
         for (; sa != null; sa = sa.getSubAbility()) {
-            if (sa.getApi() == null) {
+            if (sa.getApi() == null || sa.hasParam("UnlessCost")) { // (what somebody gives up for it leaves as it is now)
                 return false;
             }
             switch (sa.getApi()) {

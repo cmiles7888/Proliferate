@@ -9,6 +9,7 @@ import forge.ai.SmartAi;
 
 /**
  * 0.3.6: cards marked "not for the AI" that it plays now (engine/patches SmartCasts, switch "casts").
+ *   aiCastPrices    a card with a price is not paid with everything else the AI has
  *   aiCastOutlet    Goblin Bombardment: for a creature that is lost anyway, a win, a better creature; not for nothing
  *   aiCastWelder    Goblin Welder trades the small artifact for the big one
  *   aiCastGift      Beast Within, Curse of the Swine: for what is worth clearly more than the creature they give back
@@ -27,7 +28,7 @@ import forge.ai.SmartAi;
 final class AiCastTests {
     private AiCastTests() {}
 
-    static final String[][] TESTS = { { "aiCastOutlet", "always" }, { "aiCastWelder", "always" },
+    static final String[][] TESTS = { { "aiCastPrices", "always" }, { "aiCastOutlet", "always" }, { "aiCastWelder", "always" },
             { "aiCastGift", "always" }, { "aiCastWipe", "always" }, { "aiCastCharm", "always" }, { "aiCastRecruiter", "always" },
             { "aiCastAttack", "always" }, { "aiCastDefence", "always" }, { "aiCastX", "always" }, { "aiCastTwice", "always" }, { "aiCastRedirect", "always" },
             { "aiCastMana", "always" }, { "aiCastRisk", "always" }, { "aiCastCreatures", "always" },
@@ -37,6 +38,7 @@ final class AiCastTests {
     static void run(String name) throws Exception {
         try {
             switch (name) {
+                case "aiCastPrices" -> prices();
                 case "aiCastOutlet" -> outlet();
                 case "aiCastWelder" -> welder();
                 case "aiCastGift" -> gift();
@@ -71,6 +73,25 @@ final class AiCastTests {
         f.check(old.isEmpty(), "before: " + card + " isn't used " + old);
         SmartAi.test = null;
         return AiChoiceTests.board(2, until, you == null ? null : you.make(), lines);
+    }
+
+    /** Standstill, Plague Reaver, Rain of Filth are off the list again (it paid for them with cards, creatures, lands). Contamination, Worst Fears stay. */
+    private static void prices() throws Exception {
+        AiChoiceTests.Findings f = new AiChoiceTests.Findings();
+        String st = "Standstill", pr = "Plague Reaver", rf = "Rain of Filth", co = "Contamination";
+        AiChoiceTests.Seat a = AiChoiceTests.board(2, 7, null, "p1hand=" + st, "p1battlefield=" + many("Island", 6) + ";Serra Angel", "p1library=" + many("Coral Merfolk", 20), "p0battlefield=Forest");
+        f.check(a.cast("Opponent", st).isEmpty() || a.cast("Opponent", "Coral Merfolk").isEmpty(), st + " and then its own spell: three cards for the others: " + a.log);
+        AiChoiceTests.Seat b = AiChoiceTests.board(2, 5, null, "p1hand=" + pr, "p1battlefield=" + many("Badlands", 7), "p1library=" + many("Badlands", 20), "p0battlefield=" + many("Wall of Stone", 4));
+        f.check(b.cast("Opponent", pr).isEmpty(), pr + " stays in hand: every creature the AI cast after it was gone at the end of the turn: " + b.log);
+        AiChoiceTests.Seat c = AiChoiceTests.board(2, 7, null, "p1hand=" + rf + ";Colossal Dreadmaw;Archfiend of Depravity;Gray Merchant of Asphodel;Hill Giant", "p1battlefield=" + many("Badlands", 6), "p1library=" + many("Archfiend of Depravity", 20), "p0battlefield=Forest");
+        System.out.println("  lands left: " + c.on("Opponent", "Badlands") + " " + c.cast("Opponent", rf));
+        f.check(c.on("Opponent", "Badlands") >= 4, rf + ": lands left " + c.on("Opponent", "Badlands") + ": " + c.log);
+        AiChoiceTests.Seat d = AiChoiceTests.board(2, 9, null, "p1hand=" + co, "p1battlefield=" + many("Swamp", 5) + ";Badlands;Goblin Piker;Goblin Piker;Goblin Piker;Serra Angel", "p1library=" + many("Swamp", 20), "p0battlefield=" + many("Wall of Stone", 4));
+        System.out.println("  Contamination: " + d.cast("Opponent", co) + " Angel " + d.on("Opponent", "Serra Angel") + " Pikers " + d.on("Opponent", "Goblin Piker"));
+        f.check(d.cast("Opponent", co).isEmpty() || d.on("Opponent", "Serra Angel") == 1, co + " gives up the small ones: " + d.log);
+        AiChoiceTests.Seat e = AiChoiceTests.board(2, 6, null, "p1hand=Worst Fears", "p1battlefield=" + many("Swamp", 8), "p1library=" + many("Swamp", 20), "p0hand=Hill Giant;Shock", "p0battlefield=" + many("Mountain", 4) + ";Hill Giant");
+        f.check(e.cast("Opponent", "Worst Fears").size() == 1 && e.has("CAST You Hill Giant") && BoardsQaTests.player(e.seen, "You") != null, "Worst Fears: the game goes on: " + e.log);
+        f.done();
     }
 
     private static void outlet() throws Exception {

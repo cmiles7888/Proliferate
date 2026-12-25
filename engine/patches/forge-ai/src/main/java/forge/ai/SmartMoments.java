@@ -40,7 +40,7 @@ final class SmartMoments {
     private SmartMoments() { }
 
     /** They help a card that is still in hand: asked before that one takes the mana. */
-    private static final java.util.Set<String> FIRST = java.util.Set.of("Ride the Avalanche", "Savage Summoning", "Mystic Reflection", "Storm King's Thunder", "Rain of Filth",
+    private static final java.util.Set<String> FIRST = java.util.Set.of("Ride the Avalanche", "Savage Summoning", "Mystic Reflection", "Storm King's Thunder",
             "Sacrifice", "Burnt Offering", "Metamorphosis", "Irencrag Feat", "Energy Tap", "Summoner's Pact", "Desolation Giant");
 
     static boolean first(final SpellAbility sa) {
@@ -99,7 +99,6 @@ final class SmartMoments {
             case "Early Harvest" -> main2(ai) && waiting(ai, rest(ai, sa) + 3, CardLists.count(ai.getLandsInPlay(), Card::isBasicLand), (byte) 0, 99, x -> true) && aim(sa, ai);
             case "Turnabout" -> turnabout(ai, sa);
             case "Sacrifice", "Burnt Offering", "Metamorphosis" -> main(ai) && offered(ai, sa) != null ? Boolean.TRUE : null; // SmartPlan: with a token or a small one
-            case "Rain of Filth" -> main(ai) && waiting(ai, rest(ai, sa), rest(ai, sa) + Math.min(2, ai.getLandsInPlay().size() / 3), MagicColor.BLACK, rest(ai, sa), c -> c.isPermanent() && c.getCMC() >= 5);
             case "Storm King's Thunder" -> thunder(ai, sa);
             case "Savage Summoning" -> main(ai) && next(ai, rest(ai, sa), Card::isCreature) != null;
             case "Ride the Avalanche" -> main(ai) && next(ai, rest(ai, sa), c -> c.isCreature() && c.getCMC() >= 2) != null;
