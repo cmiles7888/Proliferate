@@ -38,6 +38,12 @@ final class CollectionForgeTests {
             check(x[1].equals(c.name(x[0])), x[0] + " -> " + c.name(x[0]));
         check(c.print("Sol Ring", "cmr", "", "472", false).sure(), "Sol Ring CMR 472");
         check(c.print("Abzan Charm", "LIST", "The List Reprints", "C16-177", false).toString().contains("PLST"), "The List: " + c.print("Abzan Charm", "LIST", "The List Reprints", "C16-177", false));
+        check("Norman Osborn".equals(c.name("Goben, Gene-Splice Savant")) && c.print("Norman Osborn", "OM1", "", "30", false).equals(new CollectionCards.Print("OM1", "30", true)), "a set that prints another name: " + c.name("Goben, Gene-Splice Savant") + " " + c.print("Norman Osborn", "OM1", "", "30", false));
+        for (String messy : new String[] {"41 or 442", "41; 442 if foil", "41/442", "41\u2013442"})
+            check(c.print("Sphinx's Approach", "FRA", "", messy, false).equals(new CollectionCards.Print("FRA", "41", false)), messy + " -> " + c.print("Sphinx's Approach", "FRA", "", messy, false));
+        CollectionReader.Read read = new CollectionReader.Read();
+        new CollectionReader(c).read(read, "a.csv", "Quantity,Card,Set code,Pack,Deck or use\n1,Sol Ring,CMR,one,x\n");
+        check(read.notes.toString().contains("left aside: Pack, Deck or use."), "columns we don't use are named: " + read.notes);
         check(c.staple("Sol Ring") > 50 && c.staple("Sol Ring") > c.staple("Atraxa, Praetors' Voice"), "staples from the precons: " + c.staple("Sol Ring"));
     }
 

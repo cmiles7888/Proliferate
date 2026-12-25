@@ -155,7 +155,7 @@ for (const phone of [false, true]) cases[phone ? 'phone: AI decks' : 'AI decks']
     const j = { '/api/status': { ready: true, status: 'idle', done: 0, total: 0, platform: 'desktop', os: 'windows', online: true }, '/api/online/info': { ok: true, ready: true, relayDefault: 'wss://relay.example', lanPort: 7780, addresses: [], graceSeconds: 180, appVersion: '0.3.6' } }[u];
     return j ? r.fulfill({ json: j }) : orig(r); };
   const { page: p, close } = await b.open(s, { web: WEB, phone }), vol = () => p.evaluate(async () => { const a = (await import('/app/common/audio.js')).getAudio(); return [a.master, a.withFriends]; });
-  await go(p, '#/online'); await p.waitForSelector('#olSeats .ol-seat');
+  await go(p, '#/online'); await p.click('[data-tab="host"]'); await p.waitForSelector('#olSeats .ol-seat');
   eq(at + 'before a room: the usual volume', await vol(), [0.5, false]);
   await p.selectOption('#olDeck', 'file:Goblins at home.txt'); await p.selectOption('[data-aideck]', 'file:Goblins at home.txt');
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `ai decks setup${phone ? ' phone' : ''}.png`), fullPage: true });

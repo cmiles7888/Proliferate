@@ -38,5 +38,5 @@ export default async ({ eq, page, root }) => {
   eq('a version in words', [c.versionText({ setName: 'Commander Legends', set: 'cmr', number: '472', finish: 'foil', condition: 'NM', language: 'de' }), c.versionText({ language: 'en' })], ['Commander Legends 472 · foil · Near mint · German', 'Version not known']);
 
   const app = f => fs.readFileSync(path.join(root, 'bridge/web/app', f), 'utf8');
-  eq('reachable: menu, route, the phone\'s More sheet, its style sheet', [/href="#\/collection"/.test(app('index.html')), /collection: \(\) => import/.test(app('shell.js')), /\['collection', 'settings'/.test(app('common/mobile.js')), /collection\.css/.test(app('index.html'))], [true, true, true, true]);
+  eq('reachable: menu, route, the phone\'s More sheet, its style sheet', [/href="#\/collection"/.test(app('index.html')), /collection: \(\) => import/.test(app('shell.js')), /\['collection', 'builder', 'settings'/.test(app('common/mobile.js')), /collection\.css/.test(app('index.html'))], [true, true, true, true]);
 };

@@ -31,7 +31,7 @@ public final class BuilderServerTests {
 
     private static int port;
     private static final HttpClient HTTP = HttpClient.newHttpClient();
-    private static HttpRequest post(String path, String body) { return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build(); }
+    private static HttpRequest post(String path, String body) { return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).timeout(java.time.Duration.ofSeconds(40)).header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build(); }
     private static JsonObject json(HttpResponse<String> r) {
         check(!r.body().contains("Exception") && !r.body().contains("java.") && !r.body().contains("\tat "), "no program text for the page", r.body());
         return JsonParser.parseString(r.body()).getAsJsonObject();
@@ -54,7 +54,7 @@ public final class BuilderServerTests {
         if (a.length > 2) Files.createDirectories(samples = Path.of(a[2]));
         port = OnlineTests.freePort();
         TesterServer.forHost(decks.toFile(), root.resolve("results").toFile(), LiveTests.bridge.resolve("web/tester.html").toFile(), OnlineTests.freePort(), null, root.resolve("records.json").toFile()).start(port);
-        try { plain(); odd(); together(); small(); big(); }
+        try { plain(); around(); odd(); together(); small(); big(); }
         catch (Throwable e) { bad++; e.printStackTrace(); }
         finally { System.out.println(bad == 0 ? "ALL " + ok + " DECK BUILDER SERVER CHECKS PASSED" : bad + " FAILED, " + ok + " passed"); }
         System.exit(bad == 0 ? 0 : 1);
@@ -111,6 +111,30 @@ public final class BuilderServerTests {
         check(call("/api/bracket", "{'file':'From the builder.txt'}").toString().contains("\"cards\":100") || total(d) == 100, "read back", "");
     }
     private static JsonArray arr(List<String> l) { JsonArray a = new JsonArray(); l.forEach(a::add); return a; }
+
+    /** The calls around a deck, as the page sends them. */
+    private static void around() throws Exception {
+        JsonObject o = call("/api/builder/commanders", "{'style':'tokens','style2':'aristocrats','colours':'B','size':5}");
+        check(o.getAsJsonArray("commanders").size() == 5 && o.get("total").getAsInt() > 5 && o.has("next"), "commanders", o);
+        sample("commanders", o);
+        o = call("/api/builder/ways", "{'commander':'Meren of Clan Nel Toth'}");
+        check(o.getAsJsonArray("ways").size() >= 3, "ways", o);
+        sample("ways", o);
+        JsonObject a = deck(call("/api/builder/build", "{'commander':'Krenko, Mob Boss'}")), b = deck(call("/api/builder/build", "{'commander':'Krenko, Mob Boss','budget':60}")), q = new JsonObject();
+        q.addProperty("commander", "Krenko, Mob Boss"); q.addProperty("budget", 60); q.add("before", a); q.add("after", b);
+        o = json(HTTP.send(post("/api/builder/compare", q.toString()), HttpResponse.BodyHandlers.ofString()));
+        check(o.getAsJsonArray("pairs").size() > 3 && o.toString().contains("instead of $"), "compare", o);
+        sample("compare", o);
+        q.add("deck", a); q.addProperty("add", "Shivan Dragon");
+        o = json(HTTP.send(post("/api/builder/cuts", q.toString()), HttpResponse.BodyHandlers.ofString()));
+        check(o.getAsJsonArray("cuts").size() == 3, "cuts", o);
+        sample("cuts", o);
+        o = call("/api/builder/yours", "{'commanders':['Krenko, Mob Boss','Talrand, Sky Summoner'],'collection':true}");
+        check(o.getAsJsonArray("yours").size() == 2, "yours with an empty collection", o);
+        for (String r : List.of("commanders", "ways", "compare", "cuts", "yours")) for (String s : List.of("nonsense", "[1]", "", "{}", "{'commander':7}", "{'commanders':'x','page':-5,'size':0}", "{'commander':'Krenko, Mob Boss','deck':7,'before':[],'after':'x','add':{}}", "{'style':['a'],'tribe':'  '}"))
+            check(call("/api/builder/" + r, s).has("ok"), r + " with " + s, "");
+        check(!get("/api/builder/ways").get("ok").getAsBoolean(), "ways needs POST", "");
+    }
 
     /** Whatever a page may send by mistake: plain words back, never a crash. */
     private static void odd() throws Exception {
@@ -210,6 +234,12 @@ public final class BuilderServerTests {
         o = call("/api/builder/suggest", "{'collection':true,'decks':'open','budget':0}");
         check(o.has("commanders"), "suggestions from the collection", o);
         sample("suggest-collection", o);
+        o = call("/api/builder/commanders", "{'collection':true,'decks':'open','mine':true,'size':6}");
+        check(o.getAsJsonArray("commanders").size() == 6 && o.toString().contains("\"yours\""), "commanders from the collection", o);
+        sample("commanders-collection", o);
+        o = call("/api/builder/yours", "{'collection':true,'decks':'open','commanders':['" + cmd + "','Krenko, Mob Boss']}");
+        check(o.getAsJsonArray("yours").get(0).getAsJsonObject().get("have").getAsInt() > o.getAsJsonArray("yours").get(1).getAsJsonObject().get("have").getAsInt(), "more of the deck he owns than of another", o);
+        sample("yours", o);
         check(before.equals(get("/api/collection/export?format=csv").get("text").getAsString()), "the collection is the same as before", "");
     }
 

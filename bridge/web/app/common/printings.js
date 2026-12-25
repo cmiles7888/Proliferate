@@ -85,7 +85,7 @@ async function fromScryfall(name, onPage, alive) {
  * Choose a printing. card = {name, set, number, finish}, copies = how many of it the deck line has.
  * Resolves {print, foil (its name, finish and print, or null), copies (0 = all), all (every saved deck too)}, or null when it is closed.
  */
-export function openPrintings(card, copies = 1) {
+export function openPrintings(card, copies = 1, { allDecks = true } = {}) {   // allDecks: false = no "Use for all my decks" (the Deck Builder's deck isn't saved yet)
   if (!document.getElementById('pr-css')) document.head.append(Object.assign(document.createElement('style'), { id: 'pr-css', textContent: CSS }));
   const phone = document.documentElement.classList.contains('phone');
   const d = h(`<dialog class="modal wide m-full pr-dlg" aria-labelledby="pr-title"><div class="pr-in">
@@ -95,7 +95,7 @@ export function openPrintings(card, copies = 1) {
       <div class="pr-tags" role="group" aria-label="Show only"></div>
       <p class="pr-note" role="status"></p>
       <div class="pr-grid" role="listbox" aria-label="Printings"><div class="row"><span class="spinner"></span></div></div></div>
-    <div class="m-foot"><label class="pr-all"><input type="checkbox"> Use for all my decks</label><button type="button" class="btn" data-close>Cancel</button></div></div></dialog>`);
+    <div class="m-foot"><label class="pr-all"${allDecks ? '' : ' style="visibility:hidden"'}><input type="checkbox"> Use for all my decks</label><button type="button" class="btn" data-close>Cancel</button></div></div></dialog>`);
   const $ = s => d.querySelector(s), grid = $('.pr-grid'), q = $('input[type=search]'), note = $('.pr-note');
   let own = null, prints = [], unknown = 0, shown = [], tag = '', result = null, open = true, settled = false;
 

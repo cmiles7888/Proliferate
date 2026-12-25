@@ -107,6 +107,20 @@ final class LandBuilder {
         return r;
     }
 
+    /** One more land for a deck that is there already: the one it needs most, often a basic. */
+    static BuilderPool.Card next(DeckBuilder.State s, Result r) {
+        need(s, r);
+        BuilderPool.Card best = null;
+        double top = basicWorth(s, r), left = DeckBuilder.left(s);
+        for (int i = s.pool.nextSetBit(0); i >= 0; i = s.pool.nextSetBit(i + 1)) {
+            BuilderPool.Card c = s.all.get(i);
+            if (!c.land() || s.in.get(i) || s.banned.contains(i) || r.lands.contains(c) || !allowed(s, r, c) || !DeckBuilder.affordable(s, c, left)) continue;
+            double v = worth(s, r, c);
+            if (v > top) { top = v; best = c; }
+        }
+        return best != null ? best : basic(s, r);
+    }
+
     static void take(DeckBuilder.State s, Result r, BuilderPool.Card c) {
         if (c.basic) { r.copies.merge(c, 1, Integer::sum); r.basics++; }
         if (!r.lands.contains(c)) r.lands.add(c);
@@ -200,7 +214,7 @@ final class LandBuilder {
     }
 
     /** What each colour should reach: enough for four in five of its cards on the turn they cost (at least 14 for a main colour, 9 for a splash). */
-    private static void need(DeckBuilder.State s, Result r) {
+    static void need(DeckBuilder.State s, Result r) {
         List<BuilderPool.Card> cards = new ArrayList<>(s.commanders);
         for (BuilderPool.Card c : s.picks) if (!c.land()) cards.add(c);
         for (int i = 0; i < 5; i++) {

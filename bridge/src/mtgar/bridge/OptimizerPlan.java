@@ -105,6 +105,7 @@ final class OptimizerPlan {
         OptimizerStyles.Ctx sctx;
         List<String> commanders = new ArrayList<>();
         int mask;
+        List<CardRules> commanderRules = new ArrayList<>();   // fb-0330: a commander may let other colours in
         Map<String, RealCurve.Info> deckInfo = new LinkedHashMap<>();
         Map<String, CardRules> deckRules = new LinkedHashMap<>();
         Set<String> onPlan = new HashSet<>();
@@ -301,6 +302,7 @@ final class OptimizerPlan {
             if (l.commander()) {
                 c.commanders.add(l.rules().getName());
                 c.mask |= l.rules().getColorIdentity().getColor();
+                c.commanderRules.add(l.rules());
                 cmdText.append(Optimizer.oracle(l.rules())).append('\n');
                 continue;
             }
@@ -593,12 +595,14 @@ final class OptimizerPlan {
         return switch (n) { case 0 -> "none"; case 1 -> "one"; case 2 -> "two"; case 3 -> "three"; case 4 -> "four"; case 5 -> "five"; case 6 -> "six"; default -> String.valueOf(n); };
     }
 
+    private static boolean fits(Ctx c, CardRules card) { return DeckCheck.inIdentity(card, c.mask, c.commanderRules); }
+
     /** 0.3.3 (optimize audit): cards outside the commander's colour identity can't be in the deck at all: they go before any legal card. */
     private static void colourCuts(Ctx c) {
         if (offColour(c, c.deck) == 0) return;
         for (String n : new ArrayList<>(c.deckInfo.keySet())) {
             if (c.cuts.size() >= MAX_SWAPS) break;
-            if ((c.deckRules.get(n).getColorIdentity().getColor() & ~c.mask) != 0) bracketCut(c, n, "outside your commander's colour identity: a Commander deck can't play it");
+            if (!fits(c, c.deckRules.get(n))) bracketCut(c, n, "outside your commander's colour identity: a Commander deck can't play it");
         }
     }
 
@@ -608,7 +612,7 @@ final class OptimizerPlan {
         int n = 0;
         for (RealCurve.Line l : RealCurve.linesOf(d)) {
             if (l.commander() && Optimizer.oracle(l.rules()).toLowerCase(Locale.ROOT).contains("choose a color before the game begins")) return 0;
-            if (!l.commander() && (l.rules().getColorIdentity().getColor() & ~c.mask) != 0) n += l.count();
+            if (!l.commander() && !fits(c, l.rules())) n += l.count();
         }
         return n;
     }
@@ -1171,7 +1175,7 @@ final class OptimizerPlan {
         for (String n : new ArrayList<>(l.count.keySet())) {
             if (c.adds.size() >= MAX_SWAPS) break;
             if (BASICS.contains(n) || !l.canGo(c, n) || value(c, known, l, n) >= LAND_RARE) continue;
-            boolean off = (c.deckRules.get(n).getColorIdentity().getColor() & ~c.mask) != 0;
+            boolean off = !fits(c, c.deckRules.get(n));
             int now = l.makes.get(n);
             if (!off && Integer.bitCount(now) > 1 || !off && now != 0 && !tapped(c.deckRules.get(n))) continue;
             String basic = l.wantedBasic(c);
@@ -1301,14 +1305,14 @@ final class OptimizerPlan {
 
     /** What a land of the deck is worth to it: -1 = it can't be played, a basic a little more than a land hardly anybody plays; a land the sample decks don't know is not judged. */
     private static double value(Ctx c, Map<String, OptimizerPool.Cand> known, Lands l, String n) {
-        if ((c.deckRules.get(n).getColorIdentity().getColor() & ~c.mask) != 0) return -1;
+        if (!fits(c, c.deckRules.get(n))) return -1;
         if (BASICS.contains(n)) return LAND_RARE - 0.001 * (l.sources(colour(n)) - l.want(colour(n)));   // the colour with the most to spare first
         OptimizerPool.Cand x = known.get(n);
         return x == null || x.usual() < 0.0005 ? 1 : landShare(x);
     }
 
     private static String outWhy(Ctx c, Map<String, OptimizerPool.Cand> known, String n, String why) {
-        if ((c.deckRules.get(n).getColorIdentity().getColor() & ~c.mask) != 0) return "outside your commander's colour identity: a Commander deck can't play it";
+        if (!fits(c, c.deckRules.get(n))) return "outside your commander's colour identity: a Commander deck can't play it";
         OptimizerPool.Cand x = known.get(n);
         return BASICS.contains(n) || x == null ? why : why + ": decks like yours rarely play " + n;
     }
@@ -1442,7 +1446,7 @@ final class OptimizerPlan {
             if (hit != null) main.remove(hit, 1);
         }
         for (String n : in) {
-            PaperCard pc = FModel.getMagicDb().getCommonCards().getCard(n);
+            PaperCard pc = DeckImport.usual(FModel.getMagicDb().getCommonCards().getCard(n));
             if (pc != null) main.add(pc, 1);
         }
         return d;
@@ -1480,7 +1484,7 @@ final class OptimizerPlan {
 
     private static String line(Map.Entry<PaperCard, Integer> e) {
         String name = e.getKey().getName(), set = e.getKey().getEdition(), number = e.getKey().getCollectorNumber();
-        PaperCard usual = FModel.getMagicDb().getCommonCards().getCard(name);
+        PaperCard usual = DeckImport.usual(FModel.getMagicDb().getCommonCards().getCard(name));
         String plain = e.getValue() + " " + name;
         if (usual == null || set == null || samePrinting(usual, set, number)) return plain;
         if (!set.matches("[A-Za-z0-9]{2,6}")) return plain + Printings.suffix(e.getKey());   // Forge's own codes ("MPS_KLD"): as other sites write it

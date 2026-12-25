@@ -51,6 +51,13 @@ A Durable Object is one small program with its own memory. All rooms are in **on
   reconnect by themselves; seats are kept by the host, not here.
 - **Update.** `code_update_strategy` lets a running object finish: the new version starts when nobody has said anything for ten seconds.
 
+## The friends' lines and the open list (0.3.6, `src/friends.js`)
+
+`/friends` is one sleeping line per app: who is there, requests, invites, open tables (the app's side and the rules: docs/MULTIPLAYER.md). Nothing of it is stored,
+all of it lives with the lines. `FRIEND_LINES` (default 1,000) = how many apps at once; one more is told that it is full and tries again later. A line with
+200 friends and 200 blocked people costs about 0.2 MB here (measured Dec 25, 2026: 800 full lines = 156 MB on top of 55), and an object has 128 MB: the real lists are far smaller,
+but look at the dashboard before raising it.
+
 ## Different from Relay.java
 
 - Quiet friends get `{"type":"alive"}` about every 30 seconds instead of a WebSocket ping (a Durable Object cannot send pings, and Cloudflare closes
