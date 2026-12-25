@@ -1643,6 +1643,7 @@ final class OnlineHost {
                     if (theirs.matches("[A-HJ-NP-Z2-9]{12}")) { g.friend = theirs; g.friendId = who[0]; }
                     g.name = freeName(msg, g);
                     r.guests.put(g.id, g);
+                    if (r.turnedAway != null && (r.open ? CleanNames.clean(cleanName(str(msg, "name"), "Friend")) : cleanName(str(msg, "name"), "Friend")).equalsIgnoreCase(r.turnedAway)) r.turnedAway = null;   // (here now)
                     System.err.println("Online: " + g.name + " joined room " + r.code + " (" + conn.via() + ")");
                 }
                 Session old = g.lobby;

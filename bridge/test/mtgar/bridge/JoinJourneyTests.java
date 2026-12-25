@@ -61,6 +61,7 @@ final class JoinJourneyTests {
             JsonObject h = p.on.host(OnlineTests.obj("{'name':'Hana','format':'commander','deck':{'random':true},'seats':[{'kind':'friend'},{'kind':'friend'}],'lan':true,'online':false}"));
             check(p.code.equals(str(h, "code")) && !h.has("turnedAway"), "a seat more, the same code, nobody waits any more: " + h);
             check(in(new FriendsLinkTests.Friend("Xen", p.url(false)).hello("")) && names(p).equals(List.of("Pia", "Xen")), "and Xen is in: " + names(p));
+            check(!p.on.hostView().has("turnedAway"), "full again, but Xen stands outside no more: " + p.on.hostView());
             check(pia.lobby.closeCode < 0, "Pia noticed nothing");
         }
     }

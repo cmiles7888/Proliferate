@@ -14,7 +14,6 @@ import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.google.gson.JsonArray;
@@ -34,12 +33,14 @@ import forge.deck.Deck;
 final class EveningSoak {
     private EveningSoak() {}
 
-    static final ConcurrentLinkedQueue<String> faults = new ConcurrentLinkedQueue<>();
+    /** What went wrong -> how often (the same with other numbers or names counts as one). */
+    static final Map<String, Integer> faults = new java.util.LinkedHashMap<>();
+    static final Set<String> kinds = new java.util.HashSet<>();
     static final Map<String, Integer> count = new TreeMap<>();
     static final List<Integer> delays = java.util.Collections.synchronizedList(new ArrayList<>());
     static final List<Integer> turns = java.util.Collections.synchronizedList(new ArrayList<>()), seconds = java.util.Collections.synchronizedList(new ArrayList<>());
     static void count(String k, int n) { synchronized (count) { count.merge(k, n, Integer::sum); } }
-    static void fault(String t) { faults.add(t.length() > 700 ? t.substring(0, 700) : t); }
+    static void fault(String t) { String kind = t.replaceAll("[A-Z][a-z]+\\d+|\\d+", "#"); synchronized (faults) { if (kinds.add(kind)) faults.put(t.length() > 700 ? t.substring(0, 700) : t, 1); else count("again: " + (kind.length() > 90 ? kind.substring(0, 90) : kind), 1); } }
     static volatile long until;
 
     private static String str(JsonObject o, String k) { return ScriptPolicy.str(o, k); }
@@ -56,7 +57,9 @@ final class EveningSoak {
         volatile String key = "", token = "";
         volatile JsonObject over;
         volatile long asked = -1;
-        volatile boolean stop, welcome;
+        volatile boolean stop, welcome, wrong;
+        int again;
+        final RandomPolicy other = new RandomPolicy(5);
         final AtomicInteger answers = new AtomicInteger();
         LeakTests.Wire wire;
         final Map<Long, Long> sentAt = new ConcurrentHashMap<>();
@@ -68,14 +71,17 @@ final class EveningSoak {
             String type = str(m, "type");
             if (type.equals("welcome")) welcome = true;
             if (type.equals("gameOver")) over = m;
-            if (type.equals("error")) fault("error for " + name + ": " + m);
+            if (type.equals("error")) { count("answers the game sent back with words", 1); wrong = true; }   // (this player sees only the simplest answer)
             if (m.has("state") && !type.equals("welcome")) { if (!sent.remove(m.toString())) count("arrived otherwise than sent: " + type, 1); else count("arrived as sent", 1); }
             if (!type.equals("decision")) return;
             long seq = m.get("seq").getAsLong();
             Long t = sentAt.remove(seq);
             if (t != null) delays.add((int) ((System.nanoTime() - t) / 1000));
             asked = System.currentTimeMillis();
-            JsonObject r = policy.onMessage(m);
+            if (wrong) again++; else again = 0;
+            if (again == 40) fault(name + " is asked the same again and again: " + str(m, "kind") + " " + str(m, "message"));
+            JsonObject r = wrong ? other.onMessage(m) : policy.onMessage(m);
+            wrong = false;
             answers.incrementAndGet();
             asked = -1;
             if (r != null) reply.accept(r);
@@ -276,7 +282,7 @@ final class EveningSoak {
         out.println("  turns: " + spread(turns, 1) + "\n  seconds a game: " + spread(seconds, 1) + "\n  delay of a question from the game to the player, ms: " + spread(delays, 1000));
         out.println("  memory of the app, MB: " + before + " before, each minute " + mem + ", " + after + " after; relay " + rss + " MB; threads left " + Thread.activeCount());
         out.println("  faults: " + faults.size());
-        faults.stream().limit(14).forEach(f -> out.println("  - " + f.replace('\n', ' ')));
+        faults.keySet().stream().limit(14).forEach(f -> out.println("  - " + f.replace('\n', ' ')));
         relay.destroy();
         System.exit(0);
     }
