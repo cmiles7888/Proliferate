@@ -18,11 +18,13 @@ version (see `LICENSE`). It comes with no warranty.
   blocking, overload, land search, attack taxes, saving itself from a deadly spell or attack, and more).
 - Bundled libraries and their licences: `tools/release/THIRD-PARTY-NOTICES.txt`.
 
-## Additional term (GNU GPL version 3, section 7(b))
+## Additional terms (GNU GPL version 3, section 7)
 
-This term applies only to the parts of Proliferate whose copyright is held by Smiles (the files whose notice reads
-"Copyright (C) 2026 Smiles", the music in `bridge/web/app/assets/music`, and the logo and icons). It does
+These terms apply only to the parts of Proliferate whose copyright is held by Smiles (the files whose notice reads
+"Copyright (C) 2026 Smiles", the music in `bridge/web/app/assets/music`, and the logo and icons). They do
 not change the licence of Forge or of Tyler Domingue's bridge code.
+
+### Keep the credit (section 7(b))
 
 Anyone who conveys Proliferate, or a work based on it that contains those parts, must preserve this author
 attribution:
@@ -31,4 +33,16 @@ attribution:
 
 in this NOTICE file and in the Appropriate Legal Notices the program shows to its users (in Proliferate: the Credits
 on the About & Help screen). A modified version must also carry a prominent notice that it was changed, and the date
-(GPL section 5(a)), and must not present itself as the original.
+(GPL section 5(a)).
+
+### Say whose work it is (section 7(c))
+
+Do not misrepresent the origin of this material. A modified version must be marked, in a way its users can see, as different
+from the original Proliferate. It must not present itself as the original, or present the parts by Smiles as somebody
+else's work.
+
+### The name and the logo (section 7(e))
+
+The licence covers the code. No rights are granted under trademark law to use the app name "Proliferate", its logo or its
+icon as the name or the sign of another app. Give your own version its own name and logo. Saying what it is based on ("based on
+Proliferate by Smiles") is fine and welcome.

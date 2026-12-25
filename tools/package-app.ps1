@@ -136,6 +136,8 @@ Proliferate is a free, unofficial fan project. It is not approved or endorsed by
 Portions of the materials used are property of Wizards of the Coast. (c)Wizards of the Coast LLC.
 Card images are loaded from Scryfall at runtime and are not included.
 Licence: GNU GPL v3 (LICENSE-GPL3.txt). Bundled components and their licences: THIRD-PARTY-NOTICES.txt.
+Changing or sharing it is welcome. Keep the line "Original Proliferate by Smiles", say what you changed, use your own name and
+logo, and share your source code too. Calling it your own original work is not allowed (NOTICE.txt).
 Source code of this version (Proliferate and its changes to Forge in engine/patches): https://github.com/$repo
 (tag v$Version). Forge: https://github.com/Card-Forge/forge at commit $forgeCommit.
 Privacy: no account, no tracking. Network use: card images/prices (Scryfall), update checks (GitHub), optional deck
