@@ -49,7 +49,7 @@ final class LeakTests {
     private LeakTests() {}
 
     static final String[][] TESTS = {
-        { "leakNumbersMixed", "always" }, { "leakWholeGames", "always" }, { "leakSeatAi", "always" }, { "leakFollow", "always" }, { "leakPile", "always" },
+        { "leakNumbersMixed", "always" }, { "leakWholeGames", "always" }, { "leakSeatAi", "always" }, { "leakFollow", "always" }, { "leakPile", "always" }, { "leakTop", "always" }, { "leakFaceDownHand", "always" },
         { "leakAnswers", "always" }, { "leakSolo", "always" }, { "leakSpeed", "named" }, { "leakSharedFate", "always" },
     };
 
@@ -60,6 +60,8 @@ final class LeakTests {
             case "leakSeatAi" -> wholeGames(true);
             case "leakFollow" -> follow();
             case "leakPile" -> pile();
+            case "leakTop" -> top();
+            case "leakFaceDownHand" -> faceDownHand();
             case "leakAnswers" -> answers();
             case "leakSolo" -> solo();
             case "leakSpeed" -> speed();
@@ -102,6 +104,10 @@ final class LeakTests {
             look();
             ZoneType from = e.from() == null ? null : e.from().zoneType(), to = e.to() == null ? null : e.to().zoneType();
             Card now = game.findById(e.card().getId());
+            // who searches or scries knows what went on top of the own library, also when the AI or a stand-in answer chose it (leakSeatAi, seed 22: Vampiric Tutor)
+            forge.game.spellability.SpellAbility by = game.getStack().getResolvingAbility();
+            if (from == ZoneType.Library && to == ZoneType.Library && now != null && by != null && by.getActivatingPlayer() == now.getOwner())
+                for (Wire w : seats) if (w.view() == now.getOwner().getView()) w.knows.add(now.getName());
             // rule 708.9: a face-down permanent that leaves the battlefield is shown to everybody
             if (from == ZoneType.Battlefield && now != null) for (Wire w : seats) if (now.getPaperCard() != null) w.knows.add(now.getPaperCard().getName());
             for (Wire w : seats) {
@@ -114,7 +120,10 @@ final class LeakTests {
                 w.story.computeIfAbsent(e.card().getId(), k -> new ArrayList<>()).add(from + ">" + to + "@" + w.messages);
             }
         }
+        /** Shuffles while a spell or ability resolves. */
+        int shuffles = 0;
         @Subscribe public void on(GameEventShuffle e) {
+            if (game.getStack().getResolvingAbility() != null) shuffles++;
             for (Player p : game.getPlayers()) if (p.getView() == e.player())
                 for (Card c : p.getCardsIn(ZoneType.Library)) for (Wire w : seats) w.lost.merge(c.getId(), 1, Integer::sum);
         }
@@ -511,6 +520,52 @@ final class LeakTests {
         check(down.size() == 1, "it keeps its number while it lies there (" + down + ")");
         check(numbers(anns, "Ann", "battlefield", c -> c.has("faceDown") && ("Fathom Seer".equals(str(c, "name")) || "Willbender".equals(str(c, "name")))).size() == 1, "Ann sees what she cast");
         clean(t);
+    }
+
+    /** Portent on Ben's library: Ann knows what is on top now, Ben doesn't: his view and his messages don't say it. */
+    private static void top() throws Exception {
+        Truth t = new Truth();
+        t.names.addAll(List.of("Air Elemental", "Hill Giant", "Serra Angel"));
+        for (String spell : List.of("Portent", "Vampiric Tutor", "Scheming Symmetry")) {
+            Wire ann = new Wire("Ann", t, LiveTests.policy("{'kind':'priority','if':{'stack':'empty','phase':'MAIN1'},'pick':'Cast " + spell + "'}", "{'kind':'target','pick':'" + (spell.equals("Portent") ? "Ben" : "Ann") + "'}",
+                    spell.equals("Portent") ? "{'kind':'confirm','pick':'No'}" : "{'kind':'target','pick':'Ben'}")), ben = new Wire("Ben", t, new ScriptPolicy(new ArrayList<>()));
+            ann.keep = ben.keep = true;
+            String lib = "Air Elemental;Hill Giant;Serra Angel";
+            LiveGame.play(LiveTests.decksDir(), List.of(new LiveGame.Seat("Ann", "mono-green.dck", ann), new LiveGame.Seat("Ben", "mono-red.dck", ben)), 42, List.of(
+                    "turn=1", "activeplayer=p0", "activephase=MAIN1", "p0life=20", "p0hand=" + spell, "p0battlefield=Island;Swamp", "p0library=" + lib + ";" + ISLANDS, "p1life=20", "p1library=" + lib + ";" + ISLANDS), GameType.Constructed, 1);
+            check(ann.texts.stream().anyMatch(s -> s.contains("Resolved: " + spell)), "BOARD NOT REACHED: " + spell + " resolved");
+            if (spell.equals("Portent")) check(t.shuffles == 0, "BOARD NOT REACHED: Ann leaves Ben's library as she put it back");
+            boolean both = spell.equals("Scheming Symmetry");   // each of the two searches: each knows their own
+            check(both == ben.texts.stream().anyMatch(s -> s.contains("nextDraw") || s.contains("on top of your library")), spell + (both ? ": Ben knows the card he searched for" : ": Ben isn't told what is on top"));
+            if (!spell.equals("Portent")) check(ann.texts.stream().anyMatch(s -> s.contains("nextDraw")), "Ann knows the card she searched for");
+            if (!spell.equals("Portent")) check(t.shuffles == (both ? 2 : 1), "a search shuffles: " + t.shuffles);
+            if (!both) clean(t);
+            t = new Truth();
+            t.names.addAll(List.of("Air Elemental", "Hill Giant", "Serra Angel"));
+        }
+    }
+
+    /** A creature that was face down comes back to its player's hand: for a moment it is still face down there, and says nothing about itself. */
+    private static void faceDownHand() throws Exception {
+        String[] seen = { null };
+        AiChoiceTests.ask = g -> {
+            Player you = g.getPlayers().get(0);
+            Card c = you.getCardsIn(ZoneType.Hand).get(0);
+            String before = hand(g, you);
+            c.setState(forge.card.CardStateName.FaceDown, true);
+            c.setFaceDown(true);
+            try { seen[0] = before + " / " + hand(g, you); } finally { c.setFaceDown(false); c.setState(forge.card.CardStateName.Original, true); }
+        };
+        try { AiChoiceTests.board(2, 2, null, "p0hand=Colossal Dreadmaw", "p0battlefield=Forest"); } finally { AiChoiceTests.ask = null; }
+        System.out.println("  " + seen[0]);
+        String[] x = String.valueOf(seen[0]).split(" / ");
+        check(x.length == 2 && x[0].contains("cantCast") && x[1].contains("faceDown"), "BOARD NOT REACHED: a card with a reason, then face down: " + seen[0]);
+        check(!x[1].contains("cantCast"), "face down it says nothing: " + x[1]);
+    }
+
+    private static String hand(Game g, Player p) {
+        for (JsonElement e : ViewJson.view(g, p).getAsJsonArray("players")) if (p.getName().equals(str(e.getAsJsonObject(), "name"))) return e.getAsJsonObject().get("hand").toString();
+        return "";
     }
 
     private static void pile() throws Exception {

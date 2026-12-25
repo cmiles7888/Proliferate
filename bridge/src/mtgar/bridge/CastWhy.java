@@ -1341,6 +1341,7 @@ final class CastWhy {
                 if (a == null) continue;
                 for (JsonElement e : a) {
                     JsonObject c = e.getAsJsonObject();
+                    if (c.has("faceDown")) continue;   // 0.3.6: face down (for a moment, on its way back from the battlefield): it says nothing about itself
                     String r = c.has("id") ? why.get(c.get("id").getAsInt()) : null;
                     if (r != null) c.addProperty("cantCast", r);
                 }

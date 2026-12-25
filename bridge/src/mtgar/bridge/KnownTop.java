@@ -88,6 +88,10 @@ final class KnownTop {
             CardCollectionView lib = owner.getCardsIn(ZoneType.Library);
             if (lib.isEmpty() || lib.get(0).getId() != e.card().getId()) return;   // not put on top
             boolean search = e.from().zoneType() == ZoneType.Library;
+            if (search && !ownLook(game, owner)) {   // 0.3.6: somebody else looked and put them back (Portent, Jace, the Mind Sculptor)
+                synchronized (this) { known.remove(owner.getId()); }
+                return;
+            }
             boolean afterShuffle;
             synchronized (this) {
                 known.computeIfAbsent(owner.getId(), k -> new ArrayDeque<>()).remove(e.card().getId());
@@ -99,6 +103,18 @@ final class KnownTop {
         } catch (RuntimeException ex) {
             // only a hint
         }
+    }
+
+    /** Cards of this library moved to its top: did its own player look at them? Another player's effect only counts when it lets you scry or search (Scheming Symmetry). */
+    private static boolean ownLook(Game game, Player owner) {
+        forge.game.spellability.SpellAbility sa = game.getStack().getResolvingAbility();
+        if (sa == null || sa.getActivatingPlayer() == null || sa.getActivatingPlayer() == owner) return true;
+        for (; sa != null; sa = sa.getSubAbility()) {
+            if (sa.getApi() == forge.game.ability.ApiType.Scry) return true;
+            if (sa.getApi() == forge.game.ability.ApiType.ChangeZone && sa.hasParam("ChangeType") && sa.getParamOrDefault("Origin", "").contains("Library")
+                    && (!sa.hasParam("Chooser") || forge.game.ability.AbilityUtils.getDefinedPlayers(sa.getHostCard(), sa.getParam("Chooser"), sa).contains(owner))) return true;
+        }
+        return false;
     }
 
     private void tellOwner(Player owner, Card top) {
