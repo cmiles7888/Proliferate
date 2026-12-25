@@ -800,7 +800,6 @@ public final class SmartCasts {
             Biorhythm
             Glasses of Urza
             Destined Confrontation
-            Scrambleverse
             Standstill
             Skyscribing
             Savage Summoning
