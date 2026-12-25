@@ -18,6 +18,30 @@ public final class SmartCasts {
 
     /** The cards the AI plays in spite of the mark. Each was tried on boards of its own (AiCastScreen, AiCastTests). */
     static final Set<String> PLAYS = Set.of("""
+            Wild Magic Surge
+            Shred Memory
+            Grinning Ignus
+            Lion's Eye Diamond
+            Isochron Scepter
+            High Tide
+            Bubbling Muck
+            Demonic Consultation
+            Spoils of the Vault
+            Past in Flames
+            Scroll Rack
+            Ad Nauseam
+            Final Fortune
+            Last Chance
+            Warrior's Oath
+            Tortured Existence
+            Praetor's Grasp
+            Scheming Symmetry
+            Minds Aglow
+            Master Warcraft
+            Synthetic Destiny
+            Mass Polymorph
+            Disaster Radius
+            Wave of Reckoning
             Abundance
             Aethersnatch
             Altar of Dementia

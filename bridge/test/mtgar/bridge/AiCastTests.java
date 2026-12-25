@@ -26,7 +26,8 @@ final class AiCastTests {
 
     static final String[][] TESTS = { { "aiCastOutlet", "always" }, { "aiCastWelder", "always" },
             { "aiCastGift", "always" }, { "aiCastWipe", "always" }, { "aiCastCharm", "always" }, { "aiCastRecruiter", "always" },
-            { "aiCastAttack", "always" }, { "aiCastDefence", "always" }, { "aiCastX", "always" }, { "aiCastTwice", "always" }, { "aiCastRedirect", "always" } };
+            { "aiCastAttack", "always" }, { "aiCastDefence", "always" }, { "aiCastX", "always" }, { "aiCastTwice", "always" }, { "aiCastRedirect", "always" },
+            { "aiCastMana", "always" }, { "aiCastRisk", "always" }, { "aiCastCreatures", "always" } };
 
     static void run(String name) throws Exception {
         try {
@@ -42,6 +43,9 @@ final class AiCastTests {
                 case "aiCastX" -> x();
                 case "aiCastTwice" -> twice();
                 case "aiCastRedirect" -> redirect();
+                case "aiCastMana" -> mana();
+                case "aiCastRisk" -> risk();
+                case "aiCastCreatures" -> creatures();
                 default -> throw new IllegalArgumentException("no such test " + name);
             }
         } finally { SmartAi.test = null; }
@@ -172,6 +176,67 @@ final class AiCastTests {
         f.check(!a.cast("Opponent", sr).isEmpty(), sr + " copies the Seer's card: " + a.log);
         AiChoiceTests.Seat b = play(f, tc, 3, null, "p1hand=" + tc, "p1battlefield=" + many("Mountain", 4), "p1library=Mountain;Hill Giant;Shock;Mountain", "p0battlefield=Forest");
         f.check(b.cast("Opponent", tc).size() == 2 && !b.cast("Opponent", "Shock").isEmpty(), tc + " is cast, and what it finds: " + b.log);
+        f.done();
+    }
+
+    private static void mana() throws Exception {
+        AiChoiceTests.Findings f = new AiChoiceTests.Findings();
+        String ht = "High Tide", pf = "Past in Flames", gi = "Grinning Ignus";
+        AiChoiceTests.Seat a = play(f, ht, 3, null, "p1hand=" + ht + ";Air Elemental", "p1battlefield=" + many("Island", 4), "p1library=" + many("Shock", 9), "p0battlefield=Forest");
+        f.check(a.cast("Opponent", ht).size() == 1 && a.on("Opponent", "Air Elemental") == 1, ht + " pays for the Air Elemental: " + a.log);
+        AiChoiceTests.Seat b = AiChoiceTests.board(2, 3, null, "p1hand=" + ht, "p1battlefield=" + many("Island", 6), "p1library=" + many("Shock", 9), "p0battlefield=Forest");
+        f.check(b.cast("Opponent", ht).isEmpty(), "not with nothing to pay for: " + b.log);
+        AiChoiceTests.Seat c = play(f, pf, 3, null, "p1hand=" + pf, "p1battlefield=" + many("Mountain", 8), "p1graveyard=Lava Axe;Lava Spike;Lightning Strike", "p1library=" + many("Mountain", 9), "p0battlefield=Forest;Hill Giant");
+        f.check(c.cast("Opponent", pf).size() == 1 && c.log.stream().filter(l -> l.startsWith("CAST Opponent")).count() >= 2, pf + " and then a spell from the graveyard: " + c.log);
+        AiChoiceTests.Seat d = AiChoiceTests.board(2, 3, null, "p1hand=" + pf, "p1battlefield=" + many("Mountain", 4), "p1graveyard=Lava Axe", "p1library=" + many("Mountain", 9), "p0battlefield=Forest");
+        f.check(d.cast("Opponent", pf).isEmpty(), "not without mana for what it gives back: " + d.log);
+        AiChoiceTests.Seat e = play(f, gi, 3, null, "p1hand=" + gi, "p1battlefield=" + many("Mountain", 3), "p0battlefield=Forest");
+        f.check(e.on("Opponent", gi) == 1, gi + " as the 2/2 it is: " + e.log);
+        f.done();
+    }
+
+    private static void risk() throws Exception {
+        AiChoiceTests.Findings f = new AiChoiceTests.Findings();
+        String an = "Ad Nauseam", ff = "Final Fortune", dc = "Demonic Consultation", ma = "Minds Aglow", mw = "Master Warcraft";
+        String deck = "p1library=" + many("Hill Giant", 12) + ";" + many("Swamp", 14) + ";" + many("Raging Goblin", 24);
+        AiChoiceTests.Seat a = play(f, an, 2, null, "p1life=40", "p1hand=" + an, "p1battlefield=" + many("Swamp", 5), deck, "p0battlefield=Forest");
+        f.check(a.cast("Opponent", an).size() == 1 && a.life("Opponent") >= 12 && a.life("Opponent") < 40, an + " at the end of your turn, and it stops in time: life " + a.life("Opponent") + " " + a.log);
+        AiChoiceTests.Seat b = AiChoiceTests.board(2, 2, null, "p1life=15", "p1hand=" + an, "p1battlefield=" + many("Swamp", 5), deck, "p0battlefield=Forest");
+        f.check(b.cast("Opponent", an).isEmpty(), "not at 15 life: " + b.log);
+        AiChoiceTests.Seat c = play(f, ff, 4, null, "p0life=17", "p1hand=" + ff, "p1battlefield=" + many("Mountain", 2) + ";" + many("Hill Giant", 4), "p0battlefield=Forest;Wall of Wood");
+        f.check(!c.cast("Opponent", ff).isEmpty() , ff + " when the extra turn wins: " + c.log);
+        AiChoiceTests.Seat d = AiChoiceTests.board(2, 3, null, "p0life=20", "p1hand=" + ff, "p1battlefield=" + many("Mountain", 2) + ";Hill Giant", "p0battlefield=Forest;Wall of Wood");
+        f.check(d.cast("Opponent", ff).isEmpty(), "not when it only loses the game: " + d.log);
+        AiChoiceTests.Seat e = play(f, dc, 3, null, "p1life=30", "p1hand=" + dc + ";Hill Giant;Colossal Dreadmaw", "p1battlefield=Swamp;Swamp", deck, "p0battlefield=Forest");
+        f.check(e.cast("Opponent", dc).size() == 1 && e.on("Opponent", "Swamp") == 3, dc + " finds the third land: " + e.log);
+        AiChoiceTests.Seat g = AiChoiceTests.board(2, 3, null, "p1life=30", "p1hand=" + dc + ";Swamp;Swamp", "p1battlefield=Swamp;Swamp", deck, "p0battlefield=Forest");
+        f.check(g.cast("Opponent", dc).isEmpty(), "not with a land in hand: " + g.log);
+        AiChoiceTests.Seat h = play(f, mw, 2, AiChoiceTests::attackAll, "p1life=14", "p1hand=" + mw, "p1battlefield=Plains;Plains;Mountain;Mountain", "p0battlefield=Forest;" + many("Colossal Dreadmaw", 2));
+        f.check(h.cast("Opponent", mw).size() == 1 && h.life("Opponent") == 14, mw + ": nobody attacks this turn: life " + h.life("Opponent") + " " + h.log);
+        AiChoiceTests.Seat i = play(f, ma, 3, null, "p1hand=" + ma, "p1battlefield=" + many("Island", 5), deck, "p0hand=" + many("Shock", 5), "p0battlefield=Forest");
+        f.check(i.cast("Opponent", ma).size() == 1, ma + " with an empty hand: " + i.log);
+        f.done();
+    }
+
+    private static void creatures() throws Exception {
+        AiChoiceTests.Findings f = new AiChoiceTests.Findings();
+        String dr = "Disaster Radius", sd = "Synthetic Destiny", te = "Tortured Existence", wr = "Wave of Reckoning", ws = "Wild Magic Surge";
+        AiChoiceTests.Seat a = play(f, dr, 3, null, "p1hand=" + dr + ";Colossal Dreadmaw;Raging Goblin", "p1battlefield=" + many("Mountain", 7), "p0battlefield=Forest;Serra Angel;Hill Giant;Hill Giant");
+        f.check(a.cast("Opponent", dr).size() == 1 && a.on("You", "Serra Angel") + a.on("You", "Hill Giant") == 0, dr + " shows the Dreadmaw, not the Goblin: " + a.log);
+        AiChoiceTests.Seat b = AiChoiceTests.board(2, 3, null, "p1hand=" + dr + ";Raging Goblin", "p1battlefield=" + many("Mountain", 7), "p0battlefield=Forest;Serra Angel;Hill Giant");
+        f.check(b.cast("Opponent", dr).isEmpty(), "not for 1 damage: " + b.log);
+        AiChoiceTests.Seat c = play(f, sd, 4, null, "p1hand=" + sd, "p1battlefield=" + many("Island", 6) + ";" + many("Raging Goblin", 3), "p1library=" + many("Island", 9) + ";" + many("Colossal Dreadmaw", 9), "p0battlefield=Forest;Colossal Dreadmaw");
+        f.check(!c.cast("Opponent", sd).isEmpty() && c.on("Opponent", "Colossal Dreadmaw") == 3, sd + " turns three Goblins into Dreadmaws: " + c.log);
+        AiChoiceTests.Seat d = AiChoiceTests.board(2, 4, null, "p1hand=" + sd, "p1battlefield=" + many("Island", 6) + ";" + many("Colossal Dreadmaw", 3), "p1library=" + many("Island", 9) + ";" + many("Raging Goblin", 9), "p0battlefield=Forest");
+        f.check(d.cast("Opponent", sd).isEmpty(), "and not the other way round: " + d.log);
+        AiChoiceTests.Seat e = play(f, te, 3, null, "p1battlefield=Swamp;Mountain;Swamp;Swamp;" + te, "p1hand=Raging Goblin", "p1graveyard=Juggernaut", "p1library=" + many("Swamp", 9), "p0battlefield=Forest");
+        f.check(e.has(te) || e.on("Opponent", "Juggernaut") == 1, te + ": the Juggernaut back for a Goblin: " + e.log);
+        AiChoiceTests.Seat g = play(f, wr, 3, null, "p1hand=" + wr, "p1battlefield=" + many("Plains", 5), "p0battlefield=Forest;Hill Giant;Hill Giant;Colossal Dreadmaw");
+        f.check(g.cast("Opponent", wr).size() == 1 && g.on("You", "Hill Giant") == 0, wr + ": " + g.log);
+        AiChoiceTests.Seat h = play(f, ws, 3, null, "p1hand=" + ws, "p1battlefield=Mountain;Mountain", "p0battlefield=Forest;Colossal Dreadmaw;Llanowar Elves", "p0library=" + many("Llanowar Elves", 12));
+        f.check(h.cast("Opponent", ws).size() == 1 && h.on("You", "Colossal Dreadmaw") == 0, ws + " on the Dreadmaw: " + h.log);
+        AiChoiceTests.Seat i = AiChoiceTests.board(2, 3, null, "p1hand=" + ws, "p1battlefield=Mountain;Mountain", "p0battlefield=Forest;Llanowar Elves", "p0library=" + many("Llanowar Elves", 12));
+        f.check(i.cast("Opponent", ws).isEmpty(), "not on an Elf: " + i.log);
         f.done();
     }
 

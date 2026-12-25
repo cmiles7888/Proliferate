@@ -44,14 +44,14 @@ final class SmartSpells {
             return switch (name) {
                 case "Reconnaissance" -> saveAttacker(ai, sa);
                 case "Strionic Resonator" -> copyTrigger(ai, sa);
-                default -> null;
+                default -> SmartMore.decide(ai, sa);
             };
         }
         if (WIPES.contains(name)) {
             return wipe(ai, sa);
         }
         return switch (name) {
-            case "Beast Within" -> swap(ai, sa, BEAST);
+            case "Beast Within", "Wild Magic Surge" -> swap(ai, sa, BEAST);
             case "Curse of the Swine" -> swine(ai, sa);
             case "Rakdos Charm" -> rakdos(ai, sa);
             case "Call the Coppercoats" -> soldiers(ai, sa);
@@ -64,7 +64,7 @@ final class SmartSpells {
             case "Profane Command" -> profane(ai, sa);
             case "Patriarch's Bidding" -> bidding(ai);
             case "Throes of Chaos" -> sa.getHostCard().isInZone(ZoneType.Hand); // cascade; not again and again for a land each
-            default -> null;
+            default -> SmartMore.decide(ai, sa);
         };
     }
 
