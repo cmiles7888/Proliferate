@@ -538,7 +538,7 @@ function step2() {
 /** A dear commander eats a small budget: said before the build, not after it. */
 const dearLead = () => {
   const l = S.src === 'few' ? leads(null).filter(n => ownOf(card(n)).k === 'get') : [], p = l.reduce((x, n) => x + (priceOf(n) || 0), 0);
-  return p > S.amt / 2 ? `${l.map(short).join(' and ')} alone cost${l.length > 1 ? '' : 's'} about $${Math.round(p)}, ${p > S.amt ? 'more than you chose' : 'so little is left for the other cards'}. ` : '';
+  return p > S.amt / 2 ? `${l.map(short).join(' and ')} alone cost${l.length > 1 ? '' : 's'} about $${Math.round(p)}, ${p > S.amt ? 'more than you chose' : 'so little is left for the other cards'}.${p + 25 > S.amt ? ` $${Math.ceil((p + 30) / 5) * 5} makes a much better deck.` : ''} ` : '';
 };
 const goText = () => `${dearLead()}${leads(null).map(short).join(' and ')}: ${wishText()}, ${S.src === '0' ? 'only your cards' : S.src === 'few' ? 'up to $' + S.amt + ' for new cards' : 'any card'}${fineSum()}.`;
 const goBtn = cls => { const ok = fits(), busy = S.busy === 'build'; return `${ok || S.fine || phone() ? '' : `<span class="gbad">${over(nums())}</span><button type="button" class="btn" ${act('balance')}>Balance it for me</button>`}<button type="button" class="${cls}" data-k="build" ${act('build')} ${ok && !busy ? '' : `disabled ${ok ? '' : 'title="The deck must have exactly 100 cards"'}`}>${busy ? '<span class="spinner"></span> Building your deck' : `${ic('bolt')} ${ok ? now() ? 'Build my deck again' : 'Build my deck' : over(nums()) + ': not 100 yet'}`}</button>`; };

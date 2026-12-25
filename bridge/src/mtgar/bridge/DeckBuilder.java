@@ -267,7 +267,7 @@ final class DeckBuilder {
             t.quick = true;
             t.lambda = i == 0 ? 0.0004 : best == null ? hi : lo > 0 && hi > 3 * lo ? Math.sqrt(lo * hi) : (lo + hi) / 2;
             finish(t);
-            if (t.spent + cmd <= req.budget + 0.001) { best = t; hi = t.lambda; if (i == 0 || hi - lo < 0.0006 || t.spent + cmd > (i < 6 ? 0.88 : 0.8) * req.budget) break; }
+            if (t.spent + cmd <= req.budget + 0.001) { best = t; hi = t.lambda; if (i == 0 || hi - lo < 0.0004 || t.spent > (i < 6 ? 0.88 : 0.8) * (req.budget - cmd)) break; }
             else { lo = t.lambda; if (best == null) hi = Math.min(6, Math.max(t.lambda * 4, 0.01)); }
         }
         if (best != null) {   // the price level is found: once more with full care
