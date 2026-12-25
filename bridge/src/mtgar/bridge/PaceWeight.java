@@ -15,6 +15,7 @@ import forge.game.event.GameEventAttackersDeclared;
 import forge.game.event.GameEventBlockersDeclared;
 import forge.game.event.GameEventCardDamaged;
 import forge.game.event.GameEventPlayerDamaged;
+import forge.game.event.GameEventPlayerLivesChanged;
 import forge.game.event.GameEventPlayerPriority;
 import forge.game.event.GameEventSpellAbilityCast;
 import forge.game.event.GameEventSpellResolved;
@@ -32,7 +33,7 @@ import forge.game.zone.ZoneType;
  * counts as "you". Slow weighs the same way, with longer times. Normal and Fast don't: every action has its own fixed time.
  *
  *   QUICK    what other players do to each other in combat while nobody dies, lands, mana, ramp, creatures for 2 mana or less,
- *            the same trigger again
+ *            the same trigger again. A card from a hand has its own time (ms with a kind)
  *   NORMAL   everything else
  *   LONG     attacks on you, what targets you or yours, yours leaving the battlefield, damage to you, a commander cast, a
  *            counterspell on something big, an extra turn, a player out of the game
@@ -55,11 +56,27 @@ final class PaceWeight {
 
     static long ms(boolean slow, W w, int base) { return Math.min(MOST_MS, Math.round(base * factor(slow, w))); }
 
+    /**
+     * The same for an action of this kind. A quick card still comes from a hand (owner: "they're not going to slam a card down
+     * and then slam a card down: they tap mana, they play a card, and then they move on"): a land, a mana rock, ramp or a small
+     * creature lies there about a second before the next thing (with the beat between two things). A repeated one (its base is
+     * cut already), triggers and combat keep the plain rule.
+     */
+    static long ms(boolean slow, W w, int base, String kind) {
+        if (w == W.QUICK) switch (kind) {
+            case "land": return slow ? 1500 : 900;
+            case "cast", "ability": return slow ? 1800 : 500;
+            case "resolve": if (base >= Decider.PACE_RESOLVE) return slow ? 1800 : 1000;
+            default: break;
+        }
+        return ms(slow, w, base);
+    }
+
     // ------------------------------------------------------------------ what happened since a player last had priority
 
     private final Map<Integer, W> cast = new HashMap<>();   // ability id -> its weight when it was cast
     private int left = 0, mine = 0;                          // permanents that left the battlefield (or their controller), yours of them
-    private boolean hitMe = false, myFight = false;
+    private boolean hitMe = false, lifeLost = false, myFight = false;
     /** The action these belong to; null = over. */
     private String kind = "";
     private W castW = W.NORMAL;
@@ -69,7 +86,7 @@ final class PaceWeight {
     boolean note(GameEvent event, Player me) {
         if (event instanceof GameEventPlayerPriority) {
             left = mine = 0;
-            hitMe = myFight = false;
+            hitMe = lifeLost = myFight = false;
             kind = "";
             return false;
         }
@@ -79,6 +96,9 @@ final class PaceWeight {
         } else if (event instanceof GameEventPlayerDamaged e) {
             if (me(e.target(), me) && e.amount() > 0) hitMe = true;
             if (e.source() != null && me(e.source().getController(), me)) myFight = true;
+        } else if (event instanceof GameEventPlayerLivesChanged e) {
+            if (me(e.player(), me) && e.newLives() < e.oldLives()) lifeLost = true;
+            return false;
         } else if (event instanceof GameEventCardDamaged e) {
             if (me(e.card().getController(), me) || (e.source() != null && me(e.source().getController(), me))) myFight = true;
         } else {
@@ -86,6 +106,9 @@ final class PaceWeight {
         }
         return kind.equals("resolve") || kind.equals("damage");
     }
+
+    /** Since a player last had priority: you lost life or a permanent. */
+    boolean touchedMe() { return hitMe || lifeLost || mine > 0; }
 
     /** The action on screen, judged by what it has done so far. */
     W now() {

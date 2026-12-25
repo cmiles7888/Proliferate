@@ -10,7 +10,7 @@
    1  cards that lift or pop up stay whole on the screen (the playable lift in the hand was cut off at the top)
    2  the decision dock never scrolls: a short prompt (tap to read all), the middle gives way, the buttons stay in one row
    3  the stack: compact rows (card + one line), a tap on a row's text shows all of it
-   4  docked notices (While you were away, revealed cards): their close button and "Open the log" always in view
+   4  docked notices (What just happened, revealed cards): their close button and "Open the log" always in view
    5  a phone on its side: the decision dock is a full-height column at the right (it was a 96 px strip), the stack a
       column at the left, above your life box */
 
@@ -131,7 +131,7 @@
 .tw-table.tw-m-port .tw-stack:not(.tw-stack-open) .tw-stack-list > .tw-sitem { --cw: 35px; }
 
 /* ------------------------------------------------------------------ 4. docked notices */
-/* While you were away: the title and its close button at the top and "Open the log" at the bottom always show; only the
+/* What just happened: the title and its close button at the top and "Open the log" at the bottom always show; only the
    list between them scrolls. It covers at most two thirds of your battlefield. */
 .tw-table.tw-m .tw-dock .tw-away:not(.tw-chipped) { display: flex; flex-direction: column; overflow: hidden; max-height: 100%; }
 .tw-table.tw-m .tw-dock .tw-away:not(.tw-chipped) > header { flex: none; }
