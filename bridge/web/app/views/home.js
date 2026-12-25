@@ -55,9 +55,9 @@ export async function render(view) {
     <section class="hero">
       <div>
         <img class="brand-hero" src="assets/brand/proliferate-bloom-wordmark-gold.svg" alt="Proliferate">
-        <div class="page-head" style="margin:0"><div><div class="eyebrow">Commander · 4-player · against the AI</div></div></div>
+        <div class="page-head" style="margin:0"><div><div class="eyebrow">Commander · against the AI · with friends</div></div></div>
         <h1>Play. Test. <em>Refine.</em></h1>
-        <p>Play your decks against three AI opponents, or put a list through hundreds of test games and see exactly how it performs.</p>
+        <p>Build a deck, play it against the AI or with friends, and see how it does over hundreds of test games.</p>
         <div class="cta">
           <a class="btn xl primary" href="#/play">${icon('play')} Play</a>
           <span id="resumeSlot"></span>
