@@ -91,7 +91,7 @@ final class BuilderApi {
     static JsonObject call(String route, JsonObject q, BracketAnalyzer.Data data, Mine mine) {
         try {
             return switch (route) {
-                case "options" -> options();
+                case "options" -> options(q);
                 case "suggest" -> CommanderPick.suggest(req(q, data, mine), str(q, "colours"), yes(q, "beginner"), 5);
                 case "commanders" -> CommanderList.list(req(q, data, mine), str(q, "colours"), yes(q, "easy"), str(q, "text"), yes(q, "mine"), yes(q, "have"), has(q, "page") ? Math.max(0, Math.min(1000, whole(q.get("page"), "page"))) : 0, has(q, "size") ? Math.max(1, Math.min(100, whole(q.get("size"), "size"))) : 20);
                 case "yours" -> job(q, data, mine, BuilderMore::yours);
@@ -119,7 +119,9 @@ final class BuilderApi {
     }
 
     /** The styles and what is loaded; also gets everything ready in the background, so the first build is quick too. */
-    private static JsonObject options() {
+    private static JsonObject options(JsonObject q) {
+        // prices and popularity: fetched here too (once a day), or somebody who never opened the Deck Lab would have none. Only with the switch on
+        ScryfallBulk.refreshIfStale(OptimizerOnline.allowed(q), yes(q, "asked"));
         if (!warm && WARMING.compareAndSet(false, true)) {
             Thread t = new Thread(() -> { try { BuilderPool.warm(); warm = true; } catch (RuntimeException e) { System.err.println("Deck Builder: " + e); } finally { WARMING.set(false); } }, "deck-builder");
             t.setDaemon(true);
@@ -133,6 +135,8 @@ final class BuilderApi {
         if (warm) o.add("types", BuilderPage.types());
         o.addProperty("prices", ScryfallBulk.hasCards());
         if (ScryfallBulk.cardsAt() > 0) o.addProperty("pricesFrom", ScryfallBulk.cardsAt());
+        if (ScryfallBulk.refreshing()) o.addProperty("pricesComing", true);
+        else if (ScryfallBulk.failed()) o.addProperty("pricesFailed", true);
         return o;
     }
 

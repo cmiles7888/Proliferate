@@ -170,14 +170,21 @@ final class ScryfallBulk {
     /** The copy on this PC says which printing a price belongs to; one from before 0.3.6 doesn't, and is fetched anew once. */
     private static volatile boolean printings;
 
-    static synchronized boolean refreshIfStale(boolean online) {
+    static boolean refreshIfStale(boolean online) { return refreshIfStale(online, false); }
+
+    static boolean refreshing() { Thread t = refresher; return t != null && t.isAlive(); }
+
+    static boolean failed() { return lastError != null; }
+
+    /** asked = somebody pressed the button for it: a try that failed a moment ago doesn't make them wait an hour. */
+    static synchronized boolean refreshIfStale(boolean online, boolean asked) {
         if (!online || dir == null) return false;
         loadOnce();
         long now = System.currentTimeMillis();
         boolean wantCards = now - cardsAt > CARDS_MAX_AGE || !printings, wantTags = now - tagsAt > TAGS_MAX_AGE;
         if (!wantCards && !wantTags) return false;
         if (refresher != null && refresher.isAlive()) return false;
-        if (now - lastListCheck < 3600_000L) return false;   // at most one bulk-list request an hour (a failed try waits too)
+        if (now - lastListCheck < (asked && lastError != null ? 10_000L : 3600_000L)) return false;   // at most one bulk-list request an hour (a failed try waits too)
         lastListCheck = now;
         Thread t = new Thread(() -> refresh(wantCards, wantTags), "scryfall-bulk");
         t.setDaemon(true);
