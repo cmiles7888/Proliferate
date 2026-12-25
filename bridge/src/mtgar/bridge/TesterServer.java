@@ -417,6 +417,54 @@ public final class TesterServer {
         return out;
     }
 
+    /** One page per press of a store button, taken once: query ("id=...") to page. */
+    private static final java.util.Map<String, String> storePages = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>() {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, String> e) { return size() > 8; }
+    });
+
+    /**
+     * 0.3.6: a small page that takes the browser to a store with a whole shopping list. A list of 80 cards makes a link of
+     * 3000 letters and Card Kingdom takes its list as a posted form; neither can be handed to the browser as a link.
+     * null = not one of the two stores, or not a list.
+     */
+    static String storePage(JsonObject req) {
+        String store = text(req, "store"), go, name;
+        if ("tcgplayer".equals(store)) {
+            String url = text(req, "url");
+            if (url == null || url.length() > 30_000 || !url.matches("https://www\\.tcgplayer\\.com/massentry\\?productline=Magic&c=[A-Za-z0-9%._~!*'()+-]+")) return null;
+            name = "TCGplayer";
+            go = "<p><a id=\"a\" href=\"" + html(url) + "\">Go to TCGplayer</a></p><script>location.replace(document.getElementById('a').href)</script>";
+        } else if ("cardkingdom".equals(store)) {
+            String c = text(req, "c");
+            if (c == null || c.isEmpty() || c.length() > 30_000) return null;
+            name = "Card Kingdom";
+            go = "<form id=\"f\" method=\"post\" action=\"https://www.cardkingdom.com/builder\"><input type=\"hidden\" name=\"c\" value=\"" + html(c) + "\"><button>Go to Card Kingdom</button></form><script>document.getElementById('f').submit()</script>";
+        } else return null;
+        return "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\"><title>Opening " + name + "</title></head><body style=\"font:17px sans-serif;padding:40px\"><p>Opening "
+                + name + " with your list.</p>" + go + "</body></html>";
+    }
+
+    private static String text(JsonObject o, String k) { return o != null && o.has(k) && o.get(k).isJsonPrimitive() ? o.get(k).getAsString() : null; }
+
+    private static String html(String s) { return s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;"); }
+
+    /** POST /api/app/open-store {"store":"tcgplayer","url"} or {"store":"cardkingdom","c"}: opens it in the default browser. ok:false = the page does it itself. */
+    static JsonObject openStore(JsonObject req, String host) {
+        JsonObject out = new JsonObject();
+        String page = storePage(req);
+        boolean ok = page != null && host != null && loopbackHost(host) && (Platform.WINDOWS || Platform.MAC);
+        if (ok) {
+            String id = "id=" + java.util.UUID.randomUUID(), url = "http://" + host + "/api/app/out?" + id;
+            storePages.put(id, page);
+            if (Platform.MAC) ok = Platform.openWithSystem(url);
+            else try {
+                new ProcessBuilder("rundll32.exe", "url.dll,FileProtocolHandler", url).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            } catch (IOException | RuntimeException e) { ok = false; }
+        }
+        out.addProperty("ok", ok);
+        return out;
+    }
+
     static final long EXIT_WAIT_MS = 20_000;   // the longest the app waits for a stopped test's report before it exits
 
     private static boolean active(DeckTester.Progress p) {
@@ -472,6 +520,11 @@ public final class TesterServer {
             send(ex, 204, "text/plain", new byte[0]);
             return;
         }
+        if (path.equals("/api/app/out")) {   // 0.3.6: the page openStore() sent the default browser to
+            String html = storePages.remove(String.valueOf(ex.getRequestURI().getQuery()));
+            send(ex, html == null ? 404 : 200, "text/html; charset=utf-8", (html == null ? "This page was used already. Go back to Proliferate and press the button again." : html).getBytes(StandardCharsets.UTF_8));
+            return;
+        }
         synchronized (exitLock) {
             if (!AppServer.ending && path.startsWith("/api/")) { lastPageCall = System.currentTimeMillis(); pageClosed = false; }
         }
@@ -481,6 +534,10 @@ public final class TesterServer {
         }
         if (path.equals("/api/app/open-url") && ex.getRequestMethod().equals("POST")) {   // 2026-12-18 QA m4
             json(ex, openOutside(body(ex)));
+            return;
+        }
+        if (path.equals("/api/app/open-store") && ex.getRequestMethod().equals("POST")) {   // 0.3.6: the Deck Builder's shopping list
+            json(ex, openStore(body(ex), ex.getRequestHeaders().getFirst("Host")));
             return;
         }
         if (app != null && app.handle(ex)) return;

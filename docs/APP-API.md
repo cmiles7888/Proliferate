@@ -863,6 +863,9 @@ or number nobody understands. `{ok:false, stopped:true}`: a newer build of the s
 | `POST /api/builder/cuts` | wishes + `deck` + `add` (a card) -> `{ok, add: card, full, cuts:[card + because]}`: three cards that could go for it, the best cut first, one of them does the same job; `full:false` = still under 100, nothing has to go |
 | `POST /api/builder/compare` | wishes of the new deck + `before {name: count}` + `after` -> `{ok, changed, pairs:[{out: card, in: card, why}], in[], out[] (without a partner), basics{Forest: +2}}` |
 | `POST /api/builder/cancel` | `{job}` -> `{ok, stopped}`: nobody waits for that build any more |
+| `POST /api/builder/adjust` | wishes + `deck {name: count}` (a finished deck, also one changed by hand) -> the whole deck answer again, changed as little as possible: exactly the `slots` numbers, `keep` in, `never` / over `cap` / refused Game Changers out, 100 cards. With nothing asked the same deck comes back with its bracket, prices and reasons worked out anew |
+| `POST /api/builder/cards` | `text` (first letters or any words of a name) + `commander(s)` + collection wishes, `size?` (8) -> `{ok, cards:[card], none?}`: only cards this commander allows; `none` = one sentence why a card with exactly this name isn't there |
+| `POST /api/builder/partners` | `commander`, `text?`, `page?`, `size?` -> `{ok, commander, all, total, pages, kind "partner"\|"background"\|"", partners:[card + colours of the whole deck]}`: who can lead together with it. `all` 0 = nobody |
 | `POST /api/builder/trim` | wishes + `deck {name: count}` with too many cards -> `{ok, cut:[{name,count,why}], deck{name: count}, total}`: what goes, the least useful first, until 100 are left (never a card in `keep`) |
 
 **My Collection**: `collection: true` = use the cards in it (the page never sends them). Free copies always count; `decks: [id, ...]`
@@ -873,7 +876,7 @@ the counted ones), and the answer has `takes[{deck, deckName, count, left, cards
 
 **Wishes** (all optional but the commander): `commander` or `commanders[]` (two partners), `style` (id or `"auto"`), `style2`
 (mixed in), `tribe` (with another style: both, so Vampires + Lifegain), `name`, `bracket` 1-5 (default 2; 1 is built with the limits of 2), `budget` (dollars for cards not owned;
-0 = only my cards; absent = no limit), `slots {lands, ramp, draw, removal, wipes, protection}` (a number = exactly that many,
+0 = only my cards; absent = no limit), `cap` (the most one card to buy may cost), `gameChangers:false` (none of them, whatever the bracket allows), `slots {lands, ramp, draw, removal, wipes, protection}` (a number = exactly that many,
 absent or null = auto; `removal` counts the wipes too), `owned {name: free copies}` (absent = the collection isn't used),
 `keep[]` (always in), `never[]` (never in), `job` (any name of the page's own: a newer build with the same name stops the older one),
 `version` (0, 1, 2 ...: another deck for the same wishes; the same wishes and
@@ -886,3 +889,8 @@ notOnTime}, notes[], changed[], takes?[], like[], version, text (the list, for s
 `card = {name, count, pile (plan|win|draw|ramp|removal|wipes|protection|lands), job, group (plan|mana|draw|answers|lands), why, cost, owned?,
 mark? (yours|deck|get), price? (to get; null = unknown), worth? (its price when it is owned),
 gameChanger?, kept?, aiSkips? (computer players don't play it well)}`.
+
+What the page draws with: every card also has `mana` ("{2}{G}"), `type`, `colors` (its own), `ci` (what a commander must allow), `tcg` (TCGplayer
+product number of the version the price is for), `pair:true` (this commander may have a second one). `options` has `types [{id,name,n}]` as soon as it is
+`ready` (n = commanders that suit) and `pricesFrom`. `commanders` takes `have:true` (only commanders the player owns), gives `mine` (how many those are)
+and `mark`, `from`, `where` for them. `ways` has `good[]`: up to nine style ids that suit this commander, the best first.

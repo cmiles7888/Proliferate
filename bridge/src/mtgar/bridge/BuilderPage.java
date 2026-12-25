@@ -28,7 +28,7 @@ final class BuilderPage {
 
     private static final java.util.regex.Pattern PRODUCT = java.util.regex.Pattern.compile("product(?:%2F|/)(\\d+)");
 
-    /** mana "{2}{G}", type "Creature - Elf Druid", colors "G" (the card's own), ci "GW" (what a commander must allow), tcg = its product number at TCGplayer (the version the price is for). */
+    /** mana "{2}{G}", type "Creature - Elf Druid", colors "G" (the card's own), ci "GW" (what a commander must allow), tcg = its product number at TCGplayer, priceSet and priceNumber = the printing that is (the one the price is for). */
     static void facts(JsonObject o, BuilderPool.Card c) {
         o.addProperty("mana", c.rules.getMainPart().getManaCost() == null || c.land() ? "" : c.rules.getMainPart().getManaCost().toString().replace("no cost", ""));
         o.addProperty("type", c.rules.getMainPart().getType().toString());
@@ -38,6 +38,11 @@ final class BuilderPage {
         if (i == null && c.name.contains(" // ")) i = ScryfallBulk.card(c.name.substring(0, c.name.indexOf(" // ")));
         String buy = i == null ? null : i.buy().get("tcgplayer");
         if (buy != null) { java.util.regex.Matcher m = PRODUCT.matcher(buy); if (m.find()) o.addProperty("tcg", Long.parseLong(m.group(1))); }
+        if (i != null && i.set() != null) {   // the picture beside a price must be the same printing
+            o.addProperty("priceSet", i.set());
+            o.addProperty("priceNumber", i.number());
+            if (i.borderless()) o.addProperty("borderless", true);
+        }
         if (c.rules.canBePartnerCommander() && !c.rules.canBeBackground() && DeckFormat.Commander.isLegalCommander(c.rules)) o.addProperty("pair", true);
     }
 

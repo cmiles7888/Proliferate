@@ -183,13 +183,85 @@ async function resolveRetry(c, version) {
   }
 }
 
+const keyOf = (c, version) => c.scriptToken ? `${version}|tok2|${c.name}|${c.imageKey}|${c.tokenSet}|${c.tokenNumber}|${c.colors.join('')}|${c.tokenPT || ''}`
+  : `${version}|${c.name}|${c.set}|${c.collectorNumber}|${c.art}`;
+
+/**
+ * 0.3.6 (Deck Builder): the pictures of a whole deck at once. One question to Scryfall holds up to 75 cards; one by one, a
+ * hundred cards took over twelve seconds. The same places in the same order as imageUrl(); what isn't found goes there.
+ * each(card, url | null) is called as soon as a picture is known.
+ */
+export async function imageUrls(list, each = () => {}, version = 'normal') {
+  const jobs = [];
+  for (const card of list) {
+    const c = printing(card), key = keyOf(c, version);
+    if (c.scriptToken || c.token || cache.has(key) || waiting.has(key) || jobs.some(j => j.key === key)) continue;
+    let done;
+    waiting.set(key, new Promise(r => { done = r; }));
+    jobs.push({ c, key, card, done });
+  }
+  const said = Promise.all(list.map(card => {
+    const c = printing(card), key = keyOf(c, version), job = jobs.find(j => j.key === key);
+    return (job ? waiting.get(key) : imageUrl(card, version)).then(u => u || !job || job.offline ? u : imageUrl(card, version)).then(u => { each(card, u || null); return u; });
+  }));
+  const finish = (j, u) => { if (u) { cache.set(j.key, u); persist(); } waiting.delete(j.key); j.done(u || null); };
+  let left = jobs;
+  if (version === 'normal') {   // the pictures on this PC first; six tries tell whether there are any
+    const own = jobs.filter(j => j.c.set);
+    const ask = async j => {
+      if (picDead >= 6 && !picOk) return;
+      const u = apiUrl(`/pic?set=${encodeURIComponent(j.c.set)}&name=${encodeURIComponent(j.c.name)}&art=${j.c.art || ''}`);
+      if (await probeLocal(u)) { picOk++; picDead = 0; finish(j, u); j.found = true; } else picDead++;
+    };
+    await Promise.all(own.slice(0, 6).map(ask));
+    if (picOk) await Promise.all(own.slice(6).map(ask));
+    left = jobs.filter(j => !j.found);
+  }
+  for (let i = 0; i < left.length; i += 75) {
+    const part = left.slice(i, i + 75);
+    await scryfallSlot();
+    let data = null;
+    try {
+      const r = await fetch('https://api.scryfall.com/cards/collection', { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifiers: part.map(({ c }) => c.set && c.collectorNumber ? { set: scrySet(c.set), collector_number: String(c.collectorNumber) } : { name: c.name }) }) });
+      if (r.ok) data = (await r.json()).data || [];
+    } catch { /* offline */ }
+    for (const j of part) {
+      const { c } = j, exact = c.set && c.collectorNumber;
+      const hit = (data || []).find(d => exact ? d.set === scrySet(c.set) && d.collector_number === String(c.collectorNumber)
+        : d.name === c.name || (d.card_faces || []).some(f => f.name === c.name) || d.name.split(' // ')[0] === c.name.split(' // ')[0]);
+      j.offline = !data;
+      finish(j, hit && (!exact || (hit.lang || 'en') === 'en' || foreignPicked(c.set, c.collectorNumber)) ? imageOf(hit, c.name, version) : null);
+    }
+  }
+  return said;
+}
+
+/**
+ * What Scryfall says about certain printings: list = [{set, number}] -> Map "set|number" -> {pid (TCGplayer), usd, foil, borderless}.
+ * Asked once per printing and session. Offline: an empty map.
+ */
+const facts = new Map();
+export async function printingFacts(list) {
+  const key = p => `${scrySet(p.set)}|${p.number}`, out = new Map(), want = [...new Map(list.map(p => [key(p), p])).values()].filter(p => !facts.has(key(p)));
+  for (let i = 0; i < want.length; i += 75) {
+    await scryfallSlot();
+    try {
+      const r = await fetch('https://api.scryfall.com/cards/collection', { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifiers: want.slice(i, i + 75).map(p => ({ set: scrySet(p.set), collector_number: String(p.number) })) }) });
+      if (r.ok) for (const c of (await r.json()).data || []) facts.set(`${c.set}|${c.collector_number}`, { pid: c.tcgplayer_id || 0, usd: +c.prices?.usd || null, foil: +(c.prices?.usd_foil || c.prices?.usd_etched) || null, borderless: c.border_color === 'borderless' });
+    } catch { /* offline */ }
+  }
+  for (const p of list) if (facts.has(key(p))) out.set(`${p.set}|${p.number}`, facts.get(key(p)));
+  return out;
+}
+
 /** Resolve the image URL for a card ({name, set?, collectorNumber?, art?}); null if none. version: normal | art_crop. */
 export function imageUrl(card, version = 'normal') {
   // R15 live-owner: a hidden card has no picture (it asked Scryfall for "(hidden)": a 404 in the console)
   if (!card || !card.name || /^\(hidden( card)?\)$/i.test(card.name)) return Promise.resolve(null);
   const c = printing(card);
-  const key = c.scriptToken ? `${version}|tok2|${c.name}|${c.imageKey}|${c.tokenSet}|${c.tokenNumber}|${c.colors.join('')}|${c.tokenPT || ''}`
-    : `${version}|${c.name}|${c.set}|${c.collectorNumber}|${c.art}`;
+  const key = keyOf(c, version);
   const known = cache.get(key);
   if (known) return Promise.resolve(known === 'none' ? null : known);
   if (waiting.has(key)) return waiting.get(key);
