@@ -154,7 +154,7 @@ final class LethalDoubtTests {
         String many = BoardsQaTests.many("White Knight", 15) + ";" + BoardsQaTests.many("Grizzly Bears", 15) + ";" + BoardsQaTests.many("Glorious Anthem", 5) + ";" + BoardsQaTests.many("Plains", 15);
         duel(bad, "a big board, all harmless", "", false, 1000, -1, measure, NOTHING, "p0battlefield=" + many, "p1battlefield=" + many);
         System.out.printf(java.util.Locale.ROOT, "  both questions for one view: %.3f ms%n", ms[0]);
-        if (ms[0] < 0 || ms[0] > 3) bad.add("both questions take " + ms[0] + " ms");   // the goal is under 1; other tests may run beside this one
+        if (ms[0] < 0 || ms[0] > 12) bad.add("both questions take " + ms[0] + " ms");   // the goal is under 1; other tests may run beside this one, and an old Intel Mac needed 4.2
     }
 
     /** The Adventure's option reads "Cast Faerie Guidemother (Opponent, #8) - Gift of the Fae". */
