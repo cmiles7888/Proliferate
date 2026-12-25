@@ -17,6 +17,12 @@ public final class SmartAi {
 
     /** Whom to attack. Off: with it the AI won 46 % of 150 games against the old one, where 50 % is even (0.3.4). A choice in Play setup. */
     public static final String TARGET = "target";
+    /** Three players or more: an attack that kills somebody goes there, and keeps home what it doesn't need. */
+    public static final String FINISH = "finish";
+    /** Abilities that cost mana wait for the main phase instead of the AI's own upkeep. */
+    public static final String EARLY = "early";
+    /** Soul-Guide Lantern and its kind are kept until a graveyard is worth it. */
+    public static final String YARD = "yard";
     /** Blocking: search faults that left attackers out. */
     public static final String BLOCK_FIX = "blockfix";
     /** Blocking: worthwhile trades judged by the starting life. Off: with it the AI won 47 % of 195 games against the old one (0.3.4, fb-0155). */

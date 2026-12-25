@@ -2284,6 +2284,9 @@ public final class FlatMonteCarloPicker {
      * only castable then, a tutor that finds its card for the whole turn, an ability that names its phases.
      */
     public static boolean shouldDeferEarlySpell(final Player player, final SpellAbility sa) {
+        if (defersEarlyAbility(player, sa)) {
+            return true;
+        }
         if (!sa.isSpell() || sa.isCopied() || sa.getApi() == ApiType.Counter) {
             return false;
         }
@@ -2304,6 +2307,47 @@ public final class FlatMonteCarloPicker {
         }
         // a tutor in the player's own turn: the card is in hand for the draw step and the main phase
         return !(TutorPlan.isLibraryTutor(sa) && game.getPhaseHandler().isPlayerTurn(player));
+    }
+
+    /**
+     * Proliferate (smarter AI): an ability that costs mana is not used in the AI's own upkeep or draw step: the lands it taps are then
+     * missing for the spells in hand (Lulu, Stern Guardian proliferated four times in every upkeep, with seven cards in hand that
+     * were never cast). In the main phase it can still be used.
+     */
+    private static boolean defersEarlyAbility(final Player player, final SpellAbility sa) {
+        if (sa.isSpell() || sa.isTrigger() || sa.isManaAbility() || !sa.isActivatedAbility() || !forge.ai.SmartAi.on(player, forge.ai.SmartAi.EARLY)
+                || sa.getPayCosts() == null || !sa.getPayCosts().hasManaCost() || sa.getPayCosts().getTotalMana().isZero()
+                || !player.getGame().getPhaseHandler().isPlayerTurn(player) || !player.getManaPool().isEmpty()) {
+            return false;
+        }
+        return sa.getRestrictions() == null || sa.getRestrictions().getPhases() == null || sa.getRestrictions().getPhases().isEmpty();
+    }
+
+    /**
+     * Proliferate (smarter AI): an ability of a permanent that costs only mana (2 or more), can be used again and again and does nothing
+     * for the attack: it comes after the spells.
+     */
+    public static boolean isManaSink(final Player player, final SpellAbility sa) {
+        if (sa.isSpell() || sa.isTrigger() || !sa.isActivatedAbility() || sa.isManaAbility() || sa.isPwAbility() || sa.getApi() == null
+                || sa.getHostCard() == null || !sa.getHostCard().isInPlay() || sa.getPayCosts() == null
+                || !sa.getPayCosts().hasOnlySpecificCostType(forge.game.cost.CostPartMana.class) || sa.getPayCosts().getTotalMana().getCMC() < 2
+                || !forge.ai.SmartAi.on(player, forge.ai.SmartAi.EARLY)) {
+            return false;
+        }
+        switch (sa.getApi()) {
+            case Animate: case AnimateAll: case Pump: case PumpAll: case PutCounter: case PutCounterAll: case Attach: case Effect: case Tap: case TapAll:
+            case Destroy: case DealDamage: case SetState: case Protection: case Charm: case GenericChoice:
+                return false;
+            default:
+                return true;
+        }
+    }
+
+    /** A card in hand, or the commander, that the lands and mana rocks can pay for this turn. */
+    public static boolean wantsManaForSpells(final Player player) {
+        final int mana = forge.ai.ComputerUtilMana.getAvailableManaEstimate(player, true);
+        return player.getCardsIn(ZoneType.Hand).anyMatch(c -> !c.isLand() && c.getCMC() > 0 && c.getCMC() <= mana)
+                || player.getCardsIn(ZoneType.Command).anyMatch(c -> c.isCommander() && c.getCMC() <= mana);
     }
 
     public static boolean isCombatTrick(final SpellAbility sa) {

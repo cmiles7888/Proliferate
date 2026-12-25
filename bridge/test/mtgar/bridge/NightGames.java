@@ -276,7 +276,7 @@ public class NightGames {
         }
 
         @Subscribe public void cast(GameEventSpellAbilityCast e) { safely("cast", () -> {
-            SpellAbilityStackInstance si = game.getStack().peek();
+            SpellAbilityStackInstance si = game.getStack().isEmpty() ? null : game.getStack().peek();
             if (si == null) return;
             SpellAbility sa = si.getSpellAbility();
             Card h = sa.getHostCard();
@@ -286,6 +286,7 @@ public class NightGames {
             o.addProperty("k", sa.isTrigger() ? "trig" : sa.isSpell() ? "spell" : "act");
             o.addProperty("api", describe(sa));
             if (sa.isCopied()) o.addProperty("copy", true);
+            if (sa.getPayCosts() != null && sa.getPayCosts().hasManaCost()) o.addProperty("cost", sa.getPayCosts().getTotalMana().getCMC());
             if (h.isCreature()) o.addProperty("isCr", true);
             o.addProperty("text", cut(sa.getStackDescription(), 160));
             JsonArray t = new JsonArray();
@@ -318,7 +319,8 @@ public class NightGames {
         static String cut(String s, int n) { s = s == null ? "" : s.replace('\n', ' '); return s.length() > n ? s.substring(0, n) : s; }
 
         @Subscribe public void resolved(GameEventSpellResolved e) { safely("resolve", () -> {
-            SpellAbility sa = game.getStack().peekAbility();
+            SpellAbility sa = null;   // what it did may already lie on top of it
+            for (SpellAbilityStackInstance si : game.getStack()) if (si.getSpellAbility().getId() == e.spell().getId()) sa = si.getSpellAbility();
             if (sa == null) return;
             JsonObject o = line("res");
             o.addProperty("p", sa.getActivatingPlayer().getName());
@@ -472,7 +474,7 @@ public class NightGames {
             for (Card x : d.getCreaturesInPlay()) if (!c.isBlocking(x) && CombatUtil.canBlock(x)) left.add(x);
             open.sort((x, y) -> y.getNetCombatDamage() - x.getNetCombatDamage());
             for (Card x : open) for (Card b : left) if (CombatUtil.canBlock(x, b, c) && CombatUtil.canAttackerBeBlockedWithAmount(x, 1, c)) {
-                can -= hit(x, d); left.remove(b); idle.add(id(b)); break;
+                can -= x.hasKeyword(forge.game.keyword.Keyword.TRAMPLE) ? Math.min(hit(x, d), b.getNetToughness()) : hit(x, d); left.remove(b); idle.add(id(b)); break;
             }
             o.add("idle", idle); o.addProperty("could", can);
             w.println(o);
@@ -480,13 +482,12 @@ public class NightGames {
 
         @Subscribe public void zone(GameEventCardChangeZone e) { safely("zone", () -> {
             ZoneType f = e.from() == null ? null : e.from().zoneType(), t = e.to() == null ? null : e.to().zoneType();
-            if (f != ZoneType.Stack) fx++;
+            if (f != ZoneType.Stack || (!game.getStack().isEmpty() && e.card().getId() != game.getStack().peekAbility().getHostCard().getId())) fx++;
             if (f == ZoneType.Battlefield || (t == ZoneType.Battlefield && f != ZoneType.Stack)) {
                 JsonObject o = line("z");
                 o.addProperty("c", e.card().getName() + "#" + e.card().getId());
                 o.addProperty("from", String.valueOf(f)); o.addProperty("to", String.valueOf(t));
-                Card c = game.findByView(e.card());
-                if (c != null) { o.addProperty("own", c.getOwner().getName()); if (c.isToken()) o.addProperty("tok", true); }
+                if (e.card().isToken()) o.addProperty("tok", true);
                 if (e.card().getController() != null) o.addProperty("ctl", e.card().getController().getName());
                 w.println(o);
             }

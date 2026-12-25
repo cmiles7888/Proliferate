@@ -2788,6 +2788,11 @@ public class AiController {
             saList.removeIf(sa -> FlatMonteCarloPicker.shouldDeferEarlySpell(player, sa));
         }
 
+        if (!mustRespond && game.getStack().isEmpty() && game.getPhaseHandler().isPlayerTurn(player) && game.getPhaseHandler().getPhase().isBefore(PhaseType.MAIN2)
+                && saList.stream().anyMatch(sa -> FlatMonteCarloPicker.isManaSink(player, sa)) && FlatMonteCarloPicker.wantsManaForSpells(player)) {
+            saList.removeIf(sa -> FlatMonteCarloPicker.isManaSink(player, sa));   // Proliferate: many spells wait for the second main phase
+        }
+
         List<SpellAbility> planarRolls = Lists.newArrayList();
         if (game.getPhaseHandler().is(PhaseType.MAIN1, player) || game.getPhaseHandler().is(PhaseType.MAIN2, player)) {
             saList.removeIf(sa -> {

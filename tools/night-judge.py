@@ -26,6 +26,7 @@ for f in sorted(glob.glob(os.path.join(D, 'g*.jsonl')), key=lambda f: int(re.sea
         k = e['e']
         if k == 'err':
             tx = e['text']
+            if re.search('findByView|not found in any zone|confirmAction', tx): continue
             if re.search(r'Exception|Error|at forge\.|SVar|not found|unimplemented|Unknown', tx) :
                 m = re.search(r'[\w.]*(?:Exception|Error)[^\n]*|[^\n]*(?:SVar|not found|Unknown)[^\n]*', tx)
                 flag('engine error', 300, e, e['ap'], (m[0] if m else tx.split('\n')[0])[:110].strip(), tx[:600].replace('\n', ' | '))
@@ -44,6 +45,7 @@ for f in sorted(glob.glob(os.path.join(D, 'g*.jsonl')), key=lambda f: int(re.sea
             card = nm(e['c']); own = e['p']
             if e['k'] != 'trig':
                 c = counts[(own, e['c'], e['api'])] = counts.get((own, e['c'], e['api']), 0) + 1
+                if e['k'] == 'act' and e['ph'] in ('UPKEEP', 'DRAW') and own == e['ap'] and e.get('cost', 0) > 0: flag('mana spent in its own upkeep', 10 * e['cost'], e, own, card, e['text'])
                 if c == 8: flag('same ability 8 times a turn', 40, e, own, card, e['text'])
             res = next((x for x in ev[i + 1:i + 60] if x['e'] == 'res' and x['c'] == e['c'] and x['k'] == e['k']), None)
             e['resolved'] = res
@@ -56,6 +58,7 @@ for f in sorted(glob.glob(os.path.join(D, 'g*.jsonl')), key=lambda f: int(re.sea
                 help_ = (api == 'Pump' and not neg and ((a or 0) > 0 or (d or 0) > 0 or t.get('KW'))) or (api == 'PutCounter' and t.get('CounterType') == 'P1P1') or (api == 'Attach' and t.get('attachLogic') in ('Pump',)) or api in ('Regenerate', 'Untap')
                 if api == 'Untap' : help_ = False
                 forced = e['k'] == 'trig'
+                if harm and mine and re.search(r'onto the battlefield|[Rr]eturn', e['text']): harm = False   # it comes back
                 if harm and mine: flag('harms its own' + (' (trigger)' if forced else ''), val / 10 + (0 if forced else 15), e, own, card, f"{api} at its own {what} (value {val}): {e['text']}")
                 if help_ and not mine and 'IsCurse' not in t: flag('helps a rival' + (' (trigger)' if forced else ''), 25, e, own, card, f"{api} at {t.get('own')}'s {what}: {e['text']}")
                 if api == 'Attach' and t.get('attachLogic') == 'Curse' and mine: flag('harms its own', 30, e, own, card, f"curse aura on its own {what}")
@@ -66,11 +69,11 @@ for f in sorted(glob.glob(os.path.join(D, 'g*.jsonl')), key=lambda f: int(re.sea
                 if e['k'] != 'trig': flag('fizzled', 5, e, own, card, e.get('text', ''))
             elif e['k'] == 'trig':
                 q = trig.setdefault((card, e['api']), [0, 0, G, e['t'], e.get('text', ''), False]); q[0] += 1
-                if not e['fx'] and not dv: q[1] += 1; q[2:5] = [G, e['t'], e.get('text', '')]; q[5] = q[5] or e.get('opt', False)
+                if not e['fx'] and not dv and not (e['st'] and 'Pump' in e['api']) and not re.search('Goad|Monarch|Effect|Counter|Delayed|Protect', e['api']): q[1] += 1; q[2:5] = [G, e['t'], e.get('text', '')]; q[5] = q[5] or e.get('opt', False)
             elif e['k'] == 'act':
                 q = act.setdefault((card, e['api']), [0, 0, G, e['t'], e.get('text', '')]); q[0] += 1
-                if not e['fx'] and not dv and e['st'] <= 1: q[1] += 1; q[2:5] = [G, e['t'], e.get('text', '')]
-            elif not e['fx'] and not dv and e['st'] <= 1: flag('spell did nothing', 25, e, own, card, e.get('text', ''))
+                if not e['fx'] and not dv and e['st'] <= 1 and not re.search('Goad|Effect|Protect|Pump', e['api']): q[1] += 1; q[2:5] = [G, e['t'], e.get('text', '')]
+            elif not e['fx'] and not dv and e['st'] <= 1 and not re.search('Goad|Effect|Counter|Delayed|Pump|Copy', e['api']): flag('spell did nothing', 25, e, own, card, e.get('text', ''))
             d = {p: [int(x) for x in v.split(',')] for p, v in dv.items()}
             if e['k'] != 'trig' and own in d and d[own][1] < -150 and re.search('All|Each|Repeat', e['api']):
                 rival = min([v[1] for p, v in d.items() if p != own] or [0])

@@ -81,7 +81,7 @@ final class AiChoiceTests {
     private AiChoiceTests() {}
 
     static final String[][] TESTS = {
-        { "aiVoteOwn", "always" }, { "aiSaveItself", "always" }, { "aiWipeAnyRival", "always" }, { "aiExileWipeAhead", "always" }, { "aiAttackWhom", "always" }, { "aiSpreadSetting", "always" }, { "aiCounterWhat", "always" }, { "aiPactAndHaste", "always" }, { "aiBlink", "always" }, { "aiOverload", "always" }, { "aiFetchTaxSteal", "always" }, { "aiBlinkMore", "always" }, { "aiRampFirst", "always" }, { "aiTapAttacker", "always" }, { "aiComboFirst", "always" }, { "aiOpeningHands", "always" }, { "aiKeepsAttackTax", "always" }, { "aiReanimatorStart", "named" }, { "aiBlockEverywhere", "always" }, { "aiBlockTogether", "always" }, { "aiBlockTrade40", "always" }, { "aiMustPickRival", "always" }, { "aiKeepOne", "always" },
+        { "aiVoteOwn", "always" }, { "aiSaveItself", "always" }, { "aiFinish", "always" }, { "aiUpkeepMana", "always" }, { "aiLantern", "always" }, { "aiWipeAnyRival", "always" }, { "aiExileWipeAhead", "always" }, { "aiAttackWhom", "always" }, { "aiSpreadSetting", "always" }, { "aiCounterWhat", "always" }, { "aiPactAndHaste", "always" }, { "aiBlink", "always" }, { "aiOverload", "always" }, { "aiFetchTaxSteal", "always" }, { "aiBlinkMore", "always" }, { "aiRampFirst", "always" }, { "aiTapAttacker", "always" }, { "aiComboFirst", "always" }, { "aiOpeningHands", "always" }, { "aiKeepsAttackTax", "always" }, { "aiReanimatorStart", "named" }, { "aiBlockEverywhere", "always" }, { "aiBlockTogether", "always" }, { "aiBlockTrade40", "always" }, { "aiMustPickRival", "always" }, { "aiKeepOne", "always" },
         { "aiKeepOneTeam", "always" },
         { "aiWipeAtX", "always" },
         { "aiIndestructible", "always" },
@@ -121,6 +121,9 @@ final class AiChoiceTests {
             case "aiReanimatorStart" -> reanimatorStart();
             case "aiBlockTogether" -> blockTogether();
             case "aiSaveItself" -> saveItself();
+            case "aiFinish" -> finish();
+            case "aiUpkeepMana" -> upkeepMana();
+            case "aiLantern" -> lantern();
             case "aiBlockTrade40" -> {   // off in the app too
                 forge.ai.SmartAi.test = (p, piece) -> true;
                 try { blockTrade40(); } finally { forge.ai.SmartAi.test = null; }
@@ -441,7 +444,7 @@ final class AiChoiceTests {
         f.check(goesFourth(openFourth(true)), "Spread around: the open Fourth is attacked");
         f.check(!goesFourth(openFourth(false)), "without it: nobody else is attacked because the strongest can block");
         f.check(goesFourth(dyingFourth(true)), "Spread around: Fourth is finished off");
-        f.check(!goesFourth(dyingFourth(false)), "without it: the one with the most on the table is attacked, as before");
+        f.check(goesFourth(dyingFourth(false)), "without it too: a kill comes before the one with the most on the table");
         java.nio.file.Path decks = java.nio.file.Files.createTempDirectory("ai-spread").resolve("my-decks");
         java.nio.file.Files.createDirectories(decks);
         java.nio.file.Files.copy(LiveTests.bridge.resolve("../my-decks/example-mutant-menace.txt"), decks.resolve("example.txt"));
@@ -705,6 +708,44 @@ final class AiChoiceTests {
     }
 
     /** From RageOfAbyss's work on the AI (Dec 24, 2026): what it does when its life is at stake. */
+    /** Whole games of Dec 25, 2026: the AI sent 33 deadly damage past a rival with 13 life, at the one with the best board. */
+    private static void finish() throws Exception {
+        Findings f = new Findings();
+        final String giants = "p1battlefield=" + many("Hill Giant", 3), wall = "battlefield=" + maws(3);
+        Seat a = board(4, 3, null, giants, "p0" + wall, "p2" + wall, "p3life=8", "p3battlefield=Wastes");
+        f.check(a.has("ATTACK Opponent -> Fourth"), "Fourth has 8 life and no creatures: finished off");
+        Seat b = board(4, 3, null, giants + ";Grizzly Bears", "p0" + wall, "p2" + wall, "p3life=6", "p3battlefield=Runeclaw Bear");
+        f.check(b.has("ATTACK Opponent -> Fourth"), "one blocker can't save Fourth at 6 life");
+        // it needs three of its six, and You could hit back for 18 at 14 life
+        Seat c = board(4, 3, null, "p1life=14", "p1battlefield=" + many("Hill Giant", 6), "p0" + wall, "p2battlefield=Wastes", "p3life=5", "p3battlefield=Wastes");
+        int sent;
+        synchronized (c.log) { sent = c.log.stream().filter(l -> l.startsWith("ATTACK Opponent -> Fourth")).mapToInt(l -> l.split("Hill Giant", -1).length - 1).findFirst().orElse(0); }
+        f.check(sent >= 2 && sent <= 4, "some stay home when You could hit back hard: " + sent + " of 6 sent");
+        f.done();
+    }
+
+    /** Lulu, Stern Guardian used all its mana in every upkeep, with a hand full of spells. */
+    private static void upkeepMana() throws Exception {
+        Findings f = new Findings();
+        Seat a = board(2, 3, null, "activephase=END_OF_TURN", "p0life=90", "p1hand=Colossal Dreadmaw", "p1battlefield=" + many("Tropical Island", 6) + ";Lulu, Stern Guardian|Counters:P1P1=2" + ";Grizzly Bears|Counters:P1P1=2".repeat(5));
+        f.check(!a.cast("Opponent", "Colossal Dreadmaw").isEmpty(), "six lands: the Dreadmaw is cast");
+        f.check(a.cast("Opponent", "Lulu").stream().noneMatch(l -> l.contains("UPKEEP of Opponent") || l.contains("DRAW of Opponent")), "no proliferating in its own upkeep: " + a.cast("Opponent", "Lulu"));
+        f.done();
+    }
+
+    /** Soul-Guide Lantern was thrown away on a graveyard with next to nothing in it. */
+    private static void lantern() throws Exception {
+        Findings f = new Findings();
+        final String own = "p1battlefield=Soul-Guide Lantern", bolts = "p0graveyard=Lightning Bolt;Grizzly Bears";
+        Seat few = board(2, 5, null, own, bolts, "p1library=" + many("Grizzly Bears", 12));
+        f.check(few.on("Opponent", "Soul-Guide Lantern") == 1, "two cards in your graveyard: it keeps the Lantern");
+        Seat many = board(2, 3, null, own, "p0graveyard=" + many("Grizzly Bears", 7));
+        f.check(many.on("Opponent", "Soul-Guide Lantern") == 0, "seven creatures: exiled");
+        Seat raise = board(2, 2, castAt("Reanimate", "Serra Angel"), own, "p0hand=Reanimate", "p0battlefield=Swamp", "p0graveyard=Serra Angel");
+        f.check(raise.cast("Opponent", "Soul-Guide Lantern").stream().anyMatch(l -> l.contains("turn 1 ")), "Reanimate on your Serra Angel is answered");
+        f.done();
+    }
+
     private static void saveItself() throws Exception {
         Findings f = new Findings();
         final String isles = "p1battlefield=Island;Island", bolt = "Lightning Bolt";
