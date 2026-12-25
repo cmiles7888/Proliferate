@@ -591,6 +591,9 @@ export async function render(view, params = {}) {
       const go = async force => {
         const g = await gameState();
         if (g.kind === 'running' && !(await confirmDialog('End the current game?', `A game is in progress on this ${onAndroid() ? 'phone' : DEV}. Starting the room's game ends it.`, 'End it and start', 'danger'))) return;
+        // a friend who is still on the way can't take the seat once the game runs, so a click too early is asked about
+        const seats = (last && last.seats) || [], free = seats.filter(s => s.kind === 'open').length;
+        if (free && !force && seats.every(s => s.kind !== 'friend' || s.ready) && !(await confirmDialog('Start now?', `${free === 1 ? 'One seat is' : free + ' seats are'} still free. The AI plays ${free === 1 ? 'it' : 'them'}, and nobody can join after the start.`, 'Start with the AI'))) return;
         const r = await post('/api/online/start', { force });
         if (r && r.notReady && !force) {
           if (await confirmDialog('Start anyway?', `${r.error} An AI takes the seats of friends who aren't ready.`, 'Start anyway')) return go(true);

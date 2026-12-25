@@ -146,6 +146,12 @@ cases['a seat more'] = async b => {
   eq('one click: the same table with one seat more', [did('HOST').map(y => y[1].seats.map(z => z.kind)), await p.locator('#olList .ol-row').count(), await p.locator('#olMore').isVisible()], [[['friend', 'friend', 'friend']], 4, false]);
   await x.close();
 };
+cases['start too early'] = async b => {
+  const x = await app(b, { F: EMPTY() }), { p, s } = x; await p.click('[data-people="3"]'); await act(p, 'openMine').click(); await p.waitForSelector('#olList .ol-row');
+  s.guests = [{ id: 'g1', name: 'Ben', ready: true }]; await sleep(news + 1200); x.clear(); await p.click('#olStart'); await p.waitForSelector('dialog[open]', { timeout: 5000 });
+  eq('one friend is still missing: asked', /One seat is still free/.test(await p.locator('dialog[open]').textContent()), true); await press(p, 'Cancel'); await sleep(200); eq('nothing was started', await p.locator('#olStartErr').textContent(), '');
+  await x.close();
+};
 cases['choosing a deck is enough'] = async b => {
   const x = await app(b, { F: EMPTY() }), { p, got } = x; x.answers((ws, m) => { if (m.type === 'hello') ws.send(JSON.stringify(x.lobby())); if (m.type === 'deck') { ws.send(JSON.stringify({ type: 'deckOk', name: 'Goblins at home', cards: 100 })); ws.send(JSON.stringify(x.lobby({ deck: 'Goblins at home' }))); } });
   await p.click('[data-tab="join"]'); await p.fill('#olJCode', ROOM); await p.click('#olJoin'); await p.waitForSelector('#olGList .ol-row');
