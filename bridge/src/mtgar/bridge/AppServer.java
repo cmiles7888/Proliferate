@@ -31,6 +31,7 @@ import forge.game.GameType;
  *   POST /api/deck/save      {"name","text","overwrite"} -> my-decks/<name>.txt
  *   POST /api/deck/rename    {"from","to"} (never overwrites)   POST /api/deck/delete {"file"} (moves it to my-decks/.trash)
  *   POST /api/deck/restore   {"trashed"} (back from .trash)
+ *   GET  /api/deck/printings?name=   POST /api/deck/printings/set | all | undo   a card's printings (Printings)
  *   GET  /api/card?name=     CardLookup's answer (Oracle text, types, cost, did-you-mean)
  *   POST /api/game/start     one live game: you (WebSocket seat 1, ws://127.0.0.1:7779/) against Forge's AI
  *   GET  /api/game/status    {running, status, players, startedAt, ...}
@@ -214,7 +215,8 @@ public final class AppServer {
             json(ex, out);
         } else if (path.equals("/api/bracket") || path.startsWith("/api/bracket/") || path.equals("/api/records")
                 || path.startsWith("/api/records/") || path.startsWith("/api/ai/")
-                || path.equals("/api/formats")
+                || path.equals("/api/formats") || path.equals("/api/collection") || path.startsWith("/api/collection/")   // My Collection: CollectionApi
+                || path.startsWith("/api/builder/")   // Deck Builder: BuilderApi
                 || path.equals("/api/curve") || path.startsWith("/api/curve/")) {   // R10 value pack: ValuePack; R10 formats: /api/formats; R10 real curve: /api/curve
             JsonObject out;
             try {
@@ -252,6 +254,14 @@ public final class AppServer {
             return DeckUpdate.compare(myDecks, body(ex));
         } else if (path.equals("/api/deck/update") && method.equals("POST")) {
             return updateDeck(body(ex));
+        } else if (path.equals("/api/deck/printings")) {   // which printing of a card a deck uses: Printings
+            return Printings.list(query(ex, "name"));
+        } else if (path.equals("/api/deck/printings/set") && method.equals("POST")) {
+            return Printings.set(body(ex));
+        } else if (path.equals("/api/deck/printings/all") && method.equals("POST")) {
+            return Printings.all(myDecks, body(ex));
+        } else if (path.equals("/api/deck/printings/undo") && method.equals("POST")) {
+            return Printings.undo(body(ex));
         } else if (path.equals("/api/deck/delete") && method.equals("POST")) {
             return deleteDeck(body(ex));
         } else if (path.equals("/api/deck/restore") && method.equals("POST")) {
@@ -355,7 +365,8 @@ public final class AppServer {
         }
         Path file = null;
         if (!name.isEmpty()) {
-            List<String> names = List.of(name + art, name, name + "1");
+            // the second, third ... picture of a set is only that file: it used to be shown as the first one
+            List<String> names = art.isEmpty() || Integer.parseInt("0" + art.substring(0, Math.min(6, art.length()))) < 2 ? List.of(name + art, name, name + "1") : List.of(name + art);
             List<Path> dirs = new ArrayList<>(picDirs);
             dirs.addAll(tokenDirs);
             outer:
@@ -508,7 +519,7 @@ public final class AppServer {
                 if (!e.isJsonObject()) continue;
                 JsonObject o = e.getAsJsonObject();
                 b.append("- ").append(str(o, "player")).append(" on turn ").append(str(o, "turn"));
-                String why = str(o, "reason"), how = str(o, "how");
+                String why = LogWords.outReason(str(o, "reason")), how = str(o, "how");
                 if (!why.isEmpty()) b.append(": ").append(why);
                 String mate = str(o, "teammate");   // 0.3.3 (D218)
                 if (!mate.isEmpty()) b.append(" (").append(mate).append(how.equals("conceded") ? " conceded" : " drew from an empty library").append(")");
@@ -1503,6 +1514,12 @@ public final class AppServer {
     }
 
     /** R10: true while the current game is still the one these seat tokens belong to (OnlineHost's guests). */
+    /** 0.3.6: the result is on the screen (or was); nobody is playing any more. */
+    boolean gameFinished() {
+        GameSession s = game;
+        return s == null || !s.running() || "over".equals(s.status);
+    }
+
     boolean gameHasToken(String token) {
         GameSession s = game;
         return s != null && s.running() && s.tokens != null && token != null && s.tokens.contains(token);
@@ -1532,6 +1549,27 @@ public final class AppServer {
         GameSession s = game;
         WebSocketServer w = s == null ? null : s.ws;
         if (gameHasToken(token) && w != null) w.moreTime(token);
+    }
+
+    /** 0.3.6: the host passes for a friend this once ("pass"), or the AI plays their seat ("ai") or not any more ("back"). Null = done, else why not. */
+    String friendSeat(String token, String what) {
+        GameSession s = game;
+        WebSocketServer w = s == null ? null : s.ws;
+        if (!gameHasToken(token) || w == null) return "That player is not in a running game.";
+        return what.equals("pass") ? w.passFor(token) : w.aiSeat(token, what.equals("ai"));
+    }
+
+    boolean aiPlays(String token) {
+        GameSession s = game;
+        WebSocketServer w = s == null || s.tokens == null ? null : s.ws;
+        return w != null && w.aiPlays(token);
+    }
+
+    /** 0.3.6: something for the host's own table: what a friend says. */
+    void tellHost(JsonObject m) {
+        GameSession s = game;
+        WebSocketServer w = s == null || s.tokens == null ? null : s.ws;
+        if (w != null) w.tellHost(m);
     }
 
     /** 0.3.6: the online link of the friends' game is down or up again (OnlineHost). */
@@ -1663,6 +1701,7 @@ public final class AppServer {
                     }
                     // 0.3.3: alone against the AI nobody is waiting, so the game waits for you (10 years = no limit; it conceded after 5 minutes away)
                     s.setGraceSeconds(tokens != null ? OnlineHost.GRACE_SECONDS : 10L * 365 * 24 * 3600);
+                    s.setAiTakesOver(tokens != null);   // 0.3.6: friends who stay away: the AI plays for them
                     try {
                         s.start();
                         ws = s;
@@ -1711,6 +1750,9 @@ public final class AppServer {
                     List<String> deckNames = new ArrayList<>();   // R10 value pack: file the game in records.json
                     for (Deck dk : decks) deckNames.add(dk.getName());
                     // R18 watch: a watched game is not yours: never recorded
+                    com.google.gson.JsonArray friends = new com.google.gson.JsonArray();   // 0.3.6: which seats were people
+                    for (int i = 1; i < names.size() && i < remotes.size(); i++) if (remotes.get(i) != null) friends.add(names.get(i));
+                    if (!friends.isEmpty()) result.add("friends", friends);
                     if (!practice && !watch) value.recordGame(names, deckNames, humanSpec, fspec != null ? fspec.commanderDecks() : format == GameType.Commander, result, seed + n - 1, setup,
                             stopped, outBeforeStop, gameStartedAt);
                     endedAt = System.currentTimeMillis();
@@ -1951,6 +1993,9 @@ public final class AppServer {
             if (g != null && !g.isGameOver()) end(g);
             return CONCEDE.deepCopy();
         }
+
+        @Override
+        public boolean aiPlays() { return !stopped && inner.aiPlays(); }   // 0.3.6
 
         @Override
         public JsonObject takeConcede() { return stopped ? left() : inner.takeConcede(); }   // 0.3.3 (J-2)

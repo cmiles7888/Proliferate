@@ -165,6 +165,8 @@ public final class ViewJson {
         v.add("players", players);
 
         JsonArray stack = new JsonArray();   // top of the stack first
+        java.util.Map<Integer, Card> now = null;   // fb-0276: every card where it is now, looked up once and only when something is targeted
+        SpellAbilityStackInstance resolving = game.getStack().isResolving() ? game.getStack().peek() : null;
         for (SpellAbilityStackInstance si : game.getStack()) {
             JsonObject s = new JsonObject();
             s.addProperty("id", si.getId());
@@ -175,9 +177,21 @@ public final class ViewJson {
             s.addProperty("controller", si.getActivatingPlayer().getName());
             // What it targets (card ids / player names), for the /play client's targeting arrows
             JsonArray targetCards = new JsonArray(), targetPlayers = new JsonArray();
+            int gone = 0;   // fb-0276: a card that changed zones since is another object (CR 400.7), no longer the target. Not while the spell itself moves it
             for (forge.game.spellability.SpellAbility sa = si.getSpellAbility(); sa != null; sa = sa.getSubAbility()) {
                 if (sa.getTargets() == null) continue;
-                for (Card c : sa.getTargets().getTargetCards()) targetCards.add(Ids.of(c, pv));
+                for (Card c : sa.getTargets().getTargetCards()) {
+                    if (si != resolving) {
+                        if (now == null) {
+                            java.util.Map<Integer, Card> all = new java.util.HashMap<>();
+                            game.forEachCardInGame(x -> { all.put(x.getId(), x); return true; }, true);
+                            now = all;
+                        }
+                        Card there = now.get(c.getId());
+                        if (there == null || !there.equalsWithGameTimestamp(c)) { gone++; continue; }
+                    }
+                    targetCards.add(Ids.of(c, pv));
+                }
                 for (Player p : sa.getTargets().getTargetPlayers()) targetPlayers.add(p.getName());
             }
             if (!targetCards.isEmpty()) s.add("targetCards", targetCards);
@@ -189,9 +203,13 @@ public final class ViewJson {
                 for (forge.game.spellability.SpellAbility t : sa.getTargets().getTargetSpells()) {
                     SpellAbilityStackInstance ti = game.getStack().getInstanceMatchingSpellAbilityID(t);
                     if (ti != null) targetStack.add(ti.getId());
+                    else if (si != resolving) gone++;
                 }
             }
             if (!targetStack.isEmpty()) s.add("targetStack", targetStack);
+            // it won't resolve (CR 608.2b); a bestowed or mutating creature spell still does, as a creature (CR 702.103e, 702.140b)
+            boolean creature = si.getSpellAbility() != null && (si.getSpellAbility().isBestow() || si.getSpellAbility().isMutate());
+            if (gone > 0 && !creature && targetCards.isEmpty() && targetPlayers.isEmpty() && targetStack.isEmpty()) s.addProperty("noTargetLeft", true);
             s.addProperty("spell", si.isSpell());
             stack.add(s);
         }
@@ -317,6 +335,12 @@ public final class ViewJson {
         return a;
     }
 
+    private static final java.util.regex.Pattern EFFECT_ID = java.util.regex.Pattern.compile(" \\(\\d+\\)(?='s (?:Effect|Emblem|Boon)\\b)");
+
+    /** 0.3.6: Forge names a card's lasting effect with its own number ("Opal Palace (277)'s Effect"): nobody's to read, and friends may not know it. */
+    static String plain(String name) { return name == null ? null : EFFECT_ID.matcher(name).replaceAll(""); }
+    private static String named(Card c) { return plain(c.getName()); }
+
     /** One card as the viewer sees it. */
     static JsonObject card(Card c, PlayerView viewer) {
         return card(c, viewer, false);
@@ -334,7 +358,7 @@ public final class ViewJson {
             if (secret || c.isFaceDown()) j.addProperty("faceDown", true);   // public: everyone sees a face-down card
             return j;
         }
-        j.addProperty("name", c.getName());
+        j.addProperty("name", named(c));
         addLooks(j, c);
         if (c.isFaceDown()) faceDownLooks(j, c, viewer);   // R10 online: never the real printing, unless allowed to look
         else addRules(j, c);
@@ -712,7 +736,7 @@ public final class ViewJson {
             d.addProperty("event", "DamageDealt");
             addSource(d, e.source(), viewer);
             d.addProperty("targetId", Ids.of(e.card(), viewer));
-            d.addProperty("targetName", e.card().getName());
+            d.addProperty("targetName", plain(e.card().getName()));
             d.addProperty("amount", e.amount());
             // Forge doesn't mark creature damage as combat damage, so: combat = dealt during a combat damage
             // step by a creature that is in the combat (attacking or blocking).
@@ -737,7 +761,7 @@ public final class ViewJson {
             CardView host = e.sa().getHostCard();
             if (host != null) {
                 d.addProperty("card", Ids.of(host, viewer));
-                d.addProperty("name", host.canBeShownTo(viewer) ? host.getName() : "(hidden)");
+                d.addProperty("name", host.canBeShownTo(viewer) ? plain(host.getName()) : "(hidden)");
             }
             if (e.si() != null && e.si().getActivatingPlayer() != null) d.addProperty("player", e.si().getActivatingPlayer().getName());
             d.addProperty("spell", e.sa().isSpell());   // false = an activated/triggered ability
@@ -747,13 +771,13 @@ public final class ViewJson {
             if (from == ZoneType.Battlefield && to == ZoneType.Graveyard && e.card().getCurrentState().isCreature()) {
                 d.addProperty("event", "CreatureDied");
                 d.addProperty("card", Ids.of(e.card(), viewer));
-                d.addProperty("name", e.card().getName());
+                d.addProperty("name", plain(e.card().getName()));
                 d.addProperty("owner", e.from().player() == null ? null : e.from().player().getName());
                 d.addProperty("token", e.card().isToken());
             } else if (to == ZoneType.Battlefield && from == null && e.card().isToken()) {
                 d.addProperty("event", "TokenCreated");
                 d.addProperty("card", Ids.of(e.card(), viewer));
-                d.addProperty("name", e.card().getName());
+                d.addProperty("name", plain(e.card().getName()));
                 d.addProperty("controller", e.to().player() == null ? null : e.to().player().getName());
             } else {
                 return null;
@@ -767,7 +791,7 @@ public final class ViewJson {
     private static void addSource(JsonObject d, CardView source, PlayerView viewer) {
         if (source == null) return;
         d.addProperty("source", Ids.of(source, viewer));
-        d.addProperty("sourceName", source.getName());
+        d.addProperty("sourceName", plain(source.getName()));
     }
 
     /** The real name of a face-down card, for a viewer who may look at it; null for everyone else. */

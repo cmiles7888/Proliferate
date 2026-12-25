@@ -5,7 +5,7 @@
 //   java Relay.java --self-test      (checks this Java can run the relay and its address/budget rules; exit code 0 = fine)
 //
 // "Play with friends" without port forwarding (docs/MULTIPLAYER.md). The host's Proliferate connects OUT to this relay and
-// registers its room code; friends connect to the relay with that code; the relay passes WebSocket text frames both ways.
+// registers its room code; friends connect to the relay with that code; the relay passes WebSocket messages both ways, text or packed (binary).
 // The game itself (Forge) runs on the host's computer; the relay only forwards, keeps nothing on disk and never reads
 // the game messages.
 //
@@ -14,6 +14,8 @@
 //                                                      lets the same host take its room back after a dropped link
 //                                     "M<id>:<text>"   text for guest id      "C<id>:<code>:<reason>"  close guest id
 //                                     "P"              are you there? (answered with "P")
+//                                     a binary message is "M<id>:" and then the bytes for that guest (and the same back)
+//                                     ":b" after the key asks whether binary messages pass here (0.3.6); a yes is "K<room>:b"
 //                      relay -> host  "K<room>" registered   "E<reason>" refused (Etaken, Efull, Ebad)
 //                                     "O<id>" guest connected   "M<id>:<text>" from guest id   "C<id>" guest left
 //   GET /g/<room>    WebSocket for a guest: plain text frames, passed to/from the host unchanged.
@@ -63,7 +65,7 @@ public class Relay {
     static final int GUEST_FRAME = 64 * 1024, HOST_FRAME = 2 * 1024 * 1024, MAX_GUESTS = 24, MAX_ROOMS = 500;
     // 0.3.6: a friend holds two connections (room and table), a reload two more for a moment: a host and five friends in one house fit
     static final int MAX_CONNS_PER_IP = 32, MAX_NEW_PER_MIN = 120, MAX_UNKNOWN_CODES = 20, MAX_CONNS = 2000;
-    static final long ROOM_LIFE_MS = 12 * 3600_000L, IDLE_MS = 30 * 60_000L, HOST_GONE_MS = 2 * 60_000L, PING_MS = 30_000L;
+    static final long ROOM_LIFE_MS = 12 * 3600_000L, IDLE_MS = 30 * 60_000L, HOST_GONE_MS = 2 * 60_000L, HOLD_MS = 6_000L, PING_MS = 30_000L;
     // a connection that has this much not yet taken is closed; so is the one that is furthest behind when all together have too much
     // (40 friends who stopped reading filled the memory at 8 MB each, and every room was lost)
     static final long QUEUE_BYTES = 1024 * 1024, QUEUE_BYTES_ALL = 32L * 1024 * 1024;
@@ -437,6 +439,8 @@ public class Relay {
         String hello = c.readText();
         if (hello == null || !hello.startsWith("H") || hello.indexOf(':') < 0) { c.close(1002, "expected H<room>:<key>"); return; }
         String code = hello.substring(1, hello.indexOf(':')).toUpperCase(Locale.ROOT), key = hello.substring(hello.indexOf(':') + 1);
+        boolean asksBinary = key.endsWith(":b");   // 0.3.6: may this host send packed (binary) messages? A relay that says ":b" back passes them on
+        if (asksBinary) key = key.substring(0, key.length() - 2);
         if (!code.matches("[A-Z0-9]{6}") || key.length() < 16 || key.length() > 64) { c.sendText("Ebad"); c.close(1002, "bad room"); return; }
         Room room;
         synchronized (rooms) {
@@ -461,22 +465,27 @@ public class Relay {
             room.host = c;
             room.hostIp = ip;
             room.hostGoneAt = 0;
-            if (old != null) {   // its friends were known to the old link only: they connect again, to this one
-                old.close(4000, "replaced");
-                for (Conn g : room.guests.values()) g.close(1012, "host reconnecting");
-                room.guests.clear();
-            }
+            if (old != null) old.close(4000, "replaced");
+            sendAway(room, "host is back");   // its friends were known to the old link only: they connect again, to this one, at once
         }
         room.lastActivity = System.currentTimeMillis();
-        c.sendText("K" + code);
+        c.sendText("K" + code + (asksBinary ? ":b" : ""));
         log("room registered, " + rooms.size() + " open");
         try {
-            String t;
-            while ((t = c.readText()) != null) {
+            Msg m;
+            while ((m = c.read()) != null) {
                 room.lastActivity = System.currentTimeMillis();
-                if (t.isEmpty()) continue;
-                if (!spend(room, ip, t.length())) { overBudget(room, "host"); break; }   // R15 live-friends (M5)
+                if (m.data.length == 0) continue;
+                if (!spend(room, ip, m.data.length)) { overBudget(room, "host"); break; }   // R15 live-friends (M5)
                 slowDown(room);
+                if (!m.text) {   // 0.3.6: a packed message: "M<id>:" + bytes
+                    int at = colon(m.data);
+                    if (at < 2 || m.data[0] != 'M') { c.close(1002, "unknown frame"); break; }
+                    Conn g = room.guests.get(parseId(new String(m.data, 1, at - 1, StandardCharsets.US_ASCII)));
+                    if (g != null) { g.enqueue(Conn.frame(2, java.util.Arrays.copyOfRange(m.data, at + 1, m.data.length))); framesForwarded.incrementAndGet(); }
+                    continue;
+                }
+                String t = m.string();
                 char k = t.charAt(0);
                 int colon = t.indexOf(':');
                 if (k == 'M' && colon > 1) {
@@ -500,14 +509,43 @@ public class Relay {
                 }
             }
         } finally {
-            if (room.host == c) {
+            if (room.host == c && c.hostClosed) {
                 room.host = null;
-                room.hostGoneAt = System.currentTimeMillis();
-                // friends reconnect on their own; the room waits HOST_GONE_MS for its host to come back
-                for (Conn g : room.guests.values()) g.close(1012, "host reconnecting");
-                room.guests.clear();
+                closeRoom(room, "closed by its host");   // (doesn't count for its address any more; a lost link waits)
+            } else if (room.host == c) {
+                room.host = null;
+                long gone = room.hostGoneAt = System.currentTimeMillis();
+                // the room waits HOST_GONE_MS for its host, its friends HOLD_MS (mostly it is back within a second); then they are told, and try again by themselves
+                if (!room.guests.isEmpty()) {
+                    Room left = room;
+                    Thread t = new Thread(() -> {
+                        pause(HOLD_MS);
+                        synchronized (rooms) { if (left.host == null && left.hostGoneAt == gone) sendAway(left, "host reconnecting"); }
+                    }, "hold");
+                    t.setDaemon(true);
+                    t.start();
+                }
             }
         }
+    }
+
+    static void sendAway(Room room, String why) {
+        for (Conn g : room.guests.values()) g.close(1012, why);
+        room.guests.clear();
+    }
+
+    /** Where the "M<id>:" in front of a packed message ends (-1 = there is none). */
+    static int colon(byte[] b) {
+        for (int i = 0; i < b.length && i < 12; i++) if (b[i] == ':') return i;
+        return -1;
+    }
+
+    /** One whole message, text or binary. */
+    static final class Msg {
+        final byte[] data;
+        final boolean text;
+        Msg(byte[] data, boolean text) { this.data = data; this.text = text; }
+        String string() { return new String(data, StandardCharsets.UTF_8); }
     }
 
     static int parseId(String s) {
@@ -524,8 +562,8 @@ public class Relay {
         long last = System.nanoTime();
         int slowed = 0;
         try {
-            String t;
-            while ((t = c.readText()) != null) {
+            Msg m;
+            while ((m = c.read()) != null) {
                 room.lastActivity = System.currentTimeMillis();
                 long now = System.nanoTime();
                 tokens = Math.min(GUEST_MSGS_BURST, tokens + (now - last) / 1e9 * GUEST_MSGS_PER_SEC);
@@ -536,10 +574,13 @@ public class Relay {
                 } else if (tokens > GUEST_MSGS_BURST / 2) slowed = 0;
                 tokens -= 1;
                 Conn h = room.host;
-                if (h == null || room.guests.get(id) != c) break;
-                if (!spendIp(ip, t.length(), System.currentTimeMillis())) { c.close(1008, "traffic limit"); break; }
-                if (!spend(room, room.hostIp, t.length())) { overBudget(room, "guest"); break; }
-                h.sendText("M" + id + ":" + t);
+                if (room.guests.get(id) != c) break;
+                if (h == null) continue;   // (its host is on the way back; the friend connects again then, and is asked again)
+                if (!spendIp(ip, m.data.length, System.currentTimeMillis())) { c.close(1008, "traffic limit"); break; }
+                if (!spend(room, room.hostIp, m.data.length)) { overBudget(room, "guest"); break; }
+                byte[] head = ("M" + id + ":").getBytes(StandardCharsets.US_ASCII), all = java.util.Arrays.copyOf(head, head.length + m.data.length);
+                System.arraycopy(m.data, 0, all, head.length, m.data.length);
+                h.enqueue(Conn.frame(m.text ? 1 : 2, all));
                 framesForwarded.incrementAndGet();
             }
         } finally {
@@ -582,7 +623,7 @@ public class Relay {
         final LinkedBlockingQueue<byte[]> queue = new LinkedBlockingQueue<>();
         final AtomicLong queued = new AtomicLong();
         final Thread writer;
-        volatile boolean closed, over;
+        volatile boolean closed, over, hostClosed;
 
         Conn(Socket socket, InputStream in, OutputStream out, int maxFrame) {
             this.socket = socket;
@@ -689,10 +730,17 @@ public class Relay {
             return b;
         }
 
-        /** The next complete text message (fragments joined), or null when the connection closed. */
+        /** The next message, which has to be text. */
         String readText() throws IOException {
+            Msg m = read();
+            if (m != null && !m.text) { close(1003, "text first"); return null; }
+            return m == null ? null : m.string();
+        }
+
+        /** The next complete message (fragments joined), or null when the connection closed. */
+        Msg read() throws IOException {
             ByteArrayOutputStream msg = new ByteArrayOutputStream();
-            boolean inText = false;
+            boolean inMsg = false, text = true;
             try {
                 while (true) {
                     int b0 = read1(), b1 = read1();
@@ -708,16 +756,16 @@ public class Relay {
                     if (p.length < len) return null;
                     for (int i = 0; i < p.length; i++) p[i] ^= mask[i & 3];
                     switch (op) {
-                        case 8 -> { close(1000, ""); return null; }
+                        case 8 -> { hostClosed = p.length == 8 && (p[0] & 255) == 3 && (p[1] & 255) == 232 && new String(p, 2, 6, StandardCharsets.UTF_8).equals("closed"); close(1000, ""); return null; }   // hostClosed: a host that closes its room on purpose (1000 "closed")
                         case 9 -> enqueue(frame(10, p));   // ping -> pong
                         case 10 -> { /* pong */ }
-                        case 1, 0 -> {
-                            if (op == 1) { if (inText) { close(1002, "bad fragments"); return null; } inText = true; msg.reset(); }
-                            else if (!inText) { close(1002, "bad fragments"); return null; }
+                        case 1, 2, 0 -> {
+                            if (op != 0) { if (inMsg) { close(1002, "bad fragments"); return null; } inMsg = true; text = op == 1; msg.reset(); }
+                            else if (!inMsg) { close(1002, "bad fragments"); return null; }
                             msg.write(p);
-                            if (fin) return msg.toString(StandardCharsets.UTF_8);
+                            if (fin) return new Msg(msg.toByteArray(), text);
                         }
-                        default -> { close(1003, "text only"); return null; }
+                        default -> { close(1002, "unknown frame"); return null; }
                     }
                 }
             } catch (SocketTimeoutException | EOFException e) {

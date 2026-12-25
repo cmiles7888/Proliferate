@@ -90,7 +90,7 @@ public class BridgeController extends PlayerControllerHuman {
         if (choice == Decider.SANDBOX) { askAfterSandbox = true; return null; }   // R10 goldfish: Forge asks again on the new board
         if (choice != Decider.UNDO) return choice;
         String undone = undo.undo();
-        if (undone != null) { decider.undone(undone); askAfterUndo = true; }
+        if (undone != null) { decider.undone(undone, undo.undoneSeen()); askAfterUndo = true; }
         else decider.note("error", "Could not undo: " + undo.whyNot());
         return null;
     }
@@ -183,8 +183,10 @@ public class BridgeController extends PlayerControllerHuman {
      */
     @Override
     public boolean mulliganKeepHand(Player mulliganingPlayer, int cardsToReturn) {
+        if (SeatAi.instead(this, decider)) return player.getController().mulliganKeepHand(mulliganingPlayer, cardsToReturn);   // 0.3.6
         if (decider.hasConceded()) return true;
         boolean keep = super.mulliganKeepHand(mulliganingPlayer, cardsToReturn);
+        if (decider.standsIn() && decider.aiWanted() && SeatAi.instead(this, decider)) return player.getController().mulliganKeepHand(mulliganingPlayer, cardsToReturn);   // 0.3.6
         return keep || decider.hasConceded();
     }
 
@@ -519,7 +521,7 @@ public class BridgeController extends PlayerControllerHuman {
         if (ok && heldStop && chosenSa.isManaAbility()) decider.stops.rearmHold();
         String back = ok ? null : undo.takeBackCancelled();   // 0.3.3 (E-8): Cancel takes back what was paid too
         if (back != null) {
-            decider.undone(back);
+            decider.undone(back, null);
             if (!decider.stops.enabled()) askAfterUndo = true;   // (smart stops: askAfterCancel)
         }
         if (ok) decider.rememberTargets(chosenSa);   // R14 engine: tell the player if it later fizzles / had no targets
@@ -1341,6 +1343,13 @@ public class BridgeController extends PlayerControllerHuman {
     /** Forge asks: "you have priority, what do you play?" Returning null = pass priority. */
     @Override
     public List<SpellAbility> chooseSpellAbilityToPlay() {
+        if (SeatAi.instead(this, decider)) return player.getController().chooseSpellAbilityToPlay();   // 0.3.6: the AI has this seat now
+        List<SpellAbility> chosen = ownPriority();
+        // 0.3.6: ... or took it while this question was open
+        return decider.standsIn() && decider.aiWanted() && SeatAi.instead(this, decider) ? player.getController().chooseSpellAbilityToPlay() : chosen;
+    }
+
+    private List<SpellAbility> ownPriority() {
         Game game = getGame();
         if (decider.hasConceded()) return null;   // out of the game (QA #7): never ask, just pass
         if (decider.stops.enabled()) return smartPriority(game);
@@ -1464,6 +1473,7 @@ public class BridgeController extends PlayerControllerHuman {
             }
             if (spentDie(sa)) continue;   // 0.3.3 (F-3)
             hasActions = true;
+            if ((lastChance || !game.getStack().isEmpty()) && CastWhy.regeneratesNothing(sa, player)) continue;   // fb-0306
             if (mayBePayable(p)) couldPay = true;   // 0.3.3: threats stop unless every action is surely unpayable
             Card host = sa.getHostCard();
             boolean permanentAbility = !sa.isSpell() && !sa.isLandAbility() && host != null
@@ -2772,8 +2782,9 @@ public class BridgeController extends PlayerControllerHuman {
         StackCost.SEEN.set(prices);
         // The affordability check is Forge AI code; run it under an AI controller so it never prompts us.
         try { player.runWithController(() -> {
+            boolean plain = PlainBoard.is(game, player);
             for (Card card : cards) {
-                for (SpellAbility sa : card.getAllPossibleAbilities(player, true)) {
+                for (SpellAbility sa : PlainBoard.possible(card, player, plain)) {
                     if (!CastWhy.targetable(sa)) continue;   // 0.3.3: X-dependent targets (see CastWhy.targetable)
                     if (CastWhy.noLegalMode(sa)) continue;   // soak B12: a modal spell with no mode that has its targets
                     if (needMayPlay.contains(card) && sa.getMayPlay() == null) continue;
@@ -3187,6 +3198,15 @@ public class BridgeController extends PlayerControllerHuman {
     /** Forge asks: "which creatures attack, and whom?" */
     @Override
     public void declareAttackers(Player attacker, Combat combat) {
+        if (SeatAi.instead(this, decider)) { player.getController().declareAttackers(attacker, combat); return; }   // 0.3.6
+        ownAttack(attacker, combat);
+        if (!decider.aiWanted() || !decider.standsIn() || !SeatAi.instead(this, decider)) return;
+        for (Card c : new ArrayList<>(combat.getAttackers())) if (c.getController() == attacker) combat.removeFromCombat(c);
+        combat.initConstraints();
+        player.getController().declareAttackers(attacker, combat);
+    }
+
+    private void ownAttack(Player attacker, Combat combat) {
         // 0.3.3 (hunt variants B: in Team battle Mogg Flunkies attacking alone was accepted, Forge refused the team's attack
         // and asked again, but the first try's attackers were still in combat, so every answer, "no attacks" too, was
         // refused for good): this player's attackers from an earlier try are taken out first, and the reason is shown
@@ -3285,6 +3305,9 @@ public class BridgeController extends PlayerControllerHuman {
         why.addProperty("stop", "Declare attackers (" + LogWords.turnOf(player) + "): "   // 0.3.3 (G-15)
                 + (player.isControlled() ? player.getName() + " has" : "you have") + " creatures that can attack");
 
+        com.google.gson.JsonArray cant = cantAttack(attacker, combat);
+        if (cant.size() > 0) why.add("cantAttack", cant);
+
         // 0.3.3 (D31's twin, Master Warcraft: you declare another player's attack): whose creatures, and why
         String forOther = attacker == player ? "" : ChoiceWords.declareFor(attacker.getName(), "attack", ChoiceWords.declareSource(getGame(), "DeclaresAttackers", player));
         if (attacker != player) {
@@ -3332,6 +3355,32 @@ public class BridgeController extends PlayerControllerHuman {
                 return;
             }
         }
+    }
+
+    /**
+     * 0.3.6 (fb-0244: "my creatures were not allowed to attack a player, but nothing in play was blocking them"): which creature can't
+     * attack whom because of a card's rule, and that card's name. It can be a spell of an earlier turn that is no longer in play.
+     */
+    private com.google.gson.JsonArray cantAttack(Player attacker, Combat combat) {
+        com.google.gson.JsonArray out = new com.google.gson.JsonArray();
+        try {
+            for (Card c : attacker.getCreaturesInPlay()) for (GameEntity d : combat.getDefenders()) {
+                if (CombatUtil.getCantAttackReason(c, d) != CombatUtil.CantAttackReason.STATIC_ABILITY) continue;
+                forge.game.staticability.StaticAbility rule = forge.game.staticability.StaticAbilityCantAttackBlock.findCantAttackAbility(c, d);
+                Card host = rule == null ? null : rule.getHostCard();
+                if (host == null || host == c || host.isFaceDown()) continue;   // its own text (defender) is on the card
+                JsonObject o = new JsonObject();
+                o.addProperty("id", Ids.of(c, me()));
+                o.addProperty("name", c.getName());
+                o.addProperty("defender", defenderName(combat, d, me()));
+                o.addProperty("by", host.isInPlay() ? (host.getController() == player ? "your " : host.getController().getName() + "'s ") + host.getName()
+                        : host.getEffectSource() != null ? host.getEffectSource().getName() : host.getName());
+                out.add(o);
+            }
+        } catch (RuntimeException e) {
+            // only words
+        }
+        return out;
     }
 
     /**
@@ -3532,6 +3581,14 @@ public class BridgeController extends PlayerControllerHuman {
     /** Forge asks: "which of your creatures block which attackers?" */
     @Override
     public void declareBlockers(Player defender, Combat combat) {
+        if (SeatAi.instead(this, decider)) { player.getController().declareBlockers(defender, combat); return; }   // 0.3.6
+        ownBlock(defender, combat);
+        if (!decider.aiWanted() || !decider.standsIn() || !SeatAi.instead(this, decider)) return;
+        for (Card b : defender.getCreaturesInPlay()) for (Card a : new ArrayList<>(combat.getAttackersBlockedBy(b))) combat.removeBlockAssignment(a, b);
+        player.getController().declareBlockers(defender, combat);
+    }
+
+    private void ownBlock(Player defender, Combat combat) {
         // 0.3.3 (hunt variants #1: in Team battle one Grizzly Bears blocking a menace attacker froze the game): Forge asks the
         // team again when the team's block is illegal. This player's earlier blocks are taken back first (the creature that
         // already blocked was offered nothing, so the same illegal block came back for ever), and the reason is shown.
@@ -3806,7 +3863,7 @@ public class BridgeController extends PlayerControllerHuman {
      * says no while a "must be blocked if able" attacker is unblocked, so with Canopy Stalker attacking none of your creatures
      * could block anything else. validateBlocks still refuses the finished blocks when such an attacker is left unblocked.
      */
-    private static boolean mayBlock(Card attacker, Card blocker, Combat combat) {
+    static boolean mayBlock(Card attacker, Card blocker, Combat combat) {
         return CombatUtil.canBeBlocked(attacker, combat, blocker.getController()) && CombatUtil.canBlock(blocker, combat)
                 && CombatUtil.canBlock(attacker, blocker);
     }

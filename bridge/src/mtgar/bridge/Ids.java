@@ -162,6 +162,7 @@ final class Ids {
                 if (current == null) current = current(t, k);
                 // an older copy with its name, while the card itself lies where they can't tell it: never under the same number
                 if (current != null && dark(current, viewer)) return elsewhere(t, k);
+                if (k.dark && k.zone == ZoneType.Exile && v.getZone() == ZoneType.Exile) t.forget(k);   // turned up there, to be cast: which of the face-down cards it was is nobody's business
                 k.dark = k.check = false;
             }
             return t.number(k);

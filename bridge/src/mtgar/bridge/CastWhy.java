@@ -11,7 +11,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
-import forge.ai.ComputerUtilAbility;
 import forge.ai.ComputerUtilMana;
 import forge.game.Game;
 import forge.game.ability.ApiType;
@@ -259,7 +258,7 @@ final class CastWhy {
     static boolean targetable(SpellAbility sa) {
         forge.game.cost.Cost cost = sa.getPayCosts();   // "one or more counters": none there, no use (Simic Manipulator is its own target at X = 0)
         if (cost != null && cost.hasManaCost() && cost.getCostMana().getXMin() > 0 && sa.getActivatingPlayer() != null && !enoughForX(sa, sa.getActivatingPlayer(), 1)) return false;
-        if (ComputerUtilAbility.isFullyTargetable(sa) || laterTargetable(sa)) return true;
+        if (PlainBoard.fullyTargetable(sa) || laterTargetable(sa)) return true;
         if (sa.isDisturb() && disturbTargetable(sa)) return true;
         // 0.3.3 (hunt batch 1 #7): either the kicked / gifted version or the plain one has its targets
         if (Boolean.TRUE.equals(flagBranchTargetable(sa, true)) || Boolean.TRUE.equals(flagBranchTargetable(sa, false))) return true;
@@ -341,7 +340,7 @@ final class CastWhy {
             Card back = sa.getAlternateHost(real);
             if (back == null) return false;
             sa.setHostCard(back);
-            return ComputerUtilAbility.isFullyTargetable(sa);
+            return PlainBoard.fullyTargetable(sa);
         } catch (RuntimeException e) {
             return false;
         } finally {
@@ -357,7 +356,7 @@ final class CastWhy {
         Integer was = sa.getXManaCostPaid();
         try {
             sa.setXManaCostPaid(x);
-            return ComputerUtilAbility.isFullyTargetable(sa);
+            return PlainBoard.fullyTargetable(sa);
         } finally {
             sa.setXManaCostPaid(was);
         }
@@ -463,6 +462,32 @@ final class CastWhy {
         }
     }
 
+    /** What can never destroy a permanent by itself, whatever it is aimed at. */
+    private static final java.util.Set<ApiType> DESTROYS_NOTHING = java.util.EnumSet.of(ApiType.GainLife, ApiType.LoseLife, ApiType.Draw, ApiType.Scry, ApiType.Surveil,
+            ApiType.ChangeZone, ApiType.Tap, ApiType.Pump);
+
+    /**
+     * fb-0306 (Welding Jar: a stop for removal aimed at a commander that is no artifact): a regeneration that can't matter now. Nothing
+     * on the stack can destroy a permanent it could regenerate, or it is the last end step before your turn with nothing on the
+     * stack (the shield is gone by your turn). True only when that is sure, and when using it gives you nothing else (Disciple
+     * of the Vault). It stays offered at every stop you get anyway.
+     */
+    static boolean regeneratesNothing(SpellAbility sa, Player me) {
+        try {
+            if (sa.getApi() != ApiType.Regenerate || !sa.isActivatedAbility() || sa.getSubAbility() != null || sa.getPayCosts() == null) return false;
+            Card host = sa.getHostCard();
+            if (!sa.usesTargeting() && sa.hasParam("Defined") && !"Self".equals(sa.getParam("Defined"))) return false;
+            for (forge.game.spellability.SpellAbilityStackInstance si : me.getGame().getStack()) for (SpellAbility s = si.getSpellAbility(); s != null; s = s.getSubAbility()) {
+                if (DESTROYS_NOTHING.contains(s.getApi())) continue;
+                if (s.getApi() != ApiType.DealDamage && s.getApi() != ApiType.Destroy || !s.usesTargeting() || s.getTargets() == null || s.hasParam("Radiance")) return false;   // a wipe, a fight...: not looked at
+                for (Card c : s.getTargets().getTargetCards()) if (sa.usesTargeting() ? sa.canTarget(c) : c == host) return false;
+            }
+            return !rewarded(sa, host, me);
+        } catch (RuntimeException e) {
+            return false;   // unsure: it counts
+        }
+    }
+
     /** Everything it can target now (something, that is) is a card this player owns and controls, and none reacts to being targeted. */
     private static boolean allMine(SpellAbility sa, Player me) {
         List<forge.game.GameEntity> all = sa.getTargetRestrictions().getAllCandidates(sa);
@@ -524,7 +549,7 @@ final class CastWhy {
             if (sa == null || sa.getApi() != forge.game.ability.ApiType.Charm || sa.hasParam("MinCharmNum") || sa.hasParam("Optional")) return false;
             for (forge.game.spellability.AbilitySub m : forge.game.ability.effects.CharmEffect.makePossibleOptions(sa)) {
                 if (m.getActivatingPlayer() == null && sa.getActivatingPlayer() != null) m.setActivatingPlayer(sa.getActivatingPlayer());
-                if (ComputerUtilAbility.isFullyTargetable(m) || laterTargetable(m)) return false;
+                if (PlainBoard.fullyTargetable(m) || laterTargetable(m)) return false;
             }
             return true;
         } catch (RuntimeException e) {
@@ -579,11 +604,14 @@ final class CastWhy {
             for (StaticAbility st : ca.getStaticAbilities()) {
                 if (!st.checkConditions(StaticAbilityMode.CantBeCast)) continue;
                 if (StaticAbilityCantBeCast.applyCantBeCastAbility(st, spell, card, player))
-                    return ca == card ? ownRule(st) : ca.getName() + " stops you casting this right now";
+                    return ca == card ? ownRule(st) : stopper(ca.getName()) + " stops you casting this right now";
             }
         }
         return "Something stops you casting this right now";
     }
+
+    /** "Single Combat (38)'s Effect" (Forge's name for what a resolved card leaves behind) is Single Combat to a player. */
+    static String stopper(String name) { return ViewJson.plain(name).replaceFirst("'s (?:Effect|Emblem|Boon)$", ""); }
 
     /** 0.3.3 (CO-22: Rakdos, Lord of Riots only said "Its own rules stop you casting this right now"): with the rule quoted. */
     private static String ownRule(StaticAbility st) {
@@ -911,7 +939,7 @@ final class CastWhy {
             Card host = sa.getHostCard();
             Player me = sa.getActivatingPlayer() != null ? sa.getActivatingPlayer() : host.getController();
             if (sa.getPayCosts() != null && sa.getPayCosts().hasManaCost() && sa.getPayCosts().getCostMana().getXMin() > 0) return AtZero.NOTHING;
-            if (xTargets(sa) && flagBranchTargetable(sa, true) == null && !ComputerUtilAbility.isFullyTargetable(sa)) return AtZero.NOTHING;
+            if (xTargets(sa) && flagBranchTargetable(sa, true) == null && !PlainBoard.fullyTargetable(sa)) return AtZero.NOTHING;
             if (sa.getApi() == ApiType.PermanentCreature) return glow || !diesAtOnce(sa, host, me) || rewarded(sa, host, me) ? AtZero.UNSURE : AtZero.NOTHING;
             boolean unsure = glow;
             for (SpellAbility s = sa; s != null; s = s.getSubAbility()) {

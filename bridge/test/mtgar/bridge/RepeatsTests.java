@@ -31,7 +31,7 @@ final class RepeatsTests {
 
     /** What one measured game came to. */
     static final class Run {
-        long ms, heapMb, saved;
+        long ms, heapMb, saved, thought, left, orders;
         int squirrels, swarms;
         final Map<String, Integer> life = new TreeMap<>();
         final Map<String, Integer> hot = new TreeMap<>();   // code on the game thread's stack, in samples of 10 ms
@@ -164,6 +164,110 @@ final class RepeatsTests {
         theirs(25, ";Impact Tremors;Soul Warden");
     }
 
+    // ------------------------------------------------------------------ fb-0321: Syr Konrad, the Grim with Mindcrank
+
+    /** Syr Konrad, the Grim and Mindcrank on this board: from the first card milled until the stack is empty again. */
+    private static Run konrad(String... board) throws Exception {
+        long thought = PlayerReportTests.counter("THOUGHT"), before = PlayerReportTests.saved();
+        long[] t = { 0, 0 }, left = { -1 };
+        Run r = new Run();
+        boolean[] done = { false };
+        Bot[] me = { null };
+        me[0] = new Bot(d -> {
+            if (!is(d, "priority")) return null;
+            int mill = opt(d, "Each player mills");
+            if (t[0] == 0 && mill >= 0) { t[0] = System.nanoTime(); return pick(d, mill); }
+            if (t[0] != 0 && t[1] == 0 && BoardsQaTests.stackEmpty(d)) {
+                t[1] = System.nanoTime();
+                done[0] = true;
+                Game g = Decider.forChannel(me[0].server).game();
+                look(r, g);
+                left[0] = 0;
+                for (var p : g.getPlayers()) if (!p.getName().equals("You")) left[0] += p.getCardsIn(ZoneType.Library).size();
+                return concede();
+            }
+            return null;
+        });
+        me[0].smartStops = true;
+        me[0].keep = d -> is(d, "order");
+        sample(r, t, done);
+        BoardsQaTests.play(BigNumberTests.board(board), 300,
+                new BoardsQaTests.S("You", me[0]), new BoardsQaTests.S("Ann", null), new BoardsQaTests.S("Ben", null), new BoardsQaTests.S("Cat", null));
+        done[0] = true;
+        r.saved = PlayerReportTests.saved() - before;
+        r.thought = PlayerReportTests.counter("THOUGHT") - thought;
+        System.out.println("  Konrad and Mindcrank: " + (t[1] - t[0]) / 1_000_000 + " ms, life " + r.life + ", cards left in the AIs' libraries " + left[0] + ", thought " + r.thought + ", saved " + r.saved + "\n    by part " + r.part + "\n    " + r.top(45));
+        r.left = left[0];
+        r.ms = (t[1] - t[0]) / 1_000_000;
+        check(t[1] != 0, "the loop comes to an end");
+        int orders = 0;
+        for (JsonObject d : me[0].decisionsKept) if (is(d, "order")) orders++;
+        List<String> said = new ArrayList<>();
+        for (JsonObject n : me[0].kept) if (n.toString().contains("looks like a loop")) said.add(n.toString());
+        System.out.println("  asked to order triggers " + orders + " times, loop messages " + said);
+        r.orders = orders;
+        check(said.isEmpty(), "no word of ending the loop: the order of your triggers can't end it: " + said);
+        return r;
+    }
+
+    /** fb-0321: every creature milled costs each opponent 1 life, and Mindcrank mills them for it: each AI's own library and graveyard change at every trigger. */
+    static void konradMindcrank() throws Exception {
+        String lib = many("Grizzly Bears;Island;Hill Giant", 14);
+        Run r = konrad("p0life=40", "p0hand=Giant Growth", "p0battlefield=" + many("Swamp", 2) + ";Forest;Syr Konrad, the Grim;Mindcrank", "p0library=" + many("Swamp", 20),
+                "p1life=9000", "p2life=9000", "p3life=9000", "p1hand=" + HAND, "p2hand=" + HAND, "p3hand=" + HAND, "p1battlefield=" + FOE, "p2battlefield=" + FOE, "p3battlefield=" + FOE,
+                "p1library=" + lib, "p2library=" + lib, "p3library=" + lib);
+        check(r.orders >= 25, "your triggers are ordered often enough for the message to have come: " + r.orders);
+        check(r.left == 0, "the loop runs until every opponent's library is empty: " + r.left);
+        check(r.life.get("Ann") < 9000 - 70, "each creature milled cost each opponent a life: " + r.life);
+        check(r.saved > 3 * r.thought / 2, "the AIs don't think everything through again for each milled card: saved " + r.saved + ", thought " + r.thought);
+    }
+
+    /** fb-0321: with Henzie out, what may be cast from a graveyard is still offered, blitz too; and a full graveyard costs next to nothing. */
+    static void graveyardLook() throws Exception {
+        List<String> can = new ArrayList<>();
+        long[] ms = { 0 };
+        Bot[] me = { null };
+        me[0] = new Bot(d -> {
+            if (!is(d, "priority")) return null;
+            Game g = Decider.forChannel(me[0].server).game();
+            forge.game.player.Player you = g.getPlayers().get(0);
+            for (int round = 0; round < 6; round++) {   // the quickest one counts
+                can.clear();
+                long a = System.nanoTime();
+                for (Card c : g.getCardsInGame()) if (c.isInZone(ZoneType.Graveyard) || c.isInZone(ZoneType.Hand)) for (var sa : c.getAllPossibleAbilities(you, true)) can.add(c.getName() + (c.isInZone(ZoneType.Hand) ? " (hand)" : "") + (sa.isBlitz() ? " blitz" : sa.isFlashback() ? " flashback" : ""));
+                ms[0] = Math.min(round == 0 ? Long.MAX_VALUE : ms[0], (System.nanoTime() - a) / 1_000_000);
+            }
+            java.util.Collections.sort(can);
+            return concede();
+        });
+        BoardsQaTests.play(BigNumberTests.board("p0life=40", "p1life=40", "p0hand=Colossal Dreadmaw", "p0battlefield=" + many("Forest", 8) + ";" + many("Island", 4) + ";Henzie \"Toolbox\" Torre;Muldrotha, the Gravetide",
+                "p0graveyard=Craw Wurm;Deep Analysis;Giant Growth;" + many("Divination", 60), "p1battlefield=Island", "p1graveyard=" + many("Craw Wurm", 90)), 60, new BoardsQaTests.S("You", me[0]), new BoardsQaTests.S("Ann", null));
+        System.out.println("  one look at 154 cards: " + ms[0] + " ms, " + can);
+        check(can.equals(List.of("Colossal Dreadmaw (hand)", "Colossal Dreadmaw (hand) blitz", "Craw Wurm", "Craw Wurm blitz", "Deep Analysis flashback")), "what may be cast: " + can);
+        check(ms[0] < 30, "one look at the graveyards takes " + ms[0] + " ms");
+    }
+
+    /** fb-0321: a measurement: Mcload's game, the AIs' real decks with most of the cards in the graveyard. */
+    static void konradGame() throws Exception {
+        String[] deck = {
+            "A Little Chat;Arcane Signet;Army of the Damned;Ash Barrens;Audacious Swap;Bedevil;Bloodsoaked Champion;Body Count;Call the Skybreaker;Cascade Bluffs;Chain Reaction;Choked Estuary;Clone Legion;Command Tower;Commander's Sphere;Crumbling Necropolis;Cryptic Pursuit;Damnable Pact;Darkwater Catacombs;Deep Analysis;Determined Iteration;Dig Through Time;Dimir Signet;Dogged Detective;Double Vision;Drawn from Dreams;Dread Summons;Exotic Orchard;Extravagant Replication;Fact or Fiction;Feed the Swarm;Fellwar Stone;Flawless Forgery;Foreboding Ruins;Frantic Search;Goblin Electromancer;Grixis Panorama;Hex;Island;Island;Island;Island;Island;Island;Island;Izzet Signet;Kess, Dissident Mage;Lightning Greaves;Maestros Charm;Maestros Confluence;Maestros Theater;Make an Example;Mimic Vat;Mountain;Mountain;Mountain;Mountain;Mountain;Myriad Landscape;Mystic Confluence;Parnesse, the Subtle Brush;Path of Ancestry;Ponder;Preordain;Puppeteer Clique;Reign of the Pit;Rekindling Phoenix;Rite of the Raging Storm;River's Rebuke;Sever the Bloodline;Shadowblood Ridge;Sinister Concierge;Skyclave Shade;Smoldering Marsh;Smuggler's Buggy;Sol Ring;Spellbinding Soprano;Squee, the Immortal;Sunken Hollow;Swamp;Swamp;Swamp;Swamp;Swamp;Swamp;Syrix, Carrier of the Flame;Talrand's Invocation;Temple of Epiphany;Thriving Bluff;Thriving Isle;Thriving Moor;Twinning Staff;Waste Management;Wayfarer's Bauble;Woe Strider;Xander's Pact;Zndrsplt's Judgment",
+            "Aether Snap;Arcane Signet;Artisan of Kozilek;Ash Barrens;Avenger of Zendikar;Bellowing Mauler;Blasphemous Act;Blighted Woodland;Caldaia Guardian;Chaos Warp;Cinder Glade;Command Tower;Commander's Sphere;Deathbringer Regent;Deathreap Ritual;Disciple of Bolas;Dodgy Jalopy;Etali, Primal Storm;Evolutionary Leap;Exotic Orchard;Explore;Farseek;Fellwar Stone;First Responder;Foreboding Ruins;Forest;Forest;Forest;Forest;Forest;Forest;Game Trail;Giant Adephage;Glittering Stockpile;Greenwarden of Murasa;Grime Gorger;Indrik Stomphowler;Industrial Advancement;Jolene, the Plunder Queen;Jund Panorama;Kessig Wolf Run;Kodama's Reach;Kresh the Bloodbraided;Life's Legacy;Lifecrafter's Bestiary;Mezzio Mugger;Migration Path;Mitotic Slime;Mossfire Valley;Mosswort Bridge;Mountain;Mountain;Mountain;Mountain;Mountain;Myriad Landscape;Next of Kin;Noxious Gearhulk;Overgrown Battlement;Painful Truths;Path of Ancestry;Protection Racket;Rain of Riches;Rampant Growth;Riveteers Charm;Riveteers Confluence;Riveteers Overlook;Savage Lands;Shadowblood Ridge;Smoldering Marsh;Sol Ring;Solemn Simulacrum;Spinerock Knoll;Stalking Vengeance;Swamp;Swamp;Swamp;Swamp;Temple of Malady;Temple of the False God;Temur Sabertooth;Terminate;The Beamtown Bullies;Thragtusk;Thriving Bluff;Thriving Grove;Thriving Moor;Treeshaker Chimera;Turf War;Twilight Mire;Victimize;Warstorm Surge;Wave of Rats;Weathered Sentinels;Windgrace's Judgment;Woodfall Primus;World Shaper",
+            "Academy Manufactor;Aetherborn Marauder;Angelic Sell-Sword;Angrath's Marauders;Arcane Signet;Back in Town;Bandit's Haul;Battlefield Forge;Blackcleave Cliffs;Bojuka Bog;Bonders' Enclave;Boros Charm;Bounty Board;Breena, the Demagogue;Canyon Slough;Captain Lannery Storm;Captivating Crew;Caves of Koilos;Changeling Outcast;Charred Graverobber;Clifftop Retreat;Command Beacon;Command Tower;Council's Judgment;Curtains' Call;Dead Before Sunrise;Deadly Dispute;Demolition Field;Desolate Mire;Dire Fleet Daredevil;Dire Fleet Ravager;Discreet Retreat;Dragonskull Summit;Exotic Orchard;Fain, the Broker;Feed the Swarm;Fetid Heath;Glittering Stockpile;Graywater's Fixer;Grenzo, Havoc Raiser;Heliod's Intervention;Hex;Humble Defector;Idol of Oblivion;Impulsive Pilferer;Isolated Chapel;Kamber, the Plunderer;Life Insurance;Lightning Greaves;Mari, the Killing Quill;Marshland Bloodcaster;Mass Mutiny;Massacre Girl;Mirror Entity;Misfortune Teller;Mistmeadow Skulk;Morbid Opportunist;Mountain;Mountain;Nighthawk Scavenger;Nomad Outpost;Ogre Slumlord;Orzhov Signet;Painful Truths;Path of Ancestry;Plains;Plains;Queen Marchesa;Rain of Riches;Rakdos Signet;Rankle, Master of Pranks;Requisition Raid;Rogue's Passage;Rugged Prairie;Seize the Spotlight;Shadowblood Ridge;Shiny Impetus;Shoot the Sheriff;Smoldering Marsh;Sol Ring;Sulfurous Springs;Sunhome, Fortress of the Legion;Swamp;Swamp;Swamp;Swamp;Tainted Peak;Temple of Malice;Temple of Silence;Temple of the False God;Temple of Triumph;Tenured Inkcaster;Trailblazer's Boots;Vault of the Archangel;Veinwitch Coven;Vihaan, Goldwaker;We Ride at Dawn;Witch of the Moors",
+        };
+        String[] out = { "Anhelo, the Painter;Cormela, Glamour Thief;Rakdos Signet;Swamp;Swamp;Swamp;Island;Island;Mountain", "Henzie \"Toolbox\" Torre;Inferno Titan;Garruk's Uprising;Swamp;Forest;Mountain;Forest;Command Tower", "Laurine, the Diversion;Battlefield Forge;Swamp;Temple of the False God;Plains;Swamp" };
+        List<String> b = new ArrayList<>(List.of("p0life=25", "p0hand=Giant Growth", "p0battlefield=Swamp;Swamp;Forest;Syr Konrad, the Grim;Mindcrank", "p0library=" + many("Swamp", 20)));
+        for (int i = 0; i < 3; i++) {
+            String[] c = deck[i].split(";");
+            int n = Integer.getInteger("gy", 65);
+            b.add("p" + (i + 1) + "life=25");
+            b.add("p" + (i + 1) + "battlefield=" + out[i]);
+            b.add("p" + (i + 1) + "graveyard=" + String.join(";", java.util.Arrays.copyOfRange(c, 0, n)));
+            b.add("p" + (i + 1) + "hand=" + String.join(";", java.util.Arrays.copyOfRange(c, n, n + 5)));
+            b.add("p" + (i + 1) + "library=" + String.join(";", java.util.Arrays.copyOfRange(c, n + 5, c.length)));
+        }
+        konrad(b.toArray(new String[0]));
+    }
+
     // ------------------------------------------------------------------ fb-0162, fb-0203, fb-0206: Scute Swarm
 
     /** One land with n Scute Swarms out, beside these other cards of yours: from the land until the stack is empty again. */
@@ -241,6 +345,34 @@ final class RepeatsTests {
         System.out.println("  Cloudthresher cast with " + at[1] + " waiting, " + at[0] + " decisions saved by then, ended in " + end[0]);
         check(at[0] > 0, "the AIs were passing on the pile without thinking when the spell came: " + at[0]);
         check("Graveyard".equals(end[0]), "an AI counters the spell cast in the middle of the pile: " + end[0]);
+    }
+
+    /** fb-0263: what you could play on a board of 300 Scute Swarms is the same as Forge says, for a fraction of its work (it was asked at every trigger). */
+    static void plainBoard() throws Exception {
+        String[] wrong = { "never asked" };
+        long[] ms = { 0, 0 };
+        Bot[] me = { null };
+        me[0] = new Bot(d -> {
+            if (!is(d, "priority")) return null;
+            Game g = Decider.forChannel(me[0].server).game();   // (its thread waits for this answer)
+            forge.game.player.Player you = g.getPlayers().get(0);
+            wrong[0] = PlainBoard.is(g, you) ? "" : "not a plain board";
+            for (int round = 0; round < 4; round++) {
+                List<Object> ours = new ArrayList<>(), forges = new ArrayList<>();
+                long a = System.nanoTime();
+                for (Card c : g.getCardsInGame()) if (!c.isInZone(ZoneType.Library)) for (var sa : PlainBoard.possible(c, you, true)) { ours.add(sa.isSpell() ? c + "" + sa : sa); ours.add(PlainBoard.fullyTargetable(sa)); }
+                long b = System.nanoTime();
+                for (Card c : g.getCardsInGame()) if (!c.isInZone(ZoneType.Library)) for (var sa : c.getAllPossibleAbilities(you, true)) { forges.add(sa.isSpell() ? c + "" + sa : sa); forges.add(forge.ai.ComputerUtilAbility.isFullyTargetable(sa)); }
+                if (round > 0) { ms[0] += b - a; ms[1] += System.nanoTime() - b; }   // (the first round warms up)
+                if (!ours.equals(forges)) wrong[0] += "\n      ours   " + ours + "\n      Forge's " + forges;
+            }
+            return concede();
+        });
+        BoardsQaTests.play(BigNumberTests.board("p0life=40", "p1life=40", "p0hand=Giant Growth;Prey Upon;Forest;Naturalize", "p0battlefield=" + many("Forest", 40) + ";" + many("Scute Swarm", 300) + ";Llanowar Elves;Prodigal Sorcerer;Mind Stone",
+                "p1battlefield=Hill Giant;Slippery Bogle;Mind Stone;" + many("Island", 10)), 60, new BoardsQaTests.S("You", me[0]), new BoardsQaTests.S("Ann", null));
+        System.out.println("  three looks at the board: " + ms[0] / 1_000_000 + " ms, Forge's way " + ms[1] / 1_000_000 + " ms");
+        check(wrong[0].isEmpty(), "the same answers as Forge's: " + wrong[0]);
+        check(ms[0] * 4 < ms[1], "less than a quarter of the work: " + ms[0] / 1_000_000 + " ms against " + ms[1] / 1_000_000 + " ms");
     }
 
     /** A measurement, only when named. SWARM_BOARDS=100,300,100+Soul Warden */
@@ -455,6 +587,49 @@ final class RepeatsTests {
         }, 5);
         check(r.asked("Mana is floating") >= 6, "the reminder came over the Drake and over its trigger: " + r.asked);
         check(r.offers.size() == 2 && ends(r).equals("[5: Repeated 5 times]"), "with the reminder's stop: " + r.byHandAtOffer + " " + ends(r) + " " + r.asked);
+    }
+
+    /** fb-0325: Lilysplash Mentor blinks Peregrine Drake, five lands untap. taps: the lands tapped in each round, in that order; untap: the order they are untapped in. */
+    private static Combo mentor(String[] taps, String[] untap, int... rounds) throws Exception {
+        int[] round = { 0 }, at = { 0 };
+        int[] asked = { 0 };
+        return combo(BigNumberTests.board("p0life=20", "p0hand=", "p0battlefield=Lilysplash Mentor;Peregrine Drake;" + String.join(";", LANDS), "p1life=20", "p1hand=", "p1battlefield=", "p0library=" + many("Island", 30), "p1library=" + many("Island", 30)), "Activate Lilysplash Mentor", 9, d -> {
+            if (++asked[0] > 300) return concede();
+            if (is(d, "priority") && BoardsQaTests.stackEmpty(d)) {
+                String[] now = taps[Math.min(round[0], taps.length - 1)].split("");
+                if (at[0] < now.length) { int o = opt(d, "Tap for mana: " + LANDS[Integer.parseInt(now[at[0]++])]); return o < 0 ? null : pick(d, o); }
+                at[0] = 0;
+                round[0]++;
+                int o = opt(d, "Activate Lilysplash Mentor");
+                return o < 0 ? null : pick(d, o);
+            }
+            if (opt(d, "Peregrine Drake") >= 0 && !is(d, "priority")) return pick(d, opt(d, "Peregrine Drake"));
+            if (opt(d, "Island") >= 0 && !is(d, "priority")) {
+                List<Integer> ids = new ArrayList<>();
+                for (String x : untap[Math.min(round[0] - 1, untap.length - 1)].split("")) if (opt(d, LANDS[Integer.parseInt(x)]) >= 0) ids.add(opt(d, LANDS[Integer.parseInt(x)]));
+                return pick(d, ids.stream().mapToInt(Integer::intValue).toArray());
+            }
+            if (is(d, "payMana")) for (var o : d.getAsJsonArray("options")) if (o.toString().contains("\"auto\"") || ScriptPolicy.str(o.getAsJsonObject(), "label").startsWith("Auto")) return pick(d, o.getAsJsonObject().get("id").getAsInt());
+            if (is(d, "payMana")) for (String mana : new String[] { "Use {C}", "Use {G}", "Use {U}" })   // City of Traitors' mana is left over from round to round
+                for (var o : d.getAsJsonArray("options")) if (!o.getAsJsonObject().has("useless") && ScriptPolicy.str(o.getAsJsonObject(), "label").startsWith(mana)) return pick(d, o.getAsJsonObject().get("id").getAsInt());
+            if (opt(d, "GREEN") >= 0) return pick(d, opt(d, "GREEN"));
+            return null;
+        }, rounds);
+    }
+
+    private static final String[] LANDS = { "City of Traitors", "Hedge Maze", "Island", "Tropical Island", "Hinterland Harbor", "Willowrush Verge" };
+
+    /** The lands tapped or untapped in another order are the same round; other lands are not. */
+    static void mentorRepeat() throws Exception {
+        String[] five = { "01234" };
+        Combo same = mentor(five, five, 5);
+        check(same.byHandAtOffer.equals(List.of(3, 3)) && ends(same).equals("[5: Repeated 5 times]"), "three equal rounds: " + same.byHandAtOffer + ends(same));
+        Combo taps = mentor(new String[] { "01234", "10234", "43210" }, five, 5);
+        check(taps.byHandAtOffer.equals(List.of(3, 3)) && ends(taps).equals("[5: Repeated 5 times]"), "tapped in another order each round: " + taps.byHandAtOffer + ends(taps));
+        Combo untap = mentor(five, new String[] { "01234", "43210", "12340" }, 5);
+        check(untap.byHandAtOffer.equals(List.of(3, 3)) && ends(untap).equals("[5: Repeated 5 times]"), "untapped in another order each round: " + untap.byHandAtOffer + ends(untap));
+        Combo other = mentor(new String[] { "012345", "1234", "01234" }, five, 5);   // the player's own first rounds
+        check(other.byHandAtOffer.equals(List.of(5, 5)), "six lands, four, then five each: the first three rounds alike are the third to the fifth: " + other.byHandAtOffer);
     }
 
     /** fb-0197: the reminder about exiled cards you could play with floating mana doesn't stop a running repeat, nor hide the next offer. */

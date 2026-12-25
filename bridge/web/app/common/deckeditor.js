@@ -1,7 +1,8 @@
 // Proliferate: a deck list editor with live checking through /api/check (did-you-mean fixes, commander choice).
 // Used by Play setup (pasted decks) and the Deck Lab. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
+import { foilName } from './printfacts.js';
 import { api, get } from './api.js';
-import { esc, icon, debounce, capFirst, toast } from './ui.js';
+import { esc, icon, glyph, debounce, capFirst, toast } from './ui.js';
 import { legalInFor, legalInBody } from './legalin.js';   // fb-0024
 
 const PLACEHOLDER = `Paste a list, one card per line, e.g.
@@ -37,6 +38,10 @@ export function makeDeckEditor(root, opts = {}) {
     <div class="problems"></div>`;
   const ta = root.querySelector('textarea');
   const view = opts.view || '';
+  const line = document.createElement('div');   // "Change printing" for the card on the line the cursor is in (common/printings.js)
+  line.className = 'ed-line';
+  let atLine = null;
+  if (!view) ta.before(line);
   if (view) { ta.hidden = true; root.classList.add('ed-view'); if (view === 'notes') root.querySelector('.status').hidden = true; }
   const statusEl = root.querySelector('.status');
   const probEl = root.querySelector('.problems');
@@ -51,6 +56,8 @@ export function makeDeckEditor(root, opts = {}) {
   ed.setText = (t, commanders = []) => { ta.value = t || ''; ed.result = null; ed.commanders = commanders; ed.error = null; render(); };
   ed.payload = name => ({ name: name || 'My deck', text: ta.value, commanders: ed.commanders });
   ed.focus = () => ta.focus();
+  /** Another text for the same deck, made by a click: checked again, told at once, the place in the box kept. */
+  ed.replaceText = t => { const y = ta.scrollTop, at = ta.selectionStart; ta.value = t; ta.setSelectionRange(at, at); ta.scrollTop = y; clicked(); };
   /** 0.3.3: why the list can't be used after check(): no answer = the reason this box shows, never the list's fault; else what the caller says. */
   ed.whyNot = says => (ed.error && !ed.result ? ed.error.message : says);
   // 0.3.3: Start refused this list: its problems come into view (they were under Play setup's Start bar). After the
@@ -107,6 +114,7 @@ export function makeDeckEditor(root, opts = {}) {
 
   function renderStatus() {
     const r = ed.result;
+    drawLine();
     if (ed.checking) { statusEl.innerHTML = `<span class="spinner" aria-hidden="true"></span><span class="dim">Checking…</span>`; return; }
     if (ed.error) { statusEl.innerHTML = `<span class="chip bad">${icon('warn', 'sm')} ${esc(ed.error.message)}</span>`; return; }
     if (!ta.value.trim()) { statusEl.innerHTML = `<span class="dim small">Paste or type a list to check it.</span>`; return; }
@@ -127,6 +135,19 @@ export function makeDeckEditor(root, opts = {}) {
     else s += `<span class="chip warn">${icon('warn', 'sm')} Needs attention</span>`;
     statusEl.innerHTML = s;
   }
+
+  const change = l => import('./printings.js').then(m => m.changePrinting(ed, { name: l.name, set: l.set, number: l.number, finish: l.finish }, opts.saved)).catch(e => toast(e.message, 'bad'));
+  ed.changePrinting = change;
+  function drawLine() {
+    if (view) return;
+    const n = ta.value.slice(0, ta.selectionStart).split('\n').length;
+    atLine = ed.fresh() ? ed.result.lines.find(l => l.line === n && l.ok && l.set) || null : null;
+    const html = atLine ? `<button type="button" class="btn sm">${glyph('cards', 'sm')} Change printing</button><span class="small"><b>${esc(atLine.name)}</b> <span class="dim">${esc(`${atLine.set} ${atLine.number}${foilName(atLine) ? ' · ' + foilName(atLine) : ''}`)}</span></span>`
+      : opts.saved && ed.fresh() && ed.result.lines.some(l => l.set) ? '<span class="small dim">Click a card in the list to change its printing.</span>' : '';
+    if (line.innerHTML !== html) line.innerHTML = html;
+  }
+  line.addEventListener('click', e => { if (atLine && e.target.closest('button')) change(atLine); });
+  for (const e of ['click', 'keyup', 'focus']) ta.addEventListener(e, () => drawLine());
 
   function render() {
     renderStatus();
@@ -183,7 +204,8 @@ export function makeDeckEditor(root, opts = {}) {
       } else if (r.legality && !r.lines.some(l => !l.ok) && r.ok) html += `<div class="problem soft legal">${icon('info', 'sm')}<span>${bannedOnly ? `Legality note: ${r.banned.length} banned card${r.banned.length === 1 ? '' : 's'} (${esc(r.banned.join(', '))}). The deck plays only with House rules › Allow banned cards.` : `Legality note (the deck still plays): ${esc(legalityText(r, format()))}`}</span><button type="button" class="m-note-btn" aria-expanded="false">Legality note</button></div>`;   // R30 screens: the button shows only in the folded list on a phone (mobile.css)
       // 0.2.4 import audit: cards Forge's AI never plays (AI:RemoveDeck:All) when it plays this list
       const skips = Array.isArray(r.aiSkips) ? r.aiSkips : [];
-      if (skips.length && !r.lines.some(l => !l.ok)) html += `<div class="problem soft ai-skips">${icon('info', 'sm')}<span>When Forge's AI plays this deck (Deck Lab tests, an AI rival), it never casts ${skips.length === 1 ? 'this card' : `these ${skips.length} cards`}: ${esc(skips.join(', '))}. Strong AI (slower) may still use ${skips.length === 1 ? 'it' : 'them'}; your own games are not affected.</span></div>`;
+      // 0.3.6 (owner: "I don't want this kind of thing to pop up for people"): only in the Deck Lab, where it explains a test's result
+      if (skips.length && /^#\/lab/.test(location.hash) && !r.lines.some(l => !l.ok)) html += `<div class="problem soft ai-skips" title="${esc('In Deck Lab tests and as an opponent. Strong AI (slower) may still use them.')}">${icon('info', 'sm')}<span>You can play every card. When the AI plays this deck, it still leaves out ${skips.length === 1 ? 'one' : skips.length}: ${esc(skips.join(', '))}.</span></div>`;
       // R10 formats: Brawl / Oathbreaker say what the format asks and whether the list meets it
       if (r.formatNote && !r.lines.some(l => !l.ok)) html += `<div class="problem soft ${r.formatLegal ? 'good' : ''}">${icon(r.formatLegal ? 'check' : 'info', 'sm')}<span>${esc(r.formatNote)}</span></div>`;
       // R15 shell-polish: Oathbreaker boxes list the deck's own planeswalkers / signature spells (server: oathbreakers,
@@ -290,7 +312,7 @@ function parseLine(s) {
   if (HEADER.test(t)) return { header: t.replace(/^\/\/\s*/, '').replace(/[:\s]*(\(\d+\))?\s*$/, '') };
   const m = LINE.exec(t);
   const raw = m ? m[2] : t;
-  const name = raw.replace(/\s*\*[A-Z]+\*\s*/g, ' ').replace(/\s+\([A-Za-z0-9]{2,6}\)\s*[\w-]*\s*$/, '').replace(/\s+\[[^\]]*\]\s*$/, '').replace(/\s+#.*$/, '').trim();
+  const name = raw.replace(/\s*\*[A-Z]+\*\s*/g, ' ').replace(/\s+\([A-Za-z0-9]{2,6}\)\s*\S*\s*$/, '').replace(/\s+\[[^\]]*\]\s*$/, '').replace(/\s+#.*$/, '').trim();
   return { count: m ? Math.max(0, parseInt(m[1], 10)) : 1, name, hasCount: !!m };
 }
 /**
@@ -571,7 +593,7 @@ function touchRows(root, ed, ta) {
       total += p.count;
       html += `<div class="m-ed-row${bad ? ' bad' : ''}" data-i="${i}">
         <span class="m-ed-n">${p.count}</span>
-        <span class="m-ed-name">${bad ? `${icon('warn', 'sm')} ${esc(name)}` : `<span class="card-name" data-card="${esc(name)}">${esc(name)}</span>`}</span>
+        <span class="m-ed-name">${bad ? `${icon('warn', 'sm')} ${esc(name)}` : `<span class="card-name" data-card="${esc(name)}"${chk && chk.set ? ` data-set="${esc(chk.set)}" data-number="${esc(chk.number)}" data-art="${esc(chk.art)}"` : ''}>${esc(name)}</span>${chk && chk.set ? `<button type="button" class="m-ed-pr" data-act="print" aria-label="Change printing of ${esc(name)}">${glyph('cards', 'sm')} ${esc(chk.set)} ${esc(chk.number)}</button>` : ''}`}</span>
         <button type="button" class="m-ed-b" data-act="dec" aria-label="One less ${esc(name)}" ${p.count <= 1 ? 'disabled' : ''}>−</button>
         <button type="button" class="m-ed-b" data-act="inc" aria-label="One more ${esc(name)}">+</button>
         <button type="button" class="m-ed-b rm" data-act="rm" aria-label="Remove ${esc(name)}">${icon('trash', 'sm')}</button></div>`;
@@ -582,6 +604,7 @@ function touchRows(root, ed, ta) {
     const b = e.target.closest('button[data-act]');
     if (!b) return;
     const i = +b.closest('.m-ed-row').dataset.i;
+    if (b.dataset.act === 'print') { const l = ed.fresh() && ed.result.lines.find(x => x.line === i + 1); if (l) ed.changePrinting(l); return; }
     const lines = ta.value.split('\n');
     const p = parseLine(lines[i]);
     if (!p || p.header) return;

@@ -26,7 +26,7 @@ Where things are:
 | The relay | `tools/relay/Relay.java`; the same for Cloudflare Workers: `tools/relay-cloudflare/` (its README), which also serves the join page at `https://<relay>/<CODE>` |
 | Internet play without a relay: the router forwards the friends' port (UPnP / NAT-PMP) | `bridge/src/mtgar/bridge/Upnp.java` (R16 upnp, see "Internet play without a relay (UPnP)") |
 | Relay address | `release.properties` `relay=`, or Play with friends > Online rooms |
-| Tests | `bridge/test/mtgar/bridge/OnlineTests.java` (`onlineHiddenInfo`, `onlineRelay`, `onlineHostAndGuests`); `DiscoveryTests.java` (`lanDiscovery`, R22 p2p) |
+| Tests | `bridge/test/mtgar/bridge/OnlineTests.java` (`onlineHiddenInfo`, `onlineRelay`, `onlineHostAndGuests`); `DiscoveryTests.java` (`lanDiscovery`, R22 p2p); `FriendsSoak.java` (random tables and trouble for hours, one-page `SUMMARY.md`; how to run: its header) |
 | Games on your Wi-Fi (LAN discovery) | `bridge/src/mtgar/bridge/LanDiscovery.java` (R22 p2p, see "Phones and PCs together") |
 
 ## How a game goes
@@ -55,6 +55,8 @@ Where things are:
    (Play with friends) shows "Idle 2:31" and a Remove button during the game: the seat concedes, the friend's table
    says "The host removed you from the game", and that seat token never joins again. Rematch: the host's table starts
    the next game for everybody (friends keep their decks).
+   Another deck: **Back to the room** on the host's result screen (0.3.6) brings everybody back there, same code; each picks a
+   deck and presses I'm ready, the host picks theirs beside Start.
 7. **Host:** Close the room ends the room (and its game).
 
 ### Coming back
@@ -66,8 +68,13 @@ Where things are:
   in "Waiting for Gus to reconnect" at the table, and reads out the 6-letter **return code**. The friend joins the room
   there and types it. It works once, for 10 minutes; ten wrong ones make every return code of the room void. The old
   device is out from then on: key and ticket are new.
-- **The relay restarts, or the host's internet is gone for a moment:** the host's link comes back by itself (after 1, 2, 4,
-  then every 5 seconds; a link that died without a word is noticed within 30 seconds), the room keeps its code, and the
+- **A line that dies without a goodbye** (Wi-Fi gone, a phone asleep; 0.3.6): the host asks every connection each 5 seconds
+  (`{"type":"hb"}`) and gives it up after 18 seconds of silence (`FriendPulse`; in the lobby every 20 and 72 seconds). Any
+  message from the friend counts as an answer. The friend's page does the same the other way: nothing heard for 25
+  seconds means connect again (`common/pulse.js`). Only pages that said `"hb":1` are measured. The seat is kept as with
+  every other lost connection.
+- **The relay restarts, or the host's internet is gone for a moment:** the host's link comes back by itself (a link that was fine for 5 seconds
+  at once, then after 1, 2, 4, then every 5 seconds; a link that died without a word is noticed within 20 seconds), the room keeps its code, and the
   friends' pages follow. Meanwhile nobody's 3 minutes run, for 15 minutes at most; once the link is back they start anew.
 - **The host closes the window:** the browser asks first while friends are in the room or at the table
   (`/api/game/status` `friends`, `common/leaveguard.js`). Every way the app ends closes the room first, so the friends read
@@ -76,6 +83,9 @@ Where things are:
   (`KeepAwake.java`; the screen may turn off; closing the lid still sleeps). If it is gone anyway, the friends read that the
   host's PC doesn't answer, that their seat is kept and that the page keeps trying. After waking the host's link comes back
   with the same code, and whoever was away has the whole 3 minutes again.
+- **The host's answer to a joining friend gets lost** (0.3.6): the page makes up a long random number for each join (`"ask"` in the
+  `hello`, kept in the tab until the key is here) and sends the same one at every try, also when Join is pressed again. The host
+  gives the same seat for it, and forgets the number as soon as the page has shown that it has the key. The same for a return code.
 - Nobody else gets the seat: without the key or a return code a running game takes nobody in. The token the game itself
   knows never leaves the host's PC.
 
@@ -148,6 +158,52 @@ it. The rules:
 - **The relay forwards and forgets.** It keeps nothing on disk, logs only room counts (no codes with addresses, no game
   messages), and has its own limits (see below).
 
+### New code, Mute, Remove, a quick word (0.3.6)
+
+- **New code** under the room code: the old code and link let nobody else in ("Your host made a new link for this room ..."). Whoever has
+  a seat keeps it and notices nothing: their page goes on with the address it knows, for as long as they have the seat (`Room.knows`).
+  Over the relay each code is a room of its own (`RelayLink.code`, `Room.oldRelays`); at most two earlier codes are in use at once,
+  because the relay takes three rooms from one address.
+- **Remove**: in the room (x at the name) and, for the host, at the table. With the code they could come back; New code keeps them out.
+- **Mute**: in the room and at the table, for one person, only in this tab and only for you: what they say and their reminders. They don't notice.
+- **A quick word at the table**: the speech bubble in the top bar (under More on a phone), only there when friends play. "Say good game" on the result.
+
+### Undo with friends (0.3.6)
+
+Nobody is asked, and nobody has to agree, because Undo only takes back what nobody could answer: as soon as somebody else is asked
+anything, a card is drawn, something is random or shown, it is off (`UndoSupport`). So nothing can be learned by it either. The others
+read what it was ("Gus took back: Cast Grizzly Bears") if all of them saw it, else only that it happened: a card played face down, or a cast
+that was cancelled while it was paid for, is never named (`UndoSupport.seen`).
+
+### What a friend reads when something fails (0.3.6)
+
+| What happened | What it says to do |
+|---|---|
+| Wrong code, or the room is closed | Check the code with your host, or ask for a new link |
+| The host made a new code | Ask them for the new link |
+| Every seat for a friend is taken | Ask your host to add one, then press Join again |
+| The game is running | A return code if you were in it, else Join again when it is over |
+| Another lobby protocol | Who has to update |
+| Your own internet is off | Check your Wi-Fi; it goes back by itself |
+| The host's PC doesn't answer | Ask them whether it is asleep or Proliferate is closed; the seat is kept |
+| The host closed the room or the app | Ask them to open a new room and send you its link |
+
+### A friend who is slow, or gone
+
+There is no clock and nobody loses by time (0.3.6).
+
+- **After 30 seconds** of waiting for one person they get one quiet reminder (a sound, their question lights up), and
+  everybody else has a button **Remind them** in the waiting line for another one (at most every 20 seconds).
+- **After 2 minutes** the host can choose: keep waiting, **pass for them this once** (that question gets the plain
+  answer: no attack, no block, no card, the hand is kept; on their own turn, the rest of it is passed too), or **let the AI play for them**.
+  Nothing of this happens by itself.
+- **The AI takes the seat** (`SeatAi`) when the host says so, or when a friend was gone for the 3 minutes. It plays that
+  seat's cards from where the game stands. Who was only away has it back as soon as they look at the table again
+  (same browser, or the return code on another device); if the host decided it, they press **Take my seat back**. The host can give it back too. It changes hands only where Forge asks "what do you do now?": priority, attack,
+  block, opening hand. A question that is open at that moment gets its plain answer first. A person's hidden information stays with that seat.
+- Nobody concedes that way. Only the friend (or the host with **Remove**) ends a seat's game.
+- The waiting line still doesn't say what somebody is asked, and in the first 30 seconds not who, unless the board shows it.
+
 ### What a friend may send
 
 Everything else is dropped (`OnlineHost.Session`), whatever a page or a made-up client sends.
@@ -160,6 +216,8 @@ Everything else is dropped (`OnlineHost.Session`), whatever a page or a made-up 
 | `join` | table | Always with their own seat's token, whatever they wrote in it |
 | an answer (no `type`) | table | To their own open question; Forge accepts only what it offered. The settings in it as below; parts of the wrong kind are taken out (they would throw in the middle of the host's game). At most 60 while nothing is asked |
 | `resend` | table | Their own open question once more |
+| `nudge` | table | A sound for the player everybody waits for, once in 20 seconds, only when the line offers it |
+| `takeBack` | table | Their own seat back from the AI |
 | `settings` | table | Their own seat's stops, "always let these resolve", End turn and Stop, a loop's Stop, holding priority, mana to keep open, how to pay, how fast they see it, how they read the stack (`OnlineHost.FRIEND_STOPS`). **Not** `pause` and `watch`: those are the host's |
 | `lookup` | table | One card's text by its exact name. The search for a near name costs the host's PC a second each, so a friend gets "not found" |
 
@@ -282,7 +340,7 @@ The first message decides what the connection is:
 
 ```
 guest -> {"type":"hello","room":"K7QP4M","name":"Gus","key":"<lobby key from an earlier lobby message, or empty>","v":1,
-          "app":"0.2.1"}         v = lobby protocol (OnlineHost.PROTOCOL / lobby.js PROTOCOL), app = the friend's version
+          "app":"0.2.1","ask":"<this join's own random number, only without a key: 0.3.6>"}         v = lobby protocol (OnlineHost.PROTOCOL / lobby.js PROTOCOL), app = the friend's version
 host  -> {"type":"lobby","room","format":"commander|constructed","strict":false,"host":"Hana","you":"<id>","name":"Gus",
           "key":"<lobby key: reconnect with it>","started":false,"protocol":1,"app":"0.2.1",
           "seats":[{"seat":1,"kind":"host","name","deck","commander","ready":true},
@@ -318,7 +376,14 @@ and the open decision again).
   30 seconds. A lost connection is told when it happens, not when the game would ask that player something.
   `{"type":"waitingFor","seat":2,"name":"Bob","disconnected":true,"graceLeft":172}` while the game waits for a dropped
   seat. Only in games with more than one human seat. Clients that don't know it ignore it.
-- `{"type":"chat","from":"Gus","text":"Good game","at":ms}`: chat, to friends' tables and lobby pages.
+  0.3.6: `"nudge":true` = this line has the button **Remind them**; `"offer":<seconds waited>` = the host may choose (host's table
+  only); `"ai":true` with `disconnected` = when the time is up the AI takes the seat, nobody concedes.
+- `{"type":"nudge","by":"Hana"}` or `{"type":"nudge","auto":true}`: the table waits for you.
+- `{"type":"seatAi","seat":2,"name":"Bob","ai":true,"why":"away|host|back"}`: who plays that seat now. The same entries stand in
+  the `welcome` (`"seatAi":[...]`), for somebody who comes back.
+- `{"type":"passedFor"}`: the host passed for you, this once.
+- `{"type":"chat","from":"Gus","text":"Good game","at":ms}`: chat, to friends' tables and lobby pages, and (0.3.6) to the host's table.
+- `"people":[{"seat":1,"name":"Hana"},...]` in the `welcome` of a friends' table: the people, without the AI seats (0.3.6).
 
 ### Host API (127.0.0.1 only)
 
@@ -328,8 +393,12 @@ and the open decision again).
 | `POST /api/online/host` | `{name, format, deck:<spec as /api/game/start>, seats:[{kind:"friend"}|{kind:"ai",deck}], lan, online, relay, strict, strongAi}`: open the room (or change it before the start; same code) |
 | `GET /api/online/lobby` | the host's view: `{hosting, code, format, started, lan:{enabled, listening, port, addresses, invite, link, error}, online:{enabled, status:"connecting|ready|error|off", code, relay, error}, seats[] (with "id", "app" and, in the game, "deciding": seconds the game has waited for that friend), chat[]}` |
 | `POST /api/online/start` | `{force}`: start; `{notReady:true}` when friends are not ready (force = AI takes their seats). Answers `{ws, players}` like `/api/game/start` |
-| `POST /api/online/kick` | `{id}`: before the start the friend leaves the room; during the game their seat concedes (`WebSocketServer.forfeit`) and their token can't rejoin |
+| `POST /api/online/code` | a new room code; who has a seat keeps it (0.3.6) |
+| `POST /api/online/kick` | `{id}`, or `{seat}` from the host's table (0.3.6): before the start the friend leaves the room; during the game their seat concedes (`WebSocketServer.forfeit`) and their token can't rejoin |
 | `POST /api/online/back` | `{id}`: a return code for that friend's seat: `{name, room, code, minutes}`; `seats[].back` shows it while it counts |
+| `POST /api/online/pass` | `{id}` or `{seat}`: the friend's open question gets its plain answer, this once (0.3.6) |
+| `POST /api/online/ai` | `{id}` or `{seat}`, `{on}`: the AI plays that seat, or gives it back (0.3.6). `seats[].ai` in the lobby view says who has one |
+| `POST /api/online/again` | after a game: everybody back to the room, same code, nobody ready (0.3.6). Refused while the game runs |
 | `POST /api/online/chat` | `{text}` |
 | `POST /api/online/stop` | close the room (and its game) |
 | `GET /api/online/discover` | R22 p2p: `{ok, games:[{name, code, port, address, invite, link, app, protocol, format, open, started, compatible}]}`, rooms answering on this network (not our own); takes ~1.2 s, the last result is reused for 1 s. `lobby.lan.discovery` = `on|off|error` |
@@ -345,12 +414,22 @@ GET /host        WebSocket of a host.  host -> relay: "H<CODE>:<key>" register (
                  relay -> host: "K<CODE>" ok, "E<reason>" (Etaken, Efull, Ebad), "O<id>" guest connected,
                  "M<id>:<text>" from guest id, "C<id>" guest left.
                  "P" from the host is answered with "P" (is this link still alive?).
-GET /g/<CODE>    WebSocket of a guest: text frames passed through unchanged.
+                 Binary: "M<id>:" and then the bytes, both ways. A host asks with ":b" after the key whether they pass; "K<CODE>:b" = yes.
+GET /g/<CODE>    WebSocket of a guest: frames passed through unchanged, text or binary.
 GET /health      "ok"
 ```
 
-The same host (same key) takes its room back after its link drops; meanwhile the room waits 2 minutes and the relay
-closes the friends' connections with code 1012, so their tables and lobby pages reconnect on their own.
+**Packed messages** (0.3.6, `FriendPack` and `common/packed.js`). The host uploads every table once per friend, so what goes to
+friends over the relay is packed: a big message is written as what changed since the last big one of the same connection, and everything goes through one
+deflate stream per connection. Used only when the relay said `:b` and the page said `"pack":1` in its `hello` or `join`;
+an older page, host or relay gets plain text as before. A new connection starts from nothing. The page takes at most 8 MB per
+message, and drops the line (and connects again) when more comes out than the message said. Friends send plain text, and the
+host never unpacks anything from outside. The home network has the normal WebSocket compression.
+
+The same host (same key) takes its room back after its link drops; meanwhile the room waits 2 minutes. The friends'
+connections stay open for up to 6 seconds: as soon as the host is back the relay closes them with 1012 "host is back", and their tables and lobby
+pages connect again at once, without a word on the screen. A host that stays away longer: 1012 "host reconnecting", and they keep trying on their own.
+What a friend sends in between is lost; the host asks the open question again when they are back.
 
 ## Running the relay
 

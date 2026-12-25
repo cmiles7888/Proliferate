@@ -97,8 +97,10 @@
 .tw-cmd-away > .tw-card .tw-stats { display: none; }
 .tw-cmd-away .tw-cmdwhere { color: color-mix(in srgb, #e2c38a 70%, var(--t-ink)); }
 /* partners / a background: two thumbnails side by side, with slimmer captions */
-.tw-cmd-two { gap: 4px; padding-inline: 4px; }
-.tw-cmd-two .tw-cmdcap { max-width: max(40px, calc(var(--cw) + 4px)); gap: 2px; font-size: 10px; }
+.tw-cmd-two { gap: 6px; padding-inline: 4px; }
+/* 0.3.6 (owner's friend, two commanders): "BattlefieldBattlefield". Each is as wide as its longest word, so the words keep their gap */
+.tw-cmd-two .tw-cmdslot { flex: none; min-width: min-content; }
+.tw-cmd-two .tw-cmdcap { width: min-content; max-width: none; gap: 2px; font-size: 10px; }
 .tw-cmd-two .tw-tax { padding: 1px 4px; font-size: 10px; }
 .tw-cmd-two .tw-cmdcast { padding: 0 4px; }
 .tw-cmd-two .tw-cmdwhere { font-size: 9.5px; }
@@ -111,17 +113,11 @@
 .tw-stack h4, .tw-pin-body h4, .tw-drawer h4 { color: color-mix(in srgb, #e2c38a 60%, var(--t-dim)); }
 .tw-turn-who { font-family: var(--font-heading); }
 
-/* ------------------------------------------------------------------ small controls: clipped bevel corners */
-.tw-chip, .tw-btn, .tw-yieldbtn, .tw-dlg footer button, .tw-min {
-  border-radius: 3px;
-  clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px);
-}
-.tw-primary-btn {
-  border-radius: 4px;
-  clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px);
-}
-/* keyboard focus must stay visible: the bevel steps aside while focused */
-.tw-chip:focus-visible, .tw-btn:focus-visible, .tw-yieldbtn:focus-visible, .tw-dlg footer button:focus-visible, .tw-min:focus-visible, .tw-primary-btn:focus-visible { clip-path: none; }
+/* ------------------------------------------------------------------ small controls
+   0.3.6 (owner): their corners were cut off with a clip-path, border and all; round now, like the panels */
+.tw-chip { border-radius: 7px; }
+.tw-btn, .tw-yieldbtn, .tw-dlg footer button, .tw-min { border-radius: 8px; }
+.tw-primary-btn { border-radius: 11px; }
 
 /* ------------------------------------------------------------------ text */
 .tw-opp.tw-defender:not(:has(> .tw-aim-b))::before { content: "Attacking here"; }
@@ -141,3 +137,11 @@
 .tw-prev-img.tw-noimg .tw-prev-frame:empty, .tw-pin-img .tw-prev-frame:empty { background: url("../assets/card-back.svg") center / 100% 100% no-repeat; }
 /* R19 finish (#5): the library counter's icon is a line-style card back (util.js ICONS.library), grey like the hand,
    graveyard and exile icons beside it (the coloured picture was the only one of its kind in those rows) */
+
+/* ------------------------------------------------------------------ 0.3.6 (owner): nothing sits on the corner ornaments
+   (computer screens; phones have their own layout). An ornament takes 14 px from a panel's edge. */
+.tw-table:not(.tw-m) .tw-stack { padding: 11px 11px 12px; }
+.tw-table:not(.tw-m) .tw-stack h4 { margin: 0 8px 7px; font-size: 11.5px; line-height: 16px; }
+.tw-table:not(.tw-m) .tw-stack-list { padding: 2px 1px; }
+.tw-table:not(.tw-m) .tw-opp-head { padding: 9px 16px 4px 14px; }
+@media (min-height: 800px) { .tw-table:not(.tw-m) .tw-me { padding: 12px; } .tw-table:not(.tw-m) .tw-actions { padding: 13px; } }

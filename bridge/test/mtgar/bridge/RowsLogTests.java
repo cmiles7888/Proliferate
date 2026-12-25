@@ -185,6 +185,8 @@ final class RowsLogTests {
 
     @SuppressWarnings("unchecked")
     static void records() {
+        check("Life reached 0".equals(LogWords.outReason("LifeReachedZero")) && "Conceded".equals(LogWords.outReason("Conceded")), "the saved log says why in plain words");
+        for (forge.game.player.GameLossReason x : forge.game.player.GameLossReason.values()) check(!LogWords.outReason(x.name()).matches(".*[a-z][A-Z].*"), "no code word for " + x);
         String teams = "'teams':{'You':0,'Ally':0,'Rival1':1,'Rival2':1}";
         JsonObject win = record("{'winner':'Ally','winners':['You','Ally'],'draw':false,'turns':9,'eliminated':[{'player':'You','how':'combat damage','turn':1},{'player':'Rival1','how':'combat damage','turn':9}]," + teams + "}", false);
         check("win".equals(str(win, "result")) && str(win, "how").startsWith("Won"), "D210: out first, the team won: " + win);
@@ -210,6 +212,13 @@ final class RowsLogTests {
     static void names() {
         for (String n : new String[] { "You", " you ", "YOU" }) check("Host".equals(OnlineHost.cleanName(n, "Host")), "CO-12: " + n);
         for (String n : new String[] { "Young", "You two", "Bob" }) check(n.equals(OnlineHost.cleanName(n, "Host")), "CO-12: " + n + " stays");
+        // 0.3.6: a card with a name of its own on it reads the same when it resolves as when it was cast
+        forge.item.PaperCard art = null;
+        for (forge.item.PaperCard p : forge.StaticData.instance().getCommonCards().getAllCards("Toxrill, the Corrosive")) if (p.hasFlavorName()) art = p;
+        check(art != null, "a Toxrill with another name on it");
+        forge.game.card.CardView v = forge.game.card.CardView.get(forge.game.card.Card.fromPaperCard(art, null));
+        String line = LogWords.rawLine(null, new forge.game.GameLogEntry(forge.game.GameLogEntryType.STACK_RESOLVE, "Toxrill, the Corrosive", v));
+        check(line.endsWith(v.getCurrentState().getName()) && !line.contains("Toxrill"), "the name on the card: " + line);
     }
 
     static void deckFiles() throws Exception {

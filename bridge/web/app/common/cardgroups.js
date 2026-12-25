@@ -16,8 +16,8 @@ export function groupCards(lines, commanders, find) {
     const type = card ? primaryType(card) : 'Other';
     const at = l.section === 'sideboard' ? 'side' : lead.has(l.name) ? 'lead' : ORDER.includes(type) ? type : 'Other';
     if (!groups.has(at)) groups.set(at, new Map());
-    const g = groups.get(at), old = g.get(l.name);
-    if (old) old.count += l.count || 1; else g.set(l.name, { name: l.name, count: l.count || 1, card });
+    const g = groups.get(at), key = l.set ? `${l.name}|${l.set}|${l.number}|${l.finish || ''}` : l.name, old = g.get(key);   // two printings of Forest are two pictures
+    if (old) old.count += l.count || 1; else g.set(key, { name: l.name, count: l.count || 1, card, ...(l.set ? { set: l.set, number: l.number, art: l.art, ...(l.finish ? { finish: l.finish } : {}) } : {}) });
   }
   const title = at => at === 'lead' ? (groups.get(at).size > 1 ? 'Commanders' : 'Commander') : at === 'side' ? 'Sideboard and companion' : NAMES[at] || at + 's';
   return ['lead', ...ORDER, 'side'].filter(at => groups.has(at)).map(at => {

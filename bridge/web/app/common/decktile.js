@@ -10,6 +10,7 @@ import { deckMeta, renameDeckFlow, deleteDeckFlow, saveDeckFlow, belongsTo } fro
 import { removeRecent, recentSaved, recentEditSaved, looseName } from './store.js';
 import { cardImage } from './images.js';
 import { get, decksSnapshot } from './api.js';
+import { ownedDecks, ownDeck, lockDeck, releaseDeck } from './owned.js';   // My Collection: the decks owned on paper
 import { longPress } from './mobile.js';   // R21 mscreens: a long-press on a tile opens its menu (phones have no hover or right-click)
 
 // pictures load when a tile comes near the screen (Library and Play can list a hundred decks)
@@ -22,8 +23,9 @@ function paint(art) {
   art.dataset.painted = '1';
   const names = JSON.parse(art.dataset.cards || '[]');
   if (!names.length) return;
+  const pics = JSON.parse(art.dataset.pics || '{}');   // the deck's own printing of it
   const imgs = names.slice(0, 2).map(name => {
-    const img = cardImage({ name }, { noPreview: true });
+    const img = cardImage({ name, ...pics[name] }, { noPreview: true });
     img.style.setProperty('--w', '100%');
     return img;
   });
@@ -38,7 +40,7 @@ function paint(art) {
 // R15 shell-polish: a recent precon tile had no commander (the recent entry only knows the precon's name), so it showed
 // a plain letter. Read the precon's commander once (GET /api/deckfile?name=precon:...) and paint its card.
 const preconCmd = new Map();
-function preconCommanders(name) {
+export function preconCommanders(name) {
   if (!preconCmd.has(name)) {
     preconCmd.set(name, get('/api/deckfile?name=' + encodeURIComponent('precon:' + name))
       .then(f => commandersOf(f && f.text)).catch(() => { preconCmd.delete(name); return []; }));
@@ -80,7 +82,7 @@ export function deckInfo(d) {
       if (mine.some(f => f !== o.file && deckTitle(f).toLowerCase() === low)) o.name += ` (.${String(o.file).split('.').pop().toLowerCase()})`;
     } catch { /* plain name */ }
     const m = deckMeta(o.file) || {};
-    for (const k of ['commander', 'commanders', 'colors', 'cards', 'top', 'sixty']) if (m[k] !== undefined && m[k] !== null) o[k] = m[k];
+    for (const k of ['commander', 'commanders', 'colors', 'cards', 'top', 'sixty', 'pics']) if (m[k] !== undefined && m[k] !== null) o[k] = m[k];
   }
   return o;
 }
@@ -112,7 +114,7 @@ export function deckTile(input, opts = {}) {
   // it was cut off ("Firesong and Su…") and the card and the tile's tooltip already name it
   const el = h(`<div class="dtile${opts.selected ? ' sel' : ''}" style="${identityGradient(d.colors)}">
       <button type="button" class="dtile-main" ${opts.option ? `role="option" aria-selected="${!!opts.selected}"` : ''}>
-        <span class="dtile-art ${pic.names.length > 1 ? 'pair' : ''}" data-cards="${esc(JSON.stringify(noCmd ? [] : pic.names))}">
+        <span class="dtile-art ${pic.names.length > 1 ? 'pair' : ''}" data-cards="${esc(JSON.stringify(noCmd ? [] : pic.names))}"${d.pics ? ` data-pics="${esc(JSON.stringify(d.pics))}"` : ''}>
           <span class="dtile-ph"><span class="dtile-initial">${esc((name.trim()[0] || '?').toUpperCase())}</span>${d.colors != null ? pips(d.colors) : ''}
             ${noCmd ? `<span class="dtile-nocmd"><b>No commander set</b>${fixHint ? `<small>${esc(fixHint)}</small>` : ''}</span>` : pic.names.length ? `<span class="dtile-phname">${esc(pic.names[0])}</span>` : ''}</span>
           ${pic.names.length === 1 && pic.kind === 'commander' && pic.extra ? `<span class="dtile-chip">+${pic.extra}</span>` : ''}
@@ -135,7 +137,7 @@ export function deckTile(input, opts = {}) {
   if (d.file) el.dataset.file = d.file;
   const key = d.file ? 'file:' + d.file : d.precon ? 'precon:' + d.precon : null;   // R10: bracket + win-loss badges
   if (key) { el.dataset.key = key; paintBadges(el); ensureExtras(); }
-  el.dataset.sig = JSON.stringify([d.file, name, pic.names, d.colors, d.cards, !!opts.selected, d.file ? undefined : d.text]);
+  el.dataset.sig = JSON.stringify([d.file, name, pic.names, d.colors, d.cards, !!opts.selected, d.file ? undefined : d.text, d.pics]);
   const main = el.querySelector('.dtile-main');
   main.title = pic.kind === 'commander' ? `${name} · ${pic.names.join(' + ')}` : noCmd ? `${name} · No commander set${fixHint ? `: ${fixHint.toLowerCase()}` : ''}` : name;
   main.setAttribute('aria-label', opts.label ? opts.label(d) : `Open ${name} in the Deck Lab`);
@@ -242,15 +244,16 @@ function openMenu(el, btn, d, recent = null) {
   const name = d.name || deckTitle(d.file);
   const menu = h(recent ? `<div class="dmenu" role="menu" aria-label="Actions for ${esc(name)}">
       <button type="button" role="menuitem" data-m="open">${icon('lab', 'sm')} Open in Deck Lab</button>
-      <button type="button" role="menuitem" data-m="cards">${glyph('cards', 'sm')} See the cards</button>
+      <button type="button" role="menuitem" data-m="cards">${glyph('cards', 'sm')} Cards and printings</button>
       ${d.text ? `<button type="button" role="menuitem" data-m="save">${icon('save', 'sm')} Save to my decks…</button>` : ''}
       <button type="button" role="menuitem" data-m="forget">${icon('close', 'sm')} Remove from Recent decks</button>
     </div>` : `<div class="dmenu" role="menu" aria-label="Actions for ${esc(name)}">
       <button type="button" role="menuitem" data-m="open">${icon('lab', 'sm')} Open in Deck Lab</button>
-      <button type="button" role="menuitem" data-m="cards">${glyph('cards', 'sm')} See the cards</button>
+      <button type="button" role="menuitem" data-m="cards">${glyph('cards', 'sm')} Cards and printings</button>
       <button type="button" role="menuitem" data-m="paste">${icon('import', 'sm')} Paste a new list…</button>
       <button type="button" role="menuitem" data-m="share">${icon('external', 'sm')} Share deck</button>
       <button type="button" role="menuitem" data-m="rename">${glyph('pencil', 'sm')} Rename… <kbd>F2</kbd></button>
+      ${ownItems(d)}
       <button type="button" role="menuitem" data-m="delete" class="danger">${icon('trash', 'sm')} Delete… <kbd>Del</kbd></button>
     </div>`);
   el.appendChild(menu);
@@ -266,6 +269,9 @@ function openMenu(el, btn, d, recent = null) {
     if (m === 'open' || m === 'cards') import('../views/home.js').then(x => x.openInLab(d, m === 'cards' ? 'cards' : ''));   // fb-0136: + the deck as pictures
     else if (recent) recentRun(el, d, recent, m);
     else if (m === 'paste') import('./pastelist.js').then(x => x.pasteNewList(d.file));   // fb-0045
+    else if (m === 'own') ownDeck({ file: d.file });
+    else if (m === 'lock') lockDeck(ownOf(d), !ownOf(d).locked);
+    else if (m === 'unown') releaseDeck(ownOf(d));
     else if (m === 'share') import('./share.js').then(x => x.shareDeckFile(d.file, name));   // R21 connect
     else if (m === 'rename') renameDeckFlow(d.file);
     else del(el, d);
@@ -324,7 +330,11 @@ export function newDeckTile(label, sub, onClick, href) {
 // One shared answer per page for every tile: GET /api/bracket/decks (my decks' estimated brackets), /api/bracket/precons
 // and /api/records/summary. Tiles show "B3" (the bracket, estimated) and "7–3" (wins–losses) at the bottom left of the
 // picture; every tile on the page is repainted when the answers arrive (keepTiles keeps old tiles, so this updates them).
-const extras = { brackets: null, precons: null, records: null };
+const extras = { brackets: null, precons: null, records: null, owned: {} };
+const ownOf = d => extras.owned[d.file];
+const ownItems = d => !ownOf(d) ? `<button type="button" role="menuitem" data-m="own">${icon('collection', 'sm')} I own this deck</button>`
+  : `<button type="button" role="menuitem" data-m="lock">${icon(ownOf(d).locked ? 'unlock' : 'lock', 'sm')} ${ownOf(d).locked ? 'Unlock: may be taken apart' : 'Lock: never take apart'}</button>
+      <button type="button" role="menuitem" data-m="unown">${icon('collection', 'sm')} Not a paper deck any more…</button>`;
 let extrasAt = 0, extrasLoading = null, retries = 0;
 
 /** Bracket of a tile key ("file:x.txt" / "precon:Name"), or null. */
@@ -342,7 +352,8 @@ export function ensureExtras(force = false) {
   if (extrasLoading) return extrasLoading;
   if (!force && Date.now() - extrasAt < 5000) return Promise.resolve(extras);
   extrasAt = Date.now();
-  extrasLoading = Promise.allSettled([get('/api/bracket/decks'), get('/api/records/summary'), get('/api/bracket/precons')]).then(([b, r, p]) => {
+  extrasLoading = Promise.allSettled([get('/api/bracket/decks'), get('/api/records/summary'), get('/api/bracket/precons'), ownedDecks()]).then(([b, r, p, o]) => {
+    if (o.status === 'fulfilled') extras.owned = Object.fromEntries(o.value.filter(x => x.file).map(x => [x.file, x]));
     let waiting = false;
     if (b.status === 'fulfilled' && b.value && b.value.ok) { if (b.value.ready) extras.brackets = b.value.decks || {}; else waiting = true; }
     if (r.status === 'fulfilled' && r.value && r.value.ok) extras.records = r.value.decks || {};
@@ -363,7 +374,9 @@ function paintBadges(el) {
   const key = el.dataset.key;
   const b = tileBracket(key), r = tileRecord(key);
   let html = '';
-  if (b && b.banned) {   // 2026-12-17 review: a deck with banned cards has no bracket: it plays only with house rules
+  const meta = key && key.startsWith('file:') ? deckMeta(key.slice(5)) : null;
+  if (meta && meta.sixty && !meta.commander) { /* 0.3.6 (fb-0299): a 60-card Constructed deck has no Commander bracket, and Commander's banned list isn't its own */ }
+  else if (b && b.banned) {   // 2026-12-17 review: a deck with banned cards has no bracket: it plays only with house rules
     html += `<span class="dbadge br bx" title="Not Commander-legal: ${b.banned} banned card${b.banned === 1 ? '' : 's'}. It plays only with House rules > Allow banned cards.">Banned</span>`;
   } else if (b && b.applies !== false && b.bracket) {
     // Brackets 2026-12: an answer without "rules" was worked out under the old brackets (names Core / Upgraded /
@@ -375,17 +388,20 @@ function paintBadges(el) {
     const tip = `${r.wins} win${r.wins === 1 ? '' : 's'}, ${r.losses} loss${r.losses === 1 ? '' : 'es'}${r.draws ? `, ${r.draws} draw${r.draws === 1 ? '' : 's'}` : ''}`;
     html += `<span class="dbadge wl" title="${tip}">${r.wins}–${r.losses}${r.draws ? `–${r.draws}` : ''}</span>`;
   }
+  const own = key && key.startsWith('file:') && extras.owned[key.slice(5)];
+  if (own) html += `<span class="dbadge own" title="You own this deck on paper. ${own.locked ? 'It is locked.' : 'It may be taken apart.'}">Owned</span>`;
   if (box.innerHTML !== html) box.innerHTML = html;
   const main = el.querySelector('.dtile-main');
   if (main && !main.dataset.baseLabel) main.dataset.baseLabel = main.getAttribute('aria-label') || '';
   if (main) {
-    const extra = [b && b.applies !== false && b.bracket ? `bracket ${b.bracket} (estimated)` : '', r && r.games ? `record ${r.wins} win${r.wins === 1 ? '' : 's'} ${r.losses} loss${r.losses === 1 ? '' : 'es'}` : ''].filter(Boolean).join(', ');
+    const extra = [b && b.applies !== false && b.bracket ? `bracket ${b.bracket} (estimated)` : '', r && r.games ? `record ${r.wins} win${r.wins === 1 ? '' : 's'} ${r.losses} loss${r.losses === 1 ? '' : 'es'}` : '', own ? 'owned on paper' : ''].filter(Boolean).join(', ');
     main.setAttribute('aria-label', main.dataset.baseLabel + (extra ? `, ${extra}` : ''));
   }
 }
 
 window.addEventListener('decks-changed', () => setTimeout(() => ensureExtras(true), 300));
 window.addEventListener('records-changed', () => ensureExtras(true));
+window.addEventListener('collection-changed', () => ensureExtras(true));
 // a game just closed (common/game.js takes "in-game" off <html>): its result may be on these tiles now
 let wasInGame = document.documentElement.classList.contains('in-game');
 new MutationObserver(() => {

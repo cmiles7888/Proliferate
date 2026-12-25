@@ -6,6 +6,8 @@ import { esc, icon, pips } from './ui.js';
  *   items: [{value, label, colors?, sub?}]
  *   opts: {selected, onPick(value, item), placeholder, maxHeight, label, empty}
  * Returns {set(value), value(), setItems(items)}.
+ * 0.3.6 (owner: "it doesn't just pick the deck and then go back to a small format"): a choice folds the list to one row with
+ * "Change"; the row opens it again, Esc folds it without a new choice.
  * Keyboard: type in the box, ArrowDown into the list, arrows move, Enter/Space picks.
  */
 export function makePicker(root, items, opts = {}) {
@@ -42,14 +44,20 @@ export function makePicker(root, items, opts = {}) {
     if (!b) return;
     selected = b.dataset.v;
     list.querySelectorAll('.list-item').forEach(x => x.setAttribute('aria-selected', String(x === b)));
+    const byKey = e.detail === 0;
+    fold(true); if (byKey) field.focus();   // (the keyboard goes on from the row)
     paintField();   // 0.3.3: the narrow layout's row too: it kept the old name when the window was made narrow later
     opts.onPick && opts.onPick(selected, all.find(i => i.value === selected));
   });
   draw();
-  if (selected) {
-    const s = list.querySelector('[aria-selected="true"]');
-    if (s) requestAnimationFrame(() => { list.scrollTop = s.offsetTop - list.offsetTop - 60; });
+  const toChoice = () => { const s = list.querySelector('[aria-selected="true"]'); if (s) requestAnimationFrame(() => { list.scrollTop = s.offsetTop - list.offsetTop - 60; }); };
+  function fold(on) {
+    on = on && all.some(i => i.value === selected);   // (nothing chosen, or it is gone: the list stays)
+    root.classList.toggle('pick-folded', on);
+    if (on && input.value) { input.value = ''; draw(); }
   }
+  root.addEventListener('keydown', e => { if (e.key === 'Escape' && !root.classList.contains('pick-folded') && all.some(i => i.value === selected)) { e.preventDefault(); e.stopPropagation(); fold(true); field.focus(); } });
+  if (selected) toChoice();
   // R29 screens: on a phone the inline search + list (184 precons: a 14,000 px page, or a small box that trapped swipes)
   // is replaced by one row showing the choice; a tap opens a full-screen picker (search on top, the list fills the
   // screen). The row is hidden everywhere else (mobile.css), so the desktop keeps its inline list.
@@ -65,7 +73,12 @@ export function makePicker(root, items, opts = {}) {
   };
   paintField();
   root.prepend(field);
-  field.addEventListener('click', () => openFull());
+  fold(true);
+  field.addEventListener('click', () => {
+    if (document.documentElement.classList.contains('phone')) { openFull(); return; }
+    fold(false); toChoice();
+    if (!document.documentElement.classList.contains('touch')) input.focus();
+  });
   function openFull() {
     const d = document.createElement('dialog');
     d.className = 'modal wide m-full m-picker';
@@ -87,7 +100,7 @@ export function makePicker(root, items, opts = {}) {
       const b = e.target.closest('.list-item');
       if (!b) return;
       selected = b.dataset.v;
-      draw(); paintField();
+      draw(); paintField(); fold(true);
       d.close();
       opts.onPick && opts.onPick(selected, all.find(i => i.value === selected));
     });
@@ -101,8 +114,10 @@ export function makePicker(root, items, opts = {}) {
   }
   return {
     value: () => selected,
-    set: v => { selected = v; draw(); paintField(); },
-    setItems: it => { all = it; draw(); paintField(); },
+    set: v => { const same = v === selected; selected = v; draw(); paintField(); if (!same || !all.some(i => i.value === v)) fold(true); },
+    setItems: it => { all = it; draw(); paintField(); if (root.classList.contains('pick-folded')) fold(true); },
+    /** Opens the list (a filter above it was used). */
+    open: () => fold(false),
     input,
   };
 }

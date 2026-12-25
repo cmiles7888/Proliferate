@@ -14,6 +14,8 @@ const ROUTES = {
   play: () => import('./views/play.js'),
   online: () => import('./views/online.js'),   // R10: Play with friends (docs/MULTIPLAYER.md); no Alt+number shortcut
   decks: () => import('./views/library.js'),
+  collection: () => import('./views/collection.js'),   // 0.3.6: My Collection; no Alt+number shortcut
+  numbers: () => import('./views/numbers.js'),   // 0.3.6: Your numbers; from Home, the Deck Lab and the result screen
   lab: () => import('./views/lab.js'),
   settings: () => import('./views/settings.js'),
   support: () => import('./views/support.js'),
@@ -114,7 +116,7 @@ async function route() {
   if (typeof cleanup === 'function') { try { cleanup(); } catch (e) { console.warn(e); } }
   cleanup = null;
   document.querySelectorAll('.nav-item').forEach(a => {
-    if (a.dataset.route === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    if (a.dataset.route === (name === 'numbers' ? 'home' : name)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   let mod;
   try {
@@ -142,7 +144,7 @@ async function route() {
   main.replaceChildren(view);
   main.scrollTop = 0;
   current = name;
-  const titles = { home: 'Home', play: 'Play', online: 'Play with friends', decks: 'Deck Library', lab: 'Deck Lab', settings: 'Settings', support: 'Support', about: 'About & Help', tournament: 'Tournament' };
+  const titles = { home: 'Home', play: 'Play', online: 'Play with friends', decks: 'Deck Library', collection: 'My Collection', numbers: 'Your numbers', lab: 'Deck Lab', settings: 'Settings', support: 'Support', about: 'About & Help', tournament: 'Tournament' };
   document.title = `${titles[name]} · Proliferate`;
   try {
     cleanup = await mod.render(view, params) || null;
@@ -158,7 +160,7 @@ async function route() {
 // ------------------------------------------------------------------ R9: back navigation
 // Every in-app history entry carries its depth (history.state.appIdx), so Back knows whether there is an app screen
 // to return to; with none (a fresh start, a reload at depth 0) it goes to the screen's parent instead.
-const PARENT = { lab: '#/decks', play: '#/home', online: '#/home', decks: '#/home', settings: '#/home', support: '#/home', about: '#/home', tournament: '#/lab?tab=test&pick=1' };
+const PARENT = { lab: '#/decks', play: '#/home', online: '#/home', decks: '#/home', collection: '#/home', numbers: '#/home', settings: '#/home', support: '#/home', about: '#/home', tournament: '#/lab?tab=test&pick=1' };
 let appIdx = 0, navClicked = null;
 /** Records the entry's depth (and whether it was opened from the left menu); returns that menu flag. */
 function noteHistory() {
@@ -178,6 +180,8 @@ export function canGoBack() { return appIdx > 0 || !!PARENT[current]; }
 /** Back: the previous app screen, else the sensible parent (Lab -> Deck Library, Play -> Home). */
 export function goBack() {
   if (gameMounted()) return false;
+  const inner = main.querySelector('[data-back-here]');   // a step inside a screen (My Collection: the check of a list, a phone's card page)
+  if (inner) { inner.click(); return true; }
   if (appIdx > 0) { history.back(); return true; }
   const p = PARENT[current];
   // no app screen behind this one: swap it for its parent (no new history entry, so Back never loops)

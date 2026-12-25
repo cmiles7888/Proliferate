@@ -48,6 +48,12 @@ export function pips(colors, size = '') {
   return `<span class="pips" role="img" aria-label="${use.map(c => names[c]).join(', ')}">${use.map(c => `<span class="pip ${c} ${size}" aria-hidden="true">${c}</span>`).join('')}</span>`;
 }
 
+/** A card's rules text as HTML, its symbols ({R}, {2}, {T}) as the pips used elsewhere. 0.3.6: they showed as typed, "{T}:". */
+export function manaText(text) {
+  const said = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', C: 'colourless', T: 'tap', Q: 'untap', S: 'snow', E: 'energy' };
+  return esc(text || '').replace(/\{([0-9A-Z/]{1,5})\}/g, (all, s) => `<span class="pip sym ${'WUBRG'.includes(s) ? s : 'C'}" role="img" aria-label="${said[s] || s}">${s === 'T' ? '↷' : s}</span>`);
+}
+
 /** Two gradient colors for a color identity (deck card art fallback). */
 export function identityGradient(colors) {
   const map = { W: '#cfc3a0', U: '#3f78b5', B: '#5b4b63', R: '#b9533f', G: '#3d8a5c', C: '#6d7488' };
@@ -174,7 +180,7 @@ function showPreview(target, x, y) {
   }
   if (previewFor !== target) {
     previewEl.innerHTML = '';
-    previewEl.appendChild(cardImage({ name, set: target.dataset.set, art: target.dataset.art }, { width: 250 }));
+    previewEl.appendChild(cardImage({ name, set: target.dataset.set, collectorNumber: target.dataset.number, art: target.dataset.art }, { width: 250 }));
     previewFor = target;
   }
   placePreview(x, y);

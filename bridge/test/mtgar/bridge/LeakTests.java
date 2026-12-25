@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -36,29 +37,33 @@ import forge.game.zone.ZoneType;
  * compared with the true game, at the moment it is sent. Names:
  *   leakNumbersMixed   a deck's card numbers follow neither its list nor the library; the same seed deals the same ones
  *   leakWholeGames     whole games of four people, full of morphs, manifests, foretold cards, tutors, hand reveals and undo
+ *   leakSeatAi         the same games while the AI takes two of the seats and gives them back, over and over (SeatAi)
  *   leakFollow         a creature everybody knows goes back to the hand and is cast face down: no message ties the two together
  *   leakPile           a creature is exiled face down in a pile, mixed and manifested: nobody can tell which one it is
  *   leakAnswers        numbers a page sends back ("keep mana open") reach the right card; old and made-up ones are ignored
  *   leakSolo           a game with one person keeps the engine's numbers
  *   leakSpeed          (named) time and size of a view of a big board
+ *   leakSharedFate     Shared Fate: only who exiled a card may look at it
  */
 final class LeakTests {
     private LeakTests() {}
 
     static final String[][] TESTS = {
-        { "leakNumbersMixed", "always" }, { "leakWholeGames", "always" }, { "leakFollow", "always" }, { "leakPile", "always" },
-        { "leakAnswers", "always" }, { "leakSolo", "always" }, { "leakSpeed", "named" },
+        { "leakNumbersMixed", "always" }, { "leakWholeGames", "always" }, { "leakSeatAi", "always" }, { "leakFollow", "always" }, { "leakPile", "always" },
+        { "leakAnswers", "always" }, { "leakSolo", "always" }, { "leakSpeed", "named" }, { "leakSharedFate", "always" },
     };
 
     static void run(String name) throws Exception {
         switch (name) {
             case "leakNumbersMixed" -> numbersMixed();
-            case "leakWholeGames" -> wholeGames();
+            case "leakWholeGames" -> wholeGames(false);
+            case "leakSeatAi" -> wholeGames(true);
             case "leakFollow" -> follow();
             case "leakPile" -> pile();
             case "leakAnswers" -> answers();
             case "leakSolo" -> solo();
             case "leakSpeed" -> speed();
+            case "leakSharedFate" -> sharedFate();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
     }
@@ -69,7 +74,7 @@ final class LeakTests {
     // ------------------------------------------------------------------ the truth
 
     /** What everybody at the table knows, kept beside the game. */
-    private static final class Truth {
+    static final class Truth {
         final List<Wire> seats = new ArrayList<>();
         volatile Game game;
         /** Card names of all decks (basic lands left out: everybody has them). */
@@ -77,6 +82,7 @@ final class LeakTests {
 
         synchronized void begin(Game g) {
             if (g == null || g == game) return;
+            if (game != null && g.getMaingame() == null) for (Wire w : seats) w.forget();   // play again (FriendsSoak)
             game = g;
             g.subscribeToEvents(this);
             look();
@@ -149,7 +155,7 @@ final class LeakTests {
         final String name;
         final Truth truth;
         final Channel inner;
-        final Set<String> knows = new HashSet<>();
+        final Set<String> knows = java.util.concurrent.ConcurrentHashMap.newKeySet();
         final Set<Integer> dark = new HashSet<>();
         /** card -> how often this seat lost sight of it */
         final Map<Integer, Integer> lost = new HashMap<>();
@@ -161,6 +167,8 @@ final class LeakTests {
         final Map<Integer, List<String>> story = new HashMap<>();
         /** number shown -> {card, how often it had been lost then} */
         final Map<Integer, int[]> shown = new HashMap<>();
+        /** number shown -> where that was, for a readable failure */
+        final Map<Integer, String> shownAt = new HashMap<>();
         /** kind of leak -> how often, and the first one */
         final Map<String, Integer> leaks = new TreeMap<>();
         final Map<String, String> first = new LinkedHashMap<>();
@@ -173,6 +181,12 @@ final class LeakTests {
 
         Wire(String name, Truth truth, ScriptPolicy policy) { this.name = name; this.truth = truth; inner = LiveTests.connect(policy); truth.seats.add(this); }
 
+        /** FriendsSoak: only looks; the messages go out by themselves. */
+        Wire(String name, Truth truth) { this.name = name; this.truth = truth; inner = null; truth.seats.add(this); }
+
+        /** Another game at the same table: the cards of the last one are nobody's any more. */
+        void forget() { view = null; dark.clear(); lost.clear(); hiddenAs.clear(); lastMove.clear(); story.clear(); shown.clear(); shownAt.clear(); }
+
         PlayerView view() {
             if (view == null && truth.game != null) for (Player p : truth.game.getRegisteredPlayers()) if (p.getName().equals(name)) view = p.getView();
             return view;
@@ -180,8 +194,15 @@ final class LeakTests {
 
         @Override public void send(JsonObject m) {
             if (m.has("state")) truth.begin(ViewJson.lastViewedGame());
+            read(m);
+            look.accept(m);
+            inner.send(m);
+        }
+        /** Everything this message says, against what this seat may know right now. */
+        void read(JsonObject m) {
             String text = m.toString();
             messages++;
+            if (ai) aiMessages++;
             bytes += text.length();
             if (keep) texts.add(text);
             if (truth.game != null && !truth.game.isGameOver() && !"gameOver".equals(str(m, "type"))) {   // at the end everything is turned up
@@ -189,10 +210,17 @@ final class LeakTests {
                 walk(m, "", text);
                 names(text);
             }
-            look.accept(m);
-            inner.send(m);
         }
-        @Override public JsonObject receive() { return inner.receive(); }
+        @Override public JsonObject receive() {
+            JsonObject r = inner.receive();
+            if (swaps < 0 || r == null || !ai && ++asked % 9 != 0) return r;
+            if (!ai) { ai = true; since = messages; swaps++; }   // in the middle of a question: it gets the stand-in answer
+            return Channel.standIn(r.has("seq") ? r.get("seq").getAsInt() : -1);
+        }
+        /** The AI takes this seat at every ninth question and gives it back 25 messages later (swaps -1 = never). */
+        int swaps = -1, asked = 0, since = 0, aiMessages = 0;
+        boolean ai = false;
+        @Override public boolean aiPlays() { if (ai && messages > since + 25) ai = false; return ai; }
         @Override public void onSettings(java.util.function.Consumer<JsonObject> sink) { inner.onSettings(sink); }
 
         private void leak(String kind, String what) {
@@ -200,11 +228,24 @@ final class LeakTests {
             first.putIfAbsent(kind, what.length() > 2600 ? what.substring(0, 2600) : what);
         }
 
+        /** Where the cards of that name are, and who may tell them. */
+        private String where(String n) {
+            StringBuilder b = new StringBuilder("\n      now:");
+            for (Card c : truth.game.getCardsInGame()) if (c.getName().equals(n) || c.getState(forge.card.CardStateName.Original).getName().equals(n)) {
+                b.append(' ').append(c).append(" of ").append(c.getOwner()).append(" in ").append(c.getZone()).append(c.isFaceDown() ? " face down" : "").append(", by ").append(c.getExiledBy()).append(", may play:");
+                for (Player p : truth.game.getPlayers()) if (!c.mayPlay(p).isEmpty()) b.append(' ').append(p);
+                b.append(", may look:");
+                for (Player p : truth.game.getPlayers()) if (!dark(c, p.getView())) b.append(' ').append(p);
+                b.append(';');
+            }
+            return b.toString();
+        }
+
         private void names(String text) {
             for (String n : truth.names) if (!knows.contains(n) && text.contains(n)) {
-                if (text.contains(" names " + n + " (")) { knows.add(n); continue; }   // somebody named that card (Liar's Pendulum)
+                if (text.contains(" names " + n + " (") || text.contains(" triggered " + n) || text.contains(" clashed and put " + n + " to the ")) { knows.add(n); continue; }   // somebody named that card (Liar's Pendulum), or showed it (miracle, clash)
                 int at = text.indexOf(n);
-                leak("name of an unknown card", n + ": ..." + text.substring(Math.max(0, at - 150), Math.min(text.length(), at + 120)) + "\n      after " + truth.last + "\n      in " + text.substring(0, Math.min(text.length(), 300)));
+                leak("name of an unknown card", n + ": ..." + text.substring(Math.max(0, at - 150), Math.min(text.length(), at + 420)) + where(n) + "\n      after " + truth.last + "\n      in " + text.substring(0, Math.min(text.length(), 300)));
             }
         }
 
@@ -221,6 +262,7 @@ final class LeakTests {
             Card is = truth.game.findById(real);
             int zone = is == null || is.getZone() == null ? -1 : is.getZone().getZoneType().ordinal();
             int[] before = shown.putIfAbsent(says, new int[] { real, now, zone });
+            if (before == null && is != null) shownAt.put(says, "in " + where + " at message " + messages + ", lost " + now + ", " + is.getZone() + (is.isFaceDown() ? ", face down" : ", face up") + (dark(is, view) ? ", they can't tell it" : ", they may tell it"));
             if (before == null) return;
             if (before[0] != real) leak("one number for two cards", where + " = " + says);
             else if (before[1] != now) {
@@ -229,7 +271,7 @@ final class LeakTests {
                 // outside the board a message may still name the card as it was (it dealt damage, then was exiled); the new number is on the board
                 if (!where.startsWith(".state")) return;
                 Card c = truth.game.findById(real);
-                leak("a card followed out of sight", where + " = " + says + ", " + c + " in " + (c == null ? null : c.getZone()) + " lost " + before[1] + " -> " + now + ", moves " + story.get(real) + ", message " + messages);
+                leak("a card followed out of sight", where + " = " + says + (c == null ? "" : dark(c, view) ? " (they can't tell it)" : " (they may tell it)") + ", first shown " + shownAt.get(says) + ", " + c + " in " + (c == null ? null : c.getZone()) + " lost " + before[1] + " -> " + now + ", moves " + story.get(real) + ", message " + messages);
                 before[1] = now;   // told once
             }
         }
@@ -266,7 +308,7 @@ final class LeakTests {
             hiddenCards++;
             if (!unknown) return;
             hiddenAs.add(says);
-            for (String k : SECRET) if (o.has(k)) leak("a hidden card says \"" + k + "\"", path + " " + o);
+            for (String k : SECRET) if (o.has(k) && !(k.startsWith("comm") || k.equals("colorIdentity")) || o.has(k) && !CommanderTrack.shows(c, view())) leak("a hidden card says \"" + k + "\"", path + " " + o);
         }
 
         private void hand(JsonObject p) {
@@ -360,22 +402,26 @@ final class LeakTests {
 
     private static final String[] WHO = { "Ann", "Ben", "Cora", "Dan" };
 
-    static Truth play(long seed, int turns, int seconds) throws Exception {
+    static Truth play(long seed, int turns, int seconds) throws Exception { return play(seed, turns, seconds, false); }
+
+    static Truth play(long seed, int turns, int seconds, boolean ai) throws Exception {
         Truth t = new Truth();
         List<LiveGame.Seat> seats = new ArrayList<>();
         for (int i = 0; i < 4; i++) seats.add(new LiveGame.Seat(WHO[i], "leak" + i, new Wire(WHO[i], t, new Wild(seed * 10 + i)), deck(i, t.names)));
+        if (ai) t.seats.get(1).swaps = t.seats.get(2).swaps = 0;
         LiveGame.play(LiveTests.decksDir(), seats, seed, null, GameType.Constructed, turns, seconds);
         return t;
     }
 
-    private static void wholeGames() throws Exception {
+    private static void wholeGames(boolean ai) throws Exception {
         StringBuilder bad = new StringBuilder();
-        int messages = 0, hidden = 0, lists = 0, ordered = 0, turns = 0;
+        int swaps = 0, aiMessages = 0, messages = 0, hidden = 0, lists = 0, ordered = 0, turns = 0;
         List<Long> seeds = new ArrayList<>();
         // -DleakSeeds=100,101,...: other games than the usual four (the stand-ins are random, so no two runs are quite the same)
         for (String s : System.getProperty("leakSeeds", "11,22,33,44").split(",")) seeds.add(Long.parseLong(s.trim()));
         for (long seed : seeds) {
-            Truth t = play(seed, 28, 150);
+            Truth t = play(seed, 28, 150, ai);
+            for (Wire w : t.seats) if (w.swaps > 0) { swaps += w.swaps; aiMessages += w.aiMessages; }
             turns += t.game.getPhaseHandler().getTurn();
             for (Wire w : t.seats) {
                 messages += w.messages; hidden += w.hiddenCards; lists += w.handLists; ordered += w.handInOrder;
@@ -383,6 +429,8 @@ final class LeakTests {
             }
         }
         System.out.println("  " + seeds.size() + " games, " + turns + " turns, " + messages + " messages, " + hidden + " hidden cards in them, somebody else's hand listed " + lists + " times (" + ordered + " in its order)");
+        if (ai) System.out.println("  the AI took a seat " + swaps + " times, " + aiMessages + " messages went to those seats meanwhile");
+        if (ai) check(swaps > 20 && aiMessages > 300, "BOARD NOT REACHED: the AI played the seats");
         check(hidden > 500 && turns > 60, "BOARD NOT REACHED: the games had hidden cards to give away (" + hidden + " in " + turns + " turns)");
         check(bad.isEmpty(), "nothing a player may not know was sent to them:" + bad);
         check(lists < 20 || ordered < lists / 2, "a revealed hand is not listed in the order it was drawn (" + ordered + " of " + lists + ")");
@@ -479,6 +527,33 @@ final class LeakTests {
         System.out.println("  Ben saw Jeskai Infiltrator as " + open + ", then two face-down creatures as " + down);
         check(!open.isEmpty() && down.size() == 2, "BOARD NOT REACHED: Ben saw Jeskai Infiltrator, and then two face-down creatures: " + open + down);
         check(open.stream().noneMatch(down::contains), "neither has the number Jeskai Infiltrator had");
+        clean(t);
+    }
+
+    /** FriendsSoak, seed 42001: only who exiled a card with Shared Fate may look at it. The first card's player could look at all of them. */
+    private static void sharedFate() throws Exception {
+        Truth t = new Truth();
+        t.names.addAll(List.of("Air Elemental", "Hill Giant", "Grizzly Bears"));
+        String[] who = { "Ann", "Ben", "Cora" }, decks = { "mono-green.dck", "mono-red.dck", "mono-green.dck" };
+        List<LiveGame.Seat> seats = new ArrayList<>();
+        Set<String> right = new TreeSet<>(), wrong = new TreeSet<>();
+        for (int i = 0; i < 3; i++) {
+            Wire w = new Wire(who[i], t, new ScriptPolicy(new ArrayList<>()));
+            w.look = m -> {
+                if (!"priority".equals(str(m, "kind"))) return;
+                for (Card c : t.game.getCardsIn(ZoneType.Exile)) if (c.isFaceDown() && c.getExiledBy() != null) for (Player p : t.game.getPlayers()) {
+                    boolean may = !dark(c, p.getView()), his = c.getExiledBy() == p;
+                    (may == his ? right : wrong).add(p + (may ? " may look at " : " may not look at ") + c.getId() + " of " + c.getOwner() + ", exiled by " + c.getExiledBy());
+                }
+            };
+            seats.add(new LiveGame.Seat(who[i], decks[i], w));
+        }
+        LiveGame.play(LiveTests.decksDir(), seats, 42, List.of(
+                "turn=1", "activeplayer=p0", "activephase=MAIN1", "p0life=20", "p0battlefield=Shared Fate", "p0library=" + ISLANDS.replace("Island", "Air Elemental"),
+                "p1life=20", "p1library=" + ISLANDS.replace("Island", "Hill Giant"), "p2life=20", "p2library=" + ISLANDS.replace("Island", "Grizzly Bears")), GameType.Constructed, 7);
+        System.out.println("  " + right.size() + " right, " + wrong.size() + " wrong: " + wrong);
+        check(right.stream().filter(s -> s.contains(" may look at ")).map(s -> s.substring(0, 3)).distinct().count() == 3, "BOARD NOT REACHED: all three exiled a card: " + right);
+        check(wrong.isEmpty(), "who exiled it may look, nobody else: " + wrong);
         clean(t);
     }
 

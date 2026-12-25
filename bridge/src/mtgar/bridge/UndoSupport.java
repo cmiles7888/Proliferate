@@ -35,7 +35,7 @@ final class UndoSupport {
     private final Player player;
 
     /** One undoable action: what the player chose at a priority prompt; noop = a cast that was cancelled (nothing changed). */
-    private record Step(String label, boolean noop, int cardId, Object[] saved) {}   // cardId: 0.3.3 (undo audit #6), the card it was done with (-1: none); saved: the journals before it
+    private record Step(String label, boolean noop, int cardId, Object[] saved, String seen) {}   // cardId: 0.3.3 (undo audit #6), the card it was done with (-1: none); saved: the journals before it
 
     /**
      * 0.3.3 (undo audit #6: Practice totals and the game's cast list counted an undone and recast spell twice): counters
@@ -177,7 +177,7 @@ final class UndoSupport {
                         + (Memory.undoCapBytes() >> 20) + " MB), " + inPlay + " cards on the battlefield");
                 return;
             }
-            if (pendingLabel != null) steps.push(new Step(pendingLabel, pendingNoop, pendingCard, pendingSaved));
+            if (pendingLabel != null) steps.push(new Step(pendingLabel, pendingNoop, pendingCard, pendingSaved, pendingSeen));
             pendingLabel = null;
             pendingNoop = false;
             int depth = um.depth();
@@ -252,7 +252,29 @@ final class UndoSupport {
     private int pausedAt = 0;   // battlefield size when undo paused (0 = not paused)
 
     /** The player chose this at the priority prompt (it becomes undoable at the next checkpoint, if no barrier comes). */
+    private String pendingSeen, undoneSeen;
+
+    /** 0.3.6: what the undo just done took back, as far as everybody at the table saw it ("Cast Grizzly Bears"); null = they didn't. */
+    String undoneSeen() { return undoneSeen; }
+
+    /**
+     * What the others saw of an action that went through. Its card must lie open for all of them now (a spell on the stack, a land, a
+     * discarded card), by the name it has there: nothing face down (morph, foretell), nothing still in a hand.
+     */
+    private String seen(SpellAbility sa) {
+        try {
+            Card c = sa.getHostCard() == null ? null : game.findById(sa.getHostCard().getId());
+            forge.game.zone.ZoneType z = c == null || c.getZone() == null ? null : c.getZone().getZoneType();
+            if (z != forge.game.zone.ZoneType.Stack && z != forge.game.zone.ZoneType.Battlefield && z != forge.game.zone.ZoneType.Graveyard
+                    && z != forge.game.zone.ZoneType.Exile && z != forge.game.zone.ZoneType.Command) return null;
+            return c.isFaceDown() || sa.isCastFaceDown() || c.getName().isEmpty() ? null : describe(sa, ViewJson.plain(c.getName()));
+        } catch (RuntimeException e) {
+            return null;   // said without it
+        }
+    }
+
     void chose(SpellAbility sa) {
+        pendingSeen = null;
         pendingLabel = sa == null ? "Pass priority" : describe(sa);
         pendingCard = sa == null || sa.getHostCard() == null ? -1 : sa.getHostCard().getId();
         pendingSaved = sa == null ? null : saveJournals(game);
@@ -410,6 +432,7 @@ final class UndoSupport {
         // was offered. Only the special action (AbilityStatic): Break Open has turned nothing up yet when it is cast.
         if (ok && sa instanceof forge.game.spellability.AbilityStatic && "TurnFaceUp".equals(sa.getParam("Mode")) && Decider.anotherPerson(game, player))
             barrier(game, TURNED_UP);
+        pendingSeen = ok && pendingLabel != null ? seen(sa) : null;
         if (!ok && pendingLabel != null) {
             String now = fingerprint();
             pendingNoop = before == null || now == null || before.equals(now);
@@ -424,8 +447,10 @@ final class UndoSupport {
 
     /** "Cast Lightning Bolt", "Tap Forest for mana", "Play Forest", "Activate Sol Ring". */
     static String describe(SpellAbility sa) {
-        Card c = sa.getHostCard();
-        String name = c == null ? "it" : c.getName();
+        return describe(sa, sa.getHostCard() == null ? "it" : sa.getHostCard().getName());
+    }
+
+    private static String describe(SpellAbility sa, String name) {
         if (sa.isManaAbility()) return "Tap " + name + " for mana";
         if (sa.isLandAbility()) return "Play " + name;
         if (sa.isSpell()) return "Cast " + name;
@@ -509,6 +534,7 @@ final class UndoSupport {
      * if Forge refused (nothing changed).
      */
     String undo() {
+        undoneSeen = null;
         if (!canUndo()) return null;
         UndoManager um = um();
         String undone = null;
@@ -518,7 +544,7 @@ final class UndoSupport {
                 Step s = steps.pop();
                 if (!um.undo(game)) { steps.clear(); return undone; }
                 restoreJournals(game, s.saved());   // newest first: the oldest step undone sets them last
-                if (!s.noop()) { undone = s.label(); break; }
+                if (!s.noop()) { undone = s.label(); undoneSeen = s.seen(); break; }
             }
         } catch (RuntimeException e) {
             System.err.println("[undo] failed: " + e);

@@ -1986,6 +1986,9 @@ public class ComputerUtil {
             } else if (topStack.hasParam("ValidCards")) {
                 CardCollectionView battleField = aiPlayer.getCardsIn(ZoneType.Battlefield);
                 objects = CardLists.getValidCards(battleField, topStack.getParam("ValidCards"), source.getController(), source, topStack);
+            } else if (threatApi == ApiType.ChangeZoneAll && topStack.hasParam("ChangeType") && "Battlefield".equals(topStack.getParam("Origin"))) {
+                // Proliferate (RageOfAbyss): exiling everything (Final Judgment) names its cards in ChangeType
+                objects = CardLists.getValidCards(aiPlayer.getCardsIn(ZoneType.Battlefield), topStack.getParam("ChangeType"), source.getController(), source, topStack);
             } else {
                 return threatened;
             }

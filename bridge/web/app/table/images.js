@@ -5,6 +5,8 @@
 // for the session, in memory and in sessionStorage, so a reload asks nothing twice. The image itself is
 // never altered or cropped.
 
+import { scrySet, foreignPicked, tokenNames } from '../common/printfacts.js';
+
 const SS_KEY = 'tw.img.v2';
 const cache = new Map();          // card key -> url | 'none'
 const waiting = new Map();        // card key -> Promise<url|null>
@@ -82,7 +84,7 @@ const imageOf = (j, name) => {
   if (!j) return null;
   if (j.image_uris?.normal) return j.image_uris.normal;
   const faces = j.card_faces || [];
-  const f = faces.find(x => x.name === name && x.image_uris) || faces.find(x => x.image_uris);
+  const f = faces.find(x => tokenNames(String(name)).includes(x.name) && x.image_uris) || faces.find(x => x.image_uris);
   return f?.image_uris?.normal || null;
 };
 
@@ -103,12 +105,12 @@ export function sameRulesText(a, b) {
 /** Does this Scryfall object show exactly this token? A token (not a card), same name, colours, P/T and rules text. */
 export function tokenMatches(j, c) {
   if (!j || !c) return false;
-  const want = tokenName(c.name);
+  const want = tokenNames(tokenName(c.name));
   const faces = j.card_faces || [];
-  const face = faces.find(f => f.name === want) || j;
+  const face = faces.find(f => want.includes(f.name)) || j;
   const type = face.type_line || j.type_line || '';
   if (!/\bToken\b/.test(type) && !/token/.test(j.layout || '')) return false;
-  if ((face.name || '') !== want) return false;
+  if (!want.includes(face.name || '')) return false;
   const cols = x => (x || []).slice().sort().join('');
   if (cols(face.colors || j.colors) !== cols(c.colors)) return false;
   const pt = (c.tokenPT || '').split('/');
@@ -136,7 +138,8 @@ async function resolveToken(c, t) {
   // 3. Scryfall token search: tokens only, exact name, same colours and P/T; the rules text must match too
   const pt = (c.tokenPT || '').split('/');
   const pw = pt.length === 2 ? pt[0] : (c.basePower ?? c.power), th = pt.length === 2 ? pt[1] : (c.baseToughness ?? c.toughness);
-  let q = `t:token !"${tokenName(c.name).replace(/"/g, '')}" c=${colorQuery(c.colors)}`;
+  const names = tokenNames(tokenName(c.name)).map(n => `!"${n.replace(/"/g, '')}"`);
+  let q = `t:token ${names.length > 1 ? `(${names.join(' or ')})` : names[0]} c=${colorQuery(c.colors)}`;
   if (pw != null && /^\d+$/.test(String(pw))) q += ` pow=${pw}`;
   if (th != null && /^\d+$/.test(String(th))) q += ` tou=${th}`;
   const res = await scryJson(`/cards/search?include_extras=true&q=${encodeURIComponent(q)}`, t);
@@ -150,7 +153,7 @@ async function resolveToken(c, t) {
 // R15 live-modes: Forge numbers the oversized planes / phenomena "OHOP9" in set HOP ("OPCA70" in PCA, "OPC21" in PC2);
 // Scryfall files them as ohop/9, opca/70, opc2/1. The old request was a 404 (a console error) for every plane.
 function scryPrinting(set, num) {
-  const s = String(set).toLowerCase(), n = String(num), pre = 'o' + s;
+  const s = scrySet(set), n = String(num), pre = 'o' + s;
   const rest = n.toLowerCase().startsWith(pre) ? n.slice(pre.length) : '';
   return /^\d+[a-z]?$/i.test(rest) ? [pre, rest] : [s, n];
 }
@@ -185,7 +188,7 @@ async function resolveExact(c, t) {
   if (c.set && c.collectorNumber) {
     const [ss, sn] = scryPrinting(c.set, c.collectorNumber);
     const j = await scryJson(`/cards/${encodeURIComponent(ss)}/${encodeURIComponent(sn)}`, t);
-    if (j && (j.lang || 'en') === 'en') { const u = imageOf(j, c.name); if (u) return u; }
+    if (j && ((j.lang || 'en') === 'en' || foreignPicked(c.set, c.collectorNumber))) { const u = imageOf(j, c.name); if (u) return u; }
   }
   // fb-0123 (a Tarmogoyf token): a token with a card's own printing is a copy of that card, so its name finds the card;
   // any other token is never looked up by a card's name

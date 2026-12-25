@@ -23,6 +23,7 @@ import com.google.gson.JsonParser;
  *   relayAfterRestart  friends who keep trying after a restart are not blocked; a link that died in silence is replaced
  *   hostCloses       friends read why the game ended, at home and online; the PC stays awake while they play, and not longer
  *   waitingHidesAnswers  "Waiting for ..." never says who could answer the spell on the stack
+ *   friendGoesSilent a friend's phone dies without a goodbye, at home and online: the others know within 20 s, the seat waits; a gap of 9 s costs nothing
  *   hostPcSlept      a friend who was away when the host's PC fell asleep is not out the moment it wakes
  */
 public class FriendsLinkTests {
@@ -82,7 +83,7 @@ public class FriendsLinkTests {
         /** The game starts: the host's table and every friend's, all answering by themselves. */
         void start() throws Exception {
             OnlineTests.waitFor(() -> { int n = 0; for (var s : on.hostView().getAsJsonArray("seats")) if (s.getAsJsonObject().has("id") && s.getAsJsonObject().get("ready").getAsBoolean()) n++; return n == friends.size(); },
-                    15000, "all friends are ready");
+                    15000, () -> "all friends are ready: " + on.hostView().getAsJsonArray("seats"));
             JsonObject st = on.start(new JsonObject());
             check(st.has("ws"), "the game started: " + st);
             WebSocketClientChannel ht = table = new WebSocketClientChannel(st.get("ws").getAsString(), 1);
@@ -118,6 +119,10 @@ public class FriendsLinkTests {
         volatile OnlineTests.Ws lobby, ws;
         volatile String key = "", token = "";
         volatile boolean stop, quiet, over, rejoined;
+        volatile boolean dead, oldPage;   // the phone is off but nobody was told: nothing is answered; oldPage = doesn't know "hb"
+        volatile int beats;
+        volatile boolean packs;   // this page reads packed messages
+        volatile FriendPackTests.Unpack unpack;
         volatile boolean passes;   // plays only lands (random players tap and untap for minutes)
         volatile java.util.function.Predicate<JsonObject> stopAt;   // stops answering at this question
         volatile boolean smart;   // turns the smart stops on with every answer, as the page does (only then the game tells them)
@@ -137,13 +142,16 @@ public class FriendsLinkTests {
 
         void sit() throws Exception {
             OnlineTests.Ws w = ws = OnlineTests.Ws.open(url);
-            w.send("{\"type\":\"join\",\"token\":\"" + token + "\"}");
+            if (packs) { var u = unpack = new FriendPackTests.Unpack(); w.unpack = b -> { try { return u.read(b); } catch (Exception | AssertionError e) { error = "unpack: " + e; return "{\"type\":\"broken\"}"; } }; }
+            w.send("{\"type\":\"join\",\"token\":\"" + token + "\"" + (packs ? ",\"pack\":1" : "") + (oldPage ? "" : ",\"hb\":1") + "}");
             Thread t = new Thread(() -> {
                 while (!stop && ws == w) try {
                     String s = w.next(200);
                     if (s == null) { if (w.closeCode >= 0) return; continue; }
                     JsonObject m = JsonParser.parseString(s).getAsJsonObject();
                     String type = ScriptPolicy.str(m, "type");
+                    if (type.equals("hb")) { beats++; if (!dead) w.send(s); continue; }
+                    if (dead) continue;
                     if (!type.equals("update")) got.add(m);
                     switch (type) {
                         case "welcome" -> { welcome = m; rejoined = m.has("rejoined"); }
@@ -264,6 +272,40 @@ public class FriendsLinkTests {
             check(g.ws.waitClosed(10000), "the host cut the connection");
             OnlineTests.waitFor(() -> p.hostSaw("\"disconnected\":true"), 5000, "the host's table hears that Gus is away");
             g.quiet = false;
+            g.sit();
+            OnlineTests.waitFor(() -> g.rejoined, 20000, () -> "Gus is back in his seat: " + g.error);
+        }
+    }
+
+    static void friendGoesSilent() throws Exception { for (boolean online : new boolean[] {false, true}) goesSilent(online); }
+
+    private static void goesSilent(boolean online) throws Exception {
+        String how = online ? "online" : "at home";
+        try (Party p = new Party(2, 0, online)) {
+            Friend g = p.join("Gus", online), old = p.join("Olga", online);
+            old.oldPage = true;
+            p.hostPasses = g.passes = old.passes = true;
+            p.start();
+            OnlineTests.waitFor(() -> g.asked.get() >= 2 && old.asked.get() >= 1 || g.over, 120000, "everybody plays");
+            g.dead = true;   // no network for nine seconds
+            Thread.sleep(9000);
+            g.dead = false;
+            Thread.sleep(3000);
+            check(g.ws.closeCode < 0 && !p.hostSaw("\"disconnected\":true"), "a short gap costs nothing, " + how + " (" + g.ws.closeCode + ")");
+            g.sit();   // (what came in the gap)
+            OnlineTests.waitFor(() -> g.rejoined, 20000, () -> "Gus plays on: " + g.error);
+            Thread.sleep(3000);
+            old.waiting = null;
+            long t0 = System.currentTimeMillis();
+            g.dead = true;
+            OnlineTests.waitFor(() -> old.waiting != null && on(old.waiting, "disconnected"), 40000, "the others hear within 40 s that Gus is gone, " + how);
+            long ms = System.currentTimeMillis() - t0;
+            System.out.println("  " + how + ": gone without a word, the others read it after " + ms / 1000.0 + " s: " + old.waiting);
+            check(ms < 21000, "within about 20 s: " + ms);
+            check(old.waiting.get("graceLeft").getAsInt() > 170, "his seat is kept, with the whole time: " + old.waiting);
+            check(old.ws.closeCode < 0 && old.beats == 0, "an older page is not asked and not cut");
+            g.dead = false;
+            g.rejoined = false;
             g.sit();
             OnlineTests.waitFor(() -> g.rejoined, 20000, () -> "Gus is back in his seat: " + g.error);
         }
@@ -443,6 +485,41 @@ public class FriendsLinkTests {
         }
     }
 
+    /** 0.3.6: the host's line to the relay breaks for a moment, as it does now and then on the internet: the friend plays on within a second or so. */
+    static void hostBlip() throws Exception {
+        try (Party p = new Party(1, 0, true)) {
+            Friend g = p.join("Gus", true);
+            p.start();
+            OnlineTests.waitFor(() -> g.asked.get() >= 2, 90000, "Gus plays");
+            Thread.sleep(5500);   // (a line that breaks right after it opened is no blip)
+            for (int i = 0; i < 2 && !g.over; i++) {
+                g.quiet = true;
+                int n = g.asked.get();
+                OnlineTests.waitFor(() -> g.asked.get() > n || g.over, 60000, "a question is open for Gus");
+                if (g.over) break;
+                var rf = OnlineHost.class.getDeclaredField("room"); rf.setAccessible(true);
+                OnlineHost.RelayLink link = ((OnlineHost.Room) rf.get(p.on)).relay;
+                var wf = OnlineHost.RelayLink.class.getDeclaredField("ws"); wf.setAccessible(true);
+                Net.WebSocket line = (Net.WebSocket) wf.get(link);
+                long t0 = System.currentTimeMillis();
+                line.abort();
+                link.onError(line, new java.io.IOException("Received fatal alert: bad_record_mac"));
+                check(g.ws.waitClosed(4000), "Gus hears of it");
+                long gone = System.currentTimeMillis() - t0;
+                check(g.ws.closeCode == 1012 && "host is back".equals(g.ws.closeReason), "only once the host is there again: " + g.ws.closeCode + " " + g.ws.closeReason);
+                g.rejoined = false;
+                g.quiet = false;
+                int now = g.asked.get();
+                g.sit();   // (the page: at once)
+                OnlineTests.waitFor(() -> g.rejoined, 5000, () -> "back in his seat at the first try: " + g.error);
+                System.out.println("  the host's line broke: back at the relay after " + gone + " ms, Gus in his seat after " + (System.currentTimeMillis() - t0) + " ms");
+                check(gone < 2500, "back at once: " + gone + " ms");
+                OnlineTests.waitFor(() -> g.asked.get() > now || g.over, 60000, "his question is asked again");
+                Thread.sleep(5500);
+            }
+        }
+    }
+
     static void relayAfterRestart() throws Exception {
         int port = OnlineTests.freePort();
         Process relay = OnlineTests.startRelay(port);
@@ -461,7 +538,7 @@ public class FriendsLinkTests {
             OnlineTests.Ws again = OnlineTests.Ws.open(base + "/host");   // the host's old link died without a word
             again.send("HRST234:" + "k".repeat(24));
             check("KRST234".equals(again.next(5000)), "the host's new link takes the room over");
-            check(gus.waitClosed(5000) && gus.closeCode == 1012, "the friend connects again: the new link doesn't know him: " + gus.closeCode);
+            check(gus.waitClosed(5000) && gus.closeCode == 1012 && "host is back".equals(gus.closeReason), "the friend connects again: the new link doesn't know him: " + gus.closeCode + " " + gus.closeReason);
         } finally {
             relay.destroy();
             relay.waitFor(5, TimeUnit.SECONDS);

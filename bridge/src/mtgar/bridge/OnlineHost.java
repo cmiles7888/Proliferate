@@ -210,6 +210,8 @@ final class OnlineHost {
     private static final class SeatPlan {
         final String kind;        // "friend" or "ai"
         final JsonElement deck;   // AI: deck spec ({"random":true}, {"precon":..}); friend: null
+        /** 0.3.6: the deck the host chose for this AI (one of theirs, a precon, or one a friend offered); null = a random precon, drawn at the start. */
+        Deck chosen;
         SeatPlan(String kind, JsonElement deck) { this.kind = kind; this.deck = deck; }
     }
 
@@ -217,6 +219,13 @@ final class OnlineHost {
         final String id = randomId(6), token = randomId(24);   // token: this seat's in the game itself; it never leaves this PC
         /** 0.3.6: what the friend's own browser holds: the lobby key and the seat's ticket. Both are new when the seat moves to another device. */
         String key = randomId(18), ticket = randomId(24);
+        /**
+         * 0.3.6: the number the friend's page made up for this join (null = none, or no longer needed). The host's answer can get lost: the page asks
+         * again with the same number and gets the same seat. It counts like the key until the page has shown that it has the key.
+         */
+        String ask;
+        /** 0.3.6: the room code this friend's page knows (its address): it stays good for them after the host made a new code. */
+        String code = "";
         /** 0.3.6: the host's code for this seat on another device (null = none), and until when it counts. Works once. */
         String backCode;
         long backUntil;
@@ -224,6 +233,8 @@ final class OnlineHost {
         /** 2026-12-17: "Contains 2 banned cards (allowed by house rules): X, Y" (null = none). */
         String bannedNote;
         Deck deck;
+        /** 0.3.6: a deck of theirs that an AI may play, if the host picks it (null = none). */
+        Deck offer;
         boolean ready, inGame;
         int seat;   // seat number in the game (2...), 0 = not in a game
         Session lobby;
@@ -232,6 +243,9 @@ final class OnlineHost {
         String app = "";
         /** R15 live-friends (M4): since when the game waits for this friend's answer (0 = it doesn't). */
         volatile long decisionSince;
+        /** 0.3.6: cut for being silent (FriendPulse) and back at once: a slow line, not a dead one. It gets this many times the time. */
+        volatile int patience = 1;
+        volatile long cutAt;
     }
 
     final class Room {
@@ -252,6 +266,8 @@ final class OnlineHost {
         LanDiscovery.Responder discovery;   // R22 p2p: answers "Games on your Wi-Fi" (null = not answering)
         String discoveryError;
         RelayLink relay;
+        /** 0.3.6: the relay links of earlier codes, while friends still come in by them ("New code"). */
+        final List<RelayLink> oldRelays = new java.util.concurrent.CopyOnWriteArrayList<>();
         volatile String relayStatus = "off", relayError;
         // R16 upnp: "Let friends join over the internet" (Upnp). netStatus: off | opening | ready | refused | shared |
         // noRouter | error (the friends' port itself could not open). netGen: a newer request makes an older answer stale.
@@ -263,6 +279,53 @@ final class OnlineHost {
         final List<Session> sessions = Collections.synchronizedList(new ArrayList<>());
 
         int friendSlots() { int n = 0; for (SeatPlan p : plan) if (p.kind.equals("friend")) n++; return n; }
+
+        /** 0.3.6: this room's code, or an earlier one that somebody who has a seat still uses. */
+        boolean knows(String c) {
+            if (code.equalsIgnoreCase(c)) return true;
+            synchronized (OnlineHost.this) { for (Guest g : guests.values()) if (g.code.equalsIgnoreCase(c)) return true; }
+            return false;
+        }
+
+        /** 0.3.6: are all links to the relay up? (Else the friends' silence is the link's.) */
+        boolean linkAlive(long now) {
+            RelayLink l = relay;
+            if (l != null && !l.alive(now)) return false;
+            for (RelayLink o : oldRelays) if (!o.alive(now)) return false;
+            return true;
+        }
+
+        void closeOldRelays() { for (RelayLink o : oldRelays) o.close(); oldRelays.clear(); }
+    }
+
+    /** Codes nobody at the table uses any more are gone, with their links. Hold this. */
+    private void forgetOldCodes(Room r) {
+        for (RelayLink o : r.oldRelays) if (r.guests.values().stream().noneMatch(g -> g.code.equalsIgnoreCase(o.code))) { r.oldRelays.remove(o); o.close(); }
+    }
+
+    /** At most this many earlier codes in use at once (the relay takes three rooms from one address). */
+    static final int MAX_OLD_CODES = 2;
+
+    /**
+     * 0.3.6: POST /api/online/code: a new room code. Whoever has a seat keeps it and notices nothing (their page goes on with the code it knows);
+     * the old code and link let nobody else in.
+     */
+    synchronized JsonObject changeCode() {
+        Room r = room;
+        if (r == null) return error("You are not hosting a room.");
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (Guest g : r.guests.values()) used.add(g.code.toUpperCase(java.util.Locale.ROOT));
+        if (used.size() > MAX_OLD_CODES) return error("Friends at this table still use the last codes. Close the room and open a new one.");
+        r.code = newCode();
+        if (r.relay != null) {
+            r.oldRelays.add(r.relay);
+            r.relay = new RelayLink(r, r.relayUrl, r.code);
+            r.relay.connect();
+        }
+        forgetOldCodes(r);
+        System.err.println("Online: the room has a new code: " + r.code);
+        broadcastLobby();
+        return hostView();
     }
 
     String randomId(int bytes) {
@@ -317,8 +380,11 @@ final class OnlineHost {
             case "/api/online/host": return post ? host(body(ex)) : null;
             case "/api/online/start": return post ? start(body(ex)) : null;
             case "/api/online/stop": return post ? stopHosting("The host closed the room.") : null;
-            case "/api/online/kick": return post ? kick(str(body(ex), "id")) : null;
+            case "/api/online/kick": return post ? kick(body(ex)) : null;
+            case "/api/online/code": return post ? changeCode() : null;   // 0.3.6
+            case "/api/online/again": return post ? again() : null;   // 0.3.6
             case "/api/online/back": return post ? backCode(str(body(ex), "id")) : null;
+            case "/api/online/pass": case "/api/online/ai": return post ? friendSeat(path.substring(12), body(ex)) : null;   // 0.3.6
             case "/api/online/chat": return post ? hostChat(str(body(ex), "text")) : null;
             case "/api/online/internet": return post ? internet(bool(body(ex), "on", false)) : null;   // R16 upnp
             case "/api/online/discover": return discover();   // R22 p2p: games on this Wi-Fi (LanDiscovery)
@@ -352,7 +418,8 @@ final class OnlineHost {
 
     /**
      * POST /api/online/host {"name","format":"commander|constructed","deck":<spec as for /api/game/start>,
-     * "seats":[{"kind":"friend"},{"kind":"ai","deck":{"random":true}},...] (the other seats, max 5),
+     * "seats":[{"kind":"friend"},{"kind":"ai","deck":{"random":true}},...] (the other seats, max 5; an AI's deck is a deck spec too,
+     * or {"offered":"<friend's id>"}: the deck that friend offered),
      * "lan":true,"online":true,"relay":"wss://...","strict":false,"strongAi":false}
      * Starts hosting (or, before the game started, changes the room: same code, friends keep their seats).
      */
@@ -390,6 +457,23 @@ final class OnlineHost {
             return error(e.getMessage() == null ? e.toString() : e.getMessage());
         }
         if (!hostBanned.isEmpty() && !houseRules) return error(HouseRules.refusal("Your deck", hostBanned));
+        // 0.3.6 (owner: "pick the AIs to play like one of their decks or one of their buddies' decks"): read now, so a problem is said here
+        for (SeatPlan p : plan) {
+            if (p.deck == null || !p.deck.isJsonObject() || p.deck.getAsJsonObject().has("random")) continue;
+            JsonObject spec = p.deck.getAsJsonObject();
+            try {
+                if (spec.has("offered")) {
+                    Guest g = room == null ? null : room.guests.get(spec.get("offered").getAsString());
+                    p.chosen = g == null ? null : g.offer;   // (they left, or took it back: a random precon)
+                } else p.chosen = app.resolveDeck(spec, commander, new Random(), "The AI");
+            } catch (Exception e) {
+                return error(e.getMessage() == null ? e.toString() : e.getMessage());
+            }
+            if (p.chosen == null) continue;
+            if (commander && (p.chosen.getCommanders() == null || p.chosen.getCommanders().isEmpty())) return error("\"" + p.chosen.getName() + "\" has no commander, so the AI can't play it in this game.");
+            List<String> ab = HouseRules.banned(commander ? "commander" : "constructed", p.chosen);
+            if (!ab.isEmpty() && !houseRules) return error(HouseRules.refusal("The AI's deck \"" + p.chosen.getName() + "\"", ab));
+        }
         Room r = room;
         boolean fresh = r == null || r.started;
         if (r != null && r.started) stopHosting("The host opened a new room.");
@@ -426,7 +510,7 @@ final class OnlineHost {
         for (int i = gs.size() - 1; i >= 0 && r.guests.size() > friends; i--) {
             Guest g = gs.get(i);
             r.guests.remove(g.id);
-            if (g.lobby != null) { g.lobby.sendJson(simple("closed", "The host changed the table: there is no seat for you any more.")); g.lobby.conn.close(1000, "no seat"); }
+            if (g.lobby != null) { g.lobby.sendJson(simple("closed", "The host changed the table: there is no seat for you any more. Ask them to add one, then press Join again.")); g.lobby.conn.close(1000, "no seat"); }
         }
         // a format change makes every friend's deck check stale
         for (Guest g : r.guests.values()) {
@@ -440,6 +524,10 @@ final class OnlineHost {
         String relayUrl = cleanRelay(req.has("relay") && !str(req, "relay").isBlank() ? str(req, "relay") : defaultRelay());
         boolean wantOnline = bool(req, "online", relayUrl != null) && relayUrl != null;
         room = r;
+        if (fresh) {
+            Room mine = r;
+            FriendPulse.watch(mine, () -> room == mine);
+        }
         // home-network listener (R16 upnp: also for internet friends: the router forwards them to it)
         if ((wantLan || wantNet) && r.listener == null) {
             try {
@@ -461,11 +549,13 @@ final class OnlineHost {
         // relay
         if (wantOnline && (r.relay == null || !relayUrl.equals(r.relayUrl))) {
             if (r.relay != null) r.relay.close();
+            r.closeOldRelays();
             r.relayUrl = relayUrl;
-            r.relay = new RelayLink(r, relayUrl);
+            r.relay = new RelayLink(r, relayUrl, r.code);
             r.relay.connect();
         } else if (!wantOnline && r.relay != null) {
             r.relay.close();
+            r.closeOldRelays();
             r.relay = null;
             r.relayStatus = "off";
         }
@@ -509,6 +599,7 @@ final class OnlineHost {
         updateDiscovery(r);   // R22 p2p: (room is null now) no more answers to "Games on your Wi-Fi"
         if (r.listener != null) r.listener.stop();
         if (r.relay != null) r.relay.close();
+        r.closeOldRelays();
         // a running game with these friends ends too (their seats would only wait and then concede)
         for (Guest g : r.guests.values()) {
             if (g.inGame && app.gameHasToken(g.token)) { app.stop(reason); break; }
@@ -520,17 +611,30 @@ final class OnlineHost {
         return o;
     }
 
-    synchronized JsonObject kick(String id) {
+    JsonObject kick(String id) {
+        JsonObject o = new JsonObject();
+        o.addProperty("id", id);
+        return kick(o);
+    }
+
+    /** The friend a request of the host means: {"id"} (the room), or {"seat"} (the host's table, 0.3.6). */
+    private Guest meant(Room r, JsonObject req) {
+        Guest g = r.guests.get(str(req, "id"));
+        if (g == null && !str(req, "seat").isEmpty()) for (Guest x : r.guests.values()) if (x.inGame && String.valueOf(x.seat).equals(str(req, "seat"))) g = x;
+        return g;
+    }
+
+    synchronized JsonObject kick(JsonObject req) {
         Room r = room;
         if (r == null) return error("You are not hosting a room.");
-        Guest g = r.guests.get(id);
+        Guest g = meant(r, req);
         if (g == null) return error("No such player in the room.");
         boolean playing = g.inGame && app.gameHasToken(g.token);
         // R15 live-friends (M4): a friend who stays connected but stops answering used to stall the game for good (the
         // 3-minute concede covers dropped connections only). The host may now remove a player mid-game: their seat
         // concedes, their table is told why, and their seat token never joins again.
         if (playing && !app.forfeitSeat(g.token, "The host removed you from the game.")) return error("Could not remove that player from the game; try again.");
-        r.guests.remove(id);
+        r.guests.remove(g.id);
         g.inGame = false;
         g.decisionSince = 0;
         if (g.lobby != null) {
@@ -543,7 +647,23 @@ final class OnlineHost {
             for (Session s : all) if (s.guest == g && "game".equals(s.kind)) s.conn.close(4001, "The host removed you from the game.");
             System.err.println("Online: the host removed " + g.name + " from the game in room " + r.code + " (the seat concedes)");
         }
+        forgetOldCodes(r);
         broadcastLobby();
+        return hostView();
+    }
+
+    /**
+     * 0.3.6: POST /api/online/pass {"id" or "seat"}: the host passes for this friend, this once. POST /api/online/ai {"id" or "seat","on":true}:
+     * the AI plays for them, or (false) they play themselves again. Nothing of this ever happens by itself, except the AI after GRACE_SECONDS away.
+     */
+    synchronized JsonObject friendSeat(String what, JsonObject req) {
+        Room r = room;
+        if (r == null) return error("You are not hosting a room.");
+        Guest g = meant(r, req);
+        if (g == null) return error("No such player in the room.");
+        String no = app.friendSeat(g.token, what.equals("ai") && !bool(req, "on", true) ? "back" : what);
+        if (no != null) return error(no);
+        g.decisionSince = 0;
         return hostView();
     }
 
@@ -746,6 +866,20 @@ final class OnlineHost {
         return hostView();
     }
 
+    /** POST /api/online/again: the game is over, everybody goes back to the room: same people, same code, time for another deck (0.3.6). */
+    synchronized JsonObject again() {
+        Room r = room;
+        if (r == null) return error("You are not hosting a room.");
+        if (r.started) {
+            if (anyInGame(r) && !app.gameFinished()) return error("The game is still running.");
+            if (anyInGame(r)) app.stop("The host went back to the room.");
+            r.started = false;
+            for (Guest g : r.guests.values()) { g.inGame = false; g.seat = 0; g.ready = false; }
+            broadcastLobby();
+        }
+        return hostView();
+    }
+
     /** POST /api/online/start {"force":false}: start the game. Friends not ready (or seats nobody took) get an AI. */
     synchronized JsonObject start(JsonObject req) {
         Room r = room;
@@ -785,7 +919,7 @@ final class OnlineHost {
                 } else {
                     String n = unique(AI_NAMES[ai++ % AI_NAMES.length], names);
                     names.add(n);
-                    decks.add(app.resolveDeck(p.deck == null ? JsonParser.parseString("{\"random\":true}") : p.deck, r.commander, random, n));
+                    decks.add(p.chosen != null ? new Deck(p.chosen) : app.resolveDeck(p.deck == null || p.deck.isJsonObject() && p.deck.getAsJsonObject().has("offered") ? JsonParser.parseString("{\"random\":true}") : p.deck, r.commander, random, n));
                     tokens.add(null);
                 }
             }
@@ -856,6 +990,7 @@ final class OnlineHost {
         o.addProperty("strict", r.strict);
         o.addProperty("houseRules", r.houseRules);   // 2026-12-17
         o.addProperty("started", r.started && anyInGame(r));
+        if (talk(r) != null) o.addProperty("talk", talk(r));
         JsonObject lan = new JsonObject();
         lan.addProperty("enabled", r.lan);
         lan.addProperty("listening", r.listener != null);
@@ -947,12 +1082,14 @@ final class OnlineHost {
                     s.addProperty("via", g.via);
                     if (g.legality != null) s.addProperty("legality", g.legality);
                     if (g.bannedNote != null) s.addProperty("banned", g.bannedNote);   // 2026-12-17
+                    if (g.offer != null) s.addProperty("offers", g.offer.getName());   // 0.3.6
                     if (viewer == g) s.addProperty("you", true);
                     if (forHost) s.addProperty("id", g.id);
                     if (g.inGame) s.addProperty("inGame", true);
+                    if (g.inGame && app.aiPlays(g.token)) s.addProperty("ai", true);   // 0.3.6
                     // R15 live-friends: how long the game has waited for this friend (M4), and their app version (M3)
                     long since = g.decisionSince;
-                    if (forHost && g.inGame && since > 0) s.addProperty("deciding", Math.max(0, (System.currentTimeMillis() - since) / 1000));
+                    if (forHost && g.inGame && since > 0 && !s.has("ai")) s.addProperty("deciding", Math.max(0, (System.currentTimeMillis() - since) / 1000));
                     if (forHost && !g.app.isEmpty()) s.addProperty("app", g.app);
                     if (forHost && g.backCode != null && g.backUntil > System.currentTimeMillis()) s.addProperty("back", g.backCode);
                 } else {
@@ -961,9 +1098,8 @@ final class OnlineHost {
             } else {
                 s.addProperty("kind", "ai");
                 s.addProperty("name", AI_NAMES[ai++ % AI_NAMES.length]);
-                JsonElement d = p.deck;
-                s.addProperty("deck", d != null && d.isJsonObject() && d.getAsJsonObject().has("precon")
-                        ? d.getAsJsonObject().get("precon").getAsString() : "Random precon");
+                s.addProperty("deck", p.chosen != null ? p.chosen.getName() : "Random precon");
+                if (p.chosen != null && commanderNames(p.chosen) != null) s.addProperty("commander", commanderNames(p.chosen));
             }
             a.add(s);
         }
@@ -974,6 +1110,12 @@ final class OnlineHost {
         JsonArray a = new JsonArray();
         synchronized (r.chat) { r.chat.forEach(a::add); }
         return a;
+    }
+
+    /** 0.3.6 "Talk on Discord": our relay sends whoever opens this to the voice room this table has. Null: a home game, or somebody's own relay. */
+    private String talk(Room r) {
+        if (!r.online || !"ready".equals(r.relayStatus) || r.relayUrl == null || !r.relayUrl.equals(cleanRelay(defaultRelay()))) return null;
+        return r.relayUrl.replaceFirst("^ws", "http") + "/talk/" + r.code;
     }
 
     private JsonObject lobbyFor(Room r, Guest g) {
@@ -988,6 +1130,8 @@ final class OnlineHost {
         o.addProperty("name", g.name);
         o.addProperty("key", g.key);
         o.addProperty("started", r.started && g.inGame);
+        if (talk(r) != null) o.addProperty("talk", talk(r));
+        o.addProperty("offers", true);                // 0.3.6: takes a deck for an AI seat too ("forAi")
         o.addProperty("protocol", PROTOCOL);          // R15 live-friends (M3)
         o.addProperty("app", Release.current());
         o.add("seats", seatsJson(r, g, false));
@@ -1017,6 +1161,7 @@ final class OnlineHost {
         List<Session> all;
         synchronized (r.sessions) { all = new ArrayList<>(r.sessions); }
         for (Session s : all) if (s.kind != null) s.sendJson(c);   // lobby pages and friends' tables
+        app.tellHost(c);   // 0.3.6: the host at the table read nothing of it
     }
 
     static JsonObject simple(String type, String text) {
@@ -1035,6 +1180,12 @@ final class OnlineHost {
         void close(int code, String reason);
         String via();      // "home" or "online"
         String address();  // for per-address limits (the relay hides it: "relay")
+        /** 0.3.6: this page can unpack (FriendPack): from now on it gets everything packed, if the way there lets binary messages through. */
+        default void pack() {}
+        /** The connection is over. */
+        default void over() {}
+        /** 0.3.6: nobody is there any more: don't wait for a goodbye to get through. */
+        default void cut() { close(1001, "no answer"); }
     }
 
     /** Token bucket: rate per second, burst. */
@@ -1057,8 +1208,9 @@ final class OnlineHost {
     final class Session {
         final Conn conn;
         final Room r;
+        final FriendPulse pulse = new FriendPulse();   // 0.3.6
         volatile String kind;
-        Guest guest;
+        volatile Guest guest;
         Upstream up;
         final Bucket messages = new Bucket(20, 60), lookups = new Bucket(3, 10), chats = new Bucket(1, 8), decks = new Bucket(0.2, 3);
         /**
@@ -1099,8 +1251,23 @@ final class OnlineHost {
             conn.close(1008, "refused");
         }
 
+        /** 0.3.6: this page has been silent for too long: as if its connection had dropped. The seat is kept. */
+        void gone() {
+            Guest g = guest;
+            System.err.println("Online: " + (g == null ? "a friend" : g.name) + " (" + kind + ") doesn't answer any more; the connection is cut, the seat is kept");
+            if (g != null) g.cutAt = System.currentTimeMillis();
+            conn.cut();
+        }
+
+        /** Back at once after being cut: that was a slow line. */
+        private void backAlready(Guest g) {
+            if (g.cutAt != 0 && System.currentTimeMillis() - g.cutAt < 6_000) g.patience = Math.min(4, g.patience * 2);
+            g.cutAt = 0;
+        }
+
         void onText(String text) {
             if (text.length() > MAX_FRAME) { conn.close(1009, "too big"); return; }
+            if (pulse.heard(text)) return;
             if (!("game".equals(kind) ? gameMessages : messages).take()) {
                 if (answerOverLimit(text)) return;
                 if (++strikes == 1) System.err.println("Online: a friend's messages are over the limit; those are dropped");
@@ -1157,9 +1324,9 @@ final class OnlineHost {
         }
 
         private void first(String type, JsonObject msg) {
-            if (room != r) { refuse("This room is closed."); return; }
+            if (room != r) { refuse("This room is closed. Ask your host for a new link."); return; }
             if (type.equals("hello")) {
-                if (!r.code.equalsIgnoreCase(str(msg, "room"))) { refuse("Wrong room code."); return; }
+                if (!r.knows(str(msg, "room"))) { refuse("There is no room with this code. Ask your host for the link again."); return; }
                 String mismatch = versionMismatch(msg);
                 if (mismatch != null) { refuse(mismatch); return; }
                 hello(msg);
@@ -1176,8 +1343,11 @@ final class OnlineHost {
                 }
                 guest = g;
                 kind = "game";
+                if (msg.has("pack")) conn.pack();   // (before anything is sent: the welcome is packed already)
+                backAlready(g);
+                if (msg.has("hb")) pulse.on();
                 up = new Upstream(this);
-                up.open(g.token);
+                up.open(g.token, msg.has("hb"));
             } else {
                 sendJson(simple("error", "Say hello first (Play with friends)."));
             }
@@ -1187,8 +1357,9 @@ final class OnlineHost {
             synchronized (OnlineHost.this) {
                 String key = str(msg, "key");
                 Guest g = null;
-                if (!key.isEmpty()) for (Guest x : r.guests.values()) if (java.security.MessageDigest.isEqual(x.key.getBytes(), key.getBytes())) g = x;
-                String back = str(msg, "back");
+                if (!key.isEmpty()) for (Guest x : r.guests.values()) if (java.security.MessageDigest.isEqual(x.key.getBytes(), key.getBytes())) { g = x; g.ask = null; }   // (the page has the key: its number is used up)
+                String back = str(msg, "back"), ask = joinNumber(msg);
+                if (g == null && ask != null) for (Guest x : r.guests.values()) if (x.ask != null && java.security.MessageDigest.isEqual(x.ask.getBytes(StandardCharsets.UTF_8), ask.getBytes(StandardCharsets.UTF_8))) { g = x; if (!g.inGame) g.name = freeName(msg, g); }   // the same join once more: its answer got lost
                 if (g == null && !back.isEmpty()) {
                     g = comeBack(r, back);
                     if (g == null) {
@@ -1196,16 +1367,15 @@ final class OnlineHost {
                         refuseBack("That return code doesn't fit (any more). Ask your host for a new one.");
                         return;
                     }
+                    g.ask = ask;
                 }
                 if (g == null) {
-                    if (r.started && anyInGame(r)) { refuseBack("The game has already started. If you were in it, ask your host for a return code and type it here. Otherwise ask for the next game."); return; }
-                    if (r.guests.size() >= r.friendSlots()) { refuse("The room is full."); return; }
+                    if (!r.code.equalsIgnoreCase(str(msg, "room"))) { refuse("Your host made a new link for this room, so this one is no longer good. Ask them for the new one."); return; }
+                    if (r.started && anyInGame(r)) { refuseBack("The game is already running. If you were in it, ask your host for a return code and type it here. If not, press Join again when it is over."); return; }
+                    if (r.guests.size() >= r.friendSlots()) { refuse("Every seat for a friend is taken. Ask your host to add one, then press Join again."); return; }
                     g = new Guest();
-                    List<String> taken = new ArrayList<>();
-                    taken.add(r.hostName);
-                    for (Guest x : r.guests.values()) taken.add(x.name);
-                    for (String a : AI_NAMES) taken.add(a);
-                    g.name = unique(cleanName(str(msg, "name"), "Friend"), taken);
+                    g.ask = ask;
+                    g.name = freeName(msg, g);
                     r.guests.put(g.id, g);
                     System.err.println("Online: " + g.name + " joined room " + r.code + " (" + conn.via() + ")");
                 }
@@ -1216,17 +1386,36 @@ final class OnlineHost {
                     old.conn.close(4000, "replaced");
                 }
                 g.via = conn.via();
+                g.code = str(msg, "room").toUpperCase(java.util.Locale.ROOT);
+                forgetOldCodes(r);
                 g.app = cleanVersion(str(msg, "app"));
                 guest = g;
                 kind = "lobby";
+                if (msg.has("pack")) conn.pack();
+                if (msg.has("hb")) pulse.on();
                 sendJson(lobbyFor(r, g));
                 if (g.inGame && app.gameHasToken(g.token)) sendStart(g);   // a reloaded page goes back to its table
                 broadcastLobby();
             }
         }
 
+        /** The name in this hello, with a number if somebody else in the room has it. */
+        private String freeName(JsonObject msg, Guest g) {
+            List<String> taken = new ArrayList<>(List.of(AI_NAMES));
+            taken.add(r.hostName);
+            for (Guest x : r.guests.values()) if (x != g) taken.add(x.name);
+            return unique(cleanName(str(msg, "name"), "Friend"), taken);
+        }
+
+        /** The page's own number for this join (lobby.js), or null: none, or nothing somebody couldn't guess. */
+        private String joinNumber(JsonObject msg) {
+            String a = str(msg, "ask");
+            return a.length() < 16 || a.length() > 100 ? null : a;
+        }
+
         private void lobbyMessage(String type, JsonObject msg) {
             Guest g = guest;
+            g.ask = null;   // (whoever writes here has read the answer, the key with it)
             switch (type) {
                 case "deck" -> {
                     if (!decks.take()) { sendJson(simple("deckError", "One deck at a time, please; try again in a few seconds.")); return; }
@@ -1245,6 +1434,7 @@ final class OnlineHost {
                     synchronized (OnlineHost.this) {
                         if (!g.inGame) r.guests.remove(g.id);
                         g.lobby = null;
+                        forgetOldCodes(r);
                         broadcastLobby();
                     }
                     conn.close(1000, "left");
@@ -1264,10 +1454,12 @@ final class OnlineHost {
                 }
                 case "settings" -> settings(msg);
                 case "resend" -> up.send("{\"type\":\"resend\"}");
+                case "nudge", "takeBack" -> { if (chats.take()) up.send("{\"type\":\"" + type + "\"}"); }   // 0.3.6
                 case "join" -> {   // the table joins again on the same connection: only ever with its own seat token
                     JsonObject j = new JsonObject();
                     j.addProperty("type", "join");
                     j.addProperty("token", guest.token);
+                    if (up.pageAsks) j.addProperty("asks", true);
                     up.send(j.toString());
                 }
                 case "lookup" -> { if (lookups.take()) lookup(msg); }
@@ -1321,6 +1513,7 @@ final class OnlineHost {
 
         void onClose() {
             r.sessions.remove(this);
+            conn.over();
             if (up != null) up.close();
             Guest g = guest;
             if (g != null && "lobby".equals(kind)) {
@@ -1375,7 +1568,7 @@ final class OnlineHost {
     /** A friend's answer as the game may read it: the answer itself unchanged (the game checks it), the settings in it as above. */
     static JsonObject friendAnswer(JsonObject msg) {
         JsonObject a = msg.deepCopy();
-        for (String k : List.of("type", "gone", "pause", "watch")) a.remove(k);
+        for (String k : List.of("type", "gone", "pause", "watch", "standIn")) a.remove(k);
         if (a.has("concede") && !(a.get("concede").isJsonPrimitive() && a.getAsJsonPrimitive("concede").isBoolean())) a.remove("concede");
         if (a.has("packStack") && !(a.get("packStack").isJsonPrimitive() && a.getAsJsonPrimitive("packStack").isBoolean())) a.remove("packStack");
         if (a.has("autoPass") && !plainList(a.get("autoPass"))) a.remove("autoPass");
@@ -1392,7 +1585,7 @@ final class OnlineHost {
         t.start();
     }
 
-    /** {"type":"deck","name","text","commanders":[...]} | {"type":"deck","precon":"Name"} | {"type":"deck","random":true}. */
+    /** {"type":"deck","name","text","commanders":[...]} | {"type":"deck","precon":"Name"} | {"type":"deck","random":true}; "forAi":true = offered for an AI seat. */
     private void deck(Guest g, JsonObject msg) {
         Room r = room;
         if (r == null || g == null || !r.guests.containsValue(g)) return;
@@ -1448,6 +1641,14 @@ final class OnlineHost {
             if (r.strict && legality != null) throw new IllegalArgumentException("Not legal for this format: " + legality + " (the host only allows legal decks).");
         } catch (Exception e) {
             tell(g, simple("deckError", e.getMessage() == null ? e.toString() : e.getMessage()));
+            return;
+        }
+        if (bool(msg, "forAi", false)) {   // 0.3.6: for an AI seat: their own deck and "ready" stay as they are
+            synchronized (this) {
+                g.offer = d;
+                tell(g, simple("deckOffered", d.getName()));
+                broadcastLobby();
+            }
             return;
         }
         synchronized (this) {
@@ -1516,12 +1717,15 @@ final class OnlineHost {
         private Net.WebSocket ws;
         private final List<String> early = new ArrayList<>();
         private CompletableFuture<?> chain = CompletableFuture.completedFuture(null);
-        private volatile boolean closed;
+        private volatile boolean closed, pageAsks;
 
         Upstream(Session s) { this.s = s; }
 
-        void open(String token) {
+        /** asks = this page knows the AI at its seat and asks for the seat itself. */
+        void open(String token, boolean asks) {
+            pageAsks = asks;
             JsonObject j = new JsonObject();
+            if (asks) j.addProperty("asks", true);
             j.addProperty("type", "join");
             j.addProperty("token", token);
             synchronized (this) { early.add(0, j.toString()); }
@@ -1542,7 +1746,8 @@ final class OnlineHost {
                             return;
                         }
                         if (e != null) {
-                            s.sendJson(simple("error", "The host's game is not reachable right now."));
+                            // 0.3.6: no "error" before it: a page that was just reloaded throws its ticket away at one. The close makes it try again.
+                            System.err.println("Online: the game doesn't take " + (s.guest == null ? "a friend" : s.guest.name) + "'s line: " + e);
                             s.conn.close(1011, "game unreachable");
                             return;
                         }
@@ -1600,7 +1805,9 @@ final class OnlineHost {
 
         @Override
         public void onError(Net.WebSocket w, Throwable error) {
-            if (!closed) s.conn.close(1011, "game connection lost");
+            if (closed) return;
+            System.err.println("Online: the line between " + (s.guest == null ? "a friend" : s.guest.name) + " and the game broke: " + error);
+            s.conn.close(1011, "game connection lost");
         }
     }
 
@@ -1766,7 +1973,7 @@ final class OnlineHost {
             String path = req.uri().replaceAll("[?#].*", "");
             boolean upgrade = "websocket".equalsIgnoreCase(req.headers().get("Upgrade"));
             String code = path.matches("/r/[A-Za-z0-9]{4,12}/?") ? path.replaceAll("^/r/|/$", "") : null;
-            boolean codeOk = code != null && room == r && r.code.equalsIgnoreCase(code);
+            boolean codeOk = code != null && room == r && r.knows(code);
             if (upgrade) {
                 if (!allowAttempt(ipOf(ctx)) || socketsPerIp.getOrDefault(ipOf(ctx), 0) >= MAX_SOCKETS_PER_IP) {   // R15 live-friends: the strict limit is for sockets only
                     req.release();
@@ -1787,7 +1994,7 @@ final class OnlineHost {
                 if (!req.method().name().equals("GET") && !req.method().name().equals("HEAD")) {
                     respond(ctx, HttpResponseStatus.METHOD_NOT_ALLOWED, "text/plain", new byte[0], false);
                 } else if (code != null) {
-                    if (!codeOk) { wrongCode(ipOf(ctx)); respond(ctx, HttpResponseStatus.NOT_FOUND, "text/plain; charset=utf-8", "No such room.".getBytes(StandardCharsets.UTF_8), false); }
+                    if (!codeOk) { wrongCode(ipOf(ctx)); respond(ctx, HttpResponseStatus.NOT_FOUND, "text/html; charset=utf-8", NO_ROOM.getBytes(StandardCharsets.UTF_8), false); }
                     else serveStatic(ctx, "join.html");
                 } else if (path.startsWith("/app/")) {
                     serveStatic(ctx, path.substring("/app/".length()));
@@ -1801,6 +2008,11 @@ final class OnlineHost {
             }
         }
     }
+
+    /** 0.3.6: what a friend reads who opens the link of a room that is not there (any more). */
+    static final String NO_ROOM = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>No room here</title>"
+            + "<body style=\"margin:0;min-height:100vh;display:grid;place-items:center;background:#0d1322;color:#e8edf8;font:17px/1.55 system-ui,sans-serif\"><main style=\"max-width:440px;padding:24px\">"
+            + "<h1 style=\"font-size:25px;margin:0 0 10px;color:#f4b860\">No room here</h1><p>There is no room with this code. Your friend may have closed it or made a new link.</p><p>Ask them for the link again.</p></main></body></html>";
 
     /** Static files a friend's plain browser needs for the table; nothing else from the app folder. */
     static boolean staticAllowed(String rel) {
@@ -1854,6 +2066,7 @@ final class OnlineHost {
                         int c = code == 1005 || code == 1006 || code < 1000 ? 1000 : code;
                         ch.writeAndFlush(new CloseWebSocketFrame(c, reason == null ? "" : reason)).addListener(ChannelFutureListener.CLOSE);
                     }
+                    @Override public void cut() { ch.close(); }   // (a close frame would wait for a dead line)
                     @Override public String via() { return viaFor(ip); }   // R16 upnp: "internet" for a friend through the router
                     @Override public String address() { return ip; }
                 }, r);
@@ -1900,11 +2113,14 @@ final class OnlineHost {
      * The relay only forwards; it stores nothing. A dropped link is retried with growing pauses while hosting; the room keeps its code,
      * and no friend's time to come back runs out meanwhile.
      */
-    static long PING_MS = 10_000;
+    static long PING_MS = 5_000;
 
     final class RelayLink implements Net.WsListener {
         final Room r;
         final String base;
+        volatile String code;   // 0.3.6: each link stands for one code
+        private volatile String status = "off";
+        private volatile boolean down;
         private volatile Net.WebSocket ws;
         private CompletableFuture<?> chain = CompletableFuture.completedFuture(null);
         private final Map<Integer, Session> sessions = new ConcurrentHashMap<>();
@@ -1912,19 +2128,38 @@ final class OnlineHost {
         /** R15 live-friends: the relay refused this room for good (traffic limit, too many rooms): no more retries. */
         private volatile boolean refused;
         private int backoff = 1;
+        private volatile boolean blip;   // 0.3.6: a link that was fine broke: the first try comes at once
+        private volatile long openedAt;
         private volatile long heardAt;
         private volatile boolean answersPings;   // (an older relay says nothing to "P")
+        private volatile boolean binary;   // 0.3.6: this relay passes packed messages on (it says so when it opens the room)
 
-        RelayLink(Room r, String base) { this.r = r; this.base = base; }
+        RelayLink(Room r, String base, String code) { this.r = r; this.base = base; this.code = code; }
+
+        /** What the host's screen says about Online: the newest code's link. */
+        private void say(String now, String error) {
+            status = now;
+            if (r.relay == this) { r.relayStatus = now; r.relayError = error; }
+        }
+
+        /** Friends come in by two links after "New code": the time of whoever is away stands still while one of them is down. */
+        private void linkDown(boolean is) {
+            down = is;
+            boolean any = r.relay != null && r.relay.down;
+            for (RelayLink o : r.oldRelays) any |= o.down;
+            app.linkDown(any || is);
+        }
+
+        /** 0.3.6: heard of lately? (Else the friends' silence is the link's.) */
+        boolean alive(long now) { return ws != null && (!answersPings || now - heardAt < PING_MS + 3_000); }
 
         void connect() {
             if (closed) return;
-            r.relayStatus = "connecting";
+            say("connecting", r.relayError);
             http.webSocket(URI.create(base + "/host"), Duration.ofSeconds(10), this)
                     .whenComplete((w, e) -> {
                         if (e != null) {
-                            r.relayError = "Could not reach the relay (" + rootCause(e) + ").";
-                            r.relayStatus = "error";
+                            say("error", "Could not reach the relay (" + rootCause(e) + ").");
                             retry();
                         }
                     });
@@ -1938,8 +2173,10 @@ final class OnlineHost {
 
         private void retry() {
             if (closed || refused || room != r) return;
-            int wait = backoff;
-            backoff = Math.min(5, backoff * 2);   // (friends wait for the host: it was 15 s)
+            boolean quick = blip;   // (once: the relay keeps the friends' links for a few seconds, so they notice next to nothing)
+            blip = false;
+            int wait = quick ? 0 : backoff;
+            if (!quick) backoff = Math.min(5, backoff * 2);   // (friends wait for the host: it was 15 s)
             Thread t = new Thread(() -> {
                 try { Thread.sleep(wait * 1000L + rnd.nextInt(500)); } catch (InterruptedException ie) { return; }   // (not all rooms at once after a restart)
                 connect();
@@ -1956,9 +2193,17 @@ final class OnlineHost {
             }
         }
 
+        private void send(byte[] data) {
+            Net.WebSocket w = ws;
+            if (w == null) return;
+            synchronized (this) {
+                chain = chain.thenCompose(v -> w.sendBinary(data)).exceptionally(t -> null);
+            }
+        }
+
         void close() {
             closed = true;
-            app.linkDown(false);
+            linkDown(false);
             for (Session s : sessions.values()) s.onClose();
             sessions.clear();
             Net.WebSocket w = ws;
@@ -1967,12 +2212,17 @@ final class OnlineHost {
 
         @Override
         public void onOpen(Net.WebSocket w) {
+            openedAt = System.currentTimeMillis();
             ws = w;
             synchronized (this) { chain = CompletableFuture.completedFuture(null); }   // (what the last link never got out must not hold this one up)
             heardAt = System.currentTimeMillis();
-            send("H" + r.code + ":" + r.key);
+            binary = false;
+            register();
             watch(w);
         }
+
+        /** ":b" asks whether this relay takes binary messages; an older one takes it for a part of the key. */
+        private void register() { send("H" + code + ":" + r.key + ":b"); }
 
         /** The PC slept, or its Wi-Fi changed: the link is dead and nothing says so for minutes. Asked now and then, a silent one is replaced. */
         private void watch(Net.WebSocket w) {
@@ -1980,7 +2230,7 @@ final class OnlineHost {
                 while (ws == w && !closed) {
                     try { Thread.sleep(PING_MS); } catch (InterruptedException e) { return; }
                     if (ws != w || closed) return;
-                    if ((answersPings || !"ready".equals(r.relayStatus)) && System.currentTimeMillis() - heardAt > 3 * PING_MS) {
+                    if ((answersPings || !"ready".equals(status)) && System.currentTimeMillis() - heardAt > 4 * PING_MS) {
                         try { w.abort(); } catch (RuntimeException e) { /* gone */ }
                         lost(w, "no answer");
                         return;
@@ -2005,31 +2255,41 @@ final class OnlineHost {
             char k = t.charAt(0);
             String rest = t.substring(1);
             switch (k) {
-                case 'K' -> { r.relayStatus = "ready"; r.relayError = null; backoff = 1; app.linkDown(false); System.err.println("Online: room " + r.code + " is open on the relay"); }
+                case 'K' -> { binary = rest.endsWith(":b"); say("ready", null); backoff = 1; linkDown(false); System.err.println("Online: room " + code + " is open on the relay"); }
                 case 'E' -> {
                     if (rest.startsWith("taken")) {
                         synchronized (OnlineHost.this) {
-                            if (r.guests.isEmpty()) {   // nobody has the code yet: take another one
-                                r.code = newCode();
-                                send("H" + r.code + ":" + r.key);
+                            if (r.relay == this && r.guests.values().stream().noneMatch(g -> g.code.equalsIgnoreCase(code))) {   // nobody has the code yet: take another one
+                                r.code = code = newCode();
+                                register();
+                                broadcastLobby();
                                 return;
                             }
                         }
                     }
-                    r.relayStatus = "error";
                     // R15 live-friends: the relay's traffic budget (M5) and other refusals in plain words
                     if (rest.startsWith("limit") || rest.startsWith("toomany")) refused = true;
-                    r.relayError = rest.startsWith("limit") ? "The online relay's traffic limit for this room was reached, so online play stopped. Friends on your home network can still join; for online play, open a new room later."
+                    say("error", rest.startsWith("limit") ? "The online relay's traffic limit for this room was reached, so online play stopped. Friends on your home network can still join; for online play, open a new room later."
                             : rest.startsWith("toomany") ? "The online relay allows only a few rooms from one internet address at a time. Close another room, then open this one again."
                             : rest.startsWith("full") ? "The online relay is full right now; it tries again by itself."
                             : rest.startsWith("taken") ? "The relay still has another link for this room's code; it tries again by itself."
-                            : "The relay refused the room: " + rest;
-                    if (refused) app.linkDown(false);
+                            : "The relay refused the room: " + rest);
+                    if (refused) linkDown(false);
                 }
                 case 'O' -> {
                     int id = Integer.parseInt(rest.trim());
                     Session s = new Session(new Conn() {
-                        @Override public void send(String text) { RelayLink.this.send("M" + id + ":" + WireSize.fitForRelay(text)); }   // R15 wire: never over the relay's 2 MB frame limit
+                        private volatile FriendPack pack;
+                        @Override public void send(String text) {
+                            FriendPack p = pack;
+                            if (p == null || text.equals(FriendPulse.BEAT)) { RelayLink.this.send("M" + id + ":" + WireSize.fitForRelay(text)); return; }   // R15 wire: never over the relay's 2 MB frame limit
+                            synchronized (p) {   // (packed and sent in the same order)
+                                byte[] b = p.pack("M" + id + ":", WireSize.fitForPage(text));
+                                if (b != null) RelayLink.this.send(b);
+                            }
+                        }
+                        @Override public void pack() { if (binary && pack == null) pack = new FriendPack(); }
+                        @Override public void over() { if (pack != null) pack.end(); }
                         @Override public void close(int code, String reason) {
                             Session was = sessions.remove(id);
                             if (was == null) return;
@@ -2059,7 +2319,7 @@ final class OnlineHost {
 
         @Override
         public void onClose(Net.WebSocket w, int code, String reason) {
-            lost(w, "the relay closed the link" + (reason == null || reason.isEmpty() ? "" : ": " + reason));
+            lost(w, "the relay closed the link, " + code + (reason == null || reason.isEmpty() ? "" : ": " + reason));
         }
 
         @Override
@@ -2072,12 +2332,14 @@ final class OnlineHost {
                 if (ws != w) return;   // (said twice)
                 ws = null;
             }
-            if (!closed && !refused) app.linkDown(true);
+            // (into the log: a line that drops now and then can only be explained with this)
+            if (!closed) System.err.println("Online: room " + code + " lost its link to the relay (" + why + "), last heard " + (System.currentTimeMillis() - heardAt) + " ms ago, open " + (System.currentTimeMillis() - openedAt) / 1000 + " s");
+            if (!closed && !refused) linkDown(true);
             for (Session s : sessions.values()) s.onClose();
             sessions.clear();
             if (closed || refused) return;   // R15 live-friends: a refusal keeps its message
-            r.relayStatus = "connecting";
-            r.relayError = "Reconnecting to the relay (" + why + ")...";
+            blip = "ready".equals(status) && System.currentTimeMillis() - openedAt > 5_000;
+            say("connecting", "Reconnecting to the relay (" + why + ")...");
             retry();
         }
     }

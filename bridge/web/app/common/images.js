@@ -9,6 +9,7 @@
 // While an image loads (or if none exists) a styled text frame shows the card name.
 import { url as apiUrl } from './api.js';
 import { peekCard } from './cards.js';
+import { scrySet, foreignPicked, tokenNames } from './printfacts.js';
 
 const SS_KEY = 'stackwise.img.v2';
 const cache = new Map();          // key -> url | 'none'
@@ -40,7 +41,7 @@ function scryfallSlot() {
 }
 
 // t = {transient}: set when the answer was no answer (network error, Scryfall busy 429 or failing 5xx), not "not found"
-async function scryJson(path, t) {
+export async function scryJson(path, t) {
   await scryfallSlot();
   try {
     const r = await fetch('https://api.scryfall.com' + path, { headers: { Accept: 'application/json' } });
@@ -53,7 +54,7 @@ function imageOf(j, name, version) {
   if (!j) return null;
   if (j.image_uris && j.image_uris[version]) return j.image_uris[version];
   const faces = j.card_faces || [];
-  const f = faces.find(x => x.name === name && x.image_uris) || faces.find(x => x.image_uris);
+  const f = faces.find(x => tokenNames(String(name)).includes(x.name) && x.image_uris) || faces.find(x => x.image_uris);
   return (f && f.image_uris && f.image_uris[version]) || null;
 }
 
@@ -92,11 +93,11 @@ function tokenPT(c) {
 }
 function tokenMatches(j, c) {
   if (!j || (j.lang || 'en') !== 'en') return false;
-  const want = tokenName(c.name);
-  const face = (j.card_faces || []).find(f => f.name === want) || j;
+  const want = tokenNames(tokenName(c.name));
+  const face = (j.card_faces || []).find(f => want.includes(f.name)) || j;
   const type = face.type_line || j.type_line || '';
   if (!/\bToken\b/.test(type) && !/token/.test(j.layout || '')) return false;
-  if ((face.name || '') !== want) return false;
+  if (!want.includes(face.name || '')) return false;
   const cols = x => (x || []).slice().sort().join('');
   if (cols(face.colors || j.colors) !== cols(c.colors)) return false;
   const [pw, th] = tokenPT(c);
@@ -116,7 +117,8 @@ async function resolveToken(c, version, t) {
     if (tokenMatches(j, c)) { const u = imageOf(j, name, version); if (u) return u; }
   }
   const [pw, th] = tokenPT(c);
-  let q = `t:token !"${name.replace(/"/g, '')}" c=${(c.colors && c.colors.length ? c.colors.join('') : 'c').toLowerCase()}`;
+  const names = tokenNames(name).map(n => `!"${n.replace(/"/g, '')}"`);
+  let q = `t:token ${names.length > 1 ? `(${names.join(' or ')})` : names[0]} c=${(c.colors && c.colors.length ? c.colors.join('') : 'c').toLowerCase()}`;
   if (pw != null && /^\d+$/.test(String(pw))) q += ` pow=${pw}`;
   if (th != null && /^\d+$/.test(String(th))) q += ` tou=${th}`;
   const res = await scryJson(`/cards/search?include_extras=true&q=${encodeURIComponent(q)}`, t);
@@ -161,8 +163,8 @@ async function resolveExact(c, version, t) {
   }
   // 2. this exact printing, if it is English
   if (c.set && c.collectorNumber) {
-    const j = await scryJson(`/cards/${encodeURIComponent(c.set.toLowerCase())}/${encodeURIComponent(c.collectorNumber)}`, t);
-    if (j && (j.lang || 'en') === 'en') { const u = imageOf(j, c.name, version); if (u) return u; }
+    const j = await scryJson(`/cards/${encodeURIComponent(scrySet(c.set))}/${encodeURIComponent(c.collectorNumber)}`, t);
+    if (j && ((j.lang || 'en') === 'en' || foreignPicked(c.set, c.collectorNumber))) { const u = imageOf(j, c.name, version); if (u) return u; }
   }
   if (c.token) return null;
   // 3. Scryfall's default printing for the name (English)
@@ -196,6 +198,15 @@ export function imageUrl(card, version = 'normal') {
   waiting.set(key, p);
   p.finally(() => waiting.delete(key));
   return p;
+}
+
+/** The picture of exactly this printing, in whatever language it has, or null: never another printing's (the "Change printing" window). */
+export async function exactUrl({ name, set, collectorNumber, art }) {
+  if ((art || 0) < 99) {
+    const u = apiUrl(`/pic?set=${encodeURIComponent(set)}&name=${encodeURIComponent(name)}&art=${art || ''}`);
+    if ((picDead < 6 || picOk) && await probeLocal(u)) return u;
+  }
+  return imageOf(await scryJson(`/cards/${encodeURIComponent(scrySet(set))}/${encodeURIComponent(collectorNumber)}`), name, 'normal');
 }
 
 /**

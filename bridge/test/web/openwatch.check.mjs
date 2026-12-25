@@ -21,6 +21,7 @@ export default async ({ eq, page, root }) => {
     const env = { WebSocket: WS, localStorage: { getItem: () => w.store.t, removeItem: () => { w.store.t = null; } }, later, cancel, w, srv, createOpenWatch, createJoinKey, signal: { aborted: false, addEventListener: (n, f) => { w.abort = f; } } };
     w.t = new Function('env', `const { WebSocket, localStorage, later, w, signal, createJoinKey, srv } = env, ctx = { me: '' }, resendSilentUntil = 0, toast = () => {}, $ = () => ({}), esc = x => x, capFirst = esc, wsUrl = 'x', Date = { now: () => 1e6 + w.now }, checkStopped = () => {}, isRemote = ${remote}, tokenKey = 't', sessionStorage = localStorage, myToken = () => localStorage.getItem(tokenKey), ws = 'ws://x', setTimeout = env.later, clearTimeout = env.cancel;
       const createOpenWatch = o => env.createOpenWatch({ ...o, later: env.later, cancel: env.cancel });
+      const pulse = { start() {}, heard: () => false }, packs = false, hostIsBack = () => false, friends = { othersFirst: false };
       let sock = null, retry = 0, joinedWithToken = false, gameOver = false, reconnectTimer = 0, replaced = false, welcomedAt = 0, ended = false;
       const send = m => { w.sent.push(m); const a = srv?.(m, w.sent.length), to = sock; if (a) later(() => to.onmessage?.({ data: JSON.stringify(a) }), 10); }, onMessage = m => { w.got++; switch (m.type) {\n${taken}\n} }, overLost = () => {}, showEnded = () => { ended = true; w.ended++; }, showReplaced = () => { replaced = true; w.thrown++; };
       const scheduleReconnect = () => { w.again++; reconnectTimer = later(() => connect(), 350); };\n${setup}${cut}\nconnect(); return { leave() { signal.aborted = true; }, end() { ended = true; } };`)(env);
@@ -76,7 +77,7 @@ export default async ({ eq, page, root }) => {
   const dog = src.slice(src.indexOf('  const watchdog = setInterval(() => {'), src.indexOf("  signal.addEventListener('abort', () => clearInterval(watchdog))")), ask = src.slice(src.indexOf('  const quietFor = '), src.indexOf('  ctx.resync = resync;'));
   const quiet = (seconds, { board, answers, paused = false, sleep = 0 }) => {
     const w = { now: 1e6, asked: [], joined: [], tick: null };
-    w.set = new Function('env', `const { w } = env, Date = { now: () => w.now }, ws = 'ws://x', isRemote = false, setInterval = f => { w.tick = f; }, decide = { render() {} }, dialogs = {}, toast = () => {}, prompt = {}, $ = () => prompt, mayRejoin = () => true, longWait = () => '', pageAt = 0, openAt = 0;
+    w.set = new Function('env', `const { w } = env, Date = { now: () => w.now }, ws = 'ws://x', isRemote = false, setInterval = f => { w.tick = f; }, decide = { render() {} }, dialogs = {}, friends = {}, toast = () => {}, prompt = {}, $ = () => prompt, mayRejoin = () => true, longWait = () => '', pageAt = 0, openAt = 0;
       let sock = { readyState: 1 }, gameOver = false, ended = false, replaced = false, lastMsgAt = w.now, lastResendAt = 0, resendSilentUntil = 0, stalledShown = false, lastAnswerAt = w.now, waitsSince = 0;
       const ctx = { me: 'You', state: ${board} ? { players: [] } : null, paused: ${paused}, isOut: () => false }, secs = () => Math.round((w.now - 1e6) / 1000);
       const send = m => { w.asked.push(secs()); if (${answers}) lastMsgAt = w.now; }, connect = () => { w.joined.push(secs()); };\n${ask}\n${dog}`);
@@ -94,7 +95,7 @@ export default async ({ eq, page, root }) => {
   eq('... and the line is really dead: a new one soon', quiet(16, { board: true, answers: false, sleep: 600 })[1], 1);
   { // the sentence on the page: its clocks
     const say = (page, opened) => { const p = { textContent: '', set innerHTML(h) { this.textContent = h.replace(/<[^>]*>/g, ''); } }, w = {};
-      new Function('env', `const { w, p, longWait } = env, Date = { now: () => 1e6 }, ws = 'ws://x', setInterval = f => { w.tick = f; }, decide = {}, dialogs = {}, esc = s => s, mayRejoin = () => false, pageAt = 1e6 - ${page * 1000}, openAt = 1e6 - ${opened * 1000}, $ = c => c === '.tw-prompt' ? p : { textContent: 'Connecting…' };
+      new Function('env', `const { w, p, longWait } = env, Date = { now: () => 1e6 }, ws = 'ws://x', setInterval = f => { w.tick = f; }, decide = {}, dialogs = {}, esc = s => s, friends = { othersFirst: false }, mayRejoin = () => false, pageAt = 1e6 - ${page * 1000}, openAt = 1e6 - ${opened * 1000}, $ = c => c === '.tw-prompt' ? p : { textContent: 'Connecting…' };
         let sock = { readyState: 1 }, gameOver = false, ended = false, replaced = false, lastMsgAt = 1e6, lastResendAt = 0, resendSilentUntil = 0, stalledShown = false, lastAnswerAt = 1e6, waitsSince = 0;
         const ctx = { me: '', state: null, isOut: () => false }, connect = () => {}, send = connect;\n${ask}\n${dog}`)({ w, p, longWait }); w.tick(); return p.textContent; };
     eq('opened a moment ago after a long wait: still trying', say(40, 2), 'This is taking longer than usual. Still trying…');
@@ -106,6 +107,7 @@ export default async ({ eq, page, root }) => {
     class WS { constructor() { this.readyState = 0; const h = how[w.socks.length] || 'board'; w.socks.push([Math.round((w.now - 1e6) / 1000), h]); if (h !== 'stuck') later(() => { if (this.readyState) return; this.readyState = 1; this.onopen?.({}); if (h === 'board') later(() => this.onmessage?.({ data: '{"type":"welcome"}' }), 50); }, 50); } close() { this.readyState = 3; } }
     const whole = src.slice(src.indexOf('  function connect() {'), src.indexOf('  async function checkStopped() {'));
     new Function('env', `const { w, WebSocket, later, createOpenWatch } = env, Date = { now: () => w.now }, setTimeout = later, clearTimeout = env.cancel, setInterval = (f, ms) => { const again = () => { f(); later(again, ms + 3); }; later(again, ms); }, isRemote = false, ws = 'ws://x', tokenKey = 't', localStorage = { getItem: () => 'k' }, myToken = () => 'k', signal = { aborted: false, addEventListener() {} }, el = { classList: { add() {} } }, $ = () => el, root = el, decide = { render() {} }, dialogs = {}, toast = () => {}, checkStopped = () => {}, longWait = () => '', pageAt = 0, ownGhost = () => false, joinMsg = token => ({ type: 'join', token });
+      const pulse = { start() {}, heard: () => false }, packs = false, hostIsBack = () => false, friends = { othersFirst: false };
       let openAt = 0, ghosts = [], sock = null, retry = 0, joinedWithToken = false, gameOver = false, reconnectTimer = 0, replaced = false, welcomedAt = 0, ended = false, outage = false, lastMsgAt = w.now, lastResendAt = 0, resendSilentUntil = 0, stalledShown = false, lastAnswerAt = w.now, waitsSince = 0;
       const ctx = { me: 'You', state: null, isOut: () => false }, mayRejoin = () => true, opening = createOpenWatch({ mayRejoin, later, cancel: env.cancel });
       const send = m => { if (m.type === 'join') w.joins.push(m.token); }, onMessage = () => { lastMsgAt = welcomedAt = Date.now(); failedTries = 0; everWelcomed = true; ctx.state = { players: [] }; w.boards++; }, showEnded = () => {}, showReplaced = showEnded, overLost = showEnded;\n${whole}\n${ask}\n${dog}\nconnect();`)({ w, WebSocket: WS, later, cancel, createOpenWatch });
@@ -113,6 +115,7 @@ export default async ({ eq, page, root }) => {
     eq('a dead line on the board, then stuck, silent, fine', [w.socks.map(x => x[1]), w.boards, w.socks[3]?.[0] < 75], [how, 2, true]);
   }
   eq('what the page says while it waits', [5, 21, 31].map(s => longWait?.({ ms: s * 1000, seated: false, open: false, mayRejoin: false }) ?? null), ['', 'This is taking longer than usual. Still trying…', 'This is taking longer than usual. Still trying…']);
+  eq('0.3.6: a friend chooses who begins, or an opening hand: nothing is slow', [2, 40].map(s => longWait?.({ ms: s * 1000, seated: true, open: true, mayRejoin: true, others: true }) ?? null), Array(2).fill('Somebody else has to choose something first.'));
   eq('... and when no second try is safe', [21, 31].map(s => longWait?.({ ms: s * 1000, seated: false, open: true, mayRejoin: false }) ?? null), ['', "The game doesn't answer. If this stays, leave and start it again."]);
   eq('a board, and the server answers (a long think of the AI): never', quiet(240, { board: true, answers: true })[1], []);
 };

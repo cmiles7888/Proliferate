@@ -37,9 +37,13 @@ import java.util.TreeMap;
  *                      mana before Rakdos Carnarium's trigger returned it
  *   holdWhileCasting   fb-0173 / GitHub 13: Molten Duplication, Dualcaster Mage in answer, Mages without end, with Hold pressed while
  *                      casting. (The server did this before too; the grey button is checked in web/stopshint.check.mjs)
+ *   privateDeckMissing fb-0317: somebody who builds from the source got errors, because some tests need a deck that is not in the
+ *                      repository: those tests are left out with a clear line now
  *   firebendNotice     fb-0184 / GitHub 15: firebending mana with nothing to spend it on is said once; with a use, the game stops
  *   stackKeywords      fb-0170: with a card that gives spells cascade or replicate (Slivers), the whole table was worked out again
  *                      twice for every card an AI could cast; blitz from Henzie is still found
+ *   goneTarget         fb-0276: a creature sacrificed in response: the arrow of the spell that targets it followed it into the
+ *                      graveyard; the spell says that no target is left, and a target that is still there keeps its arrow
  */
 final class PlayerReportTests {
     private PlayerReportTests() {}
@@ -430,6 +434,260 @@ final class PlayerReportTests {
             check(outlet != null && outlet.has("outlet") && outlet.get("outlet").getAsBoolean(), "smart stops " + smart + ": Ironworks is marked as a sacrifice outlet: " + outlet);
             check(rock != null && !rock.has("outlet"), "smart stops " + smart + ": Sol Ring is plain mana: " + rock);
             check(gone, "smart stops " + smart + ": the Ornithopter was sacrificed");
+        }
+    }
+
+    /** Everything on your side with this name, as "name/types". */
+    private static List<String> names(JsonObject state, String zone) {
+        List<String> out = new ArrayList<>();
+        for (var c : BoardsQaTests.player(state, "You").getAsJsonArray(zone)) out.add(ScriptPolicy.str(c.getAsJsonObject(), "name"));
+        return out;
+    }
+
+    /** fb-0295: four Goblins to Goblin Bombardment in one turn, one by one or all on the stack together: Sephiroth, Fabled SOLDIER turns over. */
+    static void sephirothFourDeaths() throws Exception {
+        for (String goblin : new String[] { "Raging Goblin", "T:r_1_1_goblin" }) for (boolean together : new boolean[] { false, true }) for (int first : new int[] { 0, 2 }) {
+            int[] sacs = { 0 };
+            boolean[] flipped = { false }, extra = { false };
+            List<String> log = new ArrayList<>();
+            Bot you = new Bot(d -> {
+                if (d.toString().contains("Sephiroth, One-Winged Angel")) flipped[0] = true;
+                if (is(d, "target") || is(d, "choose")) { int o = opt(d, "Opponent"); if (o >= 0) return pick(d, o); }
+                if (is(d, "select") || is(d, "choose")) { int g = opt(d, "Raging Goblin") >= 0 ? opt(d, "Raging Goblin") : opt(d, "Goblin"); if (g >= 0) return pick(d, g); }
+                if (!is(d, "priority")) return null;
+                if (turn(d) >= 2) return concede();
+                int o = opt(d, "Goblin Bombardment");
+                if (o >= 0 && sacs[0] < 4 && (together || sacs[0] < first || BoardsQaTests.stackEmpty(d))) { sacs[0]++; log.add(BoardsQaTests.phase(d)); return pick(d, o); }
+                return null;
+            });
+            BoardsQaTests.play(BigNumberTests.board("p0life=20", "p0hand=", "p0battlefield=Sephiroth, Fabled SOLDIER;Goblin Bombardment;" + many(goblin, 6), "p1life=40", "p1hand=", "p1battlefield="), 40,
+                    new BoardsQaTests.S("You", you), new BoardsQaTests.S("Opponent", null));
+            System.out.println("  SEPHIROTH " + goblin + " together " + together + " first " + first + ": " + sacs[0] + " sacrificed " + log + ", flipped " + flipped[0] + ", " + names(you.lastState, "battlefield"));
+            check(sacs[0] == 4 && flipped[0], "four Goblins sacrificed in one turn turn Sephiroth over");
+        }
+    }
+
+    /** fb-0310: Enduring Tenacity dies as a creature: straight back as an enchantment that is no creature. */
+    static void enduringComesBack() throws Exception {
+        for (String how : new String[] { "Cast Murder", "Viscera Seer" }) for (String card : new String[] { "Enduring Tenacity", "Enduring Vitality" }) {
+            boolean[] used = { false };
+            List<String> log = new ArrayList<>();
+            Bot you = new Bot(d -> {
+                if (is(d, "target") || is(d, "select") || is(d, "choose")) { int o = opt(d, card); if (o >= 0) return pick(d, o); }
+                if (!is(d, "priority")) return null;
+                if (used[0] && opt(d, "Cast " + card) >= 0) log.add("CASTABLE in " + BoardsQaTests.phase(d));
+                if (turn(d) >= 4) return concede();
+                int o = opt(d, how);
+                if (o >= 0 && !used[0]) { used[0] = true; return pick(d, o); }
+                return null;
+            });
+            BoardsQaTests.play(BigNumberTests.board("p0life=20", "p0hand=Murder", "p0battlefield=" + card + ";Viscera Seer;" + many("Swamp", 7) + ";" + many("Forest", 4), "p1life=40", "p1hand=", "p1battlefield="), 40,
+                    new BoardsQaTests.S("You", you), new BoardsQaTests.S("Opponent", null));
+            String c = "";
+            for (var x : BoardsQaTests.player(you.lastState, "You").getAsJsonArray("battlefield")) if (card.equals(ScriptPolicy.str(x.getAsJsonObject(), "name"))) c = x.toString();
+            System.out.println("  ENDURING " + card + " by " + how + ": used " + used[0] + ", " + log + ", graveyard " + names(you.lastState, "graveyard") + ", now " + c.substring(0, Math.min(90, c.length())));
+            check(used[0] && log.isEmpty() && c.contains("\"types\":[\"Enchantment\"]"), card + " is back as an enchantment that is no creature: " + c);
+        }
+    }
+
+    /** fb-0286, the player's own words: first a Cat is sacrificed (answer no), a later Cat dies in combat or by a spell. */
+    static void ajaniLaterDeath() throws Exception {
+        for (int first : new int[] { 0, 1, 3 }) for (String later : new String[] { "combat", "shock" }) {
+            int[] sacs = { 0 };
+            List<String> log = new ArrayList<>();
+            Bot you = new Bot(d -> {
+                String prompt = ScriptPolicy.str(d, "prompt").replace('\n', ' ');
+                if (is(d, "confirm") && (prompt.contains("Ajani") || BoardsQaTests.sourceName(d).contains("Ajani"))) { log.add("T" + turn(d) + " ASKED"); return pick(d, opt(d, "No") >= 0 ? opt(d, "No") : 1); }
+                if (is(d, "attack") && turn(d) == 3 && later.equals("combat") && opt(d, "Savannah Lions") >= 0) { log.add("T3 cat attacks"); return pick(d, opt(d, "Savannah Lions")); }
+                if (is(d, "select") || is(d, "choose") || is(d, "target")) { int cat = opt(d, "Savannah Lions"); if (cat >= 0) return pick(d, cat); }
+                if (!is(d, "priority")) return null;
+                if (turn(d) >= 5) return concede();
+                if (BoardsQaTests.stackEmpty(d) && turn(d) == 1 && sacs[0] < first && opt(d, "Viscera Seer") >= 0) { sacs[0]++; log.add("T1 sac"); return pick(d, opt(d, "Viscera Seer")); }
+                if (BoardsQaTests.stackEmpty(d) && turn(d) == 3 && later.equals("shock") && opt(d, "Cast Shock") >= 0) { log.add("T3 shock"); return pick(d, opt(d, "Cast Shock")); }
+                return null;
+            });
+            BoardsQaTests.play(BigNumberTests.board("p0life=20", "p0hand=Shock", "p0battlefield=Ajani, Nacatl Pariah;Viscera Seer;Mountain;" + many("Savannah Lions", 5), "p1life=5", "p1hand=", "p1battlefield=" + many("Wall of Stone", 3) + ";" + many("Craw Wurm", 3)), 40,
+                    new BoardsQaTests.S("You", you), new BoardsQaTests.S("Opponent", null));
+            System.out.println("  AJANI " + first + " sacrificed first, later " + later + ": " + log + ", graveyard " + names(you.lastState, "graveyard"));
+            check(log.stream().filter(x -> x.endsWith("ASKED")).count() == first + 1, "asked for each Cat that died: " + log);
+        }
+    }
+
+    /** A four-player Commander game from this board, seat 1 played by the bot. */
+    private static JsonObject pod(Bot you, String... lines) throws Exception {
+        QueueChannel[] pair = QueueChannel.pair();
+        LiveTests.runClient(pair[1], you);
+        you.server = pair[0];
+        List<LiveGame.Seat> seats = new ArrayList<>();
+        for (String n : new String[] { "You", "Ben", "Cat", "Dan" }) seats.add(new LiveGame.Seat(n, "Sliver Swarm [CMM] [2023].dck", n.equals("You") ? pair[0] : null));
+        List<String> b = new ArrayList<>(BigNumberTests.board(lines));
+        b.add("p2library=" + many("Island", 20));
+        b.add("p3library=" + many("Island", 20));
+        return LiveGame.play(LiveTests.decksDir(), seats, 42, b, forge.game.GameType.Commander, 0, 60);
+    }
+
+    /** fb-0295 in a four-player game: the triggers may go to different opponents; also with the plain priority list. */
+    static void sephirothPod() throws Exception {
+        for (boolean smart : new boolean[] { true, false }) for (boolean together : new boolean[] { false, true }) for (boolean spread : new boolean[] { false, true }) {
+            int[] sacs = { 0 }, aims = { 0 };
+            boolean[] flipped = { false };
+            java.util.Set<String> kinds = new java.util.TreeSet<>();
+            Bot you = new Bot(d -> {
+                if (d.toString().contains("Sephiroth, One-Winged Angel")) flipped[0] = true;
+                kinds.add(ScriptPolicy.str(d, "kind"));
+                for (String n : spread ? new String[][] { { "Ben" }, { "Cat" }, { "Dan" } }[aims[0] % 3] : new String[] { "Ben" }) if (!is(d, "priority") && !is(d, "attack") && opt(d, n) >= 0) { aims[0]++; return pick(d, opt(d, n)); }
+                if (is(d, "select") || is(d, "choose")) { int g = opt(d, "Raging Goblin"); if (g >= 0) return pick(d, g); }
+                if (!is(d, "priority")) return null;
+                if (turn(d) >= 2) return concede();
+                int o = opt(d, "Goblin Bombardment");
+                if (o >= 0 && sacs[0] < 4 && (together || BoardsQaTests.stackEmpty(d))) { sacs[0]++; return pick(d, o); }
+                return null;
+            });
+            you.smartStops = smart;
+            pod(you, "p0life=40", "p0hand=", "p0battlefield=Sephiroth, Fabled SOLDIER|IsCommander;Goblin Bombardment;" + many("Raging Goblin", 6), "p1life=40", "p1hand=", "p1battlefield=", "p2life=40", "p3life=40");
+            System.out.println("  SEPHIROTH pod smart " + smart + " together " + together + " spread " + spread + ": " + sacs[0] + " sacrificed, " + aims[0] + " aimed, kinds " + kinds + ", flipped " + flipped[0]);
+            check(sacs[0] == 4 && flipped[0], "four Goblins sacrificed in one turn turn Sephiroth over");
+        }
+    }
+
+    /** fb-0157: a commander played by the AI is destroyed by Withering Torment: command zone or graveyard, never the hand. */
+    static void aiCommanderDestroyed() throws Exception {
+        boolean[] cast = { false };
+        String[] where = { "" };
+        Bot you = new Bot(d -> {
+            if (is(d, "target") && opt(d, "Sek'Kuar") >= 0) return pick(d, opt(d, "Sek'Kuar"));
+            if (!is(d, "priority")) return null;
+            if (cast[0] && BoardsQaTests.stackEmpty(d)) {
+                for (String z : new String[] { "battlefield", "graveyard", "command", "hand", "exile" }) {
+                    var p = BoardsQaTests.player(d.getAsJsonObject("state"), "Ben");
+                    if (p.has(z) && p.get(z).toString().contains("Sek'Kuar")) where[0] += z + " ";
+                }
+                where[0] += "hand size " + BoardsQaTests.player(d.getAsJsonObject("state"), "Ben").get("handCount");
+                return concede();
+            }
+            int o = opt(d, "Cast Withering Torment");
+            if (o >= 0 && !cast[0]) { cast[0] = true; return pick(d, o); }
+            return turn(d) >= 3 ? concede() : null;
+        });
+        pod(you, "p0life=40", "p0hand=Withering Torment", "p0battlefield=" + many("Swamp", 3), "p1life=40", "p1hand=", "p1battlefield=Sek'Kuar, Deathkeeper|IsCommander", "p2life=40", "p3life=40");
+        System.out.println("  SEK'KUAR " + cast[0] + ", now in: " + where[0]);
+        check(cast[0] && (where[0].startsWith("command ") || where[0].startsWith("graveyard ")), "the destroyed commander is in the command zone or the graveyard: " + where[0]);
+    }
+
+    /** What the page is told about the spell on the stack: "aims/left", aims = the cards it points at, left = "gone" when it has no target left. */
+    private static List<String> aims(String spell, int targets, boolean sacrifice) throws Exception {
+        List<String> seen = java.util.Collections.synchronizedList(new ArrayList<>());
+        boolean[] did = { false, false };
+        Bot you = new Bot(d -> {
+            if (turn(d) >= 2 && is(d, "priority")) return concede();
+            if (is(d, "target")) return pick(d, opt(d, "Savannah Lions") >= 0 ? opt(d, "Savannah Lions") : Math.max(0, BoardsQaTests.okButton(d)));
+            if (is(d, "select")) return pick(d, opt(d, "Savannah Lions"));
+            if (!is(d, "priority")) return null;
+            if (!did[0] && opt(d, "Cast " + spell) >= 0) { did[0] = true; return pick(d, opt(d, "Bestow") >= 0 ? opt(d, "Bestow") : opt(d, "Cast " + spell)); }
+            if (sacrifice && did[0] && !did[1] && !BoardsQaTests.stackEmpty(d) && opt(d, "Viscera Seer") >= 0) { did[1] = true; return pick(d, opt(d, "Viscera Seer")); }
+            return null;
+        }) {
+            @Override
+            public synchronized JsonObject onMessage(JsonObject m) {
+                if (m.has("state") && m.getAsJsonObject("state").has("stack")) for (var e : m.getAsJsonObject("state").getAsJsonArray("stack")) {
+                    JsonObject it = e.getAsJsonObject();
+                    if (!spell.equals(ScriptPolicy.str(it.getAsJsonObject("source"), "name"))) continue;
+                    String now = (it.has("targetCards") ? it.getAsJsonArray("targetCards").size() : 0) + (it.has("noTargetLeft") ? " gone" : "");
+                    if (seen.isEmpty() || !seen.get(seen.size() - 1).equals(now)) seen.add(now);
+                }
+                return super.onMessage(m);
+            }
+        };
+        BoardsQaTests.play(BigNumberTests.board("p0life=20", "p0hand=" + spell, "p0battlefield=Viscera Seer;" + many("Savannah Lions", targets) + ";" + many("Mountain", 5) + ";" + many("Plains", 5), "p1life=20", "p1battlefield="), 40,
+                new BoardsQaTests.S("You", you), new BoardsQaTests.S("Opponent", null));
+        check(did[0] && did[1] == sacrifice, spell + ": cast " + did[0] + ", sacrificed " + did[1]);
+        return new ArrayList<>(seen);
+    }
+
+    static void goneTarget() throws Exception {
+        List<String> one = aims("Shock", 1, true), two = aims("Jagged Lightning", 2, true), plain = aims("Shock", 1, false);
+        List<String> bestow = aims("Hopeful Eidolon", 1, true);
+        System.out.println("  bestowed on the sacrificed one " + bestow + "; its only target sacrificed " + one + ", one of two " + two + ", nothing sacrificed " + plain);
+        check(one.size() >= 2 && one.get(0).equals("1") && one.get(1).equals("0 gone") && one.lastIndexOf("1") == 0, "the only target is gone: no arrow, and the spell says so: " + one);
+        check(two.contains("2") && two.get(two.size() - 1).startsWith("1") && two.stream().noneMatch(x -> x.contains("gone")), "one of two targets is gone: one arrow left: " + two);
+        check(bestow.contains("1") && bestow.contains("0") && bestow.stream().noneMatch(x -> x.contains("gone")), "a bestowed creature still resolves: no arrow, no such words: " + bestow);
+        check(plain.equals(List.of("1")), "nobody answers: the arrow stays, also while the spell kills its target: " + plain);
+    }
+
+    /** fb-0320: a counterspell paid by creatures that tap for mana, paid automatically or tapped by hand; Inga and Esika's mana is for creature spells only. */
+    static void creaturesPayCounter() throws Exception {
+        for (String mine : new String[] { "Birds of Paradise;Birds of Paradise", "Island;Birds of Paradise", "Inga and Esika;Grizzly Bears;Grizzly Bears" }) for (boolean byHand : new boolean[] { false, true }) {
+            boolean no = mine.startsWith("Inga");
+            boolean[] cast = { false }, tapped = { false };
+            List<String> log = new ArrayList<>();
+            Bot you = new Bot(d -> {
+                if (turn(d) >= 4) return concede();
+                if (is(d, "target")) return pick(d, 0);
+                if (opt(d, "BLUE") >= 0) return pick(d, opt(d, "BLUE"));
+                if (!is(d, "priority") || BoardsQaTests.stackEmpty(d)) return null;
+                int tap = byHand ? opt(d, "Tap for mana") : -1, c = opt(d, "Cast Counterspell");
+                log.add(ScriptPolicy.str(d, "stop") + (c >= 0 ? " castable" : " no"));
+                if (tap >= 0) { tapped[0] = true; return pick(d, tap); }
+                if (c >= 0 && !cast[0]) { cast[0] = true; return pick(d, c); }
+                return null;
+            });
+            you.smartStops = true;
+            BoardsQaTests.play(BigNumberTests.board("turn=1", "activeplayer=p1", "p0life=40", "p0hand=Counterspell", "p0battlefield=" + mine, "p1life=40", "p1hand=Craw Wurm", "p1battlefield=" + many("Forest", 7), "p0library=" + many("Plains", 9), "p1library=" + many("Plains", 9)), 60,
+                    new BoardsQaTests.S("You", you), new BoardsQaTests.S("Opponent", null));
+            List<String> grave = names(you.lastState, "graveyard");
+            System.out.println("  COUNTER " + mine + " by hand " + byHand + ": " + log + ", tapped " + tapped[0] + ", cast " + cast[0] + ", your graveyard " + grave);
+            check(grave.contains("Counterspell") != no, (no ? "that mana can't pay for it: " : "the Counterspell is cast: ") + grave + log);
+        }
+    }
+
+    /** fb-0310: Enduring Tenacity dies blocking: back as an enchantment that is no creature, and never castable. */
+    static void enduringInCombat() throws Exception {
+        boolean[] castable = { false }, blocked = { false };
+        Bot you = new Bot(d -> {
+            if (is(d, "block") && !blocked[0]) { blocked[0] = true; return pick(d, 0); }
+            if (is(d, "priority") && opt(d, "Cast Enduring Tenacity") >= 0) castable[0] = true;
+            return turn(d) >= 4 ? concede() : null;
+        });
+        BoardsQaTests.play(BigNumberTests.board("turn=1", "activeplayer=p1", "p0life=40", "p0hand=", "p0battlefield=Enduring Tenacity;" + many("Swamp", 7), "p1life=40", "p1hand=", "p1battlefield=Juggernaut", "p0library=" + many("Swamp", 9), "p1library=" + many("Plains", 9)), 60,
+                new BoardsQaTests.S("You", you), new BoardsQaTests.S("Opponent", null));
+        String c = "";
+        for (var x : BoardsQaTests.player(you.lastState, "You").getAsJsonArray("battlefield")) if ("Enduring Tenacity".equals(ScriptPolicy.str(x.getAsJsonObject(), "name"))) c = x.toString();
+        System.out.println("  ENDURING in combat: castable " + castable[0] + ", graveyard " + names(you.lastState, "graveyard") + ", now " + c.substring(0, Math.min(120, c.length())));
+        check(blocked[0] && !castable[0] && c.contains("\"types\":[\"Enchantment\"]"), "back as an enchantment that is no creature: " + c);
+    }
+
+    /** fb-0324: attacked, and nothing of yours may block: the reason is said; with a creature that can, the question comes and nothing is said. */
+    static void noBlockSaid() throws Exception {
+        String[][] boards = { { "Serra Angel", "Grizzly Bears;Hill Giant", "Serra Angel has flying" }, { "Phantom Warrior", "Grizzly Bears", "Phantom Warrior can't be blocked by them" },
+            { "Craw Wurm", "Grizzly Bears|Tapped", "Grizzly Bears is tapped" }, { "Craw Wurm", "", null }, { "Craw Wurm", "Grizzly Bears", null }, { "Serra Angel", "Giant Spider", null } };
+        for (String[] b : boards) {
+            int[] blocks = { 0 };
+            Bot you = new Bot(d -> { if (is(d, "block")) blocks[0]++; return turn(d) >= 3 ? concede() : null; });
+            BoardsQaTests.play(BigNumberTests.board("turn=1", "activeplayer=p1", "p0life=40", "p0hand=", "p0battlefield=" + b[1], "p1life=40", "p1hand=", "p1battlefield=" + b[0], "p0library=" + many("Plains", 9), "p1library=" + many("Plains", 9)), 60,
+                    new BoardsQaTests.S("You", you), new BoardsQaTests.S("Opponent", null));
+            List<String> said = new ArrayList<>();
+            for (JsonObject n : you.kept) if (ScriptPolicy.str(n, "text").contains("block")) said.add(ScriptPolicy.str(n, "text"));
+            int life = BoardsQaTests.player(you.lastState, "You").get("life").getAsInt();
+            System.out.println("  " + b[0] + " attacks " + (b[1].isEmpty() ? "nobody" : b[1]) + ": asked " + blocks[0] + ", said " + said + ", life " + life);
+            if (b[2] == null) check(said.isEmpty(), "nothing to explain: " + said);
+            else check((blocks[0] == 0 || b[1].endsWith("Tapped")) && !said.isEmpty() && said.get(0).contains(b[2]), "why nothing can block: " + said);
+        }
+    }
+
+    /** fb-0317: without the private deck its tests say so and are left out; they are neither failed nor counted as passed. */
+    static void privateDeckMissing() throws Exception {
+        if (CurveStats.appDir == null) CurveStats.appDir = LiveTests.bridge.resolve("web").resolve("app");
+        Path was = LiveTests.bridge;
+        LiveTests.bridge = Files.createTempDirectory("no-private-deck").resolve("bridge");   // a source copy as strangers get it
+        try {
+            for (LiveTests.Test t : List.<LiveTests.Test>of(() -> OptimizerTests.firesongDeck(), () -> OptimizerTests.firesong())) {
+                Throwable said = null;
+                try { t.run(); } catch (Throwable e) { said = e; }
+                check(said != null && said.getClass().getSimpleName().equals("NeedsPrivateDeck"), "without the deck the test is left out, not failed: " + said);
+                check(said.getMessage().contains("my-decks/firesong-v6b.txt") && said.getMessage().contains("not in the repository"), "it names the file and why it isn't there: " + said.getMessage());
+            }
+        } finally {
+            LiveTests.bridge = was;
         }
     }
 }

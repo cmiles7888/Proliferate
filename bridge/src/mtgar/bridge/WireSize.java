@@ -39,8 +39,7 @@ import io.netty.handler.codec.http.websocketx.extensions.compression.PerMessageD
  *    inflater in Netty 4.1.115 has no output limit (a 4 MB frame of zeros would inflate to about 4 GB): ours stops at the
  *    same limit the connection has for plain messages and closes the connection with 1009 "message too big".
  *    -Dmtgar.wsDeflate=false turns compression off (both servers then behave exactly as before).
- *    The relay path is NOT compressed (see review-wire.md): the host's link to the relay and the relay itself
- *    (tools/relay/Relay.java, hand-written framing, text frames only) do not speak the extension.
+ *    The host's link to the relay and the relay itself do not speak the extension: there the messages themselves are packed (FriendPack).
  *
  * 2. Outgoing size guard: a message over -Dmtgar.wsWarnBytes (default 4 MB) is logged (stderr, at most one line per 5 s).
  *    The relay closes a host's WHOLE link (every friend of the room drops) when one host frame is over 2 MB
@@ -208,10 +207,15 @@ final class WireSize {
      * normal messages are 2-400 KB); else the same message without its "state" ("stateOmitted":true; the next smaller
      * message brings the board back; the table keeps showing the board it has); else a short notice. Logged.
      */
-    static String fitForRelay(String text) {
-        if (text.length() * 3L <= RELAY_MAX_BYTES) return text;   // fits whatever the characters are
+    static String fitForRelay(String text) { return fit(text, RELAY_MAX_BYTES); }
+
+    /** 0.3.6: the same for a packed message: what the friend's page takes at once (packed it is far below the relay's limit). */
+    static String fitForPage(String text) { return fit(text, FriendPack.MAX - 1024); }
+
+    private static String fit(String text, int max) {
+        if (text.length() * 3L <= max) return text;   // fits whatever the characters are
         long bytes = utf8Length(text);
-        if (bytes <= RELAY_MAX_BYTES) return text;
+        if (bytes <= max) return text;
         String type = "message";
         try {
             JsonElement e = JsonParser.parseString(text);
@@ -222,7 +226,7 @@ final class WireSize {
                     o.remove("state");
                     o.addProperty("stateOmitted", true);
                     String t = o.toString();
-                    if (utf8Length(t) <= RELAY_MAX_BYTES) {
+                    if (utf8Length(t) <= max) {
                         System.err.println("[wire] " + type + " of " + bytes / 1024 + " KB is over the relay's frame limit: sent without its state ("
                                 + t.length() / 1024 + " KB)");
                         return t;

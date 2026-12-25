@@ -710,7 +710,7 @@ public class AiBlockController {
             chumpBlockers.removeIf(c -> ComputerUtilCombat.shieldDamage(attackers.get(0), c) == 0);
         }
         if (!chumpBlockers.isEmpty()) {
-            final Card blocker = ComputerUtilCard.getWorstCreatureAI(chumpBlockers);
+            Card blocker = ComputerUtilCard.getWorstCreatureAI(chumpBlockers);
 
             // check if it's better to block a creature with lower power and without trample
             if (attacker.hasKeyword(Keyword.TRAMPLE)) {
@@ -724,10 +724,14 @@ public class AiBlockController {
                                 && !other.hasKeyword(Keyword.TRAMPLE)
                                 && !StaticAbilityAssignCombatDamageAsUnblocked.assignCombatDamageAsUnblocked(other)
                                 && !ComputerUtilCombat.attackerHasThreateningAfflict(other, ai)
+                                && CombatUtil.canAttackerBeBlockedWithAmount(other, 1, combat) // Proliferate (RageOfAbyss): one creature doesn't stop menace
                                 && CombatUtil.canBlock(other, blocker, combat)) {
                             attacker = other;
                             break;
                         }
+                    }
+                    if (attacker.equals(attackers.get(0))) {
+                        blocker = trampleChump(combat, attacker, chumpBlockers);
                     }
                 }
             }
@@ -738,6 +742,32 @@ public class AiBlockController {
         }
         attackers.remove(attacker);
         makeChumpBlocks(combat, attackers, !chumpBlockers.isEmpty());
+    }
+
+    /**
+     * Proliferate (idea and first version: RageOfAbyss): who stops a trampler when life is at stake. The worst creature may soak up too
+     * little to matter; the least valuable one that is enough goes, and if none is, the one that soaks up the most.
+     */
+    private Card trampleChump(final Combat combat, final Card attacker, final List<Card> chumpBlockers) {
+        final int life = ComputerUtilCombat.lifeThatWouldRemain(ai, combat);
+        final int safe = AiProfileUtil.getIntProperty(ai, AiProps.AI_IN_DANGER_MAX_THRESHOLD);
+        final int attack = attacker.getNetCombatDamage();
+        Card safest = null, alive = null, most = null;
+        int mostShield = 0;
+        for (final Card c : chumpBlockers.stream().sorted(Comparator.comparingInt(ComputerUtilCard::evaluateCreature)).toList()) {
+            final int shield = Math.min(attack, ComputerUtilCombat.shieldDamage(attacker, c));
+            if (safest == null && life + shield >= safe) {
+                safest = c;
+            }
+            if (alive == null && life + shield > 0) {
+                alive = c;
+            }
+            if (most == null || shield > mostShield) {
+                most = c;
+                mostShield = shield;
+            }
+        }
+        return safest != null ? safest : alive != null ? alive : most;
     }
 
     // Block creatures with "can't be blocked except by two or more creatures"
@@ -752,6 +782,7 @@ public class AiBlockController {
             if (!CombatUtil.canAttackerBeBlockedWithAmount(attacker, possibleBlockers.size(), combat)) {
                 continue;
             }
+            possibleBlockers.sort(Comparator.comparingInt(ComputerUtilCard::evaluateCreature)); // Proliferate (RageOfAbyss): the least valuable ones first
             List<Card> usedBlockers = new ArrayList<>();
             for (Card blocker : possibleBlockers) {
                 if (CombatUtil.canBlock(attacker, blocker, combat)) {
@@ -760,6 +791,10 @@ public class AiBlockController {
                     if (CombatUtil.canAttackerBeBlockedWithAmount(attacker, usedBlockers.size(), combat)) {
                         attackersLeft.remove(attacker);
                         usedBlockers.clear();
+                        if (!ComputerUtilCombat.lifeInDanger(ai, combat)) { // Proliferate (RageOfAbyss): no more creatures than it takes
+                            lifeInDanger = false;
+                            return;
+                        }
                         break;
                     }
                 }
@@ -1134,7 +1169,7 @@ public class AiBlockController {
             return null;
         }
         return c.getName() + "|" + c.isToken() + "|" + c.getNetPower() + "|" + c.getNetToughness() + "|" + c.getDamage() + "|"
-                + c.getCounters() + "|" + c.getKeywords().stream().map(k -> k.getOriginal()).sorted().toList();
+                + c.getCounters() + "|" + c.getKeywords().stream().map(k -> k.getOriginal()).sorted().collect(java.util.stream.Collectors.toList());
     }
 
     /**

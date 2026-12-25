@@ -99,7 +99,7 @@ final class SameAnswer {
         }
         if (may.isEmpty()) return q;
         JsonObject offer = new JsonObject();
-        offer.addProperty("source", top.getSourceCard().getName());
+        offer.addProperty("source", ViewJson.plain(top.getSourceCard().getName()));
         offer.addProperty("count", n);
         offer.add("options", may);
         q = q.deepCopy();
@@ -118,7 +118,7 @@ final class SameAnswer {
         for (JsonElement e : q.getAsJsonArray("options")) if (e.getAsJsonObject().get("id").equals(c)) label = str(e.getAsJsonObject(), "label");
         ids = alike(game, top);
         ids.remove(top.getId());
-        source = top.getSourceCard().getName();
+        source = ViewJson.plain(top.getSourceCard().getName());
         words = words(kind, q);
         total = ids.size() + 1;
         done = 1;

@@ -20,6 +20,7 @@ import java.util.List;
  *   pasteListUpdate       the old version stays as a dated copy, twice on one day too; .dck stays a Forge file; records stay
  *   pasteListRefused      unknown cards, no commander, an empty list, a file outside the folder: the deck is not changed
  *   pasteListLink         a deck link: say to paste the text
+ *   pasteHugeLine         a whole web page on one line: answered at once
  *   importLeftOut         maybeboard / sideboard / tokens as each site exports them: not among the 100, and counted in one line
  *   importSideboardBlock  100 cards, a blank line, a few more: the sideboard
  */
@@ -41,6 +42,16 @@ final class PasteListTests {
         }
         String read(String f) throws Exception { return Files.readString(dir.resolve(f)); }
         long files() throws Exception { try (var s = Files.list(dir)) { return s.filter(Files::isRegularFile).count(); } }
+    }
+
+    /** Junk on one very long line (a whole web page): the "did you mean" search compared it with every card for minutes. */
+    static void hugeLine() throws Exception {
+        for (String junk : List.of("1 " + "A".repeat(50000), "1 ".repeat(20000), "z y ".repeat(20000))) {
+            long t = System.nanoTime();
+            DeckImport.Result r = DeckImport.parse("junk", ATRAXA + "Deck\n1 Sol Ring\n" + junk + "\n1 Naturalize\n", true);
+            long ms = (System.nanoTime() - t) / 1000000;
+            check(ms < 5000 && r.lines().toString().contains("Naturalize") && r.lines().toString().contains("Sol Ring"), "a very long junk line is answered in " + ms + " ms, the cards around it are read");
+        }
     }
 
     static void compare() throws Exception {

@@ -9,6 +9,7 @@
 .ol-seats { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
 .ol-seat { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: rgba(0, 0, 0, 0.18); }
 .ol-seat .btn.ghost { margin-left: auto; }
+.ol-aideck { flex: 0 1 260px; min-width: 0; min-height: 36px; font-size: 13.5px; }   /* 0.3.6: the deck an AI seat plays */
 .ol-me { opacity: 0.85; }
 .ol-num { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 8px; font-size: 13px; font-weight: 700; background: var(--panel-hi); color: var(--accent); }
 .ol-who { font-weight: 650; color: var(--ink); }
@@ -46,6 +47,7 @@
 
 .ol-chat-h { margin-bottom: 6px; }
 .ol-chat-log { max-height: 160px; min-height: 48px; overflow-y: auto; padding: 8px 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.22); border: 1px solid var(--line); font-size: 14px; line-height: 1.5; }
+.ol-talk { margin: 6px 0; }
 .ol-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .ol-chat-form input { flex: 1; min-width: 160px; }
 
@@ -55,7 +57,10 @@
 .ol-help ol { padding-left: 18px; line-height: 1.6; margin: 0; }
 
 /* join.html (a friend's plain browser) */
+/* fb-0322: app.css locks the page (the app scrolls inside .main), so below the window's edge nothing could be reached: "I'm ready" with a pasted list. Not while the table is open. */
+body:has(> .ol-join-page:not([hidden])) { overflow-x: hidden; overflow-y: auto; }
 .ol-join-page { max-width: 760px; margin: 0 auto; padding: 32px 20px; }
+.ol-join-page.ol-in #ownApp { display: none; }
 .ol-join-page textarea { width: 100%; min-height: 160px; font: 13px/1.4 ui-monospace, Consolas, monospace; }
 
 /* R21 connect: the home-network invite as a QR code (common/qr.js), beside the address; light square so cameras read it */
@@ -98,3 +103,27 @@ html.online-off .nav-item[data-route="online"] .label { white-space: nowrap; }
 html.online-off .nav-item[data-route="online"] .label::after { content: "Soon"; position: absolute; top: -7px; right: 8px; padding: 1px 7px; border-radius: 999px;
   font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); background: var(--bg1);
   border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+
+/* 0.3.6: the join page on a phone: the deck first, the way forward always in sight, nothing wider than the screen */
+.ol-join-h { margin: 0 0 8px; font-size: 16px; }
+.ol-join-deck { gap: 10px; }
+.ol-join-deck .btn { flex: 1 1 200px; }
+#ownList { margin-top: 12px; }
+.ol-join-ready { margin-top: 14px; align-items: center; }
+.ol-row .btn[data-mute] { flex: none; }
+.btn[data-mute][aria-pressed="true"] { opacity: 0.7; }
+@media (max-width: 520px) {
+  .ol-join-page { padding: 18px 12px 90px; }
+  .ol-join-page .ol-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 0; padding-block: 8px; }
+  .ol-join-page .ol-row > .ol-num, .ol-join-page .ol-row > .ol-main { grid-row: 1 / span 2; }
+  .ol-join-page .ol-row > .ol-badges { grid-column: 3; }
+  .ol-join-page .ol-row > .btn[data-mute] { grid-column: 3; justify-self: end; min-height: 40px; }
+  .ol-join-page.ol-in .page-head p { display: none; }
+  .ol-join-page #nameRow .btn, .ol-join-page #codeRow .btn, .ol-join-page #sendDeck { flex: 1 1 100%; }
+  .ol-join-ready { position: sticky; bottom: 0; z-index: 5; margin: 14px -12px 0; padding: 10px 12px; background: var(--bg1); border-top: 1px solid var(--line); }
+  .ol-join-ready .btn { flex: 1 1 100%; min-height: 48px; }
+}
+/* a person's row: the name and the deck keep their room, the buttons go to a second line when it gets tight */
+.ol-row { flex-wrap: wrap; row-gap: 6px; }
+.ol-row > .ol-main { flex: 1 1 190px; }
+.ol-acts { display: flex; align-items: center; gap: 4px; margin-left: auto; }

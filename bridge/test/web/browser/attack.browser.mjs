@@ -44,6 +44,26 @@ for (const phone of [false, true]) {
     await t.card('Grizzly Bears'); await t.player('Ashling'); await t.card('Hill Giant'); await t.player('Corvina'); await t.press(/^Attack/);
     eq(at + 'two creatures, two players', await t.sent(), 'Grizzly Bears>Ashling Hill Giant>Corvina'); await t.close();
   };
+  cases[at + 'buttons'] = async b => {
+    // fb-0265: "→ Ashling" sent every creature, so a second player was never attacked
+    const t = await table(b, plain(), { phone }), labels = () => t.p.evaluate(() => [...document.querySelectorAll('.tw-btn-atk .tw-all-t')].map(x => x.innerText.trim()));
+    eq(at + 'the box says how', (await t.says()).includes(phone ? 'then tap the player they attack' : 'then click the player they attack'), true); await t.shot('attack-0-start');
+    eq(at + 'nothing picked: the buttons send all', await labels(), ['All → Brannoc', 'All → Ashling', 'All → Corvina']);
+    await t.card('Grizzly Bears'); eq(at + 'one picked: they send it', await labels(), ['It → Brannoc', 'It → Ashling', 'It → Corvina']); await t.shot('attack-3-it');
+    await t.press(/→ Ashling/); eq(at + '... then the rest', await labels(), ['Rest → Brannoc', 'Rest → Ashling', 'Rest → Corvina']); await t.shot('attack-4-rest');
+    await t.card('Hill Giant'); await t.press(/→ Corvina/); await t.press(/→ Brannoc/); await t.shot('attack-5-three'); await t.press(/^Attack/);
+    eq(at + 'three players attacked with the buttons alone', await t.sent(), 'Grizzly Bears>Ashling Hill Giant>Corvina Slug Token>Brannoc Slug Token>Brannoc Slug Token>Brannoc Slug Token>Brannoc Slug Token>Brannoc Toxrill, the Corrosive>Brannoc'); await t.close();
+  };
+  cases[at + 'barred'] = async b => {
+    // fb-0244: a creature that can't attack the player aimed at went to another one without a word
+    const m = plain(), id = m[0].options.find(o => o.card.name === 'Hill Giant').card.id;
+    m[0].options = m[0].options.filter(o => o.card.id !== id || o.defender !== 'Ashling');
+    m[0].cantAttack = [{ id, name: 'Hill Giant', defender: 'Ashling', by: 'Chronomantic Escape' }];
+    const t = await table(b, m, { phone });
+    await t.player('Ashling'); await t.card('Hill Giant'); await t.shot('attack-6-barred');
+    eq(at + 'why it goes elsewhere is said', (await t.toasts()).at(-1), "Hill Giant can't attack Ashling (Chronomantic Escape), so it attacks Corvina");
+    await t.press(/^Attack/); eq(at + 'and it does', await t.sent(), 'Hill Giant>Corvina'); await t.close();
+  };
   cases[at + 'goaded'] = async b => {
     const t = await table(b, fixture('r18a-goad'), { phone });
     await t.player('Ashling'); await t.press(/^Attack/);
