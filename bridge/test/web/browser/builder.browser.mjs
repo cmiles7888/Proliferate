@@ -54,6 +54,52 @@ cases.beginner = async () => {   // nobody's cards, a few clicks, a deck; everyt
   is('and after coming back from another screen', (await t.sum()).m, s.m);
   is('no errors', t.errs, []); await t.end();
 };
+cases.levels = async () => {   // how easy: five steps, said on the pictures and beside the chosen commander in the same words
+  const t = await open(), { p } = t, shown = s => p.waitForFunction(w => { const l = [...document.querySelectorAll('.dbk .ct:not(.ghostt) .ease')]; return l.length > 3 && l.every(e => e.textContent.trim() === w); }, s);
+  await t.home();
+  is('any, and five steps', await p.$$eval('.lvls button', l => l.map(e => e.textContent)), ['Any', '1Very easy', '2Easy', '3Medium', '4Hard', '5Expert']);
+  await p.click('[data-a=level][data-v="5"]'); await shown('Expert');
+  await p.click('.dbk .ct:not(.ghostt) >> nth=0'); await p.waitForSelector('.easy1');
+  is('the same word beside the commander, and why', /^Expert to play\. It .+\.$/.test(await t.text('.easy1')));
+  await p.click('[data-a=step][data-v="1"]'); await p.click('[data-a=level][data-v="1"]'); await shown('Very easy');
+  for (const c of 'WUB') await p.click('[data-a=col][data-v=' + c + ']');
+  await p.waitForFunction(() => /One step easier or harder/.test(document.querySelector('.note')?.textContent)); is('too few: it says so', /One step easier or harder/.test(await t.text('.note')));
+  await p.click('[data-a=clear]'); await p.waitForFunction(() => /^3,/.test(document.querySelector('.rh h2')?.textContent)); is('no errors', t.errs, []); await t.end();
+};
+cases.types = async () => {   // creature types in groups: every one there, the number is what a click gives, the search looks in all of them
+  const t = await open(), { p } = t;
+  await t.home(); await p.click('[data-a=col][data-v=B]'); await p.click('[data-a=open][data-v=types]'); await p.waitForSelector('.tls'); await p.waitForFunction(() => /^\d+$/.test(document.querySelector('.tb i')?.textContent));
+  const ids = new Set();
+  for (const g of await p.$$eval('.tg', l => l.map(e => e.dataset.v))) { await p.click('[data-a=tg][data-v=' + g + ']'); for (const x of await p.$$eval('#allt [data-a=kind]', l => l.map(e => e.dataset.v))) ids.add(x); is('no scrolling in ' + g, await p.$eval('.main', e => e.scrollHeight - e.clientHeight < 3)); }
+  is('every type is in a group', ids.size, await p.evaluate(async () => (await (await fetch('/api/builder/options')).json()).types.length));
+  await p.click('[data-a=tg][data-v=undead]'); const n = await p.$eval('#allt [data-v="t:Vampire"] i', e => +e.textContent);
+  await p.click('#allt [data-v="t:Vampire"]'); await p.waitForFunction(n => document.querySelector('.rh h2')?.textContent.startsWith(n + ' commander'), n); is('the number kept its word', true);
+  await p.click('[data-a=open][data-v=types]'); is('it opens where the chosen type is', await p.$eval('.tg[aria-selected=true]', e => e.dataset.v), 'undead');
+  await p.fill('#tq', 'gob'); is('the search looks everywhere', await p.$$eval('#allt .tl', l => l.map(e => e.dataset.v)), ['t:Goblin']);
+  await p.keyboard.press('Enter'); is('Enter takes the first', await t.peek('p => p.S.kinds'), ['t:Goblin']); is('no errors', t.errs, []); await t.end();
+  const m = await open({ phone: true }); await m.home(); await m.p.click('[data-a=open][data-v=types]'); await m.p.waitForSelector('.tg'); is('phone: the groups first', [await m.count('.tg'), await m.count('.tl')], [13, 0]);
+  await m.p.click('[data-a=tg][data-v=folk]'); await m.p.waitForSelector('.tl'); is('then one group', await m.p.$eval('.tg', e => e.offsetParent === null)); await m.p.click('.bk'); is('and back', await m.count('.tl'), 0); is('no errors', m.errs, []); await m.end();
+};
+cases.numbers = async () => {   // every number on the way tiles follows the choices and is the one the finished deck shows. Needs some cards in the test server's collection
+  const t = await open({ cards: true }), { p } = t, tile = () => p.$eval('.dir[aria-pressed=true] .dn', e => e.textContent.replace(/\s+/g, ' ').trim()), settled = async () => { await p.waitForTimeout(200); await p.waitForFunction(() => document.querySelectorAll('.dn .mk').length > 2 && !document.querySelector('.dn .spinner')); };
+  await t.home(); await t.pick('Krenko, Mob Boss'); await settled();
+  const seen = { start: await tile() };
+  for (const [k, q] of [['stronger', '[data-a=br][data-v="3"]'], ['own cards', '[data-a=src][data-v="0"]'], ['high power', '[data-a=br][data-v="4"]']]) { await p.click(q); is(k + ': the old number is gone at once', await t.count('.dn .mk'), 0); await settled(); seen[k] = await tile(); }
+  is('every choice moved it', new Set(Object.values(seen)).size, 4);
+  const [yours, buy, cash, basic] = [/^(\d+) of 100 yours/, /(\d+) to buy/, /about \$(\d+)/, /(\d+) basic/].map(r => +(r.exec(seen['high power']) || [0, 0])[1]);
+  is('all 100 are told', yours + buy + basic, 100); is('the line beside the button says the same', (await t.text('.gn')).startsWith(yours + ' yours'));
+  await t.build(); is('and so does the deck', await p.$$eval('.ow [data-a=hi]', l => l.map(e => e.textContent.replace(/\s+/g, ' ').trim())), [...(yours ? [yours + ' Yours'] : []), ...(basic ? [basic + ' Basic lands to add'] : []), buy ? buy + ' to buy' + (cash ? ', about $' + cash : '') : 'Nothing to buy']);
+  await p.click('[data-a=step][data-v="2"]'); await settled(); await p.route('**/api/builder/counts', async r => { await new Promise(s => setTimeout(s, 600)); await r.continue().catch(() => {}); });
+  const h = await p.$eval('.dir', e => e.offsetHeight); await p.click('[data-a=br][data-v="2"]'); await p.waitForTimeout(80);
+  is('it says that it counts, and nothing jumps', [/Counting/.test(await t.text('.dn')) || (await t.count('.dn .mk')) > 0, await p.$eval('.dir', e => e.offsetHeight)], [true, h]);
+  await p.focus('#amt'); for (let i = 0; i < 4; i++) await p.keyboard.press('ArrowLeft'); await settled(); is('the slider too, and it keeps the keyboard', [+/about \$(\d+)/.exec(await tile())?.[1] <= 30, await p.evaluate(() => document.activeElement.id), await t.peek('p => p.S.amt')], [true, 'amt', 20]);
+  await p.click('[data-a=br][data-v="3"]'); await settled(); is('the last choice wins', await p.$$eval('.dn', l => l.every(e => /of 100 yours/.test(e.textContent)))); is('no errors', t.errs, []); await t.end();
+};
+cases.doors = async () => {   // three separate buttons
+  const t = await open(), { p } = t; await t.home();
+  const b = await p.$$eval('.doors [data-a=door]', l => l.map(e => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return { x: r.left, r: r.right, border: parseFloat(c.borderTopWidth) > 0, on: e.getAttribute('aria-selected'), bg: c.backgroundColor, o: c.opacity }; }));
+  is('each with an edge and room between', b.length === 3 && b.every((x, i) => x.border && x.o === '1' && (!i || x.x - b[i - 1].r >= 8))); is('one is chosen and looks it', [b.map(x => x.on), b[0].bg !== b[1].bg], [['true', 'false', 'false'], true]); await t.end();
+};
 cases.kept = async () => {   // the app closed and opened again with an empty browser profile: the deck comes back from the server's copy of the settings
   let t = await open({ prefs: true }), { p } = t;
   await t.home(); if (await t.count('[data-a=restart]')) { await p.click('[data-a=restart]'); await p.waitForSelector('.s1g'); }
