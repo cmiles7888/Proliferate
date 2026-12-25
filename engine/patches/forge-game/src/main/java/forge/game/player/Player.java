@@ -1356,6 +1356,9 @@ public class Player extends GameEntity implements Comparable<Player> {
         return zones.get(zone);
     }
     public void updateZoneForView(PlayerZone zone) {
+        if (zone.is(ZoneType.Battlefield) && game.getStack() != null && game.getStack().getMassTriggers().isLight()) {
+            return; // Proliferate: 2,762 tokens, one after the other: endLight does it for all
+        }
         view.updateZone(zone);
     }
 

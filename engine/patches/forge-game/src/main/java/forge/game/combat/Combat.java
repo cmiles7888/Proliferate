@@ -1027,8 +1027,13 @@ public class Combat {
     }
 
     public final boolean assignCombatDamage(boolean firstStrikeDamage) {
-        boolean assignedDamage = assignAttackersDamage(firstStrikeDamage);
-        assignedDamage |= assignBlockersDamage(firstStrikeDamage);
+        // Proliferate: nothing changes in the game until all of it is dealt
+        final boolean[] assigned = { false };
+        playerWhoAttacks.getGame().whileNothingChanges(() -> {
+            assigned[0] = assignAttackersDamage(firstStrikeDamage);
+            assigned[0] |= assignBlockersDamage(firstStrikeDamage);
+        });
+        final boolean assignedDamage = assigned[0];
         if (!firstStrikeDamage) {
             // Clear first strike damage list since it doesn't matter anymore
             combatantsThatDealtFirstStrikeDamage.get().clear();

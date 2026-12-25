@@ -3869,8 +3869,13 @@ public class ComputerUtil {
         boolean containsAttacker = false;
         boolean thisCombat = ai.getGame().getPhaseHandler().isPlayerTurn(opp) && ai.getGame().getPhaseHandler().getPhase().isBefore(PhaseType.COMBAT_BEGIN);
 
+        // Proliferate (2,762 of the same creature): more of a kind than it takes to get past every blocker and kill change nothing
+        List<Card> all = opp.getCreaturesInPlay();
+        if (all.size() > 200) {
+            all = Alike.some(all, 2 * ai.getCreaturesInPlay().size() + Math.max(0, Math.min(1000, ai.getLife())) + 20);
+        }
         // TODO !thisCombat should include cards that will phase in
-        for (Card att : opp.getCreaturesInPlay()) {
+        for (Card att : all) {
             // TODO should be limited based on how much getAttackCost the opp can pay
             if ((thisCombat && Alike.answer("attack p" + ai.getId(), att, () -> CombatUtil.canAttack(att, ai))) || (!thisCombat && ComputerUtilCombat.canAttackNextTurn(att, ai))) {
                 // TODO need to copy the card

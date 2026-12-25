@@ -34,6 +34,7 @@ import forge.game.spellability.AbilitySub;
 import forge.game.spellability.SpellAbility;
 import forge.game.staticability.StaticAbilityDisableTriggers;
 import forge.game.staticability.StaticAbilityPanharmonicon;
+import forge.game.zone.MassTriggers;
 import forge.game.zone.Zone;
 import forge.game.zone.ZoneType;
 import forge.util.FileSection;
@@ -45,6 +46,9 @@ public class TriggerHandler {
     private boolean allSuppressed = false;
     private final Object activeTriggersLock = new Object();
     private final List<Trigger> activeTriggers = new ArrayList<>();
+    private final Map<TriggerType, List<Trigger>> activeByMode = new EnumMap<>(TriggerType.class); // Proliferate: filled when asked for
+    private final Map<String, List<Trigger>> enteringBy = new LinkedHashMap<>();
+    private final Set<Integer> activeTriggerIds = new HashSet<>(); // Proliferate: their ids (a search through all for each: thousands of tokens)
 
     private final List<Trigger> delayedTriggers = new ArrayList<>();
     private final List<Trigger> thisTurnDelayedTriggers = new ArrayList<>();
@@ -207,8 +211,14 @@ public class TriggerHandler {
         if (collect) {
             collectTriggerForWaiting();
         }
+        if (game.getStack().getMassTriggers().isLight()) {
+            return; // Proliferate: still the same ones
+        }
         synchronized (activeTriggersLock) {
             activeTriggers.clear();
+            activeByMode.clear();
+            enteringBy.clear();
+            activeTriggerIds.clear();
             game.forEachCardInGame(c -> {
                 for (final Trigger t : c.getTriggers()) {
                     if (c.isInPlay() && lastStateBattlefield != null && !lastStateBattlefield.contains(c) && t.looksBackInTime()) {
@@ -216,6 +226,7 @@ public class TriggerHandler {
                     }
                     if (isTriggerActive(t)) {
                         activeTriggers.add(t);
+                        activeTriggerIds.add(t.getId());
                     }
                 }
                 return true;
@@ -234,7 +245,13 @@ public class TriggerHandler {
                 }
             }
 
-            activeTriggers.removeAll(toBeRemoved);
+            if (!toBeRemoved.isEmpty()) {
+                activeTriggers.removeAll(toBeRemoved);
+                activeByMode.clear();
+                enteringBy.clear();
+                activeTriggerIds.clear();
+                activeTriggers.forEach(t -> activeTriggerIds.add(t.getId()));
+            }
         }
     }
 
@@ -258,6 +275,14 @@ public class TriggerHandler {
         synchronized (activeTriggersLock) {
             if (isTriggerActive(t)) {
                 activeTriggers.add(t);
+                activeTriggerIds.add(t.getId());
+                if (t.getMode() == TriggerType.ChangesZone && !enteringBy.isEmpty()) {
+                    enteringBy.computeIfAbsent(t.getParamOrDefault("ValidCard", ""), k -> new ArrayList<>()).add(t);
+                }
+                final List<Trigger> same = activeByMode.get(t.getMode());
+                if (same != null) {
+                    same.add(t);
+                }
                 return true;
             }
             return false;
@@ -289,7 +314,7 @@ public class TriggerHandler {
 
     private void runStateTrigger(final Map<AbilityKey, Object> runParams) {
         final TriggerWaiting wt = new TriggerWaiting(TriggerType.Always, runParams);
-        for (final Trigger t : getActiveTriggersSnapshot()) {
+        for (final Trigger t : getActiveTriggersSnapshot(TriggerType.Always)) {
             if (canRunTrigger(t, wt)) {
                 runSingleTrigger(t, wt, null);
             }
@@ -324,7 +349,7 @@ public class TriggerHandler {
         boolean checkStatics = false;
 
         // Static ones should happen first
-        for (final Trigger t : getActiveTriggersSnapshot()) {
+        for (final Trigger t : getActiveTriggersFor(wt)) {
             if (t.isStatic() && canRunTrigger(t, wt)) {
                 int trigAmt = 1 + StaticAbilityPanharmonicon.handlePanharmonicon(game, t, runParams);
                 for (int i = 0; i < trigAmt; ++i) {
@@ -348,7 +373,7 @@ public class TriggerHandler {
         }
 
         final boolean wasCollected = wt.getTriggers() != null;
-        final Iterable<Trigger> triggers = wasCollected ? wt.getTriggers() : getActiveTriggersSnapshot();
+        final Iterable<Trigger> triggers = wasCollected ? wt.getTriggers() : getActiveTriggersFor(wt);
 
         // the trigger will be ordered later in MagicStack
         for (final Trigger t : triggers) {
@@ -414,11 +439,9 @@ public class TriggerHandler {
         }
 
         synchronized (activeTriggersLock) {
-            for (Trigger t : activeTriggers) {
-                // If an ID that matches this ID is already active, don't add it
-                if (regtrig.getId() == t.getId()) {
-                    return false;
-                }
+            // If an ID that matches this ID is already active, don't add it
+            if (activeTriggerIds.contains(regtrig.getId())) {
+                return false;
             }
         }
 
@@ -620,9 +643,48 @@ public class TriggerHandler {
         return getActiveTrigger(new TriggerWaiting(mode, runParams));
     }
 
-    private List<Trigger> getActiveTriggersSnapshot() {
+    /**
+     * Proliferate: a plain token enters in the middle of a pile of alike triggers: 5,000 "whenever a land enters" needn't look at it.
+     * By their ValidCard; without the ones that ask for a card type it doesn't have (none left out: all, in their usual order).
+     */
+    private List<Trigger> getActiveTriggersFor(final TriggerWaiting wt) {
+        if (wt.getMode() == TriggerType.ChangesZone && game.getStack().getMassTriggers().isLight()
+                && wt.getParams().get(AbilityKey.Card) instanceof Card card && card.isToken()
+                && "Battlefield".equals(wt.getParams().get(AbilityKey.Destination))) {
+            synchronized (activeTriggersLock) {
+                if (enteringBy.isEmpty()) {
+                    for (final Trigger t : getActiveTriggersSnapshot(TriggerType.ChangesZone)) {
+                        enteringBy.computeIfAbsent(t.getParamOrDefault("ValidCard", ""), k -> new ArrayList<>()).add(t);
+                    }
+                }
+                List<Trigger> one = null;
+                for (final Map.Entry<String, List<Trigger>> e : enteringBy.entrySet()) {
+                    if (MassTriggers.asksForAnotherType(e.getKey(), card)) {
+                        continue;
+                    }
+                    if (one != null) {
+                        return getActiveTriggersSnapshot(TriggerType.ChangesZone);
+                    }
+                    one = e.getValue();
+                }
+                return one == null ? List.of() : new ArrayList<>(one);
+            }
+        }
+        return getActiveTriggersSnapshot(wt.getMode());
+    }
+
+    /** Proliferate: only those of this mode, in the same order (the others can't run: canRunTrigger). */
+    private List<Trigger> getActiveTriggersSnapshot(final TriggerType mode) {
         synchronized (activeTriggersLock) {
-            return new ArrayList<>(activeTriggers);
+            return new ArrayList<>(activeByMode.computeIfAbsent(mode, m -> {
+                final List<Trigger> same = new ArrayList<>();
+                for (final Trigger t : activeTriggers) {
+                    if (t.getMode() == m) {
+                        same.add(t);
+                    }
+                }
+                return same;
+            }));
         }
     }
 
@@ -656,7 +718,7 @@ public class TriggerHandler {
 
     private List<Trigger> getActiveTrigger(final TriggerWaiting wt) {
         List<Trigger> trigger = Lists.newArrayList();
-        for (final Trigger t : getActiveTriggersSnapshot()) {
+        for (final Trigger t : getActiveTriggersFor(wt)) {
             if (canRunTrigger(t, wt)) {
                 trigger.add(t);
             }

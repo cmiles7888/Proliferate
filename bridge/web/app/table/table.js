@@ -1004,7 +1004,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         ctx.me = m.name;
         if (!sameGame(m, localStorage.getItem(yieldKey))) forgetYields();   // 0.3.3 (A-72)
         localStorage.setItem(yieldKey, m.token);
-        send({ type: 'settings', smartStops: { packStack: true } });   // 0.3.3 (A-143): this page reads a short stack; asked again at every join (and with every answer, decide.js)
+        send({ type: 'settings', smartStops: { packStack: true, packCards: true } });   // 0.3.3 (A-143): this page reads a short stack; asked again at every join (and with every answer, decide.js)
         if (!ctx.state) $('.tw-turn-who').textContent = 'Shuffling…';
         pace.onWelcome(m);   // R19 pause: paused right now? (before the state, which may be older)
         friends.welcome(m);   // 0.3.6: the AI may play this seat

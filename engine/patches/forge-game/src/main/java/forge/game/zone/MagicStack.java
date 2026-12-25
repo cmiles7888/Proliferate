@@ -120,7 +120,22 @@ public class MagicStack /* extends MyObservable */ implements Iterable<SpellAbil
     public int getMaxDistinctSources() { return maxDistinctSources; }
     public void resetMaxDistinctSources() { maxDistinctSources = 0; }
 
+    private boolean addingPile = false;
+    private int pileLeft = 0;
+    /** Are many triggers of one player being put on the stack, none of them with targets? */
+    public final boolean isAddingPile() {
+        return addingPile;
+    }
+    private MassTriggers massTriggers = null; // Proliferate: see there
+    public final MassTriggers getMassTriggers() {
+        if (massTriggers == null) {
+            massTriggers = new MassTriggers(game);
+        }
+        return massTriggers;
+    }
+
     public final void reset() {
+        getMassTriggers().reset();
         simultaneousStackEntryList.clear();
         frozen = false;
         primaryAbility = null;
@@ -185,7 +200,9 @@ public class MagicStack /* extends MyObservable */ implements Iterable<SpellAbil
         primaryAbility = null;
 
         // Add all waiting triggers onto the stack
-        game.getTriggerHandler().resetActiveTriggers();
+        if (!addingPile || pileLeft <= 0) { // Proliferate: see add
+            game.getTriggerHandler().resetActiveTriggers();
+        }
         game.getTriggerHandler().runWaitingTriggers();
     }
 
@@ -338,8 +355,11 @@ public class MagicStack /* extends MyObservable */ implements Iterable<SpellAbil
         distinctSources += sources.size();
         if (distinctSources > maxDistinctSources) maxDistinctSources = distinctSources;
 
-        sp.getHostCard().getGame().getAction().checkStaticAbilities(false);
-        sp.getHostCard().getGame().getTriggerHandler().resetActiveTriggers();
+        // Proliferate: 2,762 triggers put on the stack one after the other: nothing on the table changes in between
+        if (!addingPile || !sp.isTrigger() || --pileLeft <= 0) {
+            sp.getHostCard().getGame().getAction().checkStaticAbilities(false);
+            sp.getHostCard().getGame().getTriggerHandler().resetActiveTriggers();
+        }
 
         // Copied spells aren't cast per se so triggers shouldn't run for them.
         Map<AbilityKey, Object> runParams = AbilityKey.newMap();
@@ -1136,7 +1156,20 @@ public class MagicStack /* extends MyObservable */ implements Iterable<SpellAbil
             return false;
         }
 
-        activePlayer.getController().orderAndPlaySimultaneousSa(activePlayerSAs);
+        addingPile = activePlayerSAs.size() > MassTriggers.FIRST && activePlayerSAs.stream().noneMatch(SpellAbility::usesTargeting);
+        pileLeft = activePlayerSAs.size();
+        try {
+            if (addingPile) {
+                game.whileNothingChanges(() -> activePlayer.getController().orderAndPlaySimultaneousSa(activePlayerSAs));
+            } else {
+                activePlayer.getController().orderAndPlaySimultaneousSa(activePlayerSAs);
+            }
+        } finally {
+            if (addingPile) {
+                addingPile = false;
+                game.updateStackForView();
+            }
+        }
         activePlayerSAs.clear();
         return true;
     }

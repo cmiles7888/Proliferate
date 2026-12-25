@@ -2075,7 +2075,7 @@ final class OnlineHost {
     private static Map<String, Character> friendStopKinds() {
         Map<String, Character> m = new java.util.HashMap<>();
         for (String k : List.of("enabled", "stopWhenTargeted", "stopWhenAttacked", "stopOnMassEffects", "stopBeforeMyTurn", "stopOnEveryOpponentSpell",
-                "endTurnInterrupts", "hold", "resolveAll", "autoEndTurn", "loopStop", "endTurn", "packStack")) m.put(k, 'b');
+                "endTurnInterrupts", "hold", "resolveAll", "autoEndTurn", "loopStop", "endTurn", "packStack", "packCards")) m.put(k, 'b');
         for (String k : List.of("myStops", "theirStops", "yieldTo", "holdUp")) m.put(k, 'a');
         for (String k : List.of("aiPaceMs", "oppPace", "payMode", "animSpeed")) m.put(k, 'v');
         return m;
@@ -2107,7 +2107,7 @@ final class OnlineHost {
         JsonObject a = msg.deepCopy();
         for (String k : List.of("type", "gone", "pause", "watch", "standIn")) a.remove(k);
         if (a.has("concede") && !(a.get("concede").isJsonPrimitive() && a.getAsJsonPrimitive("concede").isBoolean())) a.remove("concede");
-        if (a.has("packStack") && !(a.get("packStack").isJsonPrimitive() && a.getAsJsonPrimitive("packStack").isBoolean())) a.remove("packStack");
+        for (String k : List.of("packStack", "packCards")) if (a.has(k) && !(a.get(k).isJsonPrimitive() && a.getAsJsonPrimitive(k).isBoolean())) a.remove(k);
         if (a.has("autoPass") && !plainList(a.get("autoPass"))) a.remove("autoPass");
         if (a.has("smartStops")) a.add("smartStops", friendStops(a.get("smartStops")));
         return a;

@@ -1090,7 +1090,7 @@ public class GameAction {
     }
 
     private boolean isCheckingStaticAbilitiesOnHold() {
-        return holdCheckingStaticAbilities;
+        return holdCheckingStaticAbilities || game.getStack().getMassTriggers().isLight();
     }
 
     /**
@@ -1734,6 +1734,12 @@ public class GameAction {
 
             // 704.5m World rule
             checkAgain |= handleWorldRule(noRegCreats);
+
+            // Proliferate: something goes: what looks back needs all of it as it was
+            if (!(noRegCreats.isEmpty() && desCreats == null && sacrificeList.isEmpty()) && game.freshenLastState() && table.isEmpty()) {
+                table = new CardZoneTable(game.getLastStateBattlefield(), game.getLastStateGraveyard());
+                AbilityKey.addCardZoneTableParams(mapParams, table);
+            }
 
             // only check static abilities once after destroying all the creatures
             // (e.g. helpful for Erebos's Titan and another creature dealing lethal damage to each other simultaneously)

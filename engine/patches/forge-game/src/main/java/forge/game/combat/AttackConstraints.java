@@ -50,6 +50,7 @@ public class AttackConstraints {
             playerRequirements.put(p, StaticAbilityMustAttack.mustAttackSpecific(p, possibleDefenders));
         }
 
+        attacking.getGame().whileNothingChanges(() -> { // Proliferate: each one looks through all cards in play
         for (final Card possibleAttacker : possibleAttackers) {
             restrictions.put(possibleAttacker, new AttackRestriction(possibleAttacker, possibleDefenders));
 
@@ -59,6 +60,7 @@ public class AttackConstraints {
             final AttackRequirement r = new AttackRequirement(possibleAttacker, causesToAttack, possibleDefenders);
             requirements.put(possibleAttacker, r);
         }
+        });
     }
 
     public Map<Card, AttackRestriction> getRestrictions() {

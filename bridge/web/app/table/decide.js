@@ -415,7 +415,7 @@ export function createDecider(ctx) {
     pending = {};
     // R6 QA: the server skips its AI pace pause while the table's animation speed is Instant (0); any other value turns it back on
     if (ctx.anim && typeof ctx.anim.speed === 'number') msg.animSpeed = ctx.anim.speed;
-    msg.packStack = true;   // 0.3.3 (A-143): see unpackStack (a new game asks anew)
+    msg.packStack = msg.packCards = true;   // 0.3.3 (A-143): see unpackStack (a new game asks anew)
     showHold();
     if (user) ctx.metrics.actions++;
     cancelAutoPick();
@@ -1529,13 +1529,14 @@ export function createDecider(ctx) {
     const tgt = m.target ? `, targeting ${who(m.target)}` : '';
     const lim = m.mode === 'count' ? ` of ${m.limit}` : '';
     if (m.same) return `${firstWord(m.source)}: ${n} of ${m.limit} answered…`;
+    if (m.pile) return `${firstWord(m.source)}: ${n} of ${m.limit} resolved…`;   // 0.3.6: a big pile of the same trigger
     if (m.combo) return `${firstWord(m.source)} combo: round ${n}${lim}…`;
     return `${firstWord(m.source)}: ${n}${lim} time${n === 1 ? '' : 's'}${tgt}…`;
   }
   function stopLoop() {
     if (!loopRun) return;
     ctx.send({ type: 'settings', smartStops: { loopStop: true } });
-    ctx.toast('Stopping the loop…');
+    ctx.toast(loopRun.pile ? 'Stopping…' : 'Stopping the loop…');
   }
   function startLoop(d, mode, order, times = 10) {
     const lo = d.loopOffer;
@@ -1686,7 +1687,7 @@ export function createDecider(ctx) {
       if (m.switched) ctx.toast(m.switched);
     } else {
       loopRun = null;
-      loopAfter = m.source ? { source: m.source, done: Number(m.done) || 0 } : null;
+      loopAfter = m.source && !m.pile ? { source: m.source, done: Number(m.done) || 0 } : null;
       if (m.reason && m.reason !== 'The game is over') ctx.toast(`${firstWord(m.source)} repeated ${Number(m.done) || 0}×: ${m.reason}`, '', 10000);
     }
     if (!ctx.decision) render();
