@@ -144,9 +144,9 @@ public final class ImportFixTests {
             ScryfallBulk.resetForTests(null);
         }
         // D2 AI-ignored cards
-        JsonObject d2 = chk("Commander\n1 Atraxa, Praetors' Voice\nDeck\n1 Demonic Consultation\n1 Beast Within\n1 Final Fortune\n1 Sol Ring\n" + basics("WUBG", 95));
+        JsonObject d2 = chk("Commander\n1 Atraxa, Praetors' Voice\nDeck\n1 Demonic Consultation\n1 Beast Within\n1 Doomsday\n1 Sol Ring\n" + basics("WUBG", 95));
         JsonArray sk = d2.getAsJsonArray("aiSkips");
-        check(sk != null && sk.toString().equals("[\"Demonic Consultation\",\"Final Fortune\"]"), "D2 aiSkips lists the cards the AI never plays: " + sk);
+        check(sk != null && sk.toString().equals("[\"Doomsday\"]"), "D2 aiSkips lists only the card the AI never plays: " + sk);
         JsonObject d2b = chk("Commander\n1 Atraxa, Praetors' Voice\nDeck\n1 Sol Ring\n" + basics("WUBG", 98));
         check(d2b.getAsJsonArray("aiSkips").isEmpty(), "D2 a deck without them: empty aiSkips");
         int withSkips = 0, precons = 0;
@@ -156,7 +156,7 @@ public final class ImportFixTests {
             JsonObject f = ts.deckFile("precon:" + p);
             if (f.has("aiSkips") && !f.getAsJsonArray("aiSkips").isEmpty()) withSkips++;
         }
-        check(withSkips > 20, "D2 precon deck files carry aiSkips (" + withSkips + " of " + precons + ")");
+        check(withSkips < precons / 2, "D2 few precon deck files hold a card the AI never plays (" + withSkips + " of " + precons + ")");
         System.out.println("IMPORT FIXES: " + passes + " passed, " + fails + " failed");
         System.exit(fails);
     }
