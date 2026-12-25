@@ -910,9 +910,9 @@ public final class TesterServer {
             List<String> off = new java.util.ArrayList<>();
             List<forge.item.PaperCard> own = new java.util.ArrayList<>(d.getMain().toFlatList());
             if (d.has(forge.deck.DeckSection.Sideboard)) for (forge.item.PaperCard pc : d.get(forge.deck.DeckSection.Sideboard).toFlatList()) if (companions.contains(pc.getName())) own.add(pc);   // CO-7
+            List<forge.card.CardRules> leaders = cmds.stream().map(forge.item.PaperCard::getRules).toList();
             for (forge.item.PaperCard pc : own) {
-                int ci = pc.getRules().getColorIdentity().getColor();
-                if ((ci & ~mask) != 0 && !off.contains(pc.getName())) off.add(pc.getName());
+                if (!DeckCheck.inIdentity(pc.getRules(), mask, leaders) && !off.contains(pc.getName())) off.add(pc.getName());
             }
             if (!off.isEmpty()) out.add(issue("identity", (off.size() == 1 ? "Outside the commander's colour identity: " : off.size() + " cards outside the commander's colour identity: ")
                     + String.join(", ", off) + ".", off, false));

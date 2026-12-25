@@ -226,6 +226,9 @@ final class CollectionReader {
                 String app = app(cells);
                 out.app = out.app.isEmpty() || out.app.equals(app) ? app : "several programs";
                 out.ours |= col.containsKey("source");
+                List<String> aside = cells.stream().filter(c -> !c.isBlank() && !COLUMNS.containsKey(colKey(c))).toList();
+                if (!aside.isEmpty() && !col.containsKey("source"))
+                    out.notes.add("Columns we don't use were left aside: " + String.join(", ", aside.subList(0, Math.min(8, aside.size()))) + (aside.size() > 8 ? " and " + (aside.size() - 8) + " more" : "") + ".");
                 return;
             }
             any[0] = true;
