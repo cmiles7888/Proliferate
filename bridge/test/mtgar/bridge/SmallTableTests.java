@@ -74,6 +74,7 @@ final class SmallTableTests {
     static void search() throws Exception {
         String[][] boards = {   // the card, how it starts, what the way out is called, the question, my cards, my library, cards taken first
             { "Eldritch Evolution", "Cast Eldritch", "Find nothing", "Find no card? Eldritch Evolution is used up and finds nothing.", "p0hand=Eldritch Evolution;p0battlefield=Forest;Forest;Forest;Oracle of Mul Daya", "Craw Wurm;Cloud of Faeries;Colossal Dreadmaw;Forest;Forest", "" },
+            { "Eldritch Evolution", "Cast Eldritch", "Find nothing", "Find no card? Eldritch Evolution is used up and finds nothing.", "p0hand=Eldritch Evolution;p0battlefield=Forest;Forest;Forest;Oracle of Mul Daya", "Craw Wurm;Cloud of Faeries;Colossal Dreadmaw;Forest;Forest", "", "End turn is running" },
             { "Flooded Strand", "Flooded Strand", "Find nothing", "Find no card? The ability of Flooded Strand is used up and finds nothing.", "p0battlefield=Flooded Strand", "Island;Plains;Craw Wurm;Forest;Forest", "" },
             { "Signal the Clans", "Cast Signal", "Find nothing", "Find no card? Signal the Clans is used up and finds nothing.", "p0hand=Signal the Clans;p0battlefield=Forest;Mountain", "Craw Wurm;Grizzly Bears;Hill Giant;Serra Angel;Forest", "" },
             { "Burning-Rune Demon", "Cast Burning", "Take only this one", "Take only the card you have chosen? Burning-Rune Demon may still find 1 more.", "p0hand=Burning-Rune Demon;p0battlefield=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp", "Craw Wurm;Grizzly Bears;Hill Giant;Forest;Forest", "Craw Wurm" },
@@ -85,7 +86,12 @@ final class SmallTableTests {
             Bot you = new Bot(d -> {
                 String p = String.valueOf(ScriptPolicy.str(d, "prompt"));
                 if (is(d, "priority")) {
-                    if (!started[0]) { started[0] = true; return pick(d, opt(d, b[1])); }
+                    if (!started[0]) {
+                        started[0] = true;
+                        JsonObject r = pick(d, opt(d, b[1]));
+                        if (b.length > 7) r.add("smartStops", BoardsQaTests.j("{'enabled':true,'endTurn':true,'resolveAll':true}"));
+                        return r;
+                    }
                     return stops[0] > 0 && BoardsQaTests.stackEmpty(d) ? concede() : null;
                 }
                 if (d.has("searchStop")) {
