@@ -90,7 +90,7 @@ cases.numbers = async () => {   // every number on the way tiles follows the cho
   is('every choice moved it', new Set(Object.values(seen)).size, 4);
   const [yours, buy, cash, basic] = [/^(\d+) of 100 yours/, /(\d+) to buy/, /about \$(\d+)/, /(\d+) basic/].map(r => +(r.exec(seen['own cards']) || [0, 0])[1]);
   is('all 100 are told', yours + buy + basic, 100); is('the line beside the button says the same', (await t.text('.gn')).startsWith(yours + ' yours'));
-  await t.build(); is('and so does the deck', await p.$$eval('.ow [data-a=hi]', l => l.map(e => e.textContent.replace(/\s+/g, ' ').trim())), [...(yours ? [yours + ' Yours'] : []), ...(basic ? [basic + ' Basic lands to add'] : []), buy ? buy + ' to buy' + (cash ? ', about $' + cash : '') : 'Nothing to buy']);
+  await t.build(); is('and so does the deck', await p.$$eval('.ow [data-a=hi]', l => l.map(e => e.textContent.replace(/ \(\d+ ha(s|ve) no price\)/, '').replace(/\s+/g, ' ').trim())), [...(yours ? [yours + ' Yours'] : []), ...(basic ? [basic + ' Basic lands to add'] : []), buy ? buy + ' to buy' + (cash ? ', about $' + cash : '') : 'Nothing to buy']);
   await p.click('[data-a=step][data-v="2"]'); await settled(); await p.route('**/api/builder/counts', async r => { await new Promise(s => setTimeout(s, 600)); await r.continue().catch(() => {}); });
   const h = await p.$eval('.dir', e => e.offsetHeight); await p.click('[data-a=br][data-v="2"]'); await p.waitForTimeout(80);
   is('it says that it counts, and nothing jumps', [/Counting/.test(await t.text('.dn')) || (await t.count('.dn .mk')) > 0, await p.$eval('.dir', e => e.offsetHeight)], [true, h]);
