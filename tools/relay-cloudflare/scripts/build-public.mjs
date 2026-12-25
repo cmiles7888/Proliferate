@@ -8,7 +8,7 @@ const here = dirname(dirname(fileURLToPath(import.meta.url))), app = join(here, 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'app'), { recursive: true });
 const skip = [join(app, 'table', 'fixtures'), join(app, 'table', 'standalone.html'), join(app, 'table', 'commander-fx-preview.html')];
-for (const n of ['join.html', 'app.css', 'online.css', 'version.json', 'table', 'common', 'assets']) cpSync(join(app, n), join(out, 'app', n), { recursive: true, filter: f => !skip.includes(f) });
+for (const n of ['join.html', 'seek.html', 'app.css', 'online.css', 'version.json', 'table', 'common', 'assets']) cpSync(join(app, n), join(out, 'app', n), { recursive: true, filter: f => !skip.includes(f) });
 writeFileSync(join(out, 'pic'), 'none\n');   // the table asks for pictures here first and goes to Scryfall when it is none; as a file it costs no request
 writeFileSync(join(out, '_headers'), `/*
   X-Content-Type-Options: nosniff

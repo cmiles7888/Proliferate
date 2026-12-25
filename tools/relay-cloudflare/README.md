@@ -110,3 +110,18 @@ Online since Dec 24, 2026 at `relay.proliferatemtg.com` (free plan). For a copy 
 1. In `wrangler.jsonc` set the real address in `routes` and `workers_dev` to false.
 2. `npm run check`, then `wrangler login` (the owner approves in the browser) and `wrangler deploy`. Cloudflare makes the DNS record and the certificate.
 3. `https://<relay>/health` says `ok`; play a test game; then `relay=wss://<relay>` in `release.properties` with the next release.
+
+## Look for players on Discord
+
+`src/seek.js` writes one message for each table that looks for players into one Discord channel, and takes it away again (docs/MULTIPLAYER.md). It needs the address of that channel's webhook:
+
+    npx wrangler secret put DISCORD_TABLES_WEBHOOK
+
+wrangler asks for the value and does not show it. Whoever has this address can write into the channel, so it belongs nowhere else: not into `wrangler.jsonc`, a chat or a log. To switch the
+feature off: `npx wrangler secret delete DISCORD_TABLES_WEBHOOK`. If the address got out: delete the webhook in Discord, make a new one, put the new address here. `TABLES_CHANNEL` in `wrangler.jsonc` is only the channel's
+name in the app's words. Without the secret the apps show nothing of all this.
+
+What is stored: one row for each search (the host's public id, the end, the message's number, no name and no address), and for an hour salted numbers that stand for person and address, for the limits.
+Cost: about 15 row writes and 5 requests for a search; each person who opens the link costs 3 requests. A thousand searches a day stay far inside the free plan (100,000 of each).
+
+Known gap: if Cloudflare moves the object in the moment between "Discord has the message" and "its number is here", that one message stays until somebody deletes it. Its countdown and link are over.

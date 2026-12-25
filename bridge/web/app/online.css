@@ -178,11 +178,22 @@ html:not(.phone) .ol-seat > .ol-aideck { flex: 1 1 180px; width: auto; max-width
 .ol-anyone { margin: 0 0 14px; padding: 10px 14px 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(0, 0, 0, .16); }
 .ol-anyone p { margin: 0 0 10px; }
 .ol-who-row { margin-bottom: 10px; }
+.fr-seek .row { gap: 10px 14px; }
+.fr-seek .ol-check { margin: 0; }
+.fr-seek > .row + p, .fr-seek > p + .row { margin-top: 10px; }
+.fr-seek p { margin: 0; }
+.fr-seek .notice { margin: 0; align-items: center; }
+.fr-seek .notice > div { flex: 1; }
+html.phone .fr-seek .notice { flex-wrap: wrap; }
+html.phone .fr-seek .notice > .btn { flex: 1 1 100%; }
+.ol-anyone > .fr-seek { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ol-room > .fr-seek { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(0, 0, 0, .16); }
+.ol-room > .fr-seek:has(> .notice) { padding: 0; border: 0; background: none; }
 .ol-chat-form[hidden] { display: none; }
 html.phone .page-head .actions .ol-tabs { display: grid; grid-template-columns: 1fr 1fr; overflow: visible; width: 100%; }
 html.phone .fr-row:not(.fr-hot, .fr-table) > .ol-acts { flex: 0 0 auto; grid-column: auto; }
 html.phone .fr-row:not(.fr-hot, .fr-table) > .ol-main { flex: 1 1 120px; }
-html.phone .fr-mine .fr-seg, html.phone .ol-anyone .fr-seg { display: grid; grid-auto-flow: column; width: 100%; }
+html.phone .fr-mine .fr-seg, html.phone .ol-anyone .fr-seg, html.phone .fr-seek .fr-seg { display: grid; grid-auto-flow: column; width: 100%; }
 html.phone .fr-seg:has(> :nth-child(4)) { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
 #olInvite:not(:empty) { margin-bottom: 14px; padding-top: 2px; border-top: 1px solid var(--line); }
 #olInvite .fr-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }

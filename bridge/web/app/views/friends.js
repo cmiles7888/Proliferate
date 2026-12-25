@@ -136,6 +136,7 @@ export function createFriends(o) {
 
   // ------------------------------------------------------------------ Find a game
   const knockWords = { no: 'The host said no this time. Try another table.', full: 'Somebody else was faster: that table is full.', gone: 'That table has closed.', slow: 'You asked a lot of tables in a short time. Wait a minute, then ask again.',
+    over: 'That table is not looking for players any more. Here are the tables that are open now.', away: 'That host is away for a moment. Try again in half a minute.',
     busy: 'Too many people are asking at that table. Try again in a minute.', own: 'You have a table of your own. Close it first, then ask at another one.', late: "The host didn't answer. Try another table." };
   function knockHtml() {
     const k = F && F.knock;
@@ -144,6 +145,17 @@ export function createFriends(o) {
     if (k.state === 'waiting') return `<div class="notice fr-knock"><span class="spinner"></span><div><b>Asking ${name}…</b><br><span class="small">You go in by yourself as soon as they say yes.</span></div>${btn('unknock', 'Stop asking')}</div>`;
     if (k.state === 'in') return '';   // (views/online.js goes in)
     return `<div class="notice fr-knock">${icon('info')}<div>${esc(knockWords[k.state] || knockWords.gone)}</div>${btn('unknock', 'OK')}</div>`;
+  }
+  /** The table of a link from Discord ("Open in Proliferate", or the link pasted under Join). */
+  function linkHtml() {
+    const l = F.link;
+    if (!l || o.seated() || F.knock) return '';
+    const box = (what, acts, i = 'info') => `<div class="notice fr-knock fr-link">${i ? icon(i) : '<span class="spinner"></span>'}<div>${what}</div>${acts}</div>`;
+    if (!l.known) return F.status === 'ready' ? box('Looking at the table from your link…', '', '') : '';
+    if (!l.open) return box(knockWords.over, btn('unpeek', 'OK'));
+    if (l.away || !l.name) return box(knockWords.away, btn('peek', 'Look again', `data-id="${esc(l.table)}"`));
+    const what = [fmt(l.format), size(l.people), POWER[l.power] || POWER[0], l.free ? `${l.free} of ${l.people} seats open` : 'every seat is taken right now', ...(l.talk ? ['they talk on Discord'] : [])].join(' · ');
+    return box(`<b>${esc(l.name)} is looking for players</b><br><span class="small">${what}</span>`, (o.hosting() ? '' : btn('knock', 'Ask to join', `data-id="${esc(l.table)}" ${l.free ? '' : 'disabled'}`, 'sm primary')) + btn('unpeek', 'Not now'), 'users');
   }
   function tableRow(t) {
     const waits = F.knock && F.knock.state === 'waiting', mine = waits && F.knock.table === t.id, friend = t.friend;
@@ -154,7 +166,7 @@ export function createFriends(o) {
   function findHtml() {
     if (!F) return lineNote();
     const l = F.tables || [];
-    return `<div class="panel-title"><h2 id="h-ff">Open tables</h2><span class="dim small">${l.length ? `${l.length} looking for players` : ''}</span></div>${lineNote()}${knockHtml()}
+    return `<div class="panel-title"><h2 id="h-ff">Open tables</h2><span class="dim small">${l.length ? `${l.length} looking for players` : ''}</span></div>${lineNote()}${linkHtml()}${knockHtml()}
       ${l.length ? `<div class="ol-list fr-list fr-tables">${l.map(tableRow).join('')}</div><p class="small dim">The host is asked first. At these tables you only talk with ready phrases, and you can block anybody at any time.</p>`
         : F.status === 'ready' ? `<div class="empty fr-empty">${icon('search')}<div><b>No open tables right now</b></div><p>Open your own: everybody who is looking for a game sees it here, and you can go on with an AI if nobody comes. New tables show up by themselves.</p></div>` : ''}`;
   }
@@ -245,6 +257,11 @@ export function createFriends(o) {
       case 'join': { const i = F.invites.find(x => x.id === who); if (i) await accept(i); break; }
       case 'no': call('answer', { id: who, ok: false }); break;
       case 'knock': if (!named()) return; if (!(body.querySelector('#frDeck')?.value || opts.deck)) { err('Pick your deck first.'); body.querySelector('#frDeck')?.focus(); return; } call('knock', { table: who }); break;
+      case 'peek': call('peek', { table: who }); break;
+      case 'unpeek': call('peek', { table: '' }); break;
+      case 'seek': b.disabled = true; await call('seek', { on: true, minutes: seekMinutes(), talk: !!opts.seekTalk && !!F.seek?.talk }); o.changed(F); break;
+      case 'seekStop': b.disabled = true; await call('seek', { on: false }); o.changed(F); break;
+      case 'seekMin': opts.seekMin = +b.dataset.min; o.save(); b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); break;
       case 'letIn': b.disabled = true; await call('let', { id: who, ok: true }); break;
       case 'letNo': b.disabled = true; await call('let', { id: who, ok: false }); break;
       case 'open': case 'openMine': b.disabled = true; if (await table(what === 'open')) o.show('host'); else b.disabled = false; break;
@@ -259,6 +276,16 @@ export function createFriends(o) {
     call('answer', { id: i.id, ok: true });
     o.join(i.code, '', i.name);
   }
+  // ------------------------------------------------------------------ "Look for players on Discord" (only where the relay offers it: F.seek)
+  const seekMinutes = () => [5, 10, 20].includes(+opts.seekMin) ? +opts.seekMin : 10;
+  const seekWhat = s => `A message with your name, the free seats and a link to ask goes into <b>#${esc(s.where || 'looking-for-players')}</b> on the Proliferate Discord. You say yes or no to each player, and the message goes away by itself.`;
+  const seekHow = s => `<div class="seg fr-seg" role="group" aria-label="For how long">${[5, 10, 20].map(n => `<button type="button" data-act="seekMin" data-min="${n}" aria-pressed="${n === seekMinutes()}">${n} minutes</button>`).join('')}</div>${s.talk
+    ? `<label class="ol-check"><input type="checkbox" data-seektalk ${opts.seekTalk ? 'checked' : ''}><span>We talk on Discord, in a voice room</span></label>` : ''}`;
+  const seekWhy = { time: 'Time is up and the message is gone. You can look again, or start: an AI plays every free seat.', full: 'Your table was full, so the message is gone.', stopped: 'The message is gone.', gone: 'Your connection was away for a while, so the message is gone.',
+    removed: 'The message was taken away on Discord.', discord: "Discord doesn't answer right now. Try again in a few minutes.", wait: 'You can look again in a minute.', many: 'There were a lot of messages from your internet address. Try again later.',
+    busy: 'Too many tables are looking right now. Try again in a few minutes.', table: 'Your table is not on the open list right now. Try again in a moment.', off: 'Looking on Discord is switched off right now.' };
+  const onChange = e => { if (e.target.matches?.('[data-seektalk]')) { opts.seekTalk = e.target.checked; o.save(); } };
+  body.addEventListener('change', onChange);
   const click = e => { const b = e.target.closest?.('[data-act]'); if (b && body.contains(b)) act(b); };
   body.addEventListener('click', click);
 
@@ -266,6 +293,24 @@ export function createFriends(o) {
     start, friendsTab, findTab, poll, call, invite, accept, open,
     get view() { return F; },
     inviting,
+    peek: table => call('peek', { table }),
+    /** Setting up a table for anyone: whether it looks for players right away. '' = this relay has no such channel. */
+    seekSetup(on) {
+      const s = F && F.seek;
+      return !s ? '' : `<label class="ol-check"><input type="checkbox" data-seekon ${on ? 'checked' : ''}><span><b>Look for players on Discord</b> · ${seekWhat(s)}</span></label>${on ? `<div class="row" style="margin-top:10px">${seekHow(s)}</div>` : ''}`;
+    },
+    seekAsk: () => F && F.seek ? { seek: { on: true, minutes: seekMinutes(), talk: !!opts.seekTalk && !!F.seek.talk } } : {},
+    /** The open room: looking, for how long still, or look (again). */
+    seekRoom(v) {
+      const s = F && F.seek;
+      if (!s || !v.open || v.started || !v.free && !s.on) return '';
+      if (s.on) {
+        const min = Math.round((s.left || 0) / 60000);
+        return `<div class="notice">${s.up ? icon('search') : '<span class="spinner"></span>'}<div><b>${s.up ? 'Looking for players on Discord' : 'Putting your message on Discord…'}</b>${s.up ? `<br><span class="small">${min > 1 ? `${min} minutes left` : 'About a minute left'}. The message also goes away when your table is full or you start.</span>` : ''}</div>${btn('seekStop', 'Stop looking')}</div>`;
+      }
+      const why = seekWhy[s.why] || '';
+      return `<p class="small ${why ? '' : 'dim'}">${why || seekWhat(s)}</p><div class="row">${seekHow(s)}${btn('seek', `${icon('search', 'sm')} ${why && s.why !== 'table' ? 'Look again' : 'Look for players on Discord'}`, s.wait > 0 ? 'disabled title="In a moment"' : '')}</div>`;
+    },
     /** Another tab is shown. */
     away() { tab = ''; look(false); },
     /** Buttons beside a person in a room: add, block. */
@@ -277,7 +322,7 @@ export function createFriends(o) {
     /** The host's view: who asks to join. door = with the link (from the room), F.knocks = from the open list. */
     door(v) {
       const l = [...((F && F.knocks) || []), ...(v.door || [])];
-      return l.map(p => row('fr-hot', 'new', esc(p.name), v.free < 1 ? 'asks to join, but every seat is taken' : 'asks to join your table', btn('letIn', `${icon('check', 'sm')} Let in`, `${id(p)} ${v.free < 1 ? 'disabled title="Every seat is taken"' : ''}`, 'sm primary') + btn('letNo', 'No', id(p)) + (p.code ? btn('block', 'Block', id(p), 'sm ghost') : ''))).join('');
+      return l.map(p => row('fr-hot', 'new', esc(p.name), v.free < 1 ? 'asks to join, but every seat is taken' : `asks to join your table${p.web ? ', from a web browser' : ''}`, btn('letIn', `${icon('check', 'sm')} Let in`, `${id(p)} ${v.free < 1 ? 'disabled title="Every seat is taken"' : ''}`, 'sm primary') + btn('letNo', 'No', id(p)) + (p.code ? btn('block', 'Block', id(p), 'sm ghost') : ''))).join('');
     },
     /** The host's room: friends to invite with one click. */
     invites(v) {
@@ -286,6 +331,6 @@ export function createFriends(o) {
       if (!v.free && !on.some(p => p.invited === 'sent')) return '';
       return `<h3 class="fr-h">Invite a friend</h3>${on.length ? `<div class="ol-list fr-list">${on.slice(0, 6).map(p => friendRow(p, true)).join('')}</div>${on.length > 6 ? `<p class="small dim">${on.length - 6} more under <b>Friends</b>.</p>` : ''}` : '<p class="small dim">None of your friends is online right now. Copy the link and send it to them.</p>'}`;
     },
-    end() { alive = false; clearInterval(timer); body.removeEventListener('click', click); if (looking) post('/api/online/friends/look', { on: false }).catch(() => {}); },
+    end() { alive = false; clearInterval(timer); body.removeEventListener('click', click); body.removeEventListener('change', onChange); if (looking) post('/api/online/friends/look', { on: false }).catch(() => {}); },
   };
 }

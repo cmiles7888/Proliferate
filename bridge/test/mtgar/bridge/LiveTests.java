@@ -373,6 +373,7 @@ public class LiveTests {
         run("effectNamesPlain", only, FriendSeatTests::effectNamesPlain);
         run("friendsList", only, FriendsListTests::friendsList);   // friends list, open tables (FriendsListTests.java)
         run("openTables", only, FriendsListTests::openTables);
+        run("lookingForPlayers", only, FriendsListTests::lookingForPlayers);
         run("friendsAtTable", only, FriendsListTests::friendsAtTable);
         run("friendsKey", only, FriendsListTests::friendsKey);
         run("friendsOldRelay", only, FriendsListTests::friendsOldRelay);

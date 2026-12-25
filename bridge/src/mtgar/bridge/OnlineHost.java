@@ -296,6 +296,8 @@ final class OnlineHost {
         boolean houseRules = false;
         /** "Anyone can join": the table is on the relay's open list, with this strength (0 = any, 1 = precon level, 2 = upgraded, 3 = strong). */
         boolean open, hostOwnDeck;
+        /** The host looks for players on Discord and said that this table talks there: then it has its voice room, also among strangers. */
+        boolean voice;
         int power;
         /** Who was let in from the open list and is on the way: the number they show -> who they are. */
         final Map<String, Pass> passes = new HashMap<>();
@@ -457,6 +459,15 @@ final class OnlineHost {
                     else no = friends().invite(str(b, "id"), r.code, r.key, seatsFree(r), r.commander ? "commander" : "constructed");
                 }
             }
+            case "seek" -> {
+                synchronized (this) {
+                    Room r = room;
+                    boolean on = bool(b, "on", false);
+                    if (on && (r == null || !r.open || r.started && anyInGame(r))) no = "Open your table to anyone first.";
+                    else if (on && seatsFree(r) < 1) no = "Every seat is taken.";
+                    else seek(r, b);
+                }
+            }
             case "let" -> no = letIn(str(b, "id"), bool(b, "ok", false));
             case "knock" -> {
                 if (room != null) no = "You have a table of your own. Close it first, then ask at another one.";
@@ -558,6 +569,15 @@ final class OnlineHost {
         return Math.max(0, r.friendSlots() - r.guests.size() - r.passes.size());
     }
 
+    /** "Look for players on Discord": {on, minutes, talk}. Hold this. */
+    private void seek(Room r, JsonObject b) {
+        boolean on = bool(b, "on", false), talk = bool(b, "talk", false);
+        int minutes = 10;
+        try { minutes = b.get("minutes").getAsInt(); } catch (RuntimeException e) { /* ten */ }
+        friends().seek(on, minutes, talk);
+        if (on && r != null && r.voice != talk) { r.voice = talk; broadcastLobby(); }
+    }
+
     /** The relay's open list says what is true now: on it while anybody may join, the room is online and no game runs. */
     void syncTable() {
         synchronized (this) {
@@ -574,12 +594,13 @@ final class OnlineHost {
                 t.addProperty("power", r.power);
                 t.addProperty("people", r.friendSlots() + 1);
                 t.addProperty("free", seatsFree(r));
+                if (!r.passes.isEmpty()) t.addProperty("hold", r.passes.size());   // (promised: somebody is on the way)
             }
             friends.table(t);
         }
     }
 
-    /** Is there anybody at this table who came from the open list (or may)? Then only the ready words, no own deck names, no voice room. */
+    /** Is there anybody at this table who came from the open list (or may)? Then only the ready words, no own deck names, no voice room (but Room.voice). */
     private static boolean strangers(Room r) {
         if (r.open) return true;
         for (Guest g : r.guests.values()) if (g.proven) return true;
@@ -615,7 +636,8 @@ final class OnlineHost {
      * "seats":[{"kind":"friend"},{"kind":"ai","deck":{"random":true}},...] (the other seats, max 5; an AI's deck is a deck spec too,
      * or {"offered":"<friend's id>"}: the deck that friend offered),
      * "lan":true,"online":true,"relay":"wss://...","strict":false,"strongAi":false,
-     * "open":true (anyone may ask to join: the table is on the open list), "power":0..3; without these two a room stays as it is}
+     * "open":true (anyone may ask to join: the table is on the open list), "power":0..3, "seek":{"on":true,"minutes":5|10|20,"talk":true} (and
+     * look for players on Discord as soon as it is on the list); without these two a room stays as it is}
      * Starts hosting (or, before the game started, changes the room: same code, friends keep their seats).
      */
     synchronized JsonObject host(JsonObject req) {
@@ -738,6 +760,8 @@ final class OnlineHost {
         r.hostOwnDeck = req.has("deck") && req.get("deck").isJsonObject() && !req.getAsJsonObject("deck").has("precon") && !req.getAsJsonObject("deck").has("random");
         if (open) friends();
         room = r;
+        if (!open) r.voice = false;
+        else if (req.has("seek") && req.get("seek").isJsonObject()) seek(r, req.getAsJsonObject("seek"));
         if (fresh) {
             Room mine = r;
             FriendPulse.watch(mine, () -> room == mine);
@@ -1360,7 +1384,7 @@ final class OnlineHost {
 
     /** 0.3.6 "Talk on Discord": our relay sends whoever opens this to the voice room this table has. Null: a home game, or somebody's own relay. */
     private String talk(Room r) {
-        if (strangers(r) || !r.online || !"ready".equals(r.relayStatus) || r.relayUrl == null || !r.relayUrl.equals(cleanRelay(defaultRelay()))) return null;
+        if (strangers(r) && !r.voice || !r.online || !"ready".equals(r.relayStatus) || r.relayUrl == null || !r.relayUrl.equals(cleanRelay(defaultRelay()))) return null;
         return r.relayUrl.replaceFirst("^ws", "http") + "/talk/" + r.code;
     }
 

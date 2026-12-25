@@ -139,11 +139,14 @@ function offerBack() {
 }
 $('#goCode').onclick = () => { const back = $('#backCode').value.trim(); if (back) go($('#name').value.trim() || 'Friend', '', back); };
 $('#backCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('#goCode').click(); });
+// from a message on Discord (seek.html): the host said yes a moment ago, with this pass
+let pass = '';
+try { const p = JSON.parse(sessionStorage.getItem('join.pass') || 'null'); if (!atHost && p && p.code === code) pass = String(p.pass || ''); sessionStorage.removeItem('join.pass'); } catch { /* private mode */ }
 $('#go').onclick = () => { const name = $('#name').value.trim() || 'Friend'; localStorage.setItem('join.name', name); go(name, tabKey()); };
 function go(name, key, back = '') {
   note('#err', '', '');
   $('#nameRow').hidden = $('#backRow').hidden = $('#codeRow').hidden = true; $('#lobby').hidden = false;
-  lobby = connectLobby(url, { room: code, name, key, back,
+  lobby = connectLobby(url, { room: code, name, key, back, pass,
     onStatus: (st, t) => { $('#status').textContent = st === 'waiting' || st === 'closed' ? '' : st === 'open' ? 'Connected' : t || (st === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'); },
     onWaiting: t => { if (t) $('#doorWhat').textContent = t; $('#lobby').hidden = true; $('#door').hidden = false; },
     onLobby: m => { $('#door').hidden = true; $('#lobby').hidden = false; if (wasPlaying && !m.started && closeTable) { closeTable(); note('#deckNote', '', 'Back in the room. Keep your deck or pick another one, then press I\'m ready.'); } wasPlaying = !!m.started; sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); if (!atHost) checkVersion(m.app); },
@@ -185,7 +188,7 @@ function go(name, key, back = '') {
 }
 offerBack();
 // R15 live-friends: a reloaded page (this tab already has a seat key for the room) goes straight back in
-if (sessionStorage.getItem('join.key.' + code) && localStorage.getItem('join.name')) $('#go').click();
+if ((pass || sessionStorage.getItem('join.key.' + code)) && localStorage.getItem('join.name')) $('#go').click();
 $('#ownDeck').onclick = () => { const w = $('#ownList'); w.hidden = !w.hidden; $('#ownDeck').setAttribute('aria-expanded', String(!w.hidden)); if (!w.hidden) $('#deckText').focus(); };
 $('#sendDeck').onclick = () => { const text = $('#deckText').value; if (!text.trim()) { note('#deckNote', 'bad', 'Paste a deck list first.'); return; } sentForAi = false; note('#deckNote', '', 'The host is checking your deck…'); lobby.deck({ name: 'My deck', text }); };
 $('#offerDeck').onclick = () => { const text = $('#deckText').value; if (!text.trim()) { note('#deckNote', 'bad', 'Paste a deck list first.'); return; } sentForAi = true; note('#deckNote', '', 'The host is checking that deck…'); lobby.offer({ name: 'A second deck', text }); };

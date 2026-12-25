@@ -177,6 +177,31 @@ cases['host setup'] = async b => {
   eq('fits', await misfits(p), []); await p.click('#olOpen'); await sleep(300); eq('opened for anyone', did('HOST').map(y => [y[1].open, y[1].power, y[1].seats, y[1].online]), [[true, 3, [{ kind: 'friend' }], true]]);
   await x.close();
 };
+cases['look for players'] = async b => {
+  const on = { where: 'looking-for-players', talk: true }, x = await app(b, { F: { ...EMPTY(), tableSays: 'listed' } }), { s, p, did } = x;
+  await p.click('[data-tab="host"]'); await p.click('[data-open="1"]'); await sleep(news); eq('a relay without a channel: nothing of it', await p.locator('#olSeekSet').isVisible(), false);
+  s.F = { ...s.F, seek: { ...on, on: false } }; await sleep(news);
+  eq('offered, never by itself, and said what and where', [await p.locator('[data-seekon]').isChecked(), /your name, the free seats and a link.*#looking-for-players on the Proliferate Discord/.test(await p.locator('#olSeekSet').textContent()), await p.locator('[data-min]').count()], [false, true, 0]);
+  await p.check('[data-seekon]'); eq('ten minutes, no voice', [await p.locator('[data-min][aria-pressed="true"]').textContent(), await p.locator('[data-seektalk]').isChecked()], ['10 minutes', false]);
+  await p.click('[data-min="5"]'); await p.check('[data-seektalk]'); await p.click('[data-size="2"]'); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'seek setup.png') });
+  eq('fits', await misfits(p), []); await p.click('#olOpen'); await sleep(300); eq('goes out with the table', did('HOST')[0][1].seek, { on: true, minutes: 5, talk: true });
+  s.F = { ...s.F, seek: { ...on, on: true, up: false, left: 300000 } }; await sleep(news); eq('on its way', /Putting your message on Discord/.test(await p.locator('#olSeek').textContent()), true);
+  s.F = { ...s.F, seek: { ...on, on: true, up: true, left: 299000 } }; await sleep(news); eq('for how long', /5 minutes left/.test(await p.locator('#olSeek').textContent()), true); eq('fits', await misfits(p), []);
+  x.clear(); await act(p, 'seekStop').click(); await sleep(150); eq('stop', did('seek')[0][1], { on: false });
+  for (const [why, words] of [['time', /Time is up/], ['removed', /taken away on Discord/], ['discord', /doesn't answer/], ['many', /internet address/], ['gone', /connection was away/]]) { s.F = { ...s.F, seek: { ...on, on: false, why, wait: 0 } }; await sleep(news); eq('words for ' + why, words.test(await p.locator('#olSeek').textContent()), true); }
+  x.clear(); await act(p, 'seek').click(); await sleep(150); eq('look again, with the last choice', did('seek')[0][1], { on: true, minutes: 5, talk: true });
+  await p.click('[data-wopen="0"]'); await sleep(400); eq('a table for friends: nothing of it', await p.locator('#olSeek').isVisible(), false); await x.close();
+};
+cases['a link from Discord in the app'] = async b => {
+  const T = 'ABCDEFGHJKLM2345', x = await app(b, { F: EMPTY(), hash: '#/online?table=' + T }), { s, p, did } = x; await sleep(300);
+  eq('Find a game, and what is it with this link', [await p.locator('[data-tab][aria-selected="true"]').textContent(), did('peek')[0][1], did('knock').length], ['Find a game', { table: T }, 0]);
+  s.F = { ...s.F, link: { table: T, known: true, open: true, name: 'Zoe <b>', format: 'commander', power: 1, people: 4, free: 2, talk: true } }; await sleep(news);
+  eq('who is looking', (await p.locator('.fr-link > div').textContent()).trim(), 'Zoe <b> is looking for playersCommander · 4 people · Casual decks · 2 of 4 seats open · they talk on Discord'); eq('fits', await misfits(p), []); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'link in the app.png') });
+  await p.locator('.fr-link [data-act="knock"]').click(); await sleep(150); eq('asks when the person says so', did('knock')[0][1], { table: T });
+  s.F = { ...s.F, link: { table: T, known: true, open: false } }; await sleep(news); eq('too late: said', /not looking for players any more/.test(await p.locator('.fr-link').textContent()), true);
+  await p.click('[data-tab="join"]'); await p.fill('#olJCode', 'https://relay.example.org/t/' + T); x.clear(); await p.click('#olJoin'); await sleep(300); eq('pasted under Join: the same', did('peek')[0]?.[1], { table: T });
+  await x.close();
+};
 cases['when the line is not there'] = async b => {
   for (const [st, words] of [['old', /not switched on/], ['full', /Too many people/], ['error', /can't be reached/], ['elsewhere', /another Proliferate/], ['connecting', /Connecting/]]) {
     const x = await app(b, { F: { ...EMPTY(), status: st } }); eq(`${st}: words, and it fits`, [words.test(await x.p.locator('#frMain').textContent()), await misfits(x.p)], [true, []]);

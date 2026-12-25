@@ -114,6 +114,23 @@ Where things are:
 - **Block** takes the person out of the list and the room, on a new code. They are not told.
 - A host whose PC falls asleep leaves the list after about two minutes; one who closes the table at once.
 
+### Look for players on Discord (0.3.6)
+
+A host who picks **Anyone** can also look for players in one channel of the Proliferate Discord, for 5, 10 or 20 minutes. One message goes there: name, format, strength, free seats, whether the
+table talks on Discord (with its voice room), a link to ask, and Discord's own countdown. It follows the free seats and goes away when the time is up, the table is full, the game starts, the host stops
+or closes the room, or the host's app or room has been away for half a minute. A table for friends is never written anywhere.
+
+- The relay writes (`tools/relay-cloudflare/src/seek.js`), through one webhook that is a secret of the Worker. Without it the relay says nothing about this in its `ready`, and the app shows nothing of it.
+- **The link** `https://<relay>/t/<16 letters>` opens `seek.html`: who is looking, a name, **Ask to join**. It is a number of its own for each search and opens nothing by itself: whoever comes with it
+  asks the host like somebody from Find a game. The room's code goes out only with the host's yes (then `seek.html` goes on to `join.html` with the pass). Afterwards the link says that the table is not looking any more.
+- A browser has no friends key, so the page makes one for this visit; the host reads "from a web browser" and has no "Add friend" or "Block" for that person, only "No" and "Remove".
+- With the app: **Open in Proliferate** (`proliferate://table/<16 letters>`, `JoinLink.java`), or the link pasted under Join. The app shows the table under Find a game; the person presses Ask to join. The phone app does not take this link yet: there the browser page is used.
+- "We talk on Discord" gives the table its voice room although strangers sit there (`Room.voice`). The chat stays with the ready phrases.
+- Limits (relay): one message for each table, a minute between two, ten an hour and three at a time for each internet address, 40 in all, 15 new or changed ones a minute.
+- `/api/online/friends/seek {on, minutes, talk}` and `peek {table}`; `POST /api/online/host` takes `"seek":{"on":true,"minutes":10,"talk":false}`. The list view has `seek {where, talk, on, up, left, why, wait}` and `link`.
+
+Tests: `tools/relay-cloudflare/test/seek.test.mjs` (with a small Discord on this PC, `discord.mjs`), `FriendsListTests.lookingForPlayers`, `friendslist.browser.mjs` ("look for players").
+
 Routes (127.0.0.1 only): `GET /api/online/friends` (what the page shows) and `POST /api/online/friends/<what>`: `open {name, relay, here}`, `add {code}`, `accept|refuse|remove {id}`,
 `forget|unblock {code}`, `block {id | code, name | guest}`, `invite {id}`, `answer {id, ok}`, `look {on}`, `knock {table}`, `unknock`, `let {id, ok}`, `state {playing}`, `seen`,
 `proof {room, ask}` (for the hello of a room we join). `POST /api/online/host` takes `open` and `power` (0 any, 1 casual, 2 strong, 3 no limits); without them the table stays as it is.
