@@ -510,7 +510,7 @@ export async function render(view, params) {
   function renderOverview(body) {
     const r = ed.result;
     if (!ed.text().trim()) {
-      body.innerHTML = `<div class="empty">${icon('decks', 'lg')}<h3>Start with a list</h3><p>Paste a deck on the left — Arena, MTGO, Moxfield and Archidekt exports all work.<br>Or open one from the <a href="#/decks">Deck Library</a>.</p></div>`;
+      body.innerHTML = `<div class="empty">${icon('decks', 'lg')}<h3>Start with a list</h3><p>Paste a deck list: Arena, MTGO, Moxfield and Archidekt exports all work.<br>Or open one from the <a href="#/decks">Deck Library</a>.</p></div>`;
       return;
     }
     if (!r) {
@@ -827,7 +827,7 @@ export async function render(view, params) {
   function renderHand(body) {
     const r = ed.result;
     if (!r && ed.error && ed.text().trim()) { body.innerHTML = `<div class="notice bad">${icon('warn')}<div>${esc(ed.error.message)}</div></div>`; return; }
-    if (!r || !r.cards) { body.innerHTML = `<div class="empty">${icon('hand', 'lg')}<h3>No deck yet</h3><p>Paste a list on the left to draw sample hands.</p></div>`; return; }
+    if (!r || !r.cards) { body.innerHTML = `<div class="empty">${icon('hand', 'lg')}<h3>No deck yet</h3><p>Paste a deck list to draw sample hands.</p></div>`; return; }
     if (hand.key !== handKey(r)) deal(true);   // 0.3.3 (lab audit): the list changed: the old deck's hand and library go
     const need = hand.kept ? 0 : toBottom();
     const landsIn = hand.hand.filter(n => { const c = peekCard(n); return c && c.found && isLand(c); }).length;

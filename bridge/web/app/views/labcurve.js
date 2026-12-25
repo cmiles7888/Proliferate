@@ -22,7 +22,7 @@ export function renderCurve(body, ctx) {
   let waiting = 0;   // the server said its cards are still loading (1), plus the answers missed since
   async function load() {
     const my = ++seq;
-    if (!ed.text().trim()) { body.innerHTML = `<div class="empty">${icon('decks', 'lg')}<h3>No deck yet</h3><p>Paste a list on the left to see its real curve.</p></div>`; return; }
+    if (!ed.text().trim()) { body.innerHTML = `<div class="empty">${icon('decks', 'lg')}<h3>No deck yet</h3><p>Paste a deck list to see its real curve.</p></div>`; return; }
     body.innerHTML = `<div class="row small dim"><span class="spinner"></span> Working out the real curve…</div>`;
     let r;
     try {

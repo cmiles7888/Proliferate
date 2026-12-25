@@ -34,6 +34,7 @@ for (const phone of [false, true]) {
     await p.locator('[data-o="precon"] .list-item').first().click().catch(() => {}); await sleep(200);
     eq('a precon folds too', await p.evaluate(() => document.querySelector('[data-o="precon"]').classList.contains('pick-folded')), true);
   }
+  eq(at + 'no option is wider than its panel', await p.evaluate(() => [...document.querySelectorAll('#setup select, #setup .opt-line > *')].filter(e => e.offsetWidth && e.getBoundingClientRect().right > e.closest('.panel').getBoundingClientRect().right).map(e => e.id || e.className)), []);
   await close();
 }
 eq('no page error', b.errors, []); await b.close();

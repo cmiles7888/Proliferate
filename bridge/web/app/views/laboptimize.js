@@ -189,7 +189,7 @@ export function renderOptimize(body, ctx) {
   let waiting = 0;   // the server said its cards are still loading (1), plus the answers missed since
   async function load() {
     const my = ++seq;
-    if (!ed.text().trim()) { body.innerHTML = `<div class="empty">${icon('decks', 'lg')}<h3>No deck yet</h3><p>Paste a list on the left to see its scores.</p></div>`; return; }
+    if (!ed.text().trim()) { body.innerHTML = `<div class="empty">${icon('decks', 'lg')}<h3>No deck yet</h3><p>Paste a deck list to see its scores.</p></div>`; return; }
     // R14 lab: the scores, bands and suggestions are built for 100-card Commander; other formats got Commander advice
     if (ctx.format() !== 'commander') { body.innerHTML = `<div class="empty">${icon('star', 'lg')}<h3>Optimize is for Commander decks</h3><p>Its scores and suggestions are tuned for 100-card Commander. Switch the format to Commander (above the list) to use it; Real curve and Test vs AI work for every format.</p></div>`; return; }
     if (!sum) body.innerHTML = `<div class="row small dim"><span class="spinner"></span> Scoring the deck…</div>`;
