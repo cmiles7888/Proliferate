@@ -920,7 +920,7 @@ public class AiBlockController {
         final int attack = attacker.getNetCombatDamage();
         Card safest = null, alive = null, most = null;
         int mostShield = 0;
-        for (final Card c : chumpBlockers.stream().sorted(Comparator.comparingInt(ComputerUtilCard::evaluateCreature)).toList()) {
+        for (final Card c : chumpBlockers.stream().sorted(Comparator.comparingInt(ComputerUtilCard::evaluateCreature)).collect(java.util.stream.Collectors.toList())) {
             final int shield = Math.min(attack, ComputerUtilCombat.shieldDamage(attacker, c));
             if (safest == null && life + shield >= safe) {
                 safest = c;
