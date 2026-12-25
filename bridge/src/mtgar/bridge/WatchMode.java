@@ -42,8 +42,9 @@ import forge.game.zone.ZoneType;
  *   - controls from the client, sent as {"type":"settings","smartStops":{"watch":{"paused":true,"speed":"slow",
  *     "showHands":true,"leave":true}}} (the existing settings path, applied the moment it arrives);
  *   - pacing of EVERY player's actions (the watched seat's too) at the chosen speed (Decider's own presentation pauses;
- *     Slow 1.6x, Normal 1x, Fast 0.5x of the Normal times), and Pause: the game thread waits at the next game event;
- *   - "state.watch" on every state ({seat, paused, speed, showHands}) and, with Show all hands, every opponent's hand;
+ *     Slow 2.5x, Normal 1x, Fast 0.5x of the Normal times), and Pause: the game thread waits at the next game event;
+ *     {"watch":{"step":true}} while paused = one thing happens, then it holds again ("Next", OneStep);
+ *   - "state.watch" on every state ({seat, paused, steps, speed, showHands}) and, with Show all hands, every opponent's hand;
  *   - captions of what the watched AI decides, with a short reason where Forge tells us (the ability's kind):
  *     {"type":"watch","kind":"cast","caption":"Casts Cultivate","why":"Ramp: puts a land onto the battlefield",...}.
  * Leave (or the app stopping the game) ends the game as a draw on the game thread.
@@ -83,18 +84,23 @@ final class WatchMode {
     volatile String speed = "normal";
     /** A control changed while the game was paused: send a fresh state from the game thread (hands shown/hidden). */
     private volatile boolean dirty = false;
+    /** 0.3.6: "Next" presses while paused. */
+    private final OneStep step = new OneStep();
     private java.lang.ref.WeakReference<Decider> decider = new java.lang.ref.WeakReference<>(null);
 
-    /** The pacing multiplier (Decider.paceFactor): Slow 1.6, Normal 1, Fast 0.5; "instant" (tests) and leaving = none. */
+    /** The pacing multiplier (Decider.paceFactor): Smart 1 and Slow 2.5 (both weighted), Normal 1, Fast 0.5; "instant" (tests) and leaving = none. */
     double factor() {
         if (leaving) return 0;
         return switch (speed) {
-            case "slow" -> 1.6;
+            case "slow" -> SmartStops.SLOW;
             case "fast" -> 0.5;
             case "instant" -> 0;
             default -> 1.0;
         };
     }
+
+    /** Smart and Slow weigh each action by how much it matters to the watched seat (PaceWeight). */
+    boolean weighted() { return speed.equals("smart") || speed.equals("slow"); }
 
     /** The watched seat's current Decider, or null (tests). */
     Decider decider() { return decider.get(); }
@@ -104,6 +110,7 @@ final class WatchMode {
         decider = new java.lang.ref.WeakReference<>(d);
         d.watch = this;
         paused = false;
+        step.clear();
         leaving = false;
         mulligans = 0;
         keptSent = false;
@@ -115,11 +122,16 @@ final class WatchMode {
         if (smartStops == null || !smartStops.has("watch") || !smartStops.get("watch").isJsonObject()) return;
         JsonObject w = smartStops.getAsJsonObject("watch");
         if (bool(w, "leave")) { leave(); return; }
-        if (w.has("paused")) paused = bool(w, "paused");
+        if (w.has("paused")) { paused = bool(w, "paused"); if (!paused) step.clear(); }
+        if (bool(w, "step")) {   // 0.3.6 Next: nothing else changes, so no fresh state for it
+            if (paused) step.press();
+            synchronized (lock) { lock.notifyAll(); }
+            if (w.size() == 1) return;
+        }
         if (w.has("showHands")) showHands = bool(w, "showHands");
         if (w.has("speed") && w.get("speed").isJsonPrimitive()) {
             String s = w.get("speed").getAsString().toLowerCase();
-            if (List.of("slow", "normal", "fast", "instant").contains(s)) speed = s;
+            if (List.of("smart", "slow", "normal", "fast", "instant").contains(s)) speed = s;
         }
         dirty = true;
         synchronized (lock) { lock.notifyAll(); }
@@ -128,6 +140,7 @@ final class WatchMode {
     void leave() {
         leaving = true;
         paused = false;
+        step.clear();
         synchronized (lock) { lock.notifyAll(); }
     }
 
@@ -143,20 +156,22 @@ final class WatchMode {
      * Called by the Decider at every game event, on the game thread, before anything is sent. Ends the game when the viewer
      * left; while paused, waits here (the Decider counts as "waiting for a person", so the stall watchdog never fires).
      */
-    void gate(Decider d, Game game) {
+    void gate(Decider d, Game game, GameEvent event) {
         if (game == null || game.isGameOver()) return;
         if (leaving) { end(game); return; }
         if (dirty && !paused) dirty = false;   // the next state carries the new settings anyway
         if (!paused || game.getAction().isEnteringTogether()) return;   // tokens entering together: when all are there
         if (GamePause.aiDeciding(game)) return;   // R19 pause: never inside an AI's timed decision (it would eat its thinking time)
-        d.flushPending();
+        if (!step.holdsAt(event)) return;   // 0.3.6 Next: on its way to the one thing asked for, or that is still going on
+        if (step.took()) d.pushState("Step");   // what it left behind (a spell off the stack, creatures dead)
+        else d.flushPending();
         long t0 = System.currentTimeMillis();
         d.waitingSince = t0;
         try {
-            while (paused && !leaving && !game.isGameOver()) {
+            while (paused && step.todo() == 0 && !leaving && !game.isGameOver()) {
                 if (dirty) { dirty = false; d.pushState("WatchSettings"); }   // e.g. Show all hands while paused
                 synchronized (lock) {
-                    if (paused && !leaving && !dirty) {
+                    if (paused && step.todo() == 0 && !leaving && !dirty) {
                         try { lock.wait(500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
                     }
                 }
@@ -170,12 +185,15 @@ final class WatchMode {
         if (leaving) end(game);
     }
 
-    /** A presentation pause (Decider.payOwedPause) that ends early when the viewer leaves. */
+    /** The one thing a press of Next asked for is this event (Decider: sent at once, no presentation pause). */
+    boolean shows(GameEvent event, Game game) { return step.shows(event, game); }
+
+    /** A presentation pause (Decider.payOwedPause) that ends early when the viewer leaves, or pauses (the hold takes over). */
     void sleep(long ms) {
         long end = System.currentTimeMillis() + ms;
         synchronized (lock) {
             long left;
-            while (!leaving && (left = end - System.currentTimeMillis()) > 0) {
+            while (!leaving && !paused && (left = end - System.currentTimeMillis()) > 0) {
                 try { lock.wait(left); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
             }
         }
@@ -195,6 +213,7 @@ final class WatchMode {
         JsonObject w = new JsonObject();
         w.addProperty("seat", viewer.getName());
         w.addProperty("paused", paused);
+        w.addProperty("steps", step.todo());   // 0.3.6: also says that this server knows "step"
         w.addProperty("speed", speed);
         w.addProperty("showHands", showHands);
         state.add("watch", w);

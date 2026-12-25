@@ -10,6 +10,7 @@ import java.util.WeakHashMap;
 import com.google.gson.JsonObject;
 
 import forge.game.Game;
+import forge.game.event.GameEvent;
 import forge.game.player.Player;
 import forge.util.AITimeoutTracker;
 
@@ -31,6 +32,7 @@ import forge.util.AITimeoutTracker;
  *     a presentation pause owed when the hold began is moved later by the time held (Decider.shiftPace).
  *   - Every seat is told at once: {"type":"pause","paused":true,"by":"<host name>"} (light, no state), and while paused
  *     every state carries "pause":{"paused":true,"by":"<host name>"} (a reload or a friend joining sees it).
+ *   - 0.3.6 Next: {"step":true} from the host while paused lets one thing happen, by any player, and holds again (OneStep).
  *   - Ends at once when the app stops the game (release(channel)) or the game is over.
  */
 final class GamePause {
@@ -55,6 +57,7 @@ final class GamePause {
     private Decider host;
     private volatile boolean paused = false, stopped = false;
     private volatile Game game;
+    private final OneStep step = new OneStep();
 
     /** A person's seat of this game; the first one added is the host. */
     synchronized void add(Decider d, Channel channel) {
@@ -86,8 +89,17 @@ final class GamePause {
         if (pause && (stopped || (g != null && g.isGameOver()))) return false;
         if (paused == pause) return false;
         paused = pause;
+        step.clear();
         synchronized (lock) { lock.notifyAll(); }
         tell(pause);
+        return true;
+    }
+
+    /** Next (host only, only while paused): one more thing may happen. */
+    boolean step(Decider from) {
+        if (from == null || from != host || !paused || stopped) return false;
+        step.press();
+        synchronized (lock) { lock.notifyAll(); }
         return true;
     }
 
@@ -96,6 +108,7 @@ final class GamePause {
         JsonObject m = new JsonObject();
         m.addProperty("type", "pause");
         m.addProperty("paused", p);
+        m.addProperty("steps", step.todo());   // 0.3.6: this server knows "step"
         m.addProperty("by", hostName());
         List<Decider> all;
         synchronized (this) { all = new ArrayList<>(seats); }
@@ -115,8 +128,9 @@ final class GamePause {
         if (was) tell(false);
     }
 
-    /** Settings from a seat (LiveGame's sink): {"pause":true|false}. */
+    /** Settings from a seat (LiveGame's sink): {"pause":true|false}, {"step":true}. */
     void apply(Decider from, JsonObject smartStops) {
+        if (smartStops != null && "true".equals(String.valueOf(smartStops.get("step")))) step(from);
         if (smartStops == null || !smartStops.has("pause") || !smartStops.get("pause").isJsonPrimitive()) return;
         try {
             request(from, smartStops.get("pause").getAsBoolean());
@@ -128,6 +142,7 @@ final class GamePause {
     private void stop() {
         stopped = true;
         paused = false;
+        step.clear();
         synchronized (lock) { lock.notifyAll(); }
     }
 
@@ -136,6 +151,7 @@ final class GamePause {
         if (!paused || state == null) return;
         JsonObject p = new JsonObject();
         p.addProperty("paused", true);
+        p.addProperty("steps", step.todo());
         p.addProperty("by", hostName());
         state.add("pause", p);
     }
@@ -157,9 +173,11 @@ final class GamePause {
     }
 
     /** At every game event of every seat, on the game thread, before anything is sent: hold here while paused. */
-    void gate(Decider d, Game g) {
+    void gate(Decider d, Game g, GameEvent event) {
         if (!paused || stopped || g == null || g.isGameOver() || g.getAction().isEnteringTogether()) return;   // tokens entering together: when all are there
         if (aiDeciding(g)) return;   // the next event outside the AI's timed decision holds instead
+        if (!step.holdsAt(event)) return;   // 0.3.6 Next: on its way to the one thing asked for, or that is still going on
+        step.took();   // (every hold sends a fresh state anyway)
         List<Decider> all;
         synchronized (this) { all = new ArrayList<>(seats); }
         for (Decider s : all) {
@@ -172,9 +190,9 @@ final class GamePause {
         long t0 = System.currentTimeMillis();
         d.waitingSince = t0;   // the stall watchdog never counts a held game
         try {
-            while (paused && !stopped && !g.isGameOver()) {
+            while (paused && step.todo() == 0 && !stopped && !g.isGameOver()) {
                 synchronized (lock) {
-                    if (paused && !stopped) {
+                    if (paused && step.todo() == 0 && !stopped) {
                         try { lock.wait(500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
                     }
                 }
@@ -184,6 +202,20 @@ final class GamePause {
             long held = System.currentTimeMillis() - t0;
             d.pausedTotalMs += held;
             for (Decider s : all) s.shiftPace(t0, held);
+        }
+    }
+
+    /** The one thing a press of Next asked for is this event (Decider: sent at once, no presentation pause). */
+    boolean shows(GameEvent event, Game g) { return step.shows(event, g); }
+
+    /** A presentation pause (Decider.payOwedPause): it ends early when the host pauses (the hold takes over). */
+    void sleep(long ms) {
+        long end = System.currentTimeMillis() + ms;
+        synchronized (lock) {
+            long left;
+            while (!paused && !stopped && (left = end - System.currentTimeMillis()) > 0) {
+                try { lock.wait(left); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+            }
         }
     }
 

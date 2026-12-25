@@ -454,6 +454,7 @@ html.phone #results .tbl-wrap td { font-size: 13px; }
 html.android label.field:has(> #threads) { display: none; }
 /* Settings: a label with a row of choices stacks (the buttons wrapped into a ragged 2x2 or a column at the right) */
 html.phone .settings .set-row:has(> .seg) { flex-direction: column; align-items: stretch; gap: 10px; }
+html.phone .settings .set-row:has(> .seg) > .lbl { flex: none; }
 html.phone .settings .set-row:has(> .seg) > .seg { display: flex; flex-wrap: nowrap; width: 100%; }
 html.phone .settings .set-row:has(> .seg) > .seg > button { flex: 1 1 0; min-width: 0; padding-left: 6px; padding-right: 6px; }
 /* Play with friends: a seat on two lines (number, Friend/AI, remove; then what the seat brings) instead of a lone x row */

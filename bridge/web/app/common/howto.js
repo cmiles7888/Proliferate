@@ -29,7 +29,7 @@ export const BUTTONS_HTML = `
   <dt>Repeat (loops and combos)</dt><dd>When the same trigger keeps asking the same thing, or you run the same combo three times in a row (Kiki-Jiki and Zealous Conscripts, Food Chain, Gravecrawler and Phyrexian Altar), the panel offers to repeat it for you: type how many times and press Repeat. It stops by itself if anything changes, a new question comes, an opponent acts, or another round could cost your last life; Stop ends it at any moment.</dd>
   <dt>Resolve all</dt><dd>Lets the whole stack resolve; stops if an opponent's spell targets you.</dd>
   <dt>Undo</dt><dd>Takes back a land, a tap or a spell you just started, as long as nobody else has acted since.</dd>
-  <dt>Pause · Slow / Normal / Fast</dt><dd>Top right: Pause stops the game, AIs included, until you press Play (P). The speed sets how long each opponent's action stays on screen and how fast the table animates.</dd>
+  <dt>Pause · Smart / Slow / Normal / Fast</dt><dd>Top right: Pause stops the game, AIs included, until you press Play (P). While paused, Next (N) lets one thing happen at a time; in Watch the AI, Back (B) shows the table as it was before. The speed sets how long each opponent's action stays on screen and how fast the table animates. Smart is quick when it doesn't concern you and slower for big plays and attacks on you. On a phone the speed is in the table's Settings.</dd>
   <dt>Concede / Leave</dt><dd>Top right: the flag gives up this game; the door leaves the table (an unfinished game can be resumed from Home). Closing the Proliferate window ends the game.</dd>
 </dl>`;
 
@@ -44,6 +44,7 @@ export const TABLE_KEYS_HTML = `
   <span><kbd>E</kbd> <kbd>H</kbd> <kbd>R</kbd></span><span>End turn · Hold · Resolve all</span>
   <span><kbd>Z</kbd></span><span>Undo</span>
   <span><kbd>P</kbd></span><span>Pause / Play: the game and the AIs wait until you press it again (Watch the AI: <kbd>Space</kbd> too; Practice: the practice tools)</span>
+  <span><kbd>N</kbd> <kbd>B</kbd></span><span>While paused: Next lets one thing happen and waits again; Back (Watch the AI) shows the table one thing earlier</span>
   <span><kbd>Y</kbd> <kbd>N</kbd> …</span><span>The letter shown on a question's button presses it; <kbd>1</kbd>–<kbd>9</kbd> pick a mode or a pile</span>
   <span><kbd>V</kbd></span><span>Shrink a question window to look at the board, and bring it back</span>
   <span><kbd>L</kbd> <kbd>W</kbd></span><span>Log by turn · Log of what happened to you</span>

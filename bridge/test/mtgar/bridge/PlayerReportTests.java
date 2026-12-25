@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -658,7 +659,7 @@ final class PlayerReportTests {
 
     /** fb-0324: attacked, and nothing of yours may block: the reason is said; with a creature that can, the question comes and nothing is said. */
     static void noBlockSaid() throws Exception {
-        String[][] boards = { { "Serra Angel", "Grizzly Bears;Hill Giant", "Serra Angel has flying" }, { "Phantom Warrior", "Grizzly Bears", "Phantom Warrior can't be blocked by them" },
+        String[][] boards = { { "Serra Angel", "Grizzly Bears;Hill Giant", "Serra Angel has flying" }, { "Phantom Warrior", "Grizzly Bears", "Phantom Warrior can't be blocked" },
             { "Craw Wurm", "Grizzly Bears|Tapped", "Grizzly Bears is tapped" }, { "Craw Wurm", "", null }, { "Craw Wurm", "Grizzly Bears", null }, { "Serra Angel", "Giant Spider", null } };
         for (String[] b : boards) {
             int[] blocks = { 0 };
@@ -671,6 +672,77 @@ final class PlayerReportTests {
             System.out.println("  " + b[0] + " attacks " + (b[1].isEmpty() ? "nobody" : b[1]) + ": asked " + blocks[0] + ", said " + said + ", life " + life);
             if (b[2] == null) check(said.isEmpty(), "nothing to explain: " + said);
             else check((blocks[0] == 0 || b[1].endsWith("Tapped")) && !said.isEmpty() && said.get(0).contains(b[2]), "why nothing can block: " + said);
+        }
+    }
+
+    /** fb-0324: at the stop as you are attacked the table knows whether blocks come next, and every creature that isn't offered has its reason. */
+    static void noBlockReasons() throws Exception {
+        String[][] boards = {   // theirs, yours, canBlock at the stop, reasons that must be among those sent
+            { "Serra Angel;Craw Wurm", "Grizzly Bears;Hill Giant|Tapped;Giant Spider", "true", "Hill Giant is tapped, so it can't block.", "Serra Angel has flying: only creatures with flying or reach can block it." },
+            { "Serra Angel", "Grizzly Bears;Hill Giant", "false", "Serra Angel has flying: only creatures with flying or reach can block it." },
+            { "Phantom Warrior", "Grizzly Bears", "false", "Phantom Warrior can't be blocked." },
+            { "Severed Legion", "Grizzly Bears;Ornithopter", "true", "Severed Legion has fear: only artifact creatures and black creatures can block it." },
+            { "Dauthi Horror;Craw Wurm", "Grizzly Bears;Dauthi Slayer", "true", "Dauthi Horror has shadow: only creatures with shadow can block it.", "Dauthi Slayer has shadow: it can only block creatures with shadow." },
+            { "Bog Wraith", "Grizzly Bears;Swamp", "false", "Bog Wraith has swampwalk: it can't be blocked while you control such a land." },
+            { "Black Knight", "White Knight;Grizzly Bears", "true", "Black Knight has protection from white." },
+            { "Craw Wurm", "Grizzly Bears;Jungle Lion", "true", "Jungle Lion can't block (its own rules say so)." } };
+        for (String[] b : boards) {
+            List<JsonObject> stops = new ArrayList<>(), asked = new ArrayList<>();
+            Bot you = new Bot(d -> {
+                if (is(d, "block")) asked.add(d); else if (is(d, "priority") && d.has("canBlock")) stops.add(d);
+                return turn(d) >= 2 ? concede() : null;
+            });
+            you.smartStops = true;   // as the table asks for
+            BoardsQaTests.play(BigNumberTests.board("turn=1", "activeplayer=p1", "p0life=40", "p0hand=Shock", "p0battlefield=Mountain;" + b[1], "p1life=40", "p1hand=", "p1battlefield=" + b[0], "p0library=" + many("Plains", 9), "p1library=" + many("Plains", 9)), 60,
+                    new BoardsQaTests.S("You", you), new BoardsQaTests.S("Opponent", null));
+            if (stops.isEmpty()) { check(false, "no attack by " + b[0]); continue; }
+            JsonObject s = stops.get(0);
+            check(s.get("canBlock").getAsBoolean() == b[2].equals("true"), b[0] + " against " + b[1] + ": canBlock " + s.get("canBlock"));
+            check(s.has("noBlock") == b[2].equals("false") && asked.isEmpty() == b[2].equals("false"), "said before the pass when no question comes: " + s.get("noBlock") + ", asked " + asked.size());
+            for (JsonObject d : asked.isEmpty() ? List.of(s) : List.of(s, asked.get(0))) {
+                List<String> why = new ArrayList<>();
+                for (var e : d.getAsJsonArray("cantBlock")) why.add(ScriptPolicy.str(e.getAsJsonObject(), "why"));
+                System.out.println("  " + b[0] + " > " + b[1] + " (" + ScriptPolicy.str(d, "kind") + "): " + why);
+                for (int i = 3; i < b.length; i++) check(why.contains(b[i]) || attacks(d) < b[0].split(";").length, "the reason \"" + b[i] + "\": " + why);
+            }
+        }
+    }
+
+    private static int attacks(JsonObject d) { return d.getAsJsonObject("state").has("combat") ? d.getAsJsonObject("state").getAsJsonArray("combat").size() : 0; }
+
+    /** fb-0260: seven fliers against a pile of seven: every pair is offered, all seven block and nothing comes through; menace says it needs two. */
+    static void blockPiles() throws Exception {
+        for (boolean menace : new boolean[] { false, true }) {
+            String foe = "Berserkers of Blood Ridge";   // attacks each combat
+            int[] seen = { 0, 0, 0, 0 };   // attackers, pairs, needs, asked
+            Bot you = new Bot(d -> {
+                if (!is(d, "block")) return turn(d) >= 2 ? concede() : null;
+                seen[3]++;
+                Map<Integer, List<Integer>> by = new java.util.LinkedHashMap<>();   // attacker -> options
+                Map<Integer, Integer> who = new java.util.HashMap<>();
+                for (var e : d.getAsJsonArray("options")) {
+                    JsonObject o = e.getAsJsonObject();
+                    who.put(o.get("id").getAsInt(), o.getAsJsonObject("card").get("id").getAsInt());
+                    by.computeIfAbsent(o.getAsJsonObject("attacker").get("id").getAsInt(), k -> new ArrayList<>()).add(o.get("id").getAsInt());
+                }
+                seen[0] = by.size(); seen[1] = who.size(); seen[2] = d.getAsJsonArray("needs").size();
+                java.util.Set<Integer> used = new java.util.HashSet<>();
+                com.google.gson.JsonArray ids = new com.google.gson.JsonArray();
+                for (List<Integer> l : by.values()) {
+                    int n = menace ? 2 : 1;
+                    List<Integer> free = l.stream().filter(i -> !used.contains(who.get(i))).limit(n).toList();
+                    if (free.size() == n) for (int i : free) { used.add(who.get(i)); ids.add(i); }
+                }
+                JsonObject r = new JsonObject();
+                r.add("choose", ids);
+                return r;
+            });
+            BoardsQaTests.play(BigNumberTests.board("turn=1", "activeplayer=p1", "p0life=40", "p0hand=", "p0battlefield=" + many("Wind Drake", 7), "p1life=40", "p1hand=", "p1battlefield=" + many(foe, menace ? 3 : 7) + (menace ? ";Goblin War Drums" : ""), "p0library=" + many("Plains", 9), "p1library=" + many("Plains", 9)), 60,
+                    new BoardsQaTests.S("You", you), new BoardsQaTests.S("Opponent", null));
+            System.out.println("  7 Wind Drakes against " + foe + (menace ? " with menace" : "") + ": attackers " + seen[0] + ", pairs " + seen[1] + ", need two " + seen[2] + ", asked " + seen[3]);
+            if (menace) { check(seen[0] == 3 && seen[2] == 3 && seen[3] == 1, "each says it needs two blockers, and two are accepted"); continue; }
+            check(seen[0] == 7 && seen[1] == 49 && seen[2] == 0 && seen[3] == 1, "all seven can block all seven, accepted at once");
+            check(BoardsQaTests.player(you.lastState, "You").get("life").getAsInt() == 40, "nothing came through");
         }
     }
 

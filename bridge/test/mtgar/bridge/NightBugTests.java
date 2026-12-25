@@ -12,7 +12,7 @@ final class NightBugTests {
 
     static final String[][] TESTS = { { "nightAtreus", "always" }, { "nightGathering", "always" }, { "nightSquirrels", "named" }, { "nightCoat", "always" }, { "nightRulebreaker", "always" },
         { "nightBorrowed", "always" }, { "nightGhyrson", "always" }, { "nightOptimizeTwice", "always" },
-        { "nightMabel", "named" }, { "nightTroi", "named" }, { "nightEnduring", "always" }, { "nightCatsWipe", "always" }, { "nightRiteCounter", "always" }, { "nightMainStop", "always" } };
+        { "nightMabel", "named" }, { "nightTroi", "named" }, { "nightEnduring", "always" }, { "nightCatsWipe", "always" }, { "nightRiteCounter", "always" }, { "nightMainStop", "always" }, { "nightSagaMana", "always" } };
 
     static void run(String name) throws Exception {
         switch (name) {
@@ -30,6 +30,7 @@ final class NightBugTests {
             case "nightCatsWipe" -> catsWipe();
             case "nightRiteCounter" -> riteCounter();
             case "nightMainStop" -> mainStop();
+            case "nightSagaMana" -> sagaMana();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
     }
@@ -394,5 +395,36 @@ final class NightBugTests {
             if (stops.isEmpty() || !stops.get(0).equals("MAIN1")) bad.add(b[0] + " | " + b[1] + " " + auto + " " + stops);
         }
         LiveTests.check(bad.isEmpty(), "a stop in main phase 1 first (a Wastes is drawn each turn): " + bad);
+    }
+
+    /**
+     * fb-0340: Urza's Saga's chapter III on the stack, and only its mana is of use (the Construct ability can't be paid): you are asked,
+     * and the mana is there to cast with afterwards. Not asked when nothing needs that mana.
+     */
+    static void sagaMana() throws Exception {
+        String tap = "Last chance to tap Urza's Saga";
+        String[][] boards = {   // hand, other permanents, asked?
+            { "Grizzly Bears", "Forest", "yes" }, { "", "Forest", "no" }, { "Grizzly Bears", "Forest;Forest;Forest;Forest", "construct" }, { "Shivan Dragon", "Mountain", "no" }, { "Elvish Mystic", "Forest", "no" },
+            { "Elvish Mystic;Sol Ring", "Forest", "yes" }, { "Elvish Mystic;Llanowar Elves", "Forest", "no" } };
+        List<String> bad = new ArrayList<>();
+        for (String[] b : boards) {
+            boolean[] cast = { false };
+            HuntStopsTests.Seat you = new HuntStopsTests.Seat("{'autoEndTurn':true}", d -> {
+                if (BoardsQaTests.turn(d) >= 6) return BoardsQaTests.concede();
+                if (BoardsQaTests.turn(d) < 5 || !BoardsQaTests.is(d, "priority")) return null;
+                if (ScriptPolicy.str(d, "stop").startsWith(tap)) return BoardsQaTests.pick(d, BoardsQaTests.opt(d, "Urza's Saga"));
+                int o = b[2].equals("yes") && BoardsQaTests.stackEmpty(d) ? BoardsQaTests.opt(d, "Cast " + b[0].split(";")[0]) : -1;
+                if (o >= 0 && !cast[0]) { cast[0] = true; return BoardsQaTests.pick(d, o); }
+                return null;
+            });
+            HuntStopsTests.go(HuntStopsTests.board(2, "activephase=UPKEEP", "p0hand=" + b[0], "p0battlefield=Urza's Saga;" + b[1], "p0library=" + BoardsQaTests.many("Island", 9)),
+                    null, forge.game.GameType.Constructed, 6, you, HuntStopsTests.bot());
+            long asked = you.asks.stream().filter(a -> a.contains(tap)).count();
+            System.out.println("  SAGA hand " + b[0] + " | " + b[1] + ": " + you.asks.stream().filter(a -> a.startsWith("T5")).toList());
+            if (asked != (b[2].equals("yes") ? 1 : 0)) bad.add(b[0] + " | " + b[1] + " asked " + asked + " times");
+            if (b[2].equals("construct") && you.asks.stream().noneMatch(a -> a.contains("Last chance to use Urza's Saga"))) bad.add("the Construct stop is gone");
+            if (b[2].equals("yes") && !cast[0]) bad.add(b[0] + ": not cast afterwards");
+        }
+        LiveTests.check(bad.isEmpty(), "asked to tap the Saga for mana only when that mana is of use: " + bad);
     }
 }

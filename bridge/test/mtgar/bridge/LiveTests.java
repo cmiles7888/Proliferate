@@ -170,6 +170,8 @@ public class LiveTests {
         run("ajaniLaterDeath", only, PlayerReportTests::ajaniLaterDeath);
         run("privateDeckMissing", only, PlayerReportTests::privateDeckMissing);   // fb-0317
         run("noBlockSaid", only, PlayerReportTests::noBlockSaid);   // fb-0324
+        run("noBlockReasons", only, PlayerReportTests::noBlockReasons);   // fb-0324
+        run("blockPiles", only, PlayerReportTests::blockPiles);   // fb-0260, fb-0324
         run("creaturesPayCounter", only, PlayerReportTests::creaturesPayCounter);   // fb-0320
         run("enduringInCombat", only, PlayerReportTests::enduringInCombat);   // fb-0310
         run("discardBelowZero", only, PlayerReportTests::discardBelowZero);
@@ -594,6 +596,10 @@ public class LiveTests {
         run("manaUntapMidPayment", only, ManaUntapTests::untapMidPayment);   // R17 mana: click a tapped source again to untap it
         run("watchGameVsTwo", only, WatchTests::watchGameVsTwo);     // R18 watch: watch the AI play seat 1 vs 2 AIs (WatchTests.java)
         run("watchPauseLeave", only, WatchTests::watchPauseLeave);   // R18 watch: Pause holds the game, Leave ends it cleanly
+        run("watchNext", only, WatchTests::watchNext);   // 0.3.6: Next while paused: exactly one visible thing, then held again
+        run("paceSmart", only, PaceTests::paceSmart);   // 0.3.6: Smart and Slow, longer for what matters to you
+        if (!only.isEmpty()) run("paceProbe", only, PaceTests::paceProbe);   // measuring only, when named
+        if (!only.isEmpty()) run("watchPaceProbe", only, WatchTests::watchPaceProbe);   // measuring only, when named
         run("watchStrongAiRealGame", only, WatchTests::watchStrongAiRealGame);   // 0.3.3: Strong AI's simulated copies never take over the watched view (Discord, MythNight)
         run("strongAiNormalGame", only, WatchTests::strongAiNormalGame);   // 0.3.3: a person's game vs Strong AIs still plays normally
         if (!only.isEmpty()) run("memoryPod4", only, MemoryTests::memoryPod4);   // R21 memory: 4-player pod + Watch the AI fit a phone heap (run with -Xmx448m), only when named
@@ -601,6 +607,7 @@ public class LiveTests {
         run("memoryUndoCap", only, MemoryTests::memoryUndoCap);   // R21 memory: phone rules keep undo + cast Back working; over the undo memory cap undo pauses with a reason
         run("pauseVsAi", only, PauseTests::pauseVsAi);   // R19 pause: fix #3, Pause / Play in a normal game vs the AI
         run("pauseHostOnly", only, PauseTests::pauseHostOnly);   // R19 pause: fix #3, only the host pauses a game with friends
+        run("pauseNext", only, PauseTests::pauseNext);   // 0.3.6: Next in a normal game the host paused
         run("pauseOwnSpellNoWait", only, PauseTests::ownSpellNoWait);   // R19 pause: fix #13, no wait after your own spell resolves
         if (!only.isEmpty()) run("pauseProbePod", only, PauseTests::probePod);   // R19 pause: timing probe, only when named
         run("offeringAutoPay", only, EngineLeftoversTests::offeringAutoPay);   // R15 engine-leftovers: G-13 Offering / Emerge with Auto

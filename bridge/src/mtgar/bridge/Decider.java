@@ -1287,6 +1287,12 @@ public class Decider {
         }
     }
 
+    /** Pause / Play / Next / Leave (game thread): the game waits here, before the event is shown, while it is paused. */
+    private void holdIfPaused(GameEvent event) {
+        if (watch != null) watch.gate(this, game, event);        // R18 watch
+        else if (pause != null) pause.gate(this, game, event);   // R19 pause: a normal game
+    }
+
     /** Push a fresh view when something visible happens (turn, phase, spell, combat, life). */
     @Subscribe
     public void onGameEvent(GameEvent event) {
@@ -1301,8 +1307,7 @@ public class Decider {
             // only a convenience
         }
         if (event instanceof forge.game.event.GameEventCardModeChosen e && !e.log() && !e.random()) tellChoice(e);   // 0.3.3 (F-10)
-        if (watch != null) watch.gate(this, game);   // R18 watch: Pause / Leave (game thread)
-        else if (pause != null) pause.gate(this, game);   // R19 pause: Pause / Play in a normal game (game thread)
+        holdIfPaused(event);
         undoBarriers(event);   // Round 10: what makes an undo unfair from here on (UndoSupport)
         if (event instanceof GameEventTurnBegan tb && tb.turnOwner() != null && tb.turnOwner().getId() == player.getId()) {
             turnsTaken++;
@@ -1315,10 +1320,14 @@ public class Decider {
         // Round 8 pacing: how long a person needs to see this opponent action (0 = none; see presentationMs). The pause
         // owed for the PREVIOUS action is paid first, so each action stays on screen before the next one shows.
         // Round 9: plus a short beat when this action is of another kind than the previous one (cast -> resolve ...).
+        weighAgain(event);
         int present = presentationMs(event, details);
+        if (present > 0) present = weigh(event, present);
         if (event instanceof GameEventGameOutcome) cancelOwedPause();
         else if (present > 0) payOwedPause(beatBefore(presentKind));
         else if (event instanceof GameEventTurnBegan || event instanceof GameEventTurnPhase) payOwedPause();
+        holdIfPaused(event);   // 0.3.6: paused during that wait: this event is not shown any more
+        boolean stepped = watch != null ? watch.shows(event, game) : pause != null && pause.shows(event, game);   // 0.3.6 Next
         if (details != null || event instanceof GameEventTurnBegan || event instanceof GameEventTurnPhase
                 || event instanceof GameEventSpellResolved
                 || event instanceof GameEventBlockersDeclared
@@ -1331,14 +1340,14 @@ public class Decider {
             // can travel without a state, or with a later one (the next turn's), so the client files it by this, not the state
             if (game != null) msg.addProperty("turn", game.getPhaseHandler().getTurn());
             if (details != null) for (var e : details.entrySet()) msg.add(e.getKey(), e.getValue());
-            long pace = present > 0 ? owe(present, msg.get("event").getAsString()) : 0;
+            long pace = present > 0 && !stepped ? owe(present, msg.get("event").getAsString()) : 0;
             long now = System.currentTimeMillis();
             synchronized (out) {
                 addLogLocked(msg);
                 pending.add(msg);
                 // Round 6 (b): one game view per COALESCE_MS during a burst; at once before a pause and at game end.
                 // Round 8: a paced action is sent at once, so the client shows it while the pause runs.
-                if (COALESCE_MS <= 0 || pace > 0 || event instanceof GameEventGameOutcome || now - lastStateAt >= coalesceMs()) {
+                if (COALESCE_MS <= 0 || pace > 0 || stepped || event instanceof GameEventGameOutcome || now - lastStateAt >= coalesceMs()) {
                     flushPendingLocked(null);
                 }
             }
@@ -1366,6 +1375,12 @@ public class Decider {
                         addLogLocked(msg);
                         pending.add(msg);
                         flushPendingLocked(null);
+                    }
+                    if (weighs() && !(event instanceof GameEventGameOutcome)) {   // 0.3.6 Smart / Slow: a player out of the game is worth a moment
+                        payOwedPause();
+                        weight = PaceWeight.W.LONG;
+                        weightBase = PaceWeight.OUT;
+                        owe(PaceWeight.OUT, "PlayerEliminated");
                     }
                 }
             }
@@ -1652,7 +1667,7 @@ public class Decider {
      *   AI blocking YOUR attack); combat damage 1800 (once per damage step; on your own turn only when an opponent
      *   blocked); plus a 400 beat between two consecutive actions of different kinds.
      * Only for actions by another player (never your own), times the client's "Opponent pace" (SmartStops.paceFactor:
-     * Fast 0.5 / Normal 1 / Relaxed 1.6), at most PACE_CAP_MS x the factor per turn (40 s at Normal).
+     * Fast 0.5 / Normal 1; Smart and Slow weigh each action: PaceWeight), at most PACE_CAP_MS x the factor per turn (40 s at Normal).
      * No pause: smart stops off (tests, old clients), Instant animations ("animSpeed":0), Resolve all, End turn pressed this turn,
      * a card you always let resolve, mulligans and turn 0, game over, a disconnected seat. Out of the game (watching the
      * AIs finish): a short pause (SPECTATOR_FACTOR).
@@ -1752,6 +1767,7 @@ public class Decider {
     /** Normal-pace pause (ms) a person needs to see this event, when another player did it; 0 = none. Sets presentKind. */
     private int presentationMs(GameEvent event, JsonObject details) {
         presentKind = "";
+        unshown = false;
         try {
             if (event instanceof forge.game.event.GameEventLandPlayed e) return kind("land", byOpponent(e.player()) ? PACE_LAND : 0);
             if (event instanceof forge.game.event.GameEventSpellAbilityCast e) {
@@ -1759,10 +1775,17 @@ public class Decider {
                 var host = e.sa().getHostCard();
                 if (host != null && host.getName() != null && stops.yields(host.getName())) return 0;
                 if (e.si().isTrigger()) return kind("trigger", repeatDamped("trigger|" + (host == null ? "" : host.getName()), PACE_TRIGGER));
-                boolean targets = false;
-                for (var si = e.si(); si != null && !targets; si = si.getSubInstance()) {
-                    targets = !si.getTargetCards().isEmpty() || !si.getTargetPlayers().isEmpty() || !si.getTargetStackItems().isEmpty();
+                boolean targets = false, unseen = false;
+                for (var si = e.si(); si != null && !targets && !unseen; si = si.getSubInstance()) {
+                    targets = !si.getTargetCards().isEmpty() || !si.getTargetPlayers().isEmpty();
+                    if (targets) break;
+                    var items = si.getTargetStackItems();   // null when it targets no spell
+                    if (items == null) unseen = !weighs() && paceSink == null; else targets = !items.isEmpty();
                 }
+                // Until 0.3.6 that null ended this method: a spell without a target went by with no time of its own when it was cast.
+                // Smart and Slow give it one. Normal and Fast stay as people know them.
+                if (unseen) return 0;
+                unshown = !targets;
                 boolean spell = e.sa().isSpell();
                 boolean creature = spell && host != null && host.getCurrentState() != null && host.getCurrentState().isCreature();
                 if (targets) { if (shownTargeted.size() > 200) shownTargeted.clear(); shownTargeted.add(e.sa().getId()); }   // R19 pause
@@ -1843,10 +1866,59 @@ public class Decider {
         lastKindTurn = turn;
         if (!differs) return 0;
         if (turn != paceTurn) { paceTurn = turn; pacedThisTurn = 0; }
-        long ms = Math.min(Math.round(PACE_BEAT * f), turnCapMs(f) - pacedThisTurn);
+        long ms = Math.min(Math.round(PACE_BEAT * (weight == null ? f : Math.min(f, PaceWeight.factor(f > 1, weight)))), turnCapMs(f) - pacedThisTurn);
         if (ms < 40) return 0;
         pacedThisTurn += ms;
         return ms;
+    }
+
+    // ---- 0.3.6: Smart and Slow (PaceWeight)
+    private final PaceWeight weights = new PaceWeight();
+    private PaceWeight.W weight = null;     // the action on screen; null = this speed doesn't weigh
+    private int weightBase = 0;
+    /** Tests: every action with what it weighed in the end (kind, base ms, weight, turn), at any speed. */
+    record Paced(String kind, int base, PaceWeight.W weight, int turn, String what, int plain) { }   // plain: the same on Normal
+    private boolean unshown = false;
+    static volatile java.util.function.Consumer<Paced> paceSink;
+    private Paced sinking;
+
+    private boolean weighs() { return watch != null ? watch.weighted() : stops.paceWeighted() && !hasConceded(); }
+
+    private long scaled(int base, double f) { return weight == null ? Math.round(base * f) : PaceWeight.ms(f > 1, weight, base); }
+
+    /** Every event, before it is presented: the action on screen may turn out bigger than it looked (creatures die after a spell has resolved). */
+    private void weighAgain(GameEvent event) {
+        if (!weights.note(event, player)) return;
+        PaceWeight.W w = weights.now();
+        if (sinking != null && w.compareTo(sinking.weight()) > 0) sinking = new Paced(sinking.kind(), baseFor(sinking.kind(), sinking.base(), w), w, sinking.turn(), sinking.what(), sinking.plain());
+        if (weight == null || w.compareTo(weight) <= 0) return;
+        weight = w;
+        weightBase = baseFor(lastKind, weightBase, w);
+        double f = paceFactor();
+        long ms = f <= 0 ? 0 : Math.min(scaled(weightBase, f), owedMs + turnCapMs(f) * 2 - pacedThisTurn);
+        if (owedMs <= 0 || ms <= owedMs) return;
+        pacedThisTurn += ms - owedMs;
+        owedMs = ms;
+        paceEndAt = owedAt + ms;
+    }
+
+    private static int baseFor(String kind, int base, PaceWeight.W w) {
+        return kind.equals("resolve") && w == PaceWeight.W.LONGEST ? Math.max(base, PaceWeight.WIPED) : base;
+    }
+
+    /** The action about to be shown: how much it matters. Returns its time before the speed. */
+    private int weigh(GameEvent event, int base) {
+        if (paceSink == null && !weighs()) { weight = null; return base; }   // Normal, Fast: nothing to weigh
+        PaceWeight.W w = weights.of(event, presentKind, repeatN > 0 && (presentKind.equals("trigger") || presentKind.equals("resolve")), game, player);
+        int b = baseFor(presentKind, base, w);
+        weight = weighs() ? w : null;
+        weightBase = b;
+        var sink = paceSink;
+        if (sink != null) {
+            if (sinking != null) sink.accept(sinking);
+            sinking = new Paced(presentKind, b, w, game.getPhaseHandler().getTurn(), event.toString(), unshown ? 0 : base);
+        }
+        return weight == null ? base : b;
     }
 
     /** Owe a pause for the action just sent (scaled, capped per turn). Returns the ms owed (0 = none). */
@@ -1855,7 +1927,9 @@ public class Decider {
         if (f <= 0) return 0;
         int turn = game.getPhaseHandler().getTurn();
         if (turn != paceTurn) { paceTurn = turn; pacedThisTurn = 0; }
-        long ms = Math.min(Math.round(baseMs * f), turnCapMs(f) - pacedThisTurn);
+        // 0.3.6 Smart / Slow: what matters to you keeps its time in a turn that has used up the rest (a wipe after a long pile)
+        boolean matters = weight != null && weight.compareTo(PaceWeight.W.LONG) >= 0;
+        long ms = Math.min(scaled(baseMs, f), turnCapMs(f) * (matters ? 2 : 1) - pacedThisTurn);
         if (ms < 40) return 0;
         pacedThisTurn += ms;
         owedMs = ms;
@@ -1898,7 +1972,8 @@ public class Decider {
         if (PACE_LOG) System.err.println("[pace " + player.getName() + "] t" + game.getPhaseHandler().getTurn() + " "
                 + owedWhat + (beatMs > 0 ? " +beat " + beatMs : "") + " " + left + "/" + ms + " ms");
         WatchMode w = watch;
-        if (w != null) w.sleep(left);   // R18 watch: ends early when the viewer leaves
+        if (w != null) w.sleep(left);   // R18 watch: ends early when the viewer leaves or pauses
+        else if (pause != null) pause.sleep(left);   // 0.3.6: the same for a normal game's Pause
         else try { Thread.sleep(left); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         pacedTotalMs += left;
         pauses++;

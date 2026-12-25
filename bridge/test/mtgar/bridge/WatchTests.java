@@ -17,6 +17,7 @@ import com.google.gson.JsonParser;
  *                     and never one decision; the game ends by the turn cap and its engine thread ends.
  *   watchPauseLeave - the same at Normal speed: Pause holds the game (nothing is sent while paused), Leave ends it as a
  *                     draw at once, from the paused state, and the engine thread ends.
+ *   watchNext       - 0.3.6: Next (one visible thing while paused, then held again).
  */
 final class WatchTests {
     private WatchTests() {}
@@ -273,5 +274,151 @@ final class WatchTests {
         LiveTests.check(c.snapshot().stream().noneMatch(m -> "decision".equals(ScriptPolicy.str(m, "type"))), "never a decision");
         Thread.sleep(500);
         LiveTests.check(gameThreads() <= threadsBefore, "the game's engine thread ended");
+    }
+
+    /** The things a person sees happen in these messages (OneStep's list), as the client gets them: "cast Abrade", "turn 3"... */
+    static List<String> things(List<JsonObject> ms) {
+        List<String> out = new ArrayList<>();
+        String damageAt = "";
+        for (int i = 0; i < ms.size(); i++) {
+            JsonObject m = ms.get(i);
+            if (!"update".equals(ScriptPolicy.str(m, "type"))) continue;
+            JsonObject st = null;   // one state per batch: this update's is on it or on the next one that has one
+            for (int j = i; j < ms.size() && st == null; j++) if (ms.get(j).has("state")) st = ms.get(j).getAsJsonObject("state");
+            String n = " " + ScriptPolicy.str(m, "name");
+            switch (ScriptPolicy.str(m, "event")) {
+                case "TurnBegan" -> out.add("turn " + m.get("turn"));
+                case "LandPlayed" -> out.add("land" + n);
+                case "SpellAbilityCast" -> out.add("cast" + n);
+                case "SpellResolved" -> out.add("resolve");
+                case "AttackersDeclared" -> { if (st != null && st.has("combat") && st.getAsJsonArray("combat").size() > 0) out.add("attack"); }
+                case "BlockersDeclared" -> { if (st != null && st.has("combat") && st.getAsJsonArray("combat").toString().contains("\"blockedBy\":[{")) out.add("block"); }
+                case "DamageDealt" -> {
+                    String at = m.get("turn") + "|" + (st == null ? "" : ScriptPolicy.str(st, "phase"));
+                    if (m.has("combat") && m.get("combat").getAsBoolean() && !at.equals(damageAt)) { damageAt = at; out.add("damage"); }
+                }
+                default -> { }
+            }
+        }
+        return out;
+    }
+
+    /** Wait until the game has sent the board it holds on (update "event") after the first n messages, and then nothing more. */
+    static boolean held(Collector c, int n, String event, long ms) throws Exception {
+        long until = System.currentTimeMillis() + ms;
+        while (System.currentTimeMillis() < until) {
+            List<JsonObject> got = c.snapshot();
+            if (got.subList(Math.min(n, got.size()), got.size()).stream().anyMatch(m -> event.equals(ScriptPolicy.str(m, "event")))) {
+                Thread.sleep(250);
+                return c.snapshot().size() == got.size() || c.snapshot().size() - got.size() <= 2;
+            }
+            Thread.sleep(5);
+        }
+        return false;
+    }
+
+    static boolean aiThinks() {
+        for (var t : Thread.getAllStackTraces().entrySet()) {
+            if (!t.getKey().getName().startsWith("Game-live-")) continue;
+            for (StackTraceElement e : t.getValue()) if (e.getClassName().equals("forge.ai.AiController")) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 0.3.6 Next (fb-0189 and six more): {"watch":{"step":true}} while paused lets exactly one visible thing happen, at once (no
+     * presentation pause, at Slow), and the game holds again: ten in a row, two quick presses = two things, a press while an AI
+     * thinks is neither lost nor doubled, Leave during a step ends the game.
+     */
+    static void watchNext() throws Exception {
+        int threadsBefore = gameThreads();
+        System.setProperty("mtgar.watchdog.noticeMs", "4000");
+        QueueChannel[] pair = QueueChannel.pair();
+        WatchMode w = WatchMode.register(pair[0]);
+        w.apply(JsonParser.parseString("{\"watch\":{\"speed\":\"slow\"}}").getAsJsonObject());
+        LiveTests.check(w.factor() == 2.5, "Slow is 2.5x (" + w.factor() + ")");
+        Collector c = new Collector(pair[1]);
+        JsonObject[] result = new JsonObject[1];
+        Throwable[] failed = new Throwable[1];
+        Thread game = new Thread(() -> {
+            try { result[0] = LiveGame.play(LiveTests.decksDir(), seats(pair[0]), 11, null, forge.game.GameType.Commander, 0, 900); }
+            catch (Throwable t) { failed[0] = t; }
+        }, "watch-next-game");
+        game.setDaemon(true);
+        game.start();
+        JsonObject next = JsonParser.parseString("{\"watch\":{\"step\":true}}").getAsJsonObject();
+        try {
+            long until = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < until && things(c.snapshot()).size() < 2) Thread.sleep(50);
+            w.apply(next);   // not paused: nothing to step
+            int n = c.snapshot().size();
+            long t0 = System.currentTimeMillis();
+            w.apply(JsonParser.parseString("{\"watch\":{\"paused\":true}}").getAsJsonObject());
+            LiveTests.check(held(c, n, "WatchSettings", 20_000), "Pause holds the game");
+            System.out.println("  held " + (System.currentTimeMillis() - t0 - 250) + " ms after Pause");
+            List<JsonObject> before = c.snapshot();
+            JsonObject st = before.get(before.size() - 1).getAsJsonObject("state");
+            LiveTests.check(st != null && st.getAsJsonObject("watch").has("steps") && st.getAsJsonObject("watch").get("steps").getAsInt() == 0,
+                    "state.watch.steps says this server knows step; 0 = nothing on its way");
+            long worst = 0;
+            for (int i = 1; i <= 25; i++) {
+                n = c.snapshot().size();
+                t0 = System.currentTimeMillis();
+                w.apply(next);
+                boolean ok = held(c, n, "Step", 40_000);
+                long took = System.currentTimeMillis() - t0 - 250;
+                List<JsonObject> got = c.snapshot();
+                List<String> th = things(got.subList(n, got.size()));
+                System.out.println("  next " + i + ": " + th + " in " + took + " ms");
+                worst = Math.max(worst, took);
+                LiveTests.check(ok && th.size() == 1, "Next " + i + " lets exactly one thing happen, then the game holds: " + th);
+            }
+            Thread.sleep(6000);   // past the watchdog's notice
+            LiveTests.check(c.snapshot().size() - n <= 40 && things(c.snapshot().subList(n, c.snapshot().size())).size() == 1, "and it stays held");
+            n = c.snapshot().size();
+            w.apply(next); w.apply(next);
+            held(c, n, "Step", 40_000);
+            List<String> two = things(c.snapshot().subList(n, c.snapshot().size()));
+            LiveTests.check(two.size() == 2, "two quick presses: two things " + two);
+            boolean met = false;
+            for (int i = 0; i < 60 && !met; i++) {
+                n = c.snapshot().size();
+                w.apply(next);
+                until = System.currentTimeMillis() + 3000;
+                while (System.currentTimeMillis() < until && things(c.snapshot().subList(n, c.snapshot().size())).isEmpty()) {
+                    if (aiThinks()) { w.apply(next); met = true; break; }
+                    Thread.sleep(1);
+                }
+                held(c, n, "Step", 40_000);
+                List<String> th = things(c.snapshot().subList(n, c.snapshot().size()));
+                if (met) LiveTests.check(th.size() == 2, "a press while an AI thinks counts once more: " + th);
+            }
+            LiveTests.check(met, "a press came while an AI was thinking");
+            LiveTests.check(c.snapshot().stream().noneMatch(m -> ScriptPolicy.str(m, "text").contains("still working")), "the stall watchdog never spoke");
+            t0 = System.currentTimeMillis();
+            w.apply(next);
+            WatchMode.leave(pair[0]);
+            game.join(30_000);
+            LiveTests.check(!game.isAlive() && failed[0] == null && result[0] != null && result[0].get("draw").getAsBoolean(), "Leave during a step ends the game: " + failed[0]);
+            LiveTests.check(System.currentTimeMillis() - t0 < 15_000, "quickly (" + (System.currentTimeMillis() - t0) + " ms)");
+        } finally {
+            System.clearProperty("mtgar.watchdog.noticeMs");
+            WatchMode.leave(pair[0]);
+        }
+        Thread.sleep(500);
+        LiveTests.check(gameThreads() <= threadsBefore, "the game's engine thread ended");
+    }
+
+    /** Measuring only (named): what Slow looks like in a real watched game: -Dmtgar.paceLog=true, SPEED and TURNS from the properties. */
+    static void watchPaceProbe() throws Exception {
+        QueueChannel[] pair = QueueChannel.pair();
+        WatchMode w = WatchMode.register(pair[0]);
+        w.apply(JsonParser.parseString("{\"watch\":{\"speed\":\"" + System.getProperty("probe.speed", "slow") + "\"}}").getAsJsonObject());
+        Collector c = new Collector(pair[1]);
+        long t0 = System.currentTimeMillis();
+        JsonObject r = LiveGame.play(LiveTests.decksDir(), seats(pair[0]), Integer.getInteger("probe.seed", 7), null, forge.game.GameType.Commander,
+                Integer.getInteger("probe.turns", 12), Integer.getInteger("probe.seconds", 240));
+        c.thread.join(5000);
+        System.out.println("  probe: " + (System.currentTimeMillis() - t0) + " ms, turns=" + r.get("turns") + ", " + things(c.snapshot()).size() + " things");
     }
 }

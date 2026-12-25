@@ -601,7 +601,7 @@ Any reply may carry `"smartStops":{...}`. With `"enabled":true` the fixed phase 
 Fields (all optional): `enabled`, `myStops` / `theirStops` (extra PhaseType names), `stopWhenTargeted`,
 `stopWhenAttacked`, `stopOnMassEffects`, `stopBeforeMyTurn` (end step of the player before you,
 and an opponent's upkeep or end step with a new free action: a token to sacrifice, a `{T}` ability that untaps in every turn, also by its own trigger at each end step),
-`stopOnEveryOpponentSpell`, `endTurnInterrupts`, `oppPace` (Round 8: `fast`/`normal`/`relaxed`/`off` or a number, see
+`stopOnEveryOpponentSpell`, `endTurnInterrupts`, `oppPace` (Round 8: `fast`/`normal`/`relaxed`/`off` or a number; `smart` since 0.3.6; see
 below), `aiPaceMs` (older clients: 0 turns opponent pacing off, anything else = Normal),
 one-shot flags `hold` (stop at your next priority, even for your own spell), `endTurn` (pass until your
 next turn) and `resolveAll` (pass until the stack is empty; still stops if an opponent's item targets you), and
@@ -683,13 +683,23 @@ visible; no beat before it, and nothing waits after your OWN spells and abilitie
 2500 (only if something blocks, also when the AI blocks your attack); combat damage 1800 (once per damage step; on your
 own turn only when an opponent blocked); plus a 400 beat between two consecutive actions of different kinds (not before a
 resolution). Times
-`oppPace` (Fast 0.5, Normal 1, Relaxed 1.6; default Normal), at most 40 s per turn x the factor (`-Dmtgar.paceCapMs`,
+`oppPace` (Fast 0.5, Normal 1; Smart and Relaxed, the top bar's Slow, weigh each action, see below; a client that sends none:
+Normal), at most 40 s per turn x the factor (`-Dmtgar.paceCapMs`,
 default 40000). The update is sent first (held-back updates flushed, so the action is on screen), then the pause is
 owed and paid when the game goes on without asking this seat (its next automatic pass, the next paced action, a new
 step or turn); a decision for this seat drops it, so a question is never delayed. None with smart stops off,
 `"animSpeed":0`, Resolve all, End turn pressed during the current turn, a `yieldTo` card, mulligans/turn 0 or a
 disconnected seat; 0.3x while this seat is out of the game and watching. (Round 8 times were land 350, cast 900/1300,
 trigger 500, resolution 700, attackers 1600-2500, blockers 1200, damage 900, Fast 0.4, cap 12 s.)
+
+**Smart and Slow (0.3.6, `PaceWeight`)**: an action's time also depends on how much it matters to this seat: Smart 0.5 / 0.85 /
+1.8 / 2.5 and Slow 1 / 2.5 / 3.2 / 4 for quick / normal / long / longest, one pause at most 9 s. Quick: combat between other players
+in which nothing dies, lands, mana, ramp, creatures of mana value 2 or less, the same trigger again. Long: attacks on you, what
+targets you or yours, yours leaving the battlefield, damage to you, a commander cast, a counterspell on something of mana
+value 4 or more, an extra turn, a player out of the game (1500 x the weight, only on Smart and Slow). Longest: a board wipe, twice:
+when it is cast (an ability that hits all of a kind, with three or more permanents it could hit) and when it has resolved, there
+by what left the battlefield since the last priority (four or more, or three of yours; 1800 instead of 1000). Long and longest
+may go to twice the cap per turn. An older server ignores `smart` and stays at its last pace (Normal).
 
 **`autoPassed` (optional, Round 6):** with smart stops on, when the table passes priority for this seat without asking,
 the server sends `{"type":"autoPassed","reason":"Nothing you can do","turn":12,"phase":"MAIN1","count":37}` (`reason` =
@@ -803,11 +813,12 @@ A game started with `"watch":true` (APP-API.md `POST /api/game/start`; `WatchMod
 The client still joins seat 1 and gets everything a seat gets (`welcome`, `update`s with that seat's `state`, `notice`s,
 `gameOver`, `waiting` for a rematch), but **never a `decision`**: the seat's controller is Forge's own AI. Differences:
 
-- Every `state` carries `"watch":{"seat":"Your AI","paused":false,"speed":"normal","showHands":false}`. The watched
+- Every `state` carries `"watch":{"seat":"Your AI","paused":false,"steps":0,"speed":"normal","showHands":false}`. The watched
   seat's own `hand` is listed face up as for any seat. With Show all hands on, every other player still in the game also
   has `hand` (cards as that player sees them) and `"handRevealed":true`.
 - Every player's actions are paced (casts, targets, attacks, blocks, combat damage, resolutions, the watched seat's own
-  too) with the presentation pauses of "Opponent pace" (Updates), times the watch speed: `slow` 1.6x, `normal` 1x,
+  too) with the presentation pauses of "Opponent pace" (Updates), times the watch speed: `smart` and `slow`
+  (weighed, 0.3.6; the watched seat counts as "you"), `normal` 1x,
   `fast` 0.5x (`instant` = no pauses, for tests). The game thread pauses; the AI still thinks at full speed.
 - After an update, a caption of what the watched AI just decided (optional; old clients ignore it):
   `{"type":"watch","kind":"cast","caption":"Casts Abrade","targets":["Sol Ring"],"why":"Removal: destroys a permanent",
@@ -816,10 +827,19 @@ The client still joins seat 1 and gets everything a seat gets (`welcome`, `updat
   life)"), `block` ("Blocks A with B", why "a trade: both creatures die" / "a chump block, to save life"...). `why` comes
   from the kind of ability Forge is using (ramp, removal, card draw, board wipe, tokens...); it is left out when unknown.
 - Controls: `{"type":"settings","smartStops":{"watch":{"paused":true,"speed":"slow","showHands":true}}}` at any time
-  (any subset of the fields), applied at once and never taken as an answer. Paused = the game waits at its next event (a
-  paced pause in progress finishes first); a change while paused sends a fresh `update` with `"event":"WatchSettings"`
+  (any subset of the fields), applied at once and never taken as an answer. Paused = the game waits at its next event (since 0.3.6 a
+  paced pause in progress ends at once, and what it was waiting for is not shown any more); a change while paused sends a fresh `update` with `"event":"WatchSettings"`
   and the new state (e.g. the hands). `{"watch":{"leave":true}}` (or `POST /api/game/stop`) ends the game as a draw at
   once, paused or not; `gameOver` follows. Other `smartStops` fields are ignored in a watch game.
+- **Next** (0.3.6, `OneStep.java`): `{"watch":{"step":true}}` while paused lets exactly one visible thing happen, by any player,
+  and the game holds again; ignored while it is not paused. One thing = a new turn, a land, a spell / ability / trigger put on
+  the stack, one of them resolving, attackers, blocks, a damage step. No presentation pause is waited. The game holds once the
+  thing is finished (the creatures it kills are dead) and then sends an `update` with `"event":"Step"` and a fresh `state`.
+  Presses are counted, at most 20 (two quick ones = two things); Play and Leave drop what is left. `state.watch.steps` = presses
+  that have not had their thing yet; **a server that sends `steps` knows `step`**, an older one sends none and ignores it, so a
+  client shows its button only when the field is there. The stall watchdog does not count the time held.
+- **Back** in the table (`lookback.js`) is the page's own: it keeps the last states it was sent (60 moments, fewer of big boards)
+  and draws an old one; nothing is asked of the server.
 - Nothing else a watching client sends can change the game (there is no open decision to answer); card `lookup`s work.
 
 ## Pause / Play (R19)
@@ -835,8 +855,12 @@ game (seat 1, the app's own player; in a game with friends, the one hosting it).
   holds at the next event after it). Then every seat gets an `update` with `"event":"Paused"` and a fresh `state`; while
   paused every `state` carries `"pause":{"paused":true,"by":"Ashling"}` (a reload or a friend rejoining sees it). A
   question already open to a person stays open; answering it runs the game to its next event, where it holds again.
+- **Next** (0.3.6): `{"type":"settings","smartStops":{"step":true}}` from the host while paused: one visible thing happens, by any
+  player, then the game holds again and every seat gets another `"Paused"` update (see "Watch the AI", Next). A question that
+  comes up on the way is asked as always; the step goes on after the answer. `"steps"` (presses still to come) is on
+  `state.pause` and on the `pause` message of a server that knows `step`.
 - No timer counts paused time: the stall watchdog treats it like a person deciding, the endless-loop timer leaves it out,
-  and an opponent's presentation pause in progress continues after Play.
+  and an opponent's presentation pause in progress ends when the game is paused (0.3.6; what comes next waits for Play).
 - `POST /api/game/stop` (or the app stopping the game) releases it at once. Conceding from the table plays first.
 
 ## Card lookup (for a card scanner)

@@ -40,7 +40,7 @@ export function render(view) {
         <div class="faq">
           <details open><summary>When does the game stop for me?</summary><p>At the steps you tick in Settings (by default your two main phases), and whenever something matters: a spell targets you or your permanents, you're attacked, a board wipe is cast, or it's the end of the turn before yours.</p></details>
           <details><summary>What does "End turn" do?</summary><p>It passes until your next turn. If "End turn still stops for threats" is on, a spell aimed at you or an attack still stops you so you can answer it.</p></details>
-          <details><summary>Why did the AI's turn go by so fast?</summary><p>Set <b>Opponent pace</b> to Relaxed in Settings to pause briefly after each AI action, or turn on "Stop on every opponent spell".</p></details>
+          <details><summary>Why did the AI's turn go by so fast?</summary><p>At the table, press <b>Slow</b> in the top bar (or set <b>Opponent pace</b> in Settings) for more time after each action, or Pause and then <b>Next</b> to go one thing at a time. You can also turn on "Stop on every opponent spell".</p></details>
           <details><summary>What are remembered answers?</summary><p>When the table asks the same question again and again (like an optional trigger), you can tell it to remember your answer. Clear them any time in Settings → Data.</p></details>
         </div>
       </section>
