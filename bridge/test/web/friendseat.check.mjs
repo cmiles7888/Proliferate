@@ -5,6 +5,7 @@ export default async function ({ eq, page, root }) {
   const src = fs.readFileSync(path.join(root, 'bridge/web/app/table/table.js'), 'utf8'), away = src.slice(src.indexOf('function showAway('), src.indexOf('let failedTries'));
   const own = away.match(/querySelector\('\.([\w-]+)'\)/)?.[1];
   eq('the notice has its own class', [own, src.split(own).length - 1], ['tw-hostaway', 2]);
+  eq('the host\'s app was closed or fell over: the page doesn\'t only promise to keep trying', /hostGone \? "[^"]*If Proliferate was closed there, this game is over: ask your host for a new link/.test(src), true);
   const store = () => { const m = new Map(); return { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; };
   const had = { l: globalThis.localStorage, s: globalThis.sessionStorage, now: Date.now };
   globalThis.localStorage = store(); globalThis.sessionStorage = store();

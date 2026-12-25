@@ -144,7 +144,7 @@ function go(name, key, back = '') {
   note('#err', '', '');
   $('#nameRow').hidden = $('#backRow').hidden = $('#codeRow').hidden = true; $('#lobby').hidden = false;
   lobby = connectLobby(url, { room: code, name, key, back,
-    onStatus: (st, t) => { $('#status').textContent = st === 'waiting' ? '' : st === 'open' ? 'Connected' : t || (st === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'); },
+    onStatus: (st, t) => { $('#status').textContent = st === 'waiting' || st === 'closed' ? '' : st === 'open' ? 'Connected' : t || (st === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'); },
     onWaiting: t => { if (t) $('#doorWhat').textContent = t; $('#lobby').hidden = true; $('#door').hidden = false; },
     onLobby: m => { $('#door').hidden = true; $('#lobby').hidden = false; if (wasPlaying && !m.started && closeTable) { closeTable(); note('#deckNote', '', 'Back in the room. Keep your deck or pick another one, then press I\'m ready.'); } wasPlaying = !!m.started; sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); if (!atHost) checkVersion(m.app); },
     onDeckOk: m => note('#deckNote', 'good', `${m.name}${m.commander ? ' · ' + m.commander : ''} · ${m.cards} cards${m.legality ? ' (not format-legal: ' + m.legality + ')' : ''}${m.banned ? '. ' + m.banned : ''}`),

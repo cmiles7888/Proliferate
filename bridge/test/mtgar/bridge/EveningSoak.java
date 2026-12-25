@@ -46,9 +46,11 @@ final class EveningSoak {
     private static JsonObject obj(String s) { return OnlineTests.obj(s); }
     private static Object field(Object o, String n) throws Exception { var f = o.getClass().getDeclaredField(n); f.setAccessible(true); return f.get(o); }
 
+    static final AtomicInteger next = new AtomicInteger(1);
+
     /** One person: the lobby line, the table line, and an automatic player. */
     static final class Person {
-        final String name, url;
+        final String name, url, ip = "10.1." + next.get() / 250 + "." + next.getAndIncrement() % 250;   // (everybody from a home of their own: the relay allows 32 links per address)
         volatile OnlineTests.Ws lobby, ws;
         volatile GreedyPolicy policy;
         volatile String key = "", token = "";
@@ -67,7 +69,7 @@ final class EveningSoak {
             if (type.equals("welcome")) welcome = true;
             if (type.equals("gameOver")) over = m;
             if (type.equals("error")) fault("error for " + name + ": " + m);
-            if (m.has("state")) { if (!sent.remove(m.toString())) count("arrived otherwise than sent: " + type, 1); else count("arrived as sent", 1); }
+            if (m.has("state") && !type.equals("welcome")) { if (!sent.remove(m.toString())) count("arrived otherwise than sent: " + type, 1); else count("arrived as sent", 1); }
             if (!type.equals("decision")) return;
             long seq = m.get("seq").getAsLong();
             Long t = sentAt.remove(seq);
@@ -80,7 +82,7 @@ final class EveningSoak {
         }
 
         void sit() {
-            OnlineTests.Ws w = ws = OnlineTests.Ws.open(url);
+            OnlineTests.Ws w = ws = OnlineTests.Ws.open(url, "X-Forwarded-For", ip);
             w.send("{\"type\":\"join\",\"token\":\"" + token + "\",\"hb\":1}");
             Thread t = new Thread(() -> {
                 while (!stop && ws == w) try {
@@ -120,7 +122,7 @@ final class EveningSoak {
             OnlineTests.waitFor(() -> "ready".equals(str(on.hostView().getAsJsonObject("online"), "status")), 60000, "room " + no + " is online");
             for (int i = 1; i < people; i++) {
                 Person f = new Person(new String[] {"Ann", "Ben", "Cid"}[i - 1] + no, "ws://127.0.0.1:" + relayPort + "/g/" + code);
-                f.lobby = OnlineTests.Ws.open(f.url);
+                f.lobby = OnlineTests.Ws.open(f.url, "X-Forwarded-For", f.ip);
                 f.lobby.send("{\"type\":\"hello\",\"room\":\"" + code + "\",\"name\":\"" + f.name + "\",\"v\":1}");
                 JsonObject l = f.lobby.nextOfType("lobby", 20000);
                 if (l == null) { fault("room " + no + ": " + f.name + " doesn't get in"); return; }
@@ -178,7 +180,7 @@ final class EveningSoak {
                 JsonObject again = null;
                 for (int i = 0; i < 100 && (again == null || !again.has("code")); i++) { Thread.sleep(100); again = on.api(c, "/api/online/again", "POST"); }
                 if (again == null || !again.has("code")) { fault("room " + no + " doesn't open again: " + again); return; }
-                for (Person f : friends) if (f.lobby.closeCode >= 0) { f.lobby = OnlineTests.Ws.open(f.url); f.lobby.send("{\"type\":\"hello\",\"room\":\"" + code + "\",\"name\":\"" + f.name + "\",\"v\":1,\"key\":\"" + f.key + "\"}"); }
+                for (Person f : friends) if (f.lobby.closeCode >= 0) { f.lobby = OnlineTests.Ws.open(f.url, "X-Forwarded-For", f.ip); f.lobby.send("{\"type\":\"hello\",\"room\":\"" + code + "\",\"name\":\"" + f.name + "\",\"v\":1,\"key\":\"" + f.key + "\"}"); }
                 Thread.sleep(1500);
             }
         } finally {
@@ -245,7 +247,7 @@ final class EveningSoak {
         LiveGame.initForge();
         List<String> precons = LiveGame.preconNames();
         int port = OnlineTests.freePort();
-        Process relay = OnlineTests.startRelay(port, "--rooms-per-ip", "400");
+        Process relay = OnlineTests.startRelay(port, "--rooms-per-ip", "400", "--trust-proxy", "true");
         long before = heap();
         until = System.currentTimeMillis() + secs * 1000;
         List<Thread> all = new ArrayList<>();

@@ -67,10 +67,10 @@ final class JoinJourneyTests {
 
     /** Two at the door of an open table, one seat: the other one reads that it is gone, and that it is free again. */
     static void lastSeatGoneIsTold() throws Exception {
-        try (var p = new FriendsLinkTests.Party(1, 0, false)) {
-            p.on.host(OnlineTests.obj("{'name':'Hana','format':'commander','deck':{'random':true},'seats':[{'kind':'friend'}],'lan':true,'online':false,'open':true}"));
-            var ann = new FriendsLinkTests.Friend("Ann", p.url(false));
-            var ben = new FriendsLinkTests.Friend("Ben", p.url(false));
+        try (var p = new FriendsLinkTests.Party(1, 0, true)) {
+            p.on.host(OnlineTests.obj("{'name':'Hana','format':'commander','deck':{'random':true},'seats':[{'kind':'friend'}],'lan':true,'online':true,'open':true}"));
+            var ann = new FriendsLinkTests.Friend("Ann", p.url(true));
+            var ben = new FriendsLinkTests.Friend("Ben", p.url(true));
             JsonObject a = ann.hello(""), b = ben.hello("");
             check("waiting".equals(str(a, "type")) && str(b, "text").contains("host is asked"), "both wait at the door: " + a + " " + b);
             var door = p.on.hostView().getAsJsonArray("door");

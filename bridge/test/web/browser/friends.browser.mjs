@@ -123,8 +123,8 @@ cases['what went wrong'] = async b => {
   };
   for (const [k, [text, fits]] of Object.entries(t)) eq(`${k}: words that say what to do, and they fit`, [/\b(ask|check|update)\b/i.test(text) ? '' : text, fits], ['', []]);
   eq('no two are the same', new Set(Object.values(t).map(x => x[0])).size, 5);
-  const x = await joinPage(b, {}, { onHello: h => h.say({ type: 'refused', back: true, text: 'The game is already running.' }) });
-  await join(x.p); await err(x.p); eq('the game is running: a place for the return code', await x.p.locator('#codeRow').isVisible(), true); await x.close();
+  const x = await joinPage(b, {}, { onHello: h => { h.say({ type: 'refused', back: true, text: 'The game is already running.' }); h.sockets.at(-1).close(); } });
+  await join(x.p); await err(x.p); await sleep(300); eq('after a no it isn\'t "Connecting" any more', await x.p.locator('#status').textContent(), ''); eq('the game is running: a place for the return code', await x.p.locator('#codeRow').isVisible(), true); await x.close();
 };
 cases['new code'] = async b => {
   const { p, host, open, close } = await joinPage(b);
