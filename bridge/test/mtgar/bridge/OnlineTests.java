@@ -348,13 +348,14 @@ final class OnlineTests {
             Ws flood = Ws.open(base + "/g/LIM002");
             String open2 = b.next(5000);
             int sent = 0;
-            try { for (; sent < 5000 && flood.closeCode < 0; sent++) flood.send("ping"); } catch (RuntimeException e) { /* closed under us */ }
+            try { for (; sent < 20_000 && flood.closeCode < 0; sent++) flood.send("ping"); } catch (RuntimeException e) { /* closed under us */ }
             // 1008 is the relay's close; 1006 (no close frame) when this test client was still sending as the relay
             // dropped it: CI runners hit that race. Either way the guest is gone, and the host must hear it (below).
-            check(flood.waitClosed(40000) && (flood.closeCode == 1008 || flood.closeCode == 1006),
+            check(flood.waitClosed(150_000) &&   // (15 s of slowed reads; an Intel Mac at GitHub needed over 40)
+                    (flood.closeCode == 1008 || flood.closeCode == 1006),
                     "a flooding guest is closed (1008, or 1006 mid-send) after " + sent + " messages: " + flood.closeCode);
             String gone = null;
-            for (int i = 0; i < 6000 && gone == null; i++) { String t = b.next(2000); if (t == null) break; if (t.equals("C" + open2.substring(1))) gone = t; }
+            for (int i = 0; i < 21_000 && gone == null; i++) { String t = b.next(2000); if (t == null) break; if (t.equals("C" + open2.substring(1))) gone = t; }
             check(gone != null, "the host hears the flooding guest leave");
             b.ws.sendClose(1000, "closed");   // 0.3.6: a room closed on purpose leaves its place at once
             check(b.waitClosed(5000), "room 2 is closed by its host");
