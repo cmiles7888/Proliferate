@@ -266,7 +266,8 @@ export function createDialogs(ctx) {
   const reEsc = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const promptText = (d, src) => {
     let full = cleanForge(d.prompt || '').replace(/^\s*You (?:cast|activated) /, '');   // N22
-    if (OR_ELSE.test(full)) full = full.replace(OR_ELSE, '').replace(/([^.!?])$/, '$1.') + " If you don't: " + orElseText(d, src);   // R15 table-polish (LO-20)
+    if (OR_ELSE.test(full)) full = full.replace(OR_ELSE, '').replace(/([^.!?])$/, '$1.') + " If you don't: " + (/^\s*Counter\b/i.test(OR_ELSE.exec(cleanForge(d.prompt || ''))?.[1] || '') && wardCounters(d) && capFirst(wardCounters(d)) + '.' || orElseText(d, src));   // R15 table-polish (LO-20)
+    if (d.searchStop) return full.replace(/^[^?]*\?\s*/, '');   // (its question is the title)
     // R15 live-practice: "Targeted: Grizzly Bears" repeats the "Already chosen" chips (as F7 did in the dock)
     if (d.kind === 'target') full = full.replace(PARENT_TARGETED, '').replace(/\n\s*Targeted:[^\n]*/g, '').trim();
     // R15 live-practice: surveil 1 ("Island\n\nPut Island on the top of library or graveyard?"): the card is shown below
@@ -800,6 +801,8 @@ export function createDialogs(ctx) {
       const line = txt.split(/\r?\n+/).map(s => cleanForge(s)).find(s => /\bpays? (?:\d+|X) life\b/i.test(s));
       if (sc && sc.name && line) f.body.append(el('div', 'tw-center tw-offer-info', `<span class="tw-dim">${esc(sc.name)}: “${esc(line)}”</span>`));
     }
+    // fb-0296: ward that asks for life says what happens without it ("Ward—Pay 3 life" on the card it targets)
+    if (/\bpay \d+ life\b/i.test(d.prompt || '') && /\bward\b/i.test(sourceCard(d)?.text || '')) { const c = wardCounters(d); if (c) f.body.append(el('div', 'tw-center tw-offer-info', `<b>If you don’t:</b> ${esc(c)}.`)); }
     // the card the question is about (d.card / d.source) is shown by frame() as the header tile (R2-22)
     if (cardOpts.length) { const row = el('div', 'tw-tiles'); cardOpts.forEach(o => row.append(cardTile(o))); f.body.append(row); }
     // R15 live-practice: a question about a card other than its source (the server's "card": surveil 1's top card) shows it
@@ -1247,6 +1250,12 @@ export function createDialogs(ctx) {
   }
 
   // ---------------------------------------------------------------- R15 table-prompts2: pay-or-else (boards-c C-1)
+  /** fb-0296: an unpaid ward counters the whole spell, also for its other targets: say so, with the spell's name. "" when it can't be told. */
+  function wardCounters(d) {
+    const it = (ctx.state?.stack || []).find(x => x.controller === ctx.me && d.source?.id != null && (x.targetCards || []).includes(d.source.id)); if (!it) return '';
+    const more = new Set([...(it.targetCards || []), ...(it.targetPlayers || []), ...(it.targetStack || [])]).size - 1, name = it.source?.name || 'your spell';
+    return `${it.spell ? `your ${name}` : `the ability of ${name}`} is countered. Nothing of it happens${more > 0 ? `, also not to its ${more === 1 ? 'other target' : `${more} other targets`}` : ''}`;
+  }
   /** What a pay-or-else payment asks: the card, the cost, what happens if you don't pay (from the server's fields and the
    *  card's text). "unless" = another player's card taxes you (Rhystic Study, Mana Leak, ward); "optional" alone = your own
    *  "you may pay" (Mentor of the Meek, cumulative upkeep, echo). */
@@ -1261,7 +1270,7 @@ export function createDialogs(ctx) {
     const textLines = String(rawText).split(/\r?\n+/).map(s => cleanForge(s)).filter(Boolean);
     let ifNot = '', ifPay = '';
     if (d.unless) {
-      if (/becomes the target|\bward\b/i.test(text)) ifNot = 'your spell or ability that targets it is countered';
+      if (/becomes the target|\bward\b/i.test(text)) ifNot = wardCounters(d) || 'your spell or ability that targets it is countered';
       else if (/counter target (?:spell|activated|triggered)|counter (?:it|that spell)/i.test(text)) ifNot = 'your spell is countered';
       else if (/\bmay draw (?:a|one) card/i.test(text)) ifNot = `${who} may draw a card`;
       else if (/\bdraws? (?:a|one) card/i.test(text)) ifNot = `${who} draws a card`;
