@@ -1447,12 +1447,12 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   // ---------------------------------------------------------------- what happened (QA #27, R2-2)
   // A compact feed of what matters to you, computed by diffing states: permanents you lost (and where they
   // went), life changes, spells opponents cast, players knocked out, and the server's "notice" lines (a
-  // targeted spell you could not answer). "While you were away" sums it up when you get control back after
+  // targeted spell you could not answer). "What just happened" sums it up when you get control back after
   // End turn or a long AI turn (more than 6 s since your last answer).
   const feed = [];                       // {n, turn, text, kind: 'bad'|'good'|'info'|'cast', at}
   let feedN = 0;                         // running number of feed items (survives trimming the list)
   let feedUnread = 0;
-  // QA3 N8: the snapshot "While you were away" compares against: taken at your last own answer (never at an
+  // QA3 N8: the snapshot "What just happened" compares against: taken at your last own answer (never at an
   // answer the table gave for you, e.g. auto-pay or a remembered answer: those reset it before and hid a Fumigate)
   const veiled = new Set();              // 0.3.3: card numbers seen face down or hidden since awayBase was taken: the notes don't name them (sameCard)
   let awayBase = null;                   // {at, fromN, life, bf: [{id,name,token}], hand, turn}
@@ -1619,9 +1619,13 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     }
     for (const t of outs) lines.push(`<li class="tw-feed-info">${esc(t)}</li>`);
     if (!lines.length) return;
+    // 0.3.6 (owner: "it says While you were away even after I press one button"): asked again within a few seconds, or a wait in
+    // which nobody's turn ended, is no news by itself: then only what matters to you is told (a loss, less life, a warning, a player out)
+    const passed = (ctx.state.turn || 0) > base.turn, matters = lostN || myD < 0 || notices.length || outs.length || passed && handNow < base.hand;
+    if (!matters && !(long && (et || passed))) return;
     const box = $('.tw-away');
-    const turns = (ctx.state.turn || 0) > base.turn ? ` <span class="tw-dim">· since turn ${base.turn}</span>` : '';
-    box.innerHTML = `<header><b>While you were away</b>${turns}<button class="tw-x" title="Close" aria-label="Close">${icon('close')}</button></header><ul>${lines.slice(0, 12).join('')}</ul><button class="tw-linkbtn tw-away-more">Open the log${root.classList.contains('tw-touch') ? '' : ' (W)'}</button>`;   // R23 table: no W key on a phone
+    const turns = passed ? ` <span class="tw-dim">· since turn ${base.turn}</span>` : '';
+    box.innerHTML = `<header><b>What just happened</b>${turns}<button class="tw-x" title="Close" aria-label="Close">${icon('close')}</button></header><ul>${lines.slice(0, 12).join('')}</ul><button class="tw-linkbtn tw-away-more">Open the log${root.classList.contains('tw-touch') ? '' : ' (W)'}</button>`;   // R23 table: no W key on a phone
     box.hidden = false;
     box.dataset.open = '';
     box._turn = ctx.state.turn;
@@ -1632,7 +1636,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     box.classList.remove('tw-chipped');
     updateDock();
     if (!box.classList.contains('tw-chipped')) box._t = setTimeout(() => { box.hidden = true; }, box._ms);
-    say('While you were away: ' + box.querySelector('ul').textContent);
+    say('What just happened: ' + box.querySelector('ul').textContent);
   }
   /** Server "notice": an opponent's spell targets you or your things and the table is not stopping (Dec 10). */
   function showNotice(m) {
@@ -1662,7 +1666,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
    */
   function updateDock() {
     const s = ctx.state, d = ctx.decision;
-    // R23 table2: on a phone the two boxes (a "While you were away" summary and an opponent's reveal) covered most of
+    // R23 table2: on a phone the two boxes (a "What just happened" summary and an opponent's reveal) covered most of
     // your battlefield for 12-20 s at a time (3 opponents reveal often; on its side the summary was cut off): there they
     // always start as one-line chips (a tap opens one), and their timers keep running
     const port = root.classList.contains('tw-m');
@@ -1731,8 +1735,8 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     if (!r) { box.hidden = true; box.innerHTML = ''; if (lookPaused) { lookPaused = false; pace.release(); } refocus(); return; }
     const n = r.cards.length;
     box.innerHTML = `<div class="tw-look-box" role="dialog" aria-modal="true" aria-label="${esc(r.text)}">
-      <header><div class="tw-look-src"></div><div><span class="tw-why">${icon('eye')} You're looking at ${n === 1 ? 'a card' : n + ' cards'}</span><p>${esc(r.text)}</p></div></header>
-      <div class="tw-tiles tw-look-grid" data-n="${Math.min(n, 9)}"></div>
+      <header><div><span class="tw-why">${icon('eye')} You're looking at ${n === 1 ? 'a card' : n + ' cards'}</span><p>${esc(r.text)}</p></div></header>
+      <div class="tw-look-row"><div class="tw-look-src"></div><div class="tw-tiles tw-look-grid" data-n="${Math.min(n, 9)}"></div></div>
       <footer><span class="tw-dim">${lookQueue.length ? `${lookQueue.length} more to look at` : 'Take your time: this stays open until you close it.'}</span><button type="button" class="tw-btn tw-look-ok">${lookQueue.length ? 'Next' : 'Done looking'}</button></footer></div>`;
     if (r.source) { const t = el('div', 'tw-src-tile'); t.append(cards.copy(r.source)); box.querySelector('.tw-look-src').append(t); }
     for (const c of r.cards) { const t = el('div', 'tw-tile'); t.append(cards.copy(c)); box.querySelector('.tw-look-grid').append(t); }
@@ -3654,7 +3658,13 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const hd = e.target.closest?.('.tw-hand.tw-hand-scroll, .tw-pz-scroll');   // 0.3.3 (hunt): + "Playable now"
     if (hd && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { hd.scrollLeft += e.deltaY; e.preventDefault(); }
   }, { signal, passive: false });
-  root.addEventListener('pointerleave', () => { if (hoverSids.length || combatHover) { hoverSids = []; combatHover = ''; arrows.redraw(); } }, { signal });
+  // a finger has no hover: the creature you tapped keeps its lines in front until you tap somewhere else
+  root.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch') return;
+    const ch = combatHoverKey(e.target);
+    if (ch !== combatHover) { combatHover = ch; arrows.redraw(); }
+  }, { signal });
+  root.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch' && (hoverSids.length || combatHover)) { hoverSids = []; combatHover = ''; arrows.redraw(); } }, { signal });
   // R14 final (owner: combat was "clunky"): the attacker's badge already names its defender, so combat draws no line per
   // attacker by default: one calm bundled arrow per defender ("5 attacking"). Hovering an attacker, a blocker or a
   // defender (avatar, tab, planeswalker) draws that one's lines. Nothing points at a player who is out of the game.
@@ -3685,6 +3695,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   const combatKey = s => `${s?.turn}|${s?.activePlayer}`;
   function combatArrows(s, out) {
     if (combatDone && combatDone === combatKey(s)) return;
+    if (s.phase === 'COMBAT_END') return;   // (a reload after the damage)
     const live = (s.combat || []).filter(c => !defOut(c) && !(c.attackingId != null && !ctx.visibleEl(c.attackingId) && !ctx.findCard(c.attackingId)));
     if (!live.length) return;
     const defKey = c => c.attackingId != null ? '#' + c.attackingId : (c.attacking === 'You' ? ctx.me : c.attacking);
@@ -3697,11 +3708,16 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     // defender under ONE head, with the "N attacking" pill near it. Past COMBAT_LINES origins the rest share one line
     // from their middle ("+N"), and many lines draw lighter (tw-amany). Attackers on a board that is not shown get one
     // line from their controller's tab / portrait naming them (pickFocus shows the attacker's board while they attack you).
-    const hovering = live.some(hit);
     const shown = e => !!e && e.getClientRects().length > 0;
     const nm = c => c.name || ctx.findCard(c.id)?.name || 'a creature';
+    // 0.3.6 (owner: "how do I know which creature is blocking which creature through the whole evolution?"): once it is
+    // blocked, an attacker's long line to its defender gives way to the lines of who blocks it, until the damage is done.
+    // One that is hovered or tapped, or whose damage reaches the defender anyway (trample), keeps its own line too.
+    const held = c => (c.blockedBy || []).length > 0 || !!c.blocked;
+    const onward = c => !held(c) || hit(c) && (k === 'a' || k === 'b') || !!c.asUnblocked || (c.keywords || []).some(x => /^trample/i.test(x));
+    blockArrows(live, hit, out);
     const groups = new Map();
-    for (const c of live) { const g = defKey(c); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); }
+    for (const c of live.filter(onward)) { const g = defKey(c); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); }
     for (const [g, cs] of groups) {
       const to = defEl(cs[0]);
       const byEl = new Map(), away = new Map();
@@ -3719,7 +3735,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         extra = lines.filter(l => !keep.has(l)); lines = lines.filter(l => keep.has(l));
       }
       const many = lines.length + (extra.length ? 1 : 0) > 5;
-      const clsOf = lead => (hovering ? (lead ? 'tw-alead' : 'tw-asec') : 'tw-aconv') + (many && !lead ? ' tw-amany' : '');
+      const clsOf = lead => (lead ? 'tw-alead' : 'tw-aconv') + (many && !lead ? ' tw-amany' : '');   // 0.3.6: the others stay as they are (nothing fades to mark one)
       // R19 combat (owner #2): every line has its own head, arriving spread a little along the defender in nested lanes
       // (arrows.js lanes()). The floating "N attacking" pill is gone: it sat mid-air on the bundle; the caption says who
       // attacks whom with how many, a stack shows its ×N, and the sword's tooltip names the defender.
@@ -3734,11 +3750,35 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         const names = ac.map(nm), label = names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
         out.push({ from: ctx.playerAnchor(w), to, kind: 'attack', calm: true, key: `ca:${g}:@${w}`, cls: clsOf(ac.some(hit)) + ' tw-aaway', count: label, countAt: .42, countMin: 220 });
       }
-      for (const c of cs) if (hit(c)) {
-        const a = ctx.visibleEl(c.id);
-        for (const b of c.blockedBy || []) out.push({ from: ctx.visibleEl(b.id ?? b), to: a, kind: 'block', calm: true, cls: 'tw-alead' });
+    }
+  }
+  /** Who blocks whom, one dashed line per blocker (or pile of them) to its attacker (or pile), as while you declare it, only calmer. */
+  function blockArrows(live, hit, out) {
+    const to = new Map();   // attacker's element -> blocker's element -> {n, lead, id}
+    let n = 0;
+    for (const c of live) {
+      const a = ctx.visibleEl(c.id);
+      for (const b of a ? c.blockedBy || [] : []) {
+        const e = ctx.visibleEl(b.id ?? b); if (!e || e === a) continue;
+        if (!to.has(a)) to.set(a, new Map());
+        const m = to.get(a), own = combatHover !== 'b:' + (b.id ?? b) && combatHover.startsWith('b:') ? false : hit(c);   // a hovered blocker: its own line
+        if (!m.has(e)) { m.set(e, { id: `${b.id ?? b}:${c.id}`, lead: false }); n++; }
+        m.get(e).lead ||= own;
       }
     }
+    const x = e => { const r = e.getBoundingClientRect(); return r.left + r.width / 2; }, last = [];
+    for (const [a, m] of to) {
+      let l = [...m].map(([e, o]) => ({ e, x: x(e), ...o })).sort((p, q) => p.x - q.x), rest = [];
+      if (l.length > COMBAT_LINES) {
+        const keep = new Set(l.filter(o => o.lead));
+        for (let i = 0; keep.size < COMBAT_LINES && i < COMBAT_LINES; i++) keep.add(l[Math.round(i * (l.length - 1) / (COMBAT_LINES - 1))]);
+        rest = l.filter(o => !keep.has(o)); l = l.filter(o => keep.has(o));
+      }
+      const cls = lead => 'tw-aheld' + (lead ? ' tw-alead' : n > 5 ? ' tw-amany' : '');
+      for (const o of l) (o.lead ? last : out).push({ from: o.e, to: a, kind: 'block', calm: true, key: `cb:${o.id}`, cls: cls(o.lead) });
+      if (rest.length) out.push({ from: rest.map(o => o.e), to: a, kind: 'block', calm: true, key: `cb:${l[0].id}:more`, cls: cls(false), more: rest.length });
+    }
+    out.push(...last);   // the one you point at is drawn on top
   }
   function zoneOf(id) {
     for (const p of ctx.state?.players || []) for (const z of ['battlefield', 'graveyard', 'exile', 'hand', 'command', 'library']) if ((p[z] || []).some(c => c.id === id)) return { player: p.name, zone: z };
@@ -3793,7 +3833,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       // R12: a stack target on a board that is not shown points at that player's tab, saying so
       const from = Array.isArray(a.from) ? [...new Set(a.from.map(onBoard))] : onBoard(a.from);   // R14 final: bundles
       return { ...a, from, to, alt: a.alt && onBoard(a.alt), tag: a.kind === 'stack' && to !== a.to ? boardTag(a.to) : a.tag };
-    }).filter(a => !a.from || a.from !== a.to);
+    }).filter((a, i, all) => (!a.from || a.from !== a.to) && !(a.kind === 'block' && all.findIndex(b => b.kind === 'block' && b.from === a.from && b.to === a.to) < i));   // (blockers on a board that is not shown: one line from its tab)
   });
   const boardTag = e => { const n = e?.closest?.('.tw-opp')?.dataset.name; return n ? `on ${n}’s board` : 'on battlefield'; };   // 0.3.3: whose
   function onBoard(e) {
@@ -4545,7 +4585,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       ${chk('commanderHome', 'Send my commander to the command zone when it would die or be exiled', '', 'root')}
       ${chk('midCaptions', 'Show each action in the middle of the table', 'One short line at a time between the boards, for everybody at the table: "Ashling casts Sol Ring". Good while you learn the game', 'root')}
       ${chk('landsApart', 'Show each of my lands on its own', 'Off: identical lands share a pile with a number; click the number to spread them out', 'root')}
-      ${chk('autoPickSingle', 'Auto-pick a single legal target', 'When only one target is possible, it is picked after a short highlight (Esc cancels)', 'root')}
+      ${chk('autoPickSingle', 'Auto-pick a single legal target', 'When only one target is possible, it is picked at once; after a short highlight (Esc cancels) if it could hurt you or yours', 'root')}
       ${chk('autoOrderTriggers', 'Auto-order identical triggers', "When the order can't matter: identical text, only life/draw triggers, or cards going to exile (a toast says so)", 'root')}
       ${chk('autoOrderMine', 'Auto-order my triggers without choices', "When all the triggers are yours and none targets or chooses anything (careful: the order of your own triggers can still matter, e.g. battle cry before tokens)", 'root')}
       ${chk('pauseOnReveals', 'Pause on opponent reveals', 'Off: an opponent showing you cards ("Looking at cards in X\'s hand") is shown in a side panel and acknowledged for you', 'root')}
@@ -4946,7 +4986,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         const v = want + 'px';
         if (root.style.getPropertyValue('--dock-row') !== v) root.style.setProperty('--dock-row', v);
         if (!grown) root.classList.add('tw-dock-grow');
-        // 2026-12-18 (QA: the "While you were away" chip covered the grown dock's "Declare blockers" heading): the
+        // 2026-12-18 (QA: the "What just happened" chip covered the grown dock's "Declare blockers" heading): the
         // notices column (.tw-dock) ends above the grown dock
         const mid = $('.tw-mid'), lift = mid ? Math.max(0, Math.round(mid.getBoundingClientRect().bottom - acts.getBoundingClientRect().top + 6)) + 'px' : '0px';
         if (root.style.getPropertyValue('--dock-lift') !== lift) root.style.setProperty('--dock-lift', lift);

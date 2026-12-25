@@ -31,6 +31,7 @@ final class CollectionCards {
     private final Map<String, CardSet> setByCode = new HashMap<>(), setByName = new HashMap<>();
     private final Map<String, String> exact = new HashMap<>(), byKey = new HashMap<>(), faces = new HashMap<>();
     private final Map<String, Integer> printings = new LinkedHashMap<>(), staples = new HashMap<>();
+    private final Map<String, String> rarities = new HashMap<>();   // the newest version's, for a card whose version isn't known
     private final Map<String, String[]> only = new HashMap<>();   // the one version of a card that has only one
     private final Map<String, String> typed = new java.util.concurrent.ConcurrentHashMap<>();
     /** Names these lists lack (a card newer than this Forge): the real name, or null. */
@@ -49,10 +50,14 @@ final class CollectionCards {
         return s;
     }
 
-    void addPrint(CardSet s, String number, String name) {
+    void addPrint(CardSet s, String number, String name) { addPrint(s, number, name, ""); }
+
+    /** rarity: "M", "R", "U", "C", "S" (special), "L" (basic land) as in Forge's set lists; "" = not known. */
+    void addPrint(CardSet s, String number, String name, String rarity) {
         addName(name);
         String num = number == null ? "" : number.trim();
-        s.nums.putIfAbsent(num(num), new String[] {num, name});
+        s.nums.putIfAbsent(num(num), new String[] {num, name, rarity});
+        if (!rarity.isEmpty()) rarities.put(name, rarity);
         s.names.computeIfAbsent(name, k -> new ArrayList<>(1)).add(num);
         if (printings.merge(name, 1, Integer::sum) == 1) only.put(name, new String[] {s.code, num});
         else only.remove(name);
@@ -196,6 +201,17 @@ final class CollectionCards {
         };
     }
 
+    /** The rarity of this version; when it isn't known which one, that of its set, else of the newest version. "" = not known. */
+    String rarity(String name, String set, String number) {
+        CardSet s = set.isEmpty() ? null : setByCode.get(set);
+        if (s != null) {
+            String[] at = number.isEmpty() ? null : s.nums.get(num(number));
+            if (at == null || !at[1].equals(name)) { List<String> here = s.names.get(name); at = here == null ? null : s.nums.get(num(here.get(0))); }
+            if (at != null && at[1].equals(name) && !at[2].isEmpty()) return at[2];
+        }
+        return rarities.getOrDefault(name, "");
+    }
+
     int printings(String name) { return printings.getOrDefault(name, 1); }
     int staple(String name) { return staples.getOrDefault(name, 0); }
     Iterable<String> names() { return printings.keySet(); }
@@ -233,7 +249,7 @@ final class CollectionCards {
                 CardSet s = c.addSet(e.getCode(), e.getName(), e.getScryfallCode(), e.getCode2(), e.getAlias());
                 for (forge.card.CardEdition.EditionEntry x : e.getAllCardsInSet()) {
                     String real = otherName.get(e.getCode() + "|" + x.name());
-                    c.addPrint(s, x.collectorNumber(), real == null ? x.name() : real);
+                    c.addPrint(s, x.collectorNumber(), real == null ? x.name() : real, x.rarity() == null || x.rarity().toString().equals("?") ? "" : x.rarity().toString());
                     if (real != null) c.addFace(x.name(), real);
                     String flavor = x.getFlavorName();
                     if (flavor != null && !flavor.isBlank()) c.addFace(flavor, x.name());
@@ -295,7 +311,7 @@ final class CollectionCards {
                 java.util.regex.Matcher m = LINE.matcher(l);
                 if (!m.matches()) continue;
                 java.util.regex.Matcher fl = FLAVOR.matcher(l);
-                cards.add(new String[] {m.group(1), m.group(3).trim(), fl.find() ? fl.group(1) : null});
+                cards.add(new String[] {m.group(1), m.group(3).trim(), fl.find() ? fl.group(1) : null, m.group(2)});
             }
             if (meta.get("Code") != null) all.add(new Object[] {meta, cards});
         }
@@ -305,7 +321,7 @@ final class CollectionCards {
             CardSet s = c.addSet(m.get("Code"), m.get("Name"), m.get("ScryfallCode"), m.get("Code2"), m.get("Alias"));
             @SuppressWarnings("unchecked") List<String[]> cards = (List<String[]>) o[1];
             for (String[] x : cards) {
-                c.addPrint(s, x[0], x[1]);
+                c.addPrint(s, x[0], x[1], x[3]);
                 if (x[2] != null) c.addFace(x[2], x[1]);
             }
         }

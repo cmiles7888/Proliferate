@@ -66,6 +66,11 @@ final class PaceTests {
                 "damage between others: quick; somebody's creature dies: normal; you or yours: long");
         check(PaceWeight.ms(false, W.QUICK, Decider.PACE_ATTACK) == 1500 && PaceWeight.ms(true, W.QUICK, Decider.PACE_ATTACK) == Decider.PACE_ATTACK, "an AI attacking another AI: 1.5 s on Smart, 3 s on Slow");
         check(PaceWeight.ms(false, W.LONG, Decider.PACE_ATTACK) == 5400 && PaceWeight.ms(true, W.LONGEST, 5000) == PaceWeight.MOST_MS, "an attack on you: 5.4 s on Smart; nothing holds longer than 9 s");
+        // a hand puts down one card, then the next (with the beat of 200 ms between two things)
+        check(PaceWeight.ms(false, W.QUICK, Decider.PACE_LAND, "land") == 900, "a land on Smart: 0.9 s and the beat");
+        for (int cast : new int[] { Decider.PACE_CAST, Decider.PACE_CREATURE }) check(PaceWeight.ms(false, W.QUICK, cast, "cast") + PaceWeight.ms(false, W.QUICK, Decider.PACE_RESOLVE, "resolve") == 1500, "a mana rock, ramp, a small creature on Smart: 0.5 s cast, 1 s on the table");
+        for (String k : List.of("land", "cast", "resolve")) check(PaceWeight.ms(true, W.QUICK, 1000, k) >= PaceWeight.ms(false, W.QUICK, 1000, k) * 1.6, k + ": Slow is slower than Smart");
+        check(PaceWeight.ms(false, W.QUICK, 600, "resolve") == 300 && PaceWeight.ms(false, W.QUICK, Decider.PACE_REPEAT_MS, "trigger") == 175 && PaceWeight.ms(false, W.QUICK, Decider.PACE_ATTACK, "attack") == 1500, "the same trigger again, others' attacks: as before");
         SmartStops s = new SmartStops();
         for (Object[] p : new Object[][] { { "smart", 1.0, true }, { "relaxed", 2.5, true }, { "normal", 1.0, false }, { "fast", 0.5, false } }) {
             s.apply(JsonParser.parseString("{\"enabled\":true,\"oppPace\":\"" + p[0] + "\"}").getAsJsonObject(), null);
@@ -179,7 +184,7 @@ final class PaceTests {
                 for (int i = 0; i < 5; i++) {
                     boolean slow = i == 4, weighed = i >= 3;
                     double f = new double[] { 1.6, 0.5, 1, 1, SmartStops.SLOW }[i];
-                    long ms = weighed ? PaceWeight.ms(slow, p.weight(), p.base()) : Math.round(p.plain() * f);
+                    long ms = weighed ? slow && p.kind().equals("turn") ? 0 : PaceWeight.ms(slow, p.weight(), p.base(), p.kind()) : Math.round(p.plain() * f);
                     if (weighed ? beat : plainBeat) ms += Math.round(Decider.PACE_BEAT * (weighed ? Math.min(f, PaceWeight.factor(slow, p.weight())) : f));
                     ms = Math.max(0, Math.min(ms, Decider.turnCapMs(f) * (weighed && p.weight().compareTo(W.LONG) >= 0 ? 2 : 1) - used[i]));
                     used[i] += ms;

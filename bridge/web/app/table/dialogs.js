@@ -274,6 +274,15 @@ export function createDialogs(ctx) {
     // (the window's header tile and name line already say which card)
     return `<div class="tw-dlg-what" title="${esc(d.abilityTrigger || t)}">${richText(capFirst(t))}</div>`;
   }
+  /** 0.3.6 (owner: "I couldn't read the card it came from"): the card a question is about, big enough to read where that makes nothing scroll. */
+  function roomySource(dlg) {
+    const tile = dlg?.querySelector('.tw-src-tile'), body = dlg?.querySelector('.tw-dlg-body');
+    if (!tile || !body || root.classList.contains('tw-p2')) return;
+    const spills = () => body.scrollHeight > body.clientHeight + 1 || dlg.scrollHeight > dlg.clientHeight + 1, opt = body.querySelector('.tw-card');
+    if (spills()) return;
+    const now = tile.offsetWidth, want = Math.min(Math.max(130, Math.min(190, innerHeight * .21)), opt ? Math.max(now, opt.offsetWidth * .8) : 190);
+    for (const w of [want, (want + now) / 2]) { if (w <= now + 4) break; tile.style.setProperty('--cw', Math.round(w) + 'px'); if (!spills()) return; tile.style.removeProperty('--cw'); }
+  }
   function frame(d, title, over) {
     const src = over && 'src' in over ? over.src : sourceCard(d);   // R14 table: the card-offer dialog names its own source
     // R17 mana ("drop text that is already there"): the source's name line only when the lines above don't name it
@@ -287,6 +296,7 @@ export function createDialogs(ctx) {
       <footer><div class="tw-dlg-left"></div><span class="tw-keyhint"></span><div class="tw-dlg-right"></div></footer></div>
       <button class="tw-restore" hidden>${icon('eye')} Back to the question: ${esc(capFirst(title))}</button>`;
     if (src) { const t = el('div', 'tw-src-tile'); t.append(ctx.cards.copy(src)); modal.querySelector('.tw-dlg-prompt').prepend(t); }
+    if (src) requestAnimationFrame(() => roomySource(modal.querySelector('.tw-dlg')));
     modal.querySelector('.tw-min').onclick = () => setMin(true);
     modal.querySelector('.tw-restore').onclick = () => setMin(false);
     modal.hidden = false;

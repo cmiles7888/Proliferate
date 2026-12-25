@@ -101,6 +101,7 @@ final class CollectionStore {
         if (before != state()) throw new IOException("the collection was changed meanwhile; try again");
         next.check();
         next.rev = before.rev + 1;
+        if (!what.startsWith("Took back") && !what.startsWith("Went back")) next.noteAdded(before, System.currentTimeMillis() / 1000);   // an undo brings nothing new
         JsonObject old = wrap(before, log);
         JsonArray newLog = log.deepCopy();
         JsonObject l = new JsonObject();

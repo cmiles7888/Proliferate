@@ -26,7 +26,7 @@ export default async ({ eq, root, page: load }) => {
   { const p = page({ sub: 12, conceded: true }); p.question(q()); eq('out of the subgame, the message was missed: in again', p.out, false); }
   { const p = page({ conceded: true }); p.question(q()); eq('out of the main game: stays out', p.out, true); }
 
-  // "While you were away" and the notes about you: one game's board is never compared with the other's
+  // "What just happened" and the notes about you: one game's board is never compared with the other's
   const U = await load('table/util.js'), part = (from, to) => cut(from, to).slice(0, -to.length);
   const notes = first => {
     const box = { hidden: true, dataset: {}, classList: { add() {}, remove() {}, contains: () => false }, querySelector: () => ({}) };
@@ -52,7 +52,7 @@ export default async ({ eq, root, page: load }) => {
   for (const g of [undefined, 12]) {
     const n = notes(at(5, g, 40, 2, card(1, 'Plains'), card(2, 'Plains'), card(3, 'Grizzly Bears'))); n.answer();
     const t = n.ask(at(6, g, 33, 2));
-    eq(`inside one game (${g ? 'a subgame' : 'the main one'}) you are still told`, [/While you were away/.test(t), /You lost 3 permanents/.test(t), /40 → 33/.test(t), n.feed.length], [true, true, true, 5]);   // three permanents, your life, the rival's life
+    eq(`inside one game (${g ? 'a subgame' : 'the main one'}) you are still told`, [/What just happened/.test(t), /You lost 3 permanents/.test(t), /40 → 33/.test(t), n.feed.length], [true, true, true, 5]);   // three permanents, your life, the rival's life
   }
   { const n = notes(sub(12)); n.answer(); n.ask(main()); n.answer(); const t = n.ask(at(6, undefined, 40, 2, card(1, 'Plains'))); eq('and in the main game again after it', [/Gone: .*Bears/.test(t), n.feed.length], [true, 2]); }
 };

@@ -208,6 +208,14 @@ final class GamePause {
     /** The one thing a press of Next asked for is this event (Decider: sent at once, no presentation pause). */
     boolean shows(GameEvent event, Game g) { return step.shows(event, g); }
 
+    /** Is this player a person who is at the table (not an AI, nor away with the AI playing)? */
+    boolean person(int playerId) {
+        List<Decider> l;
+        synchronized (this) { l = List.copyOf(seats); }
+        for (Decider d : l) { Player p = d.player(); if (p != null && p.getId() == playerId) return d.present(); }
+        return false;
+    }
+
     /** A presentation pause (Decider.payOwedPause): it ends early when the host pauses (the hold takes over). */
     void sleep(long ms) {
         long end = System.currentTimeMillis() + ms;
