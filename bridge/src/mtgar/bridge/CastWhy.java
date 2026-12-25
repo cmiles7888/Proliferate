@@ -646,7 +646,7 @@ final class CastWhy {
      * "Not enough mana (needs 2 more)" (X counted as 0; commander tax and cost changes included), or the colour case.
      * The shortfall is the fewest generic mana that, taken off the cost, makes Forge's own affordability test pass (so
      * Treasures and other any-colour sources count, and mana that can't pay for this spell, like a Powerstone's, does not);
-     * if no amount of generic mana is the problem: "Not enough mana of the right colours".
+     * if no amount of generic mana is the problem: "Not enough mana of the right colors".
      */
     private static String manaReason(SpellAbility sa, Player player, int[] avail) { return manaReason(sa, player, avail, null); }
 
@@ -735,7 +735,7 @@ final class CastWhy {
                 int n = shortfall(sa, player, cost, board);
                 return "Not enough mana (needs " + (n > 0 ? n : more) + " more)";
             }
-            return "Not enough mana of the right colours";
+            return "Not enough mana of the right colors";
         } catch (RuntimeException e) {
             return "Not enough mana";
         }

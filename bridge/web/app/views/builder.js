@@ -23,9 +23,9 @@ const FACE = { big: 'Ghalta, Primal Hunger', flyers: "Sephara, Sky's Blade", att
 
 /* ---------------------------------------------------------------- what is chosen, kept while the app is open and after a restart */
 const S0 = { step: 1, door: 'help', kinds: [], cols: [], easy: false, q: '', kq: '', own: false, page: 0, open: '', kg: 0, cmd: null, second: null, dir: null, src: 'any', amt: 50, br: 2, fine: false, slots: {}, adj: {}, must: [], never: [], cap: null, gc: true,
-  decks: {}, note: '', back: null, shop: {}, vers: [], cur: 0, group: 'job', show: 'list', pin: null, hover: null, hi: null, cmp: null, add: null, cuts: null, swap: false, keep: [], out: [], prints: {}, undo: [], say: '', saved: false, file: null, base: null, name: '', tick: {}, busy: '' };
+  decks: {}, note: '', back: null, shop: {}, vers: [], cur: 0, srcBy: '', group: 'job', show: 'list', pin: null, hover: null, hi: null, cmp: null, add: null, cuts: null, swap: false, keep: [], out: [], prints: {}, undo: [], say: '', saved: false, file: null, base: null, name: '', tick: {}, busy: '' };
 const S = structuredClone(S0);
-const KEPT = ['step', 'door', 'kinds', 'cols', 'easy', 'q', 'own', 'page', 'cmd', 'second', 'dir', 'src', 'amt', 'br', 'fine', 'slots', 'adj', 'must', 'never', 'cap', 'gc', 'decks', 'vers', 'cur', 'group', 'show', 'keep', 'out', 'prints', 'saved', 'file', 'base', 'name', 'tick'];
+const KEPT = ['step', 'door', 'kinds', 'cols', 'easy', 'q', 'own', 'page', 'cmd', 'second', 'dir', 'src', 'srcBy', 'amt', 'br', 'fine', 'slots', 'adj', 'must', 'never', 'cap', 'gc', 'decks', 'vers', 'cur', 'group', 'show', 'keep', 'out', 'prints', 'saved', 'file', 'base', 'name', 'tick'];
 const STORE = 'stackwise.builder';   // mirrored to the server's prefs.json like every setting (common/prefsync.js): it outlives the browser's own storage
 /** Every card the page has heard of: name -> what the server said about it last. */
 const K = new Map();
@@ -155,7 +155,7 @@ const ownOf = c => {
   if (isBasic(c)) return { k: 'basic', n: hasCards ? c.have || 0 : 0, free: hasCards ? c.free || 0 : 0, w: 'Basic land', at: hasCards && c.have ? `${c.have} from your cards` : 'any store has them for a few cents' };
   if (hasCards && c.mk === 'yours') return { k: 'yours', w: 'Yours', at: c.at || 'loose cards' };
   if (hasCards && c.mk === 'deck') return { k: 'deck', w: 'In a deck you ticked', at: c.at };
-  return { k: 'get', w: 'To get', at: priceOf(c.n) == null ? 'price not known' : 'about ' + money(priceOf(c.n)) };
+  return { k: 'get', w: 'To buy', at: priceOf(c.n) == null ? 'price not known' : 'about ' + money(priceOf(c.n)) };
 };
 const kindOf = id => KIND[id];
 const kname = k => k.startsWith('t:') ? (types.find(t => t.id === k.slice(2)) || { name: { Elf: 'Elves', Merfolk: 'Merfolk', Eldrazi: 'Eldrazi' }[k.slice(2)] || k.slice(2) + 's' }).name : KIND[k] ? KIND[k].n : k;
@@ -209,6 +209,32 @@ function wantPics(names, version = 'normal') {
     if (isArt) document.querySelectorAll(`.dbk [data-art="${CSS.escape(c.name)}"]`).forEach(e => { if (!e.firstChild) e.innerHTML = art(c.name); });
     else document.querySelectorAll(`.dbk .cd[data-p="${CSS.escape(c.k)}"]`).forEach(e => { if (!e.querySelector('img')) e.insertAdjacentHTML('beforeend', `<img class="in" alt="${esc(front(c.name))}" src="${esc(u)}" decoding="async" draggable="false">`); });
   }, version).catch(() => { /* offline: the drawn cards stay */ });
+}
+
+/** Done when the pictures of these cards are loaded and can be shown in the same moment (or can't be had). */
+async function picsReady(names) {
+  wantPics(names);
+  await Promise.all(names.map(async n => {
+    const k = picKey(n);
+    for (let i = 0; i < 40 && !PIC.has(k); i++) await sleep(25);
+    const u = PIC.get(k); if (!u) return;
+    const i = new Image(); i.src = u; try { await i.decode(); } catch { /* the drawn card stays */ }
+  }));
+}
+/** The next page's pictures while the player looks at this one. */
+const seen = new Set();
+async function ahead(q) {
+  const k = JSON.stringify(q); if (seen.has(k)) return; seen.add(k); if (seen.size > 300) seen.clear();
+  await sleep(500);
+  if (S.step !== 1 || k !== JSON.stringify({ ...listReq(), page: S.page + 1, size: G.per })) { seen.delete(k); return; }
+  try { const r = await ask('commanders', q); if (r.commanders) { r.commanders.forEach(learn); picsReady(r.commanders.map(c => c.name)); } } catch { /* later */ }
+}
+/** While the app stands idle on another page (shell.js): the first page's commanders and their pictures, so that the Deck Builder opens finished. */
+export async function warm() {
+  if (ready || view) return;
+  await start(() => {});
+  const r = await ask('commanders', { page: 0, size: 40 });
+  if (r.commanders) { r.commanders.forEach(learn); await picsReady(r.commanders.map(c => c.name)); }
 }
 
 /* ---------------------------------------------------------------- only what changed is touched: nothing flickers, focus and scroll places stay */
@@ -304,6 +330,7 @@ function go(n, add = true) {
   Object.assign(S, { step: n, open: '', hover: null, cmp: null, say: '', add: null, busy: '' });
   if (add) push({ db: n });
   at = n;
+  hold();
   draw();
   main().scrollTop = 0;
   view.tabIndex = -1;
@@ -351,9 +378,11 @@ async function loadGrid() {
   if (r.commanders) {
     if (!r.commanders.length && r.total && S.page) { S.page = Math.max(0, r.pages - 1); G.key = ''; loadGrid(); return; }
     r.commanders.forEach(learn);
-    Object.assign(G, { items: r.commanders, total: r.total, exact: r.exact, next: r.next, mine: r.mine || 0, at: S.page, pages: r.pages, got: true, shown: key });
+    if (!enterFor) { await Promise.race([picsReady(r.commanders.map(c => c.name)), sleep(G.items.length ? 300 : 900)]); if (me !== gseq) return; }
+    Object.assign(G, { items: r.commanders, total: r.total, near: !!r.near, exact: r.exact, next: r.next, mine: r.mine || 0, at: S.page, pages: r.pages, got: true, shown: key });
     if (enterFor && enterFor === S.q && S.step === 1 && S.door === 'know') { enterFor = ''; if (G.items[0]) { chooseCmd(G.items[0].name); return; } }
     if (S.door === 'mine' && hasCards) exactNumbers(me);
+    if (r.page + 1 < r.pages) ahead({ ...q, page: S.page + 1 });
   }
   if (S.step === 1) draw();
 }
@@ -370,29 +399,29 @@ async function exactNumbers(me) {
 }
 function step1() {
   const doors = [['help', 'Help me choose'], ['know', 'I know my commander'], ['mine', 'From my cards']];
-  const cols = 'WUBRGC'.split('').map(x => { const on = S.cols.includes(x), next = pressed(S.cols, x), n = G.next ? G.next[x] : null, no = !on && n === 0 && next.length, kinds = S.kinds.map(kname).join(' and '), t = next.map(y => COLOUR[y].toLowerCase()).join(' and ').replace('no colour', 'colourless');
+  const cols = 'WUBRGC'.split('').map(x => { const on = S.cols.includes(x), next = pressed(S.cols, x), n = G.next ? G.next[x] : null, no = !on && n === 0 && next.length, kinds = S.kinds.map(kname).join(' and '), t = next.map(y => COLOUR[y].toLowerCase()).join(' and ').replace('no color', 'colorless');
     return `<button type="button" class="mana ${x} ${no ? 'half' : ''}" ${act('col', x)} aria-pressed="${on}" title="${esc(no ? `No ${kinds ? kinds + ' ' : ''}commander here is only ${t}` : `${COLOUR[x]}: ${COLOUR_IS[x]}`)}"><span class="pip ${x}">${x}</span><span>${x === 'C' ? 'None' : COLOUR[x]}</span></button>`; }).join('');
   const hits = S.kq ? wordHits(S.kq, Object.values(KIND), types).slice(0, 14) : null, own = S.kinds.filter(k => !BEST12.includes(k) && !(k.startsWith('t:') && BESTT.includes(k.slice(2)))), nk = styles.length;
-  const tq = hits ? hits.length ? hits.map(k => chip(k)).join('') : `<span class="none">Nothing called "${esc(S.kq)}". Try another word, or clear the box and look at all kinds.</span>` : '';
+  const tq = hits ? hits.length ? hits.map(k => chip(k)).join('') : `<span class="none">Nothing called "${esc(S.kq)}". Try another word, or clear the box and look at all kinds.</span><button type="button" class="btn sm" ${act('byname')}>${ic('search')} Look for a commander called "${esc(S.kq)}"</button>` : '';
   const kinds = `<section class="q" data-k="kinds"><h3><span class="qn">1</span>What sounds fun? <span class="opt">pick one or two</span></h3>
-    <div class="srch">${ic('search')}<input id="kq" type="search" placeholder="Type anything: vampires, life drain, steal" value="${esc(S.kq)}" aria-label="What sounds fun? Type anything" autocomplete="off" spellcheck="false"></div>
+    <div class="srch">${ic('search')}<input id="kq" type="search" placeholder="Try: vampires, life drain, steal" value="${esc(S.kq)}" aria-label="What sounds fun? Type anything" autocomplete="off" spellcheck="false"></div>
     ${hits ? `<div class="chs" data-k="khits">${tq}</div>` : `<div class="chs" data-k="k12">${own.map(k => chip(k)).join('')}${BEST12.map(k => chip(k)).join('')}<button type="button" class="ch more" ${act('open', 'kinds')} aria-expanded="${S.open === 'kinds'}">All ${nk} kinds ${ic('chev')}</button></div>
     <h4 data-k="kh4">Or a creature you love</h4><div class="chs" data-k="kt">${BESTT.map(t => chip('t:' + t)).join('')}<button type="button" class="ch more" ${act('open', 'types')} aria-expanded="${S.open === 'types'}" ${types.length ? '' : 'disabled'}>All ${types.length || ''} types ${ic('chev')}</button></div>`}</section>`;
-  const col = n => `<section class="q" data-k="cols"><h3><span class="qn">${n}</span>Which colours? <span class="opt">or none, for any</span></h3><div class="manas">${cols}</div></section>`;
-  const easy = n => `<section class="q" data-k="easy"><h3><span class="qn">${n}</span>How easy should it be?</h3><div class="seg wide"><button type="button" ${act('easy', 0)} aria-pressed="${!S.easy}">Any</button><button type="button" ${act('easy', 1)} aria-pressed="${S.easy}" title="Short card text, one or two colours, not too expensive">Easy to play</button></div></section>`;
+  const col = n => `<section class="q" data-k="cols"><h3><span class="qn">${n}</span>Which colors? <span class="opt">or none, for any</span></h3><div class="manas">${cols}</div></section>`;
+  const easy = n => `<section class="q" data-k="easy"><h3><span class="qn">${n}</span>How easy should it be?</h3><div class="seg wide"><button type="button" ${act('easy', 0)} aria-pressed="${!S.easy}">Any</button><button type="button" ${act('easy', 1)} aria-pressed="${S.easy}" title="Short card text, one or two colors, not too expensive">Easy to play</button></div></section>`;
   const picked = `<section class="q" data-k="picked"><h3><span class="qn">1</span>What sounds fun?</h3><div class="chs">${S.kinds.length ? S.kinds.map(k => chip(k)).join('') : BEST12.slice(0, 8).map(k => chip(k)).join('')}<button type="button" class="ch more" ${act('open', 'kinds')}>All ${nk} kinds ${ic('chev')}</button><button type="button" class="ch more" ${act('open', 'types')} ${types.length ? '' : 'disabled'}>All creature types ${ic('chev')}</button></div></section>`;
   const know = `<section class="q" data-k="know"><h3>Who is it?</h3><div class="srch big">${ic('search')}<input id="q" type="search" placeholder="Atarka, Gonti ... or vampires" value="${esc(S.q)}" aria-label="Name of your commander" autocomplete="off" spellcheck="false"></div><p class="hint">A name, a part of it, or a word like "vampires".</p></section>`;
-  const mine = `<section class="q" data-k="mine"><h3>From my cards</h3>${hasCards ? `<p class="hint">The closest deck in every colour comes first. The green number is how many of its cards are yours.</p><label class="tick"><input type="checkbox" id="own" ${S.own ? 'checked' : ''} ${G.mine || S.own ? '' : 'disabled'}><span>${G.mine === 1 ? 'Only the one commander I own' : G.mine ? `Only the ${G.mine} commanders I own` : 'You own no commander yet'}</span></label>${decksBox()}`
+  const mine = `<section class="q" data-k="mine"><h3>From my cards</h3>${hasCards ? `<p class="hint">The closest deck in every color comes first. The green number is how many of its cards are yours.</p><label class="tick"><input type="checkbox" id="own" ${S.own ? 'checked' : ''} ${G.mine || S.own ? '' : 'disabled'}><span>${G.mine === 1 ? 'Only the one commander I own' : G.mine ? `Only the ${G.mine} commanders I own` : G.got ? 'You own no commander yet' : 'Only commanders I own'}</span></label>${decksBox()}`
     : `<p class="hint">You have no cards in My Collection yet. Add them there and this list shows what you can build with them. Until then you can pick any commander.</p><a class="btn sm" href="#/collection">${ic('collection')} Add my cards</a>`}</section>`;
-  const n = G.total, wait = !ready, said = !G.got ? 'Commanders' : S.door === 'mine' && hasCards && !S.own && n > 1 ? 'Your closest decks' : n ? `<b>${n.toLocaleString('en-US')}</b> commander${n === 1 ? ' fits' : 's fit'}` : 'No commander fits all of that';
-  const note = !G.exact && n ? `None is only ${S.cols.map(x => COLOUR[x].toLowerCase()).join(' and ')}; these have it with other colours.` : '';
+  const n = G.total, wait = !ready, said = !G.got ? S.door === 'mine' && hasCards ? 'Looking through your cards' : 'Commanders' : S.door === 'mine' && hasCards && !S.own && n > 1 ? 'Your closest decks' : n && G.near ? `Nobody called "${esc(S.q.trim())}". Did you mean one of these?` : n ? `<b>${n.toLocaleString('en-US')}</b> commander${n === 1 ? ' fits' : 's fit'}` : 'Nobody found';
+  const note = !G.exact && n ? `None is only ${S.cols.map(x => COLOUR[x].toLowerCase()).join(' and ')}; these have it with other colors.` : '';
   const right = S.open === 'kinds' ? allKinds('kind') : S.open === 'types' ? allTypes() : wait ? `<div class="dbready" data-k="ready"><h2>Getting the cards ready</h2><p>The first time after a start, the builder reads every Magic card there is. That takes 15 to 30 seconds, only once. You can already choose ${phone() ? 'here' : 'at the left'}.</p><div class="dbbar"><i style="width:4%"></i></div></div>`
     : `<div class="rh" data-k="rh"><h2 aria-live="polite">${said}</h2><span class="dim">${note}</span><span class="grow"></span>${S.kinds.length || S.cols.length || S.easy || S.q || S.own ? `<button type="button" class="btn ghost sm" data-k="clr" ${act('clear')}>Clear choices</button>` : ''}<button type="button" class="btn sm" data-k="sur" ${act('surprise')} ${n ? '' : 'disabled'} title="Picks one of the best that fit">${ic('shuffle')} Surprise me</button></div>
     <div class="grid" id="grid" data-keep></div><div class="pager" id="pager" data-keep></div>`;
-  return `<div class="doors tabs" data-k="doors" role="tablist">${doors.map(([d, t]) => `<button type="button" role="tab" ${act('door', d)} aria-selected="${S.door === d}">${t}</button>`).join('')}${S.back ? `<p class="tell" data-k="tellb">Everything is cleared. <button type="button" class="lnk" ${act('bringback')}>Bring it back</button></p>` : `<p class="tell" data-k="tell">Your commander leads the deck and decides its colours. ${S.door === 'help' ? 'Click what sounds fun, then pick one on the right.' : 'Pick one on the right.'}</p>`}</div>
+  return `<div class="doors tabs" data-k="doors" role="tablist">${doors.map(([d, t]) => `<button type="button" role="tab" ${act('door', d)} aria-selected="${S.door === d}">${t}</button>`).join('')}${S.back ? `<p class="tell" data-k="tellb">Everything is cleared. <button type="button" class="lnk" ${act('bringback')}>Bring it back</button></p>` : `<p class="tell" data-k="tell">Your commander leads the deck and decides its colors. ${S.door === 'help' ? 'Click what sounds fun, then pick one on the right.' : 'Pick one on the right.'}</p>`}</div>
   <div class="s1g" data-k="s1g"><aside class="panel ask">${S.door === 'help' ? kinds + col(2) + easy(3) : (S.door === 'know' ? know : mine) + picked + col(2) + easy(3)}</aside><section class="panel res" id="res">${right}</section></div>`;
 }
-const decksBox = brief => ownDecks.length && hasCards ? `<h4>Decks whose cards may be used</h4><p class="hint">Unticked decks stay whole${brief ? '.' : '. A card that is only in there counts as one to get.'}</p><div class="tks">${ownDecks.map(d => `<label class="tick"><input type="checkbox" data-deck="${d.id}" ${S.decks[d.id] ? 'checked' : ''}><span>${esc(d.name)}</span><i>${d.size} cards</i></label>`).join('')}</div>` : '';
+const decksBox = brief => ownDecks.length && hasCards ? `<h4>Decks whose cards may be used</h4><p class="hint">Unticked decks stay whole${brief ? '.' : '. A card that is only in there counts as one to buy.'}</p><div class="tks">${ownDecks.map(d => `<label class="tick"><input type="checkbox" data-deck="${d.id}" ${S.decks[d.id] ? 'checked' : ''}><span>${esc(d.name)}</span><i>${d.size} cards</i></label>`).join('')}</div>` : '';
 /* every kind of deck; for a commander the ones it is good at stand first, all in the same clear print */
 function allKinds(a) {
   const l = GROUPS.map(g => [g, GLINE[g], Object.values(KIND).filter(k => k.g === g)]), me = short(S.cmd || '');
@@ -405,15 +434,21 @@ function allKinds(a) {
 }
 const allTypes = () => `<div class="rh" data-k="rht"><h2>All creature types</h2><span class="dim">With the number of commanders.</span><span class="grow"></span><div class="srch">${ic('search')}<input id="tq" type="search" placeholder="Find a type" aria-label="Find a creature type" autocomplete="off" spellcheck="false"></div><button type="button" class="btn sm" ${act('open', '')}>${ic('close')} Close</button></div><div class="allt" id="allt">${types.map(t => chip('t:' + t.id, ` <i>${t.n}</i>`)).join('')}</div>`;
 const tile = c => { const o = ownOf(card(c.name)); return `<button type="button" class="ct" data-k="ct-${esc(c.name)}" ${act('cmd', c.name)} data-c="${esc(c.name)}" aria-label="${esc(c.name)}">${pic(c.name)}<b>${esc(front(c.name))}</b><span class="l2">${dots(c.colours || c.ci)}${hasCards ? S.door === 'mine' && c.yours ? `<span class="n" title="${c.yours.exact ? 'So many of its 99 other cards are yours' : 'About; the exact number comes in a moment'}">${c.yours.exact ? '' : 'about '}${c.yours.have} of 99</span>` : o.k !== 'get' ? `<span class="mk o-${o.k}" title="${o.w}: ${esc(o.at)}">${ic(o.k === 'deck' ? 'decks' : 'check')} ${o.k === 'deck' ? 'In a deck' : 'Yours'}</span>` : '' : ''}</span><span class="wy" title="${esc(c.why)}">${esc(c.why)}</span></button>`; };
+const nameOnly = () => S.door === 'know' && S.q.trim() && !S.kinds.length && !S.cols.length && !S.easy;
+const nobody = () => S.door === 'know' && S.q.trim() ? `<h3>Nobody called "${esc(S.q.trim())}"${nameOnly() ? '' : ' fits all of that'}</h3><p class="dim">${nameOnly() ? 'Check the spelling, or type only the first part of the name.' : 'Look for the name alone, or clear everything.'}</p>${nameOnly() ? '' : `<button type="button" class="btn" ${act('nameonly')}>Only the name</button> `}<button type="button" class="btn" ${act('clear')}>Show all commanders</button>`
+  : '<h3>No commander fits all of that</h3><p class="dim">Take one choice away, for instance a color.</p><button type="button" class="btn" data-a="clear" data-v="">Clear choices</button>';
 /** How many fit on this screen, then exactly those. */
 function gridSize() {
   const g = $('#grid'); if (!g) return false;
   const w = g.clientWidth, h = Math.max(270, $('#res').clientHeight - g.offsetTop - 54), cw = phone() ? 104 : w > 1500 ? 150 : 132;
-  let nc = Math.max(3, Math.floor((w + 14) / (cw + 14)));
-  const tall = n => Math.floor(((w + 14) / n - 14) * 1.4) + 104, lines = n => (h - Math.max(2, Math.floor((h + 14) / (tall(n) + 14))) * (tall(n) + 14)) / 34;
-  if (!phone() && lines(nc) < 1.9 && lines(nc + 1) > lines(nc) && (w + 14) / (nc + 1) > 134) nc++;   // one more in a row, so that the sentence below has room
-  const th = tall(nc), rows = phone() ? 6 : Math.max(2, Math.floor((h + 14) / (th + 14))), extra = h - rows * (th + 14), per = nc * rows;
-  g.style.setProperty('--wl', phone() ? 2 : Math.max(w < 1000 ? 3 : 2, Math.min(4, 2 + Math.floor((extra + 18) / rows / 16.9))));
+  const base = Math.max(3, Math.floor((w + 14) / (cw + 14))), tall = n => Math.floor(((w + 14) / n - 14) * 1.4) + 104;
+  const plan = n => { const lo = !phone() && w < 1000 ? 3 : 2, th = tall(n) + (lo - 2) * 17, rows = phone() ? 6 : Math.max(2, Math.floor((h + 14) / (th + 14))), extra = h + 14 - rows * (th + 14), wl = phone() ? 2 : Math.max(lo, Math.min(4, lo + Math.floor((extra + 4) / rows / 16.9))); return { n, rows, wl, left: extra - rows * (wl - lo) * 16.9 }; };
+  let best = plan(base);
+  // a few more or fewer in a row, whichever leaves no empty strip under the last row
+  if (!phone()) for (let n = base - 3; n <= base + 3; n++) { const x = plan(n), c = (w + 14) / n - 14, bad = p => (p.left < -4 ? 500 - p.left * 4 : p.left) + Math.abs(p.n - base) * 9; if (n >= 3 && c >= 122 && c <= 236 && bad(x) < bad(best)) best = x; }
+  const nc = best.n, rows = best.rows, per = nc * rows;
+  g.style.setProperty('--wl', best.wl);
+  g.style.setProperty('--rg', phone() ? '14px' : 14 + Math.max(0, Math.min(26, Math.floor(best.left / Math.max(1, rows - 1)))) + 'px');
   g.style.setProperty('--n', nc);
   if (per !== G.per) { S.page = Math.floor(S.page * G.per / per); G.per = per; }
   return true;
@@ -422,7 +457,7 @@ function fillGrid() {
   if (!gridSize()) return;
   loadGrid();
   const g = $('#grid'), l = G.items.slice(0, G.per);
-  morph(g, G.err && !l.length ? `<div class="empty"><h3>That didn't work</h3><p class="dim">${esc(G.err)}</p><button type="button" class="btn" ${act('again')}>Try again</button></div>` : l.map(tile).join('') || (G.got ? `<div class="empty"><h3>No commander fits all of that</h3><p class="dim">Take one choice away, for instance a colour.</p><button type="button" class="btn" ${act('clear')}>Clear choices</button></div>` : Array.from({ length: G.per }, () => '<span class="ct ghostt"><span class="cd C"></span><b></b><span class="wy"></span></span>').join('')));
+  morph(g, G.err && !l.length ? `<div class="empty"><h3>That didn't work</h3><p class="dim">${esc(G.err)}</p><button type="button" class="btn" ${act('again')}>Try again</button></div>` : l.map(tile).join('') || (G.got ? `<div class="empty">${nobody()}</div>` : Array.from({ length: G.per }, () => '<span class="ct ghostt"><span class="cd C"></span><b></b><span class="wy"></span></span>').join('')));
   const n = G.total, from = (G.at || 0) * G.per, pages = Math.ceil(n / G.per);
   morph($('#pager'), n > G.per ? `<button type="button" class="btn sm" ${act('page', -1)} ${S.page ? '' : 'disabled'}>Back</button><span>${from + 1} to ${Math.min(n, from + G.per)} of ${n.toLocaleString('en-US')}</span><button type="button" class="btn sm" ${act('page', 1)} ${S.page < pages - 1 ? '' : 'disabled'}>More</button>` : '');
   wantPics(l.map(c => c.name));
@@ -477,18 +512,20 @@ const partnerWord = () => P.kind === 'background' ? 'Background' : 'second comma
 function pairPick() {
   const q = P.q.toLowerCase().trim(), l = P.list.filter(c => !q || c.name.toLowerCase().includes(q) || (c.why || '').toLowerCase().includes(q));
   wantPics(l.slice(0, 80).map(c => c.name));
-  return `<div class="rh" data-k="rhp"><h2>${P.kind === 'background' ? 'Pick a Background' : 'Pick a second commander'}</h2><span class="dim">${P.kind === 'background' ? `A Background is a past for ${esc(short(S.cmd))}: it gives extra powers and more colours.` : `${esc(short(S.cmd))} can lead together with one of these. The deck then has the colours of both.`}</span><span class="grow"></span>${P.list.length > 12 ? `<div class="srch">${ic('search')}<input id="pq" type="search" placeholder="Name or what it does" aria-label="Find a ${partnerWord()}" value="${esc(P.q)}" autocomplete="off" spellcheck="false"></div>` : ''}<button type="button" class="btn sm" ${act('open', '')}>${ic('close')} Close</button></div>
+  return `<div class="rh" data-k="rhp"><h2>${P.kind === 'background' ? 'Pick a Background' : 'Pick a second commander'}</h2><span class="dim">${P.kind === 'background' ? `A Background is a past for ${esc(short(S.cmd))}: it gives extra powers and more colors.` : `${esc(short(S.cmd))} can lead together with one of these. The deck then has the colors of both.`}</span><span class="grow"></span>${P.list.length > 12 ? `<div class="srch">${ic('search')}<input id="pq" type="search" placeholder="Name or what it does" aria-label="Find a ${partnerWord()}" value="${esc(P.q)}" autocomplete="off" spellcheck="false"></div>` : ''}<button type="button" class="btn sm" ${act('open', '')}>${ic('close')} Close</button></div>
   <div class="grid pairg" data-k="pairg">${l.slice(0, 80).map(c => `<button type="button" class="ct" data-k="pt-${esc(c.name)}" ${act('second', c.name)} data-c="${esc(c.name)}" aria-pressed="${S.second === c.name}" aria-label="${esc(c.name)}">${pic(c.name)}<b>${esc(front(c.name))}</b><span class="l2">${dots(c.colours)}${hasCards && ownOf(card(c.name)).k !== 'get' ? `<span class="mk o-yours">${ic('check')} Yours</span>` : ''}</span><span class="wy" title="${esc(c.why)}">${esc(c.why)}</span></button>`).join('') || '<p class="none">Nobody by that name can lead together with it.</p>'}</div>`;
 }
+/** "Everyone of one kind: Elves, Zombies ..." says nothing once the kind is known. */
+const waySays = d => d.id === 'tribal' && d.tribe ? `Lots of ${kname('t:' + d.tribe.split(' and ')[0])}, and cards that make them stronger.` : d.says;
 function step2() {
   const c = card(S.cmd), o = ownOf(c), l = W.ways || [], other = S.dir && l.length && !l.some(d => dirKey(d) === S.dir), few = S.src === 'few', si = stopOf(S.amt);
   wantPics([S.cmd, S.second, ...l.flatMap(d => d.cards.map(x => x.name))].filter(Boolean));
   const wished = S.kinds.length > 0;
-  const dir = (d, i) => `<button type="button" class="dir" data-k="dir-${esc(dirKey(d))}" ${act('dir', dirKey(d))} aria-pressed="${S.dir === dirKey(d)}"><span class="dh"><b>${esc(d.name)}</b>${i ? '' : `<i class="tag gold">${wished ? 'You asked for it' : 'Best fit'}</i>`}${hasCards && d.yours != null ? `<i class="tag mineT">${d.yours} of 99 yours</i>` : ''}</span><span class="ds">${esc(d.says)}</span><span class="d3">${d.cards.map(x => `<span data-c="${esc(x.name)}">${pic(x.name)}</span>`).join('')}</span></button>`;
-  const ghost = i => `<div class="dir ghostd" data-k="gd${i}" aria-hidden="true"><span class="dh"><b>${i ? '&nbsp;' : 'Looking for good ways to play ' + esc(short(S.cmd))}</b></span><span class="ds">&nbsp;<br>&nbsp;</span><span class="d3"><span><span class="cd C"></span></span><span><span class="cd C"></span></span><span><span class="cd C"></span></span></span></div>`;
+  const dir = (d, i) => `<button type="button" class="dir" data-k="dir-${esc(dirKey(d))}" ${act('dir', dirKey(d))} aria-pressed="${S.dir === dirKey(d)}"><span class="dh"><b>${esc(d.name)}</b>${i ? '' : `<i class="tag gold">${wished ? 'You asked for it' : 'Best fit'}</i>`}${hasCards && d.yours != null ? `<i class="tag mineT">${d.yours} of 99 yours</i>` : ''}</span><span class="ds">${esc(waySays(d))}</span><span class="d3">${d.cards.map(x => `<span data-c="${esc(x.name)}">${pic(x.name)}</span>`).join('')}</span></button>`;
+  const ghost = i => `<div class="dir ghostd" data-k="gd${i}" aria-hidden="true"><span class="dh"><b>${i ? '&nbsp;' : 'Finding good ways ...'}</b></span><span class="ds">&nbsp;<br>&nbsp;</span><span class="d3"><span><span class="cd C"></span></span><span><span class="cd C"></span></span><span><span class="cd C"></span></span></span></div>`;
   const seg = (a, v, on, t, s) => `<button type="button" class="opt3" ${act(a, v)} aria-pressed="${on}"><b>${t}</b><span>${s}</span></button>`;
   const right = S.open === 'dirs' ? allKinds('otherdir') : S.open === 'pair' ? pairPick() : `
-   <section class="blk" data-k="ways"><div class="bh"><div class="bq"><h2>How do you want to play it?</h2><span>Good choices are already made. Change what you like, or just press Build my deck.</span></div><button type="button" class="btn sm ${other ? 'on' : ''}" ${act('open', 'dirs')}>${other ? esc(dirText(S.dir)) + ' ' : 'Something else '}${ic('chev')}</button></div>${W.err ? `<p class="hint" role="alert">${esc(W.err)} <button type="button" class="lnk" ${act('again')}>Try again</button></p>` : `<div class="dirs" style="--n:${Math.max(l.length || 3, 2)}">${l.length ? l.map(dir).join('') : [0, 1, 2].map(ghost).join('')}</div>`}</section>
+   <section class="blk" data-k="ways"><div class="bh"><div class="bq"><h2>How do you want to play it?</h2><span>Good choices are already made. Change what you like, or just press Build my deck.</span></div><button type="button" class="btn sm ${other ? 'on' : ''}" ${act('open', 'dirs')}>${other ? esc(dirText(S.dir)) + ' ' : 'More ways to play '}${ic('chev')}</button></div>${W.err ? `<p class="hint" role="alert">${esc(W.err)} <button type="button" class="lnk" ${act('again')}>Try again</button></p>` : `<div class="dirs" style="--n:${Math.max(l.length || 3, 2)}">${l.length ? l.map(dir).join('') : [0, 1, 2].map(ghost).join('')}</div>`}</section>
    <div class="two" data-k="two"><section class="blk box"><div class="bq"><h2>Which cards?</h2><span>Where the other ${100 - leads(null).length} come from</span></div><div class="opts">${seg('src', '0', S.src === '0', 'Only my cards', hasCards ? 'Shows what is missing' : 'Add your cards first')}<div class="opt3 few ${few ? 'on' : ''}"><button type="button" ${act('src', 'few')} aria-pressed="${few}"><b>${hasCards ? 'Mine, plus a few' : 'Up to a price'}</b></button><label class="amt"><span>up to $</span><input id="amtn" inputmode="numeric" maxlength="4" value="${S.amt}" aria-label="Dollars for new cards"></label><input id="amt" type="range" min="0" max="${STOPS.length - 1}" step="1" value="${si}" style="--p:${si / (STOPS.length - 1) * 100}%" aria-label="Dollars for new cards" aria-valuetext="$${S.amt}"></div>${seg('src', 'any', S.src === 'any', 'Any card', 'The best ones for this deck')}</div></section>
    <section class="blk box"><div class="bq"><h2>How strong?</h2><span>Match the people you play with</span></div><div class="opts">${[2, 3, 4].map(b => seg('br', b, S.br === b, STRENGTH[b][0], `${STRENGTH[b][1]} <i class="br" title="Players rate decks from 1 (just for fun) to 5 (no limits). This is number ${b}.">Bracket ${b}</i>`)).join('')}</div></section></div>
    ${advBox()}`;
@@ -510,12 +547,12 @@ const sumLine = () => {
   if (!numsReady()) return `<div class="sum" id="sum"><div class="sums"><span class="spinner"></span> Working out the builder's own numbers…</div></div>`;
   const x = nums(), one = (n, t, c = '') => `<span class="${c}"><b>${n}</b> ${t}</span>`, set = slotsNow();
   return `<div class="sum ${x.ok ? '' : 'bad'}" id="sum"><div class="sums">${SLOTS.map(([id, t]) => one(x.n[id], t, set[id] != null ? 'set' : '')).join('<i>+</i>')}<i>+</i>${one(x.fun, 'The fun part', x.fun !== x.a.fun ? 'set' : '')}<i>+</i>${one(x.lead, x.lead > 1 ? 'Commanders' : 'Commander')}<i>=</i><strong>${x.all}<small> of 100 cards</small></strong></div>
-   <div class="sumsay"><span role="status">${x.ok ? `${ic('check')} ${esc(S.note || 'Exactly 100. When you raise a number, the fun part gives a card; when you lower one, it gets a card.')}${x.must ? ` Your ${x.must} must-have card${x.must > 1 ? 's are' : ' is'} counted in.` : ''}` : esc(numSay(x))}</span>${x.ok ? '' : `<button type="button" class="btn primary sm" ${act('balance')}>Balance it for me</button>`}</div></div>`;
+   <div class="sumsay"><span role="status">${x.ok ? `${ic('check')} ${esc(S.note && S.noteFun === x.fun && S.note || 'Exactly 100. When you raise a number, the fun part gives a card; when you lower one, it gets a card.')}${x.must ? ` Your ${x.must} must-have card${x.must > 1 ? 's are' : ' is'} counted in.` : ''}` : esc(numSay(x))}</span>${x.ok ? '' : `<button type="button" class="btn primary sm" ${act('balance')}>Balance it for me</button>`}</div></div>`;
 };
 function fine() {
   const a = nums(), set = slotsNow(), go3 = numsReady();
   const pick = (id, l, t, h) => `<div class="fp"><h4>${t}</h4><div class="ta"><input id="${id}" type="search" placeholder="${h}" aria-label="${t}" autocomplete="off" spellcheck="false"><div class="tal" id="tal-${id}" data-keep hidden></div></div><div class="chs">${l.map(i => `<button type="button" class="ch" data-k="${id}-${esc(i)}" ${act(id === 'must' ? 'unmust' : 'unnever', i)} data-c="${esc(i)}" title="Take it off this list">${esc(front(i))} ${ic('close')}</button>`).join('')}</div></div>`;
-  return `<div class="ftin" data-k="ftin"><div class="slots">${SLOTS.map(([id, n, w, mn, mx]) => { const v = a.n[id], lowest = Math.max(a.low[id] || 0, Math.min(mn, v)); return `<div class="slot ${set[id] != null ? 'set' : ''}"><b>${n}</b><span>${w}</span><div class="stp"><button type="button" class="btn icon sm" ${act('minus', id)} aria-label="Fewer: ${n}" ${!go3 || v <= lowest ? `disabled title="${(a.low[id] || 0) >= v && v > mn ? 'These are must-have cards' : 'This is the lowest number'}"` : ''}>&minus;</button><output>${num(v)}</output><button type="button" class="btn icon sm" ${act('plus', id)} aria-label="More: ${n}" ${!go3 || v >= mx ? 'disabled title="This is the highest number"' : ''}>+</button></div>${set[id] != null ? `<button type="button" class="lnk" ${act('auto', id)}>${at === 3 ? 'As it was' : 'Back to automatic'}</button>` : `<i>${at === 3 ? 'As it is now' : 'Automatic'}</i>`}</div>`; }).join('')}<div class="slot fun"><b>The fun part</b><span>What this deck is about</span><div class="stp"><output>${num(a.fun)}</output></div><i>Gets what is left</i></div></div>
+  return `<div class="ftin" data-k="ftin"><div class="slots">${SLOTS.map(([id, n, w, mn, mx]) => { const v = a.n[id], lowest = Math.max(a.low[id] || 0, Math.min(mn, v)); return `<div class="slot ${set[id] != null ? 'set' : ''}"><b>${n}</b><span>${w}</span><div class="stp"><button type="button" class="btn icon sm" ${act('minus', id)} aria-label="Fewer: ${n}" ${!go3 || v <= lowest ? `disabled title="${(a.low[id] || 0) >= v && v > mn ? 'These are must-have cards' : 'This is the lowest number'}"` : ''}>&minus;</button>${go3 ? `<input class="nin" id="n-${id}" data-n="${id}" inputmode="numeric" maxlength="2" value="${v}" aria-label="${n}" title="Type a number from ${lowest} to ${Math.max(mx, v)}" autocomplete="off">` : `<output>${num(v)}</output>`}<button type="button" class="btn icon sm" ${act('plus', id)} aria-label="More: ${n}" ${!go3 || v >= mx ? 'disabled title="This is the highest number"' : ''}>+</button></div>${set[id] != null ? `<button type="button" class="lnk" ${act('auto', id)}>${at === 3 ? 'As it was' : 'Back to automatic'}</button>` : `<i>${at === 3 ? 'As it is now' : 'Automatic'}</i>`}</div>`; }).join('')}<div class="slot fun"><b>The fun part</b><span>What this deck is about</span><div class="stp"><output>${num(a.fun)}</output></div><i>Gets what is left</i></div></div>
   ${sumLine()}
   <div class="f3">${pick('must', S.must, 'Must be in the deck', 'Add a card you love')}${pick('never', S.never, 'Leave these out', 'Add a card you don\'t want')}<div class="lims"><div class="lim"><b>Most for one card</b><div class="seg" role="group" aria-label="Most for one card">${[[null, 'No limit'], [2, '$2'], [5, '$5'], [10, '$10'], [25, '$25'], [50, '$50']].map(([x, t]) => `<button type="button" ${act('cap', x ?? '')} aria-pressed="${S.cap === x}">${t}</button>`).join('')}</div></div><div class="lim" title="Game Changers: the official list of the strongest cards"><b>Game Changers</b><div class="seg" role="group" aria-label="Game Changers"><button type="button" ${act('gc', 1)} aria-pressed="${S.gc}">Allowed</button><button type="button" ${act('gc', 0)} aria-pressed="${!S.gc}">None</button></div><span>The official list of the strongest cards</span></div></div>${hasCards && ownDecks.length ? `<div class="fp">${decksBox(true)}</div>` : ''}</div></div>`;
 }
@@ -544,7 +581,7 @@ function deckSay(v) {
   if (v.src !== '0' || !hasCards) return said;
   const s = stats(v), o = s.own, mine = o.yours + o.deck, fill = /^(\d+) of these cards are only fillers/.exec(v.notes.find(t => /only fillers/.test(t)) || '');
   if (!o.get && !o.basic) return 'Every card in this deck is yours.';
-  return `Your cards fill ${mine} of the 100 places. Still missing: ${[o.get ? `${o.get} card${o.get > 1 ? 's' : ''} to get (about $${Math.round(s.cash)})` : '', o.basic ? `${o.basic} basic land${o.basic > 1 ? 's' : ''}` : ''].filter(Boolean).join(' and ')}.${fill && +fill[1] > 9 ? ' Many of yours are only fillers here.' : ''}`;
+  return `Your cards fill ${mine} of the 100 places. Still missing: ${[o.get ? `${o.get} card${o.get > 1 ? 's' : ''} to buy (about $${Math.round(s.cash)})` : '', o.basic ? `${o.basic} basic land${o.basic > 1 ? 's' : ''}` : ''].filter(Boolean).join(' and ')}.${fill && +fill[1] > 9 ? ' Many of yours are only fillers here.' : ''}`;
 }
 function groups(v) {
   const g = new Map(), put = (k, i) => { if (!g.has(k)) g.set(k, []); g.get(k).push(i); };
@@ -554,9 +591,9 @@ function groups(v) {
     else if (isLand(c)) put('Lands', i);
     else if (S.group === 'cost') put(c.v >= 7 ? '7 mana and more' : c.v <= 1 ? '0 and 1 mana' : Math.floor(c.v) + ' mana', i);
     else if (S.group === 'type') put(/Creature/.test(y) ? 'Creatures' : /Planeswalker/.test(y) ? 'Planeswalkers' : /Instant/.test(y) ? 'Instants' : /Sorcery/.test(y) ? 'Sorceries' : /Artifact/.test(y) ? 'Artifacts' : /Enchantment/.test(y) ? 'Enchantments' : 'Battles', i);
-    else put((c.c || '').length > 1 ? 'Several colours' : c.c ? COLOUR[c.c] : 'No colour', i);
+    else put((c.c || '').length > 1 ? 'Several colors' : c.c ? COLOUR[c.c] : 'No color', i);
   }
-  const ORD = { job: ['fun', 'mana', 'draw', 'ans', 'lands'], cost: ['0 and 1 mana', '2 mana', '3 mana', '4 mana', '5 mana', '6 mana', '7 mana and more', 'Lands'], type: ['Creatures', 'Planeswalkers', 'Instants', 'Sorceries', 'Artifacts', 'Enchantments', 'Battles', 'Lands'], colour: ['White', 'Blue', 'Black', 'Red', 'Green', 'Several colours', 'No colour', 'Lands'] }[S.group];
+  const ORD = { job: ['fun', 'mana', 'draw', 'ans', 'lands'], cost: ['0 and 1 mana', '2 mana', '3 mana', '4 mana', '5 mana', '6 mana', '7 mana and more', 'Lands'], type: ['Creatures', 'Planeswalkers', 'Instants', 'Sorceries', 'Artifacts', 'Enchantments', 'Battles', 'Lands'], colour: ['White', 'Blue', 'Black', 'Red', 'Green', 'Several colors', 'No color', 'Lands'] }[S.group];
   const SAY = { Creatures: 'Stay on the table and fight', Planeswalkers: 'Allies with a new trick each turn', Instants: 'Any time, also on their turns', Sorceries: 'Once, on your turn', Artifacts: 'Objects that stay on the table', Enchantments: 'Magic that stays on the table', Battles: 'Places to attack', Lands: 'Where your mana comes from' };
   return ORD.filter(k => g.has(k)).map(k => {
     const l = g.get(k).sort((a, b) => (isBasic(card(a)) - isBasic(card(b))) || card(a).v - card(b).v || a.localeCompare(b));
@@ -570,16 +607,16 @@ function step3() {
   const hi = (t, x) => S.hi && S.hi[0] === t && String(S.hi[1]) === String(x), busy = S.busy;
   const last = S.undo.length ? `<button type="button" class="btn ghost sm" data-k="undo" ${act('undo')} title="Take back the last change">${ic('undo')} Undo</button>` : '';
   const vt = S.vers.length > 1 ? `<div class="vt seg" data-k="vt" role="group" aria-label="Versions">${S.vers.map((x, i) => `<button type="button" ${act('ver', i)} aria-pressed="${!S.cmp && i === S.cur}" title="${esc(x.name)}">Version ${i + 1}</button>`).join('')}</div>` : '';
-  const own = [['yours', 'Yours', s.own.yours, 'check'], ['deck', 'In decks you ticked', s.own.deck, 'decks'], ['basic', hasCards ? 'Basic lands to add' : 'Basic lands', s.own.basic, 'collection'], ['get', 'To get', s.own.get, 'cart']].filter(x => x[2] || x[0] === 'get');
+  const own = [['yours', 'Yours', s.own.yours, 'check'], ['deck', 'In decks you ticked', s.own.deck, 'decks'], ['basic', hasCards ? 'Basic lands to add' : 'Basic lands', s.own.basic, 'collection'], ['get', 'to buy', s.own.get, 'cart']].filter(x => x[2] || x[0] === 'get');
   const dirty = Object.keys(S.adj).length || advKey() !== v.adv;
   const say = S.say || (S.cmp ? '' : deckSay(v));
-  return `<div class="hd" data-k="hd"><div class="hn"><input class="dname" id="dname" value="${esc(S.name || v.name)}" maxlength="90" aria-label="Name of the deck" spellcheck="false">${vt}</div><span class="say ${say ? '' : 'soft'}" role="status" title="${esc(say)}">${esc(say || (phone() ? 'Ready to play.' : 'Ready to play. Point at a card to see what it does here.'))}</span><div class="acts"><button type="button" class="btn adv ${S.open === 'adv' ? 'on' : ''}" ${act('open', 'adv')} aria-expanded="${S.open === 'adv'}" title="Change lands, ramp, card draw, removal, must-have cards and more">${ic('sliders')} Advanced</button><button type="button" class="btn" ${act('another')} ${busy ? 'disabled' : ''} title="The same wishes, other cards">${busy === 'another' ? '<span class="spinner"></span>' : ic('shuffle')} Another version</button><span class="mw"><button type="button" class="btn" ${act('more')} aria-haspopup="menu" aria-expanded="${S.open === 'more'}">More ${ic('chev')}</button>${S.open === 'more' ? `<div class="menu" role="menu"><button type="button" role="menuitem" ${act('test')}>${ic('flask')} Test it <i>against the computer, many games</i></button><button type="button" role="menuitem" ${act('dlg', 'pull')}>${ic('collection')} Pull list <i>what to take from where</i></button><button type="button" role="menuitem" ${act('copy')}>${ic('import')} Copy list</button></div>` : ''}</span><button type="button" class="btn" ${act('save')} ${S.saved ? 'title="Saved in your Deck Library"' : ''}>${ic(S.saved ? 'check' : 'save')} ${S.saved ? 'Saved' : 'Save'}</button><button type="button" class="btn ${S.cmp || S.open === 'adv' ? '' : 'primary'}" ${act('play')} title="Saves it and opens Play with this deck">${ic('play')} Play it</button></div></div>
+  return `<div class="hd" data-k="hd"><div class="hn"><input class="dname" id="dname" value="${esc(S.name || v.name)}" maxlength="90" aria-label="Name of the deck" spellcheck="false">${vt}</div><span class="say ${say ? '' : 'soft'}" role="status" title="${esc(say)}">${esc(say || (phone() ? 'Ready to play.' : 'Ready to play. Point at a card to see what it does here.'))}</span><div class="acts"><button type="button" class="btn adv ${S.open === 'adv' ? 'on' : ''}" ${act('open', 'adv')} aria-expanded="${S.open === 'adv'}" title="Change lands, ramp, card draw, removal, must-have cards and more">${ic('sliders')} Advanced</button><button type="button" class="btn" ${act('another')} ${busy ? 'disabled' : ''} title="The same wishes, other cards">${busy === 'another' ? '<span class="spinner"></span>' : ic('shuffle')} Another version</button><span class="mw"><button type="button" class="btn" ${act('more')} aria-haspopup="menu" aria-expanded="${S.open === 'more'}">More ${ic('chev')}</button>${S.open === 'more' ? `<div class="menu" role="menu"><button type="button" role="menuitem" ${act('test')}>${ic('flask')} Test it <i>many quick games by the computer</i></button>${hasCards ? `<button type="button" role="menuitem" ${act('dlg', 'pull')}>${ic('collection')} Pull list <i>where each of your cards is</i></button>` : ''}<button type="button" role="menuitem" ${act('copy')}>${ic('import')} Copy list</button></div>` : ''}</span><button type="button" class="btn" ${act('save')} ${S.saved ? 'title="Saved in your Deck Library"' : ''}>${ic(S.saved ? 'check' : 'save')} ${S.saved ? 'Saved' : 'Save'}</button><button type="button" class="btn ${S.cmp || S.open === 'adv' ? '' : 'primary'}" ${act('play')} title="Saves it and opens Play with this deck">${ic('play')} Play it</button></div></div>
   <div class="panel strp" data-k="strp"><div class="cv" role="group" aria-label="What the cards cost"><span class="lb">What cards cost</span>${s.curve.map((n, i) => `<button type="button" ${act('hi', 'cost:' + i)} aria-pressed="${hi('cost', i)}" title="${n} card${n === 1 ? ' costs' : 's cost'} ${lab[i]} mana. Click to see only those."><i style="height:${Math.round(26 * n / max) + 2}px"></i><b>${lab[i]}</b></button>`).join('')}</div>
    <div class="fx"><span class="lb">Average cost</span><b>${s.avg.toFixed(1)}</b></div>
    <div class="fx"><span class="lb">Strength</span><b title="Players rate decks from 1 (just for fun) to 5 (no limits). This is number ${v.bracket}. ${esc(v.reasons.join(' '))}">${strengthName(v.br)} <i>${v.bracket === v.br ? '' : 'counts as '}Bracket ${v.bracket}</i></b></div>
-   <div class="ow" role="group" aria-label="Your cards">${own.map(([k, t, n, i]) => `<button type="button" data-k="ow-${k}" ${act('hi', 'own:' + k)} aria-pressed="${hi('own', k)}" class="mk o-${k}" title="Click to see only these">${ic(i)}<b>${n}</b> ${t}${k === 'get' && n && s.cash ? `, about $${Math.round(s.cash)}` : ''}</button>`).join('')}${s.own.get ? `<button type="button" class="btn sm shopb" data-k="shopb" ${act('dlg', 'shop')}>${ic('cart')} Shopping list</button>` : ''}</div></div>
+   <div class="ow" role="group" aria-label="Your cards">${own.map(([k, t, n, i]) => `<button type="button" data-k="ow-${k}" ${act('hi', 'own:' + k)} aria-pressed="${hi('own', k)}" class="mk o-${k}" ${k === 'get' && !n ? 'disabled' : 'title="Click to see only these"'}>${ic(i)}${k === 'get' && !n ? 'Nothing to buy' : `<b>${n}</b> ${t}${k === 'get' && s.cash ? `, about $${Math.round(s.cash)}` : ''}${k === 'get' && s.noPrice ? `<i class="np" title="${s.noPrice === 1 ? 'One card has' : s.noPrice + ' cards have'} no price today; the sum is without ${s.noPrice === 1 ? 'it' : 'them'}"> + ${s.noPrice} without a price</i>` : ''}`}</button>`).join('')}${s.own.get ? `<button type="button" class="btn sm shopb" data-k="shopb" ${act('dlg', 'shop')}>${ic('cart')} Shopping list</button>` : ''}</div></div>
   <div class="s3g" data-k="s3g"><aside class="panel side" id="side" data-keep aria-live="off"></aside><section class="panel dlist" id="deck">${S.cmp ? cmpView() : S.open === 'adv' ? `<div class="rh" data-k="rha"><h2>Advanced: customize every part</h2><span class="dim">The numbers of this deck. Change some, then look at what it would swap.</span><span class="grow"></span><button type="button" class="btn" ${act('open', '')}>Back to the deck</button><button type="button" class="btn primary" ${act('rebuild')} ${dirty && fits() && !busy ? '' : 'disabled'} ${fits() ? dirty ? '' : 'title="Change something first"' : 'title="The deck must have exactly 100 cards"'}>${busy === 'rebuild' ? '<span class="spinner"></span>' : ic('bolt')} ${fits() ? 'Show me the changes' : over(nums()) + ': not 100 yet'}</button></div>${fine()}`
-    : `<div class="db1" data-k="db1"><span class="lb">Group by</span><div class="seg" data-k="gb" role="group" aria-label="Group by">${[['job', 'What it does'], ['cost', 'Mana cost'], ['type', 'Card type'], ['colour', 'Colour']].map(([k, t]) => `<button type="button" ${act('group', k)} aria-pressed="${S.group === k}">${t}</button>`).join('')}</div><div class="seg" data-k="sa" role="group" aria-label="Show as">${[['list', 'List'], ['pics', 'Pictures']].map(([k, t]) => `<button type="button" ${act('show', k)} aria-pressed="${S.show === k}">${t}</button>`).join('')}</div>${S.hi ? `<button type="button" class="btn ghost sm" data-k="hiall" ${act('hi', '')}>${ic('close')} Show all</button>` : ''}${last}<span class="grow"></span><span class="howto" data-k="howto">${phone() ? 'Tap' : 'Click'} a card to see it on TCGplayer. <span>${ic('shuffle')} keeps or swaps it.</span></span><div class="ta find" data-k="find"><div class="srch">${ic('search')}<input id="find" type="search" placeholder="Find or add a card" aria-label="Find or add a card" autocomplete="off" spellcheck="false"></div><div class="tal" id="tal-find" data-keep hidden></div></div></div><div class="lcols as-${S.show}" id="cols" data-keep></div>`}</section></div>`;
+    : `<div class="db1" data-k="db1"><span class="lb">Group by</span><div class="seg" data-k="gb" role="group" aria-label="Group by">${[['job', 'What it does'], ['cost', 'Mana cost'], ['type', 'Card type'], ['colour', 'Color']].map(([k, t]) => `<button type="button" ${act('group', k)} aria-pressed="${S.group === k}">${t}</button>`).join('')}</div><div class="seg" data-k="sa" role="group" aria-label="Show as">${[['list', 'List'], ['pics', 'Pictures']].map(([k, t]) => `<button type="button" ${act('show', k)} aria-pressed="${S.show === k}">${t}</button>`).join('')}</div>${S.hi ? `<button type="button" class="btn ghost sm" data-k="hiall" ${act('hi', '')}>${ic('close')} Show all</button>` : ''}${last}<span class="grow"></span><span class="howto" data-k="howto">${phone() ? 'Tap' : 'Click'} a card to see it on TCGplayer. <span>${ic('shuffle')} keeps or swaps it.</span></span><div class="ta find" data-k="find"><div class="srch">${ic('search')}<input id="find" type="search" placeholder="Find or add a card" aria-label="Find or add a card" autocomplete="off" spellcheck="false"></div><div class="tal" id="tal-find" data-keep hidden></div></div></div><div class="lcols as-${S.show}" id="cols" data-keep></div>`}</section></div>`;
 }
 const hiHit = i => { if (!S.hi) return true; const [t, x] = S.hi, c = card(i); if (t === 'own' && isBasic(c)) { const { n, free } = ownOf(c), q = now().m[i] || 1; return x === 'yours' ? free > 0 : x === 'deck' ? free < q && n > free : x === 'basic' && n < q; } return t === 'cost' ? !isLand(c) && Math.min(7, Math.floor(c.v)) === +x : ownOf(c).k === x; };
 /* how many of a card belong to what was clicked: of 11 Swamps perhaps 3 are loose and 8 in a ticked deck */
@@ -589,7 +626,7 @@ const picked = (v, gs) => !S.hi ? gs : gs.map(g => { const l = g.l.filter(hiHit)
 const markOf = (c, q = 1) => { const o = ownOf(c), all = o.k === 'basic' && o.n >= q, boxed = all && o.free < q; return `<span class="mk o-${boxed ? 'deck' : all ? 'yours' : o.k}" title="${esc(o.w + (o.k === 'get' ? ', ' : ': ') + o.at)}">${boxed || o.k === 'deck' ? ic('decks') : o.k === 'yours' || all ? ic('check') : o.k === 'basic' && o.n ? `${o.n} of ${q}` : o.k === 'basic' ? '' : priceOf(c.n) == null ? '$ ?' : money(priceOf(c.n))}</span>`; };
 const tcgA = c => `href="${esc(link(c.n))}" target="_blank" rel="noopener"`;
 /* a card line: the whole line is a link to that exact card on TCGplayer; the small button beside it keeps or swaps the card */
-const line = (i, q, more = '', btn = true) => { const c = card(i), o = ownOf(c); return `<div class="r ${btn ? '' : 'nb'} ${btn && S.pin === i ? 'pin' : ''}" data-k="r-${esc(i)}" data-c="${esc(i)}"><a class="ln" ${tcgA(c)} data-row="${esc(i)}" ${btn ? 'tabindex="-1"' : ''} aria-label="${esc(front(i))}, ${esc(o.w)}. Opens on TCGplayer">${cost(c)}<span class="nm ${front(i).length > 23 ? 'xl' : front(i).length > 18 ? 'l' : ''}">${q > 1 || isBasic(c) && !btn ? `<b class="qt">${q}</b> ` : ''}${esc(front(i))}${more}</span>${markOf(c, q)}</a>${btn ? isBasic(c) ? '<span></span>' : swBtn(i) : ''}</div>`; };
+const line = (i, q, more = '', btn = true) => { const c = card(i), o = ownOf(c); return `<div class="r ${btn ? '' : 'nb'} ${btn && S.pin === i ? 'pin' : ''}" data-k="r-${esc(i)}" data-c="${esc(i)}"><a class="ln" ${tcgA(c)} data-row="${esc(i)}" ${btn ? 'tabindex="-1"' : ''} aria-label="${esc(front(i))}, ${esc(o.w)}. Opens on TCGplayer">${cost(c)}<span class="nm ${front(i).length > 23 ? 'xl' : front(i).length > 18 ? 'l' : ''}">${q > 1 || isBasic(c) && !btn ? `<b class="qt">${q}</b> ` : ''}<span class="nt">${esc(front(i))}</span>${more}</span>${markOf(c, q)}</a>${btn ? isBasic(c) ? '<span></span>' : swBtn(i) : ''}</div>`; };
 const swBtn = i => `<button type="button" class="sw" data-a="card" data-v="${esc(i)}" tabindex="-1" title="Keep or swap this card" aria-label="Keep or swap ${esc(front(i))}">${ic('shuffle')}</button>`;
 function layDeck() {
   view.classList.remove('long');
@@ -668,8 +705,8 @@ function effects(a, b) {
   const x = stats(a), y = stats(b), l = [], f = (t, p, q) => l.push([t, p, q]);
   if (x.avg.toFixed(1) !== y.avg.toFixed(1)) f('Average cost', x.avg.toFixed(1), y.avg.toFixed(1));
   for (const j of ['fun', 'mana', 'draw', 'ans', 'lands']) if (x.jobs[j] !== y.jobs[j]) f(j === 'fun' ? funName(b) : JOB_NAME[j][0], x.jobs[j], y.jobs[j]);
-  if (x.own.get !== y.own.get) f('Cards to get', x.own.get, y.own.get);
-  if (Math.round(x.cash) !== Math.round(y.cash)) f('Price of those', '$' + Math.round(x.cash), '$' + Math.round(y.cash));
+  if (x.own.get !== y.own.get) f('Cards to buy', x.own.get, y.own.get);
+  if (Math.round(x.cash) !== Math.round(y.cash)) f('Price to buy', '$' + Math.round(x.cash), '$' + Math.round(y.cash));
   if (a.bracket !== b.bracket) f('Strength', 'Bracket ' + a.bracket, 'Bracket ' + b.bracket);
   return l;
 }
@@ -689,7 +726,10 @@ function dock() {
   if (!on) { e?.remove(); return; }
   if (!e) { e = document.createElement('div'); e.id = 'dbdock'; e.className = 'dbk'; document.body.append(e); stop && e.addEventListener('click', clicked); }
   morph(e, S.step === 2 ? fits() ? goBtn('btn primary lg') : `<button type="button" class="btn primary lg" ${act('balance')}>${over(nums())}: balance it for me</button>` : `<button type="button" class="btn primary lg" ${act('toresults')} ${G.total ? '' : 'disabled'}>${G.total ? `See ${G.total.toLocaleString('en-US')} commander${G.total === 1 ? '' : 's'}` : 'No commander fits'}</button>`);
+  dockSee();
 }
+/** "See 157 commanders" has done its work once they are on the screen. */
+function dockSee() { const e = document.getElementById('dbdock'), g = S.step === 1 && $('#res'); if (e) e.hidden = !!g && g.getBoundingClientRect().top < innerHeight * .55; }
 
 /* ---------------------------------------------------------------- windows */
 function dialog(html, cls = '') {
@@ -753,6 +793,7 @@ function chooseCmd(n) {
     if (S.vers.length) S.last = Object.fromEntries(KEPT.map(k => [k, S[k]]));   // the deck of the commander before: one click brings it back
     const ci = card(n).ci || '';
     newDeck();
+    if (S.srcBy !== 'me') S.src = S.door === 'mine' && hasCards ? '0' : 'any';   // came from "From my cards": then those cards
     S.cmd = n; S.second = null;
     S.must = S.must.filter(x => [...(card(x).ci || '')].every(y => ci.includes(y)) && x !== n);
     lastAutos = null;
@@ -780,6 +821,7 @@ async function compareWith(b, w) {
   if (S.step !== 3) { S.step = 3; at = 3; push({ db: 3 }); }
   push({ db: 3, cmp: true });
   S.busy = '';
+  hold();
   draw();
   if (phone()) $('#deck').scrollIntoView(); else main().scrollTop = 0;
   $('[data-a=cmpyes]')?.focus({ preventScroll: true });
@@ -893,20 +935,23 @@ const A = {
     try { done = !!(await post('/api/app/open-store', tcg ? { store: 'tcgplayer', url } : { store: 'cardkingdom', c: ckFields(l).c })).ok; } catch { /* the phone app, an older server */ }
     if (!done) { if (tcg) window.open(url, '_blank', 'noopener'); else postTo(CARD_KINGDOM, ckFields(l)); }
     said(`${tcg ? 'TCGplayer' : 'Card Kingdom'} opens with your list filled in.${ok ? ' It is copied too, in case the box there is empty.' : ''}`); },
-  door: v => { S.door = v; S.open = ''; S.page = 0; draw(); if (v === 'know' && !phone()) $('#q')?.focus(); },
+  door: v => { if (v !== S.door && (v === 'mine' || S.door === 'mine')) Object.assign(G, { key: '', items: [], got: false, total: 0 });   // another question: not the old answer under the new heading
+    S.door = v; S.open = ''; S.page = 0; draw(); if (v === 'know' && !phone()) $('#q')?.focus(); },
+  byname: () => { Object.assign(S, { door: 'know', q: S.kq.trim(), kq: '', kinds: [], open: '', page: 0 }); draw(); if (!phone()) $('#q')?.focus(); },
   kind: v => { const type = v.startsWith('t:'); S.back = null; S.kinds = S.kinds.includes(v) ? S.kinds.filter(x => x !== v) : [...S.kinds.filter(x => !type || !x.startsWith('t:')), v].slice(-2); S.open = ''; S.kq = ''; S.page = 0; draw(); },
   open: v => { S.open = S.open === v ? '' : v; S.kg = 0; if (v === 'adv') { S.cmp = null; S.hover = null; } draw(); if (v && !phone()) ($('.kg[aria-selected=true]') || $('#tq, #pq') || $('.res button, #deck .stp button:not(:disabled)'))?.focus({ preventScroll: true }); if (phone() && v && v !== 'more') $('#res, #deck')?.scrollIntoView(); },
   col: v => { S.cols = pressed(S.cols, v); S.page = 0; draw(); }, easy: v => { S.easy = v === '1'; S.page = 0; draw(); },
+  nameonly: () => { Object.assign(S, { kinds: [], cols: [], easy: false, page: 0 }); draw(); },
   clear: () => { Object.assign(S, { kinds: [], cols: [], easy: false, q: '', kq: '', own: false, page: 0 }); draw(); },
   page: v => { S.page = Math.max(0, S.page + +v); fillGrid(); if (phone()) $('#res').scrollIntoView(); },
   surprise: async () => { let r; try { r = await ask('commanders', { ...listReq(), page: 0, size: 60 }); } catch { return; } const l = r.commanders || []; if (!l.length) return; l.forEach(learn); chooseCmd(l[Math.floor(Math.random() * l.length)].name); },
   cmd: chooseCmd, toresults: () => $('#res').scrollIntoView({ block: 'start', behavior: 'smooth' }),
   second: v => { S.second = v || null; S.open = ''; S.dir = null; lastAutos = null; S.must = S.must.filter(x => x !== v); W.key = ''; draw(); ways(); },
   dir: v => { S.dir = v; S.open = ''; afterWish(); }, otherdir: v => { const w = (W.ways || []).find(d => d.id === v); S.dir = w ? dirKey(w) : v + '||'; S.open = ''; afterWish(); },
-  src: v => { if (v === '0' && !hasCards) { noCards(); return; } S.src = v; afterWish(); }, tocollection: () => { closeDlg(); location.hash = '#/collection'; },
+  src: v => { if (v === '0' && !hasCards) { noCards(); return; } S.src = v; S.srcBy = 'me'; afterWish(); }, tocollection: () => { closeDlg(); location.hash = '#/collection'; },
   br: v => { S.br = +v; afterWish(); }, fine: () => { S.fine = !S.fine; draw(); if (S.fine) $('.ft').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); },
   minus: v => count(v, -1), plus: v => count(v, 1), auto: v => { const o = { ...slotsNow() }; delete o[v]; setSlots(o); S.note = ''; draw(); prepare(); },
-  balance: () => { const x = nums(); setSlots(balanced(x.auto, slotsNow(), x.low, x.lead)); const y = nums(); S.note = y.ok ? `Balanced: ${SLOTS.map(([id, t]) => `${y.n[id]} ${t.toLowerCase()}`).join(', ')}, and ${y.fun} for the fun part.` : ''; draw(); prepare(); },
+  balance: () => { const x = nums(); setSlots(balanced(x.auto, slotsNow(), x.low, x.lead)); const y = nums(); S.note = y.ok ? `Balanced: ${SLOTS.map(([id, t]) => `${y.n[id]} ${t.toLowerCase()}`).join(', ')}, and ${y.fun} for the fun part.` : ''; S.noteFun = y.fun; draw(); prepare(); },
   unmust: v => { S.note = ''; S.must = S.must.filter(x => x !== v); afterWish(); }, unnever: v => { S.never = S.never.filter(x => x !== v); afterWish(); }, build, rebuild, another,
   cmpyes: () => { const { b, a } = S.cmp; snap(); b.fresh = diff(a.m, b.m).in.filter(x => !isBasic(card(x[0]))).map(x => x[0]); if (b.set) S.slots = b.set; addVersion(b); S.adj = {}; Object.assign(S, { dir: b.dir.key, br: b.br, src: b.src, amt: b.amt, cmp: null, saved: false }); if (!b.key) b.key = keyOf(wish()); S.say = `Version ${S.cur + 1} it is. New cards are marked. Version ${S.cur} stays here too.`; leaveCmp(); draw(); },
   cmpno: () => { const adv = !S.cmp.b.key; Object.assign(S, { cmp: null, say: '', hover: null, pin: null }); if (adv) S.open = 'adv'; leaveCmp(); draw(); },
@@ -922,13 +967,13 @@ const A = {
   copy: async () => { S.open = ''; S.say = await copy(theText()) ? 'The list is copied. Paste it anywhere.' : 'Copying was not possible here.'; draw(); },
   save: () => save(), play, test: async () => { S.open = ''; const f = await save(true); if (f) location.hash = '#/lab?tab=test&pick=1&deck=' + encodeURIComponent(f); },
 };
-const leaveCmp = () => { const s = history.state || {}; if (s.cmp) history.replaceState({ ...s, cmp: false }, ''); };
+const leaveCmp = () => { hold(); const s = history.state || {}; if (s.cmp) history.replaceState({ ...s, cmp: false }, ''); };
 function count(id, d) {
   const x = nums(), next = stepped(x.auto, slotsNow(), x.low, x.lead, id, d);
   if (!next) return;
   setSlots(next);
   const y = nums(), g = y.fun - x.fun;
-  S.note = g ? `One ${d > 0 ? 'more' : 'less'} ${ONE_OF[id]}, so the fun part ${g > 0 ? 'gets' : 'gives'} one card: it has ${y.fun} now.` : '';
+  S.note = g ? `${Math.abs(d) > 1 ? (d > 0 ? 'More: ' : 'Fewer: ') + y.n[id] : d > 0 ? 'One more' : 'One less'} ${Math.abs(d) > 1 ? SLOTS.find(s => s[0] === id)[1].toLowerCase() : ONE_OF[id]}, so the fun part ${g > 0 ? 'gets' : 'gives'} ${Math.abs(g) > 1 ? Math.abs(g) + ' cards' : 'one card'}: it has ${y.fun} now.` : ''; S.noteFun = y.fun;
   draw(); prepare();
 }
 const pinRow = () => { $$('#cols .pin').forEach(e => e.classList.remove('pin')); if (S.pin != null) $$('#cols [data-c]').forEach(e => { if (e.dataset.c === S.pin) e.classList.add('pin'); }); };
@@ -948,6 +993,7 @@ function changedIn(e) {
   if (t.id === 'own') { S.own = t.checked; S.page = 0; draw(); }
   if (t.dataset.deck) { S.decks[t.dataset.deck] = t.checked; G.key = ''; S.page = 0; if (S.step === 2) { W.key = ''; ways(); } afterWish(); }
   if (t.dataset.t) { S.tick[t.dataset.t] = t.checked; persist(); }
+  if (t.dataset.n) { const n = parseInt(t.value, 10), v = nums().n[t.dataset.n]; if (n >= 0 && n !== v) count(t.dataset.n, n - v); t.value = nums().n[t.dataset.n]; }
   if (t.id === 'dname') { const n = t.value.trim().slice(0, 90); if (n !== (S.name || now().name)) { S.name = n; S.saved = false; } draw(); }
   if (t.dataset.shop) { S.shop[t.dataset.shop] = t.checked; shopSum(); }
 }
@@ -965,14 +1011,28 @@ function typeahead(inp) {
     if (me !== TA.seq || !document.contains(inp)) return;
     const v = at === 3 ? now() : null;
     r.cards.forEach(c => { const old = v && v.m[c.name] ? { ...card(c.name) } : null; learn(c); if (old) K.set(c.name, { ...K.get(c.name), why: old.why, have: old.have, from: old.from }); });
-    TA.list = r.cards.map(c => c.name);
+    TA.list = r.cards.map(c => c.name); TA.q = q;
     morph(box, r.cards.map((c, i) => `<button type="button" data-k="ta-${esc(c.name)}" data-pick="${esc(c.name)}" data-c="${esc(c.name)}" class="${i ? '' : 'hi'}" tabindex="-1">${cost(card(c.name))}<span class="nm">${esc(front(c.name))}</span><i>${v ? v.m[c.name] ? 'in this deck' : 'add' : hasCards && ['yours', 'deck'].includes(card(c.name).mk) ? 'yours' : ''}</i></button>`).join('') + (r.none ? `<span class="none">${esc(r.none)}</span>` : ''));
     box.hidden = document.activeElement !== inp;
   }, 90);
 }
-function pick(inp, n) {
-  inp.value = '';
-  document.getElementById('tal-' + inp.id).hidden = true;
+/** Enter pressed before the list was there: the box is free for the next name at once, the best hit goes in when the answer comes. */
+async function quickPick(inp) {
+  const q = inp.value.trim();
+  if (q.length < 2) return;
+  clearTimeout(taTimer); TA.seq++;
+  inp.value = ''; document.getElementById('tal-' + inp.id).hidden = true;
+  const step = S.step;
+  let r;
+  try { r = await ask('cards', { commanders: at === 3 ? now().cmd : leads(null), text: q, size: 8, ...mineReq() }); } catch { return; }
+  if (S.step !== step || !view || !$('#' + inp.id)) return;
+  const c = (r.cards || [])[0];
+  if (!c) { if (!inp.value) inp.value = q; typeahead(inp); return; }
+  const v = at === 3 ? now() : null; if (!v || !v.m[c.name]) learn(c);
+  pick(inp, c.name, true);
+}
+function pick(inp, n, late = false) {
+  if (!late) { inp.value = ''; document.getElementById('tal-' + inp.id).hidden = true; }
   S.note = '';
   if (inp.id === 'find') { addCard(n); return; }
   const l = inp.id === 'must' ? ['must', 'never'] : ['never', 'must'];
@@ -980,19 +1040,27 @@ function pick(inp, n) {
   S[l[1]] = S[l[1]].filter(x => x !== n);
   if (l[0] === 'never') S.keep = S.keep.filter(x => x !== n); else S.out = S.out.filter(x => x !== n);
   afterWish();
-  $('#' + inp.id)?.focus({ preventScroll: true });
+  if (!late) $('#' + inp.id)?.focus({ preventScroll: true });
 }
 /* the money slider: moving it picks "up to a price" at once, nothing is drawn again while it moves */
-const pickFew = () => { S.src = 'few'; $$('[data-a=src]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === 'few')); $('.few').classList.add('on'); const g = $('.gs'); if (g) g.textContent = goText(); persist(); };
+const pickFew = () => { S.src = 'few'; S.srcBy = 'me'; $$('[data-a=src]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === 'few')); $('.few').classList.add('on'); const g = $('.gs'); if (g) g.textContent = goText(); persist(); };
 const setAmt = (n, from) => { S.amt = Math.max(1, Math.min(5000, n)); const r = $('#amt'), i = stopOf(S.amt); if (from !== 'r') r.value = i; r.style.setProperty('--p', i / (STOPS.length - 1) * 100 + '%'); r.setAttribute('aria-valuetext', '$' + S.amt); if (from !== 't') $('#amtn').value = S.amt; pickFew(); prepare(); };
 let typeTimer = 0;
 const typed = () => { clearTimeout(typeTimer); typeTimer = setTimeout(() => { S.page = 0; draw(); }, 110); };
 
 let ht = 0;
+/* After the page has changed under a pointer that stands still, the card that happens to lie there is not "pointed at": first the hand moves. */
+let px = -1, py = -1, still = false;
+const hold = () => { still = true; clearTimeout(ht); };
+function moved(e) {
+  const far = Math.abs(e.clientX - px) + Math.abs(e.clientY - py);
+  if (still) { if (far < 6) return; still = false; px = e.clientX; py = e.clientY; if (view && view.contains(e.target)) pointed(e); return; }
+  px = e.clientX; py = e.clientY;
+}
 const hidePrev = () => { const p = document.getElementById('dbprev'); if (p) p.hidden = true; };
 /* pointing: in the finished deck the big picture is at the left; elsewhere it appears beside the pointer */
 function pointed(e) {
-  if (phone() || !matchMedia('(hover: hover)').matches) return;
+  if (still || phone() || !matchMedia('(hover: hover)').matches) return;
   const c = e.target.closest?.('[data-c]'), n = c && c.dataset.c, inDeck = c && S.step === 3 && c.closest('#cols, .pairs') && !c.closest('dialog'), inSide = e.target.closest?.('#side');
   clearTimeout(ht);
   if (inDeck) { ht = setTimeout(() => { if (S.hover !== n) { S.hover = n; side(); } }, 70); hidePrev(); return; }
@@ -1013,6 +1081,8 @@ function pointed(e) {
   }, 180);
 }
 function wire(on) {
+  on(document, 'mousemove', moved, { capture: true, passive: true });
+  on(document, 'mousedown', e => { if (!still) { px = e.clientX; py = e.clientY; } }, { capture: true });
   on(view, 'click', clicked);
   on(view, 'change', changedIn);
   on(document, 'mouseover', e => { if (view.contains(e.target)) pointed(e); else if (!e.target.closest?.('dialog')) hidePrev(); });
@@ -1024,7 +1094,7 @@ function wire(on) {
   });
   on(document, 'click', e => { if (S.open === 'more' && !view.contains(e.target)) { S.open = ''; draw(); } });
   on(document.querySelector('.nav') || document, 'click', e => { const a = e.target.closest('a[data-route="builder"]'); if (a && S.step !== 1 && /^#\/builder/.test(location.hash)) go(1); });
-  on(main(), 'scroll', hidePrev, { passive: true });
+  on(main(), 'scroll', () => { hidePrev(); if (phone()) dockSee(); }, { passive: true });
   on(view, 'focusout', e => { if (e.target.id === 'amtn') e.target.value = S.amt; if (e.target.closest?.('.ta')) setTimeout(() => { const t = e.target.closest('.ta')?.querySelector('.tal'); if (t && !t.parentNode.contains(document.activeElement)) t.hidden = true; }, 150); });
   on(view, 'focusin', e => {
     const r = e.target.closest?.('#cols [data-c], .pairs [data-c]');
@@ -1047,11 +1117,12 @@ function wire(on) {
     if (t.closest?.('.ta') && t.tagName === 'INPUT') {
       const box = document.getElementById('tal-' + t.id), b = box.hidden ? [] : $$('[data-pick]', box), i = b.findIndex(x => x.classList.contains('hi'));
       if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && b.length) { e.preventDefault(); b[i]?.classList.remove('hi'); b[(i + (e.key === 'ArrowDown' ? 1 : -1) + b.length) % b.length].classList.add('hi'); return; }
-      if (e.key === 'Enter') { e.preventDefault(); if (b[i]) pick(t, b[i].dataset.pick); return; }
+      if (e.key === 'Enter') { e.preventDefault(); if (b[i] && TA.q === t.value.trim()) pick(t, b[i].dataset.pick); else quickPick(t); return; }
     }
-    if (e.key === 'Enter' && t.id === 'kq') { const h = wordHits(S.kq, Object.values(KIND), types)[0]; if (h) { A.kind(h); $('#kq')?.focus(); } return; }
+    if (e.key === 'Enter' && t.id === 'kq') { const h = wordHits(S.kq, Object.values(KIND), types)[0]; if (h) { A.kind(h); $('#kq')?.focus(); } else if (S.kq.trim().length > 1) A.byname(); return; }
+    if (e.key === 'Enter' && t.id === 'pq') { e.preventDefault(); const b = P.q.trim() && $('.pairg [data-a=second]'); if (b) A.second(b.dataset.v); return; }
     if (e.key === 'Enter' && t.id === 'q') { e.preventDefault(); if (typeTimerBusy()) enterFor = S.q; else if (G.items[0] && S.q.trim()) chooseCmd(G.items[0].name); return; }
-    if (e.key === 'Enter' && (t.id === 'amtn' || t.id === 'dname')) { t.blur(); return; }
+    if (e.key === 'Enter' && (t.id === 'amtn' || t.id === 'dname' || t.dataset.n)) { t.blur(); return; }
     if (e.key === 'Escape') {
       const l = $$('.tal').find(x => !x.hidden);
       if (l) { l.hidden = true; e.preventDefault(); } else if (S.open) { const o = S.open; S.open = ''; draw(); focusOn(o === 'more' ? ['more', ''] : ['open', o]); e.preventDefault(); }

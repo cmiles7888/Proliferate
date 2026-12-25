@@ -1087,7 +1087,7 @@ const COLOURS = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
 
 /** Colour pip toggles (W U B R G): a deck shows when it has every colour that is switched on. */
 function colourFilter() {
-  return `<div class="pip-filter" role="group" aria-label="Filter by colour">${Object.entries(COLOURS).map(([c, n]) =>
+  return `<div class="pip-filter" role="group" aria-label="Filter by color">${Object.entries(COLOURS).map(([c, n]) =>
     `<button type="button" class="pip ${c}" data-col="${c}" aria-pressed="false" title="${n}">${c}</button>`).join('')}</div>`;
 }
 function wireColourFilter(root, onChange) {

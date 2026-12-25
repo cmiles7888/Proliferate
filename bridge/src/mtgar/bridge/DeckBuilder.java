@@ -116,6 +116,7 @@ final class DeckBuilder {
         int lands;
         boolean landsLocked;
         Map<String, Set<String>> combos;
+        final BitSet firsts = new BitSet();                 // Sol Ring, Arcane Signet: in before the choosing starts (staples)
         BitSet gcs = new BitSet(), fasts = new BitSet();    // Game Changers, and those that are fast mana
         Map<Integer, BitSet> pairs = new HashMap<>();       // card -> the cards it makes a two-card combo with
         Set<Integer> pinned = new LinkedHashSet<>(), banned = new HashSet<>();
@@ -261,16 +262,17 @@ final class DeckBuilder {
         if (cmd > 0.5 * req.budget) s.changed.add(names(s.commanders) + (s.commanders.size() == 1 ? " alone costs" : " together cost") + " about " + BuilderWords.money(cmd) + " of your " + BuilderWords.money(req.budget) + ", so there was little left for the other cards.");
         State best = null;
         double lo = 0, hi = 0.02;
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 11; i++) {   // on until the money is really used: a commander that eats half of it, or $25, needs more steps than six
             State t = again(s);
             t.quick = true;
-            t.lambda = i == 0 ? 0.0004 : best == null ? hi : (lo + hi) / 2;
+            t.lambda = i == 0 ? 0.0004 : best == null ? hi : lo > 0 && hi > 3 * lo ? Math.sqrt(lo * hi) : (lo + hi) / 2;
             finish(t);
-            if (t.spent + cmd <= req.budget + 0.001) { best = t; hi = t.lambda; if (i == 0 || hi - lo < 0.0006 || t.spent + cmd > (i < 3 ? 0.88 : 0.75) * req.budget) break; }
+            if (t.spent + cmd <= req.budget + 0.001) { best = t; hi = t.lambda; if (i == 0 || hi - lo < 0.0006 || t.spent + cmd > (i < 6 ? 0.88 : 0.8) * req.budget) break; }
             else { lo = t.lambda; if (best == null) hi = Math.min(6, Math.max(t.lambda * 4, 0.01)); }
         }
         if (best != null) {   // the price level is found: once more with full care
             State t = checked(s, best.lambda, cmd);
+            for (double more : new double[] { 1.06, 1.15 }) if (t.spent + cmd > req.budget + 0.001) t = checked(s, best.lambda * more + 0.0005, cmd);
             return t.spent + cmd <= req.budget + 0.001 ? t : checked(s, best.lambda * 1.3 + 0.002, cmd);
         }
         State t = checked(s, 40, cmd);
@@ -937,7 +939,10 @@ final class DeckBuilder {
             }
             if (c.noAi) v -= 0.035;    // the AI can't play it when it pilots this deck (Test vs AI); a person can, so only a small minus
             if (s.gameChanger(c)) v += q.bracket == 3 ? 0.05 : q.bracket >= 4 ? 0.12 : 0;
-            if (q.version > 0) v += 0.34 * (hash(c.name, q.version) - 0.5);
+            // what nearly every deck of these colors plays (Sol Ring, Arcane Signet): in every version, and among the first things a small budget buys
+            double all = c.land() ? 0 : OptimizerPool.baseline(c.name, s.mask);
+            if (all >= 0.55) v += 0.5 * (all - 0.4);
+            if (q.version > 0) v += 0.34 * (hash(c.name, q.version) - 0.5) * (all >= 0.55 ? 0.2 : 1);
             s.score[c.id] = v;
         }
         for (Pack x : s.packs) if (x.id.equals("plan")) {   // now known
@@ -1128,7 +1133,7 @@ final class DeckBuilder {
             boolean any = false;
             waiting(s);
             for (BuilderPool.Card c : new ArrayList<>(s.picks)) {
-                if (s.pinned.contains(c.id) || c.land()) continue;
+                if (s.pinned.contains(c.id) || s.firsts.get(c.id) || c.land()) continue;
                 remove(s, c);
                 double mine = value(s, c, 1);
                 BuilderPool.Card b = best(s, from, 1);
@@ -1145,6 +1150,7 @@ final class DeckBuilder {
         combo(s);
         List<BuilderPool.Card> from = shortlist(s);
         have(s);
+        staples(s);
         for (int round = 0; ; round++) {
             fill(s, from);
             improve(s, from, s.quick ? 1 : 2);
@@ -1166,6 +1172,21 @@ final class DeckBuilder {
         for (BuilderPool.Card c : s.base.lands) if (!s.in.get(c.id)) {
             double p = s.price(c);
             if (!Double.isNaN(p)) s.spent += p;
+        }
+    }
+
+    /** Sol Ring and, from two colors on, Arcane Signet: every Commander player looks for them, so they are in before the choosing starts and stay in every version. */
+    private static void staples(State s) {
+        for (String n : s.colours >= 2 ? List.of("Sol Ring", "Arcane Signet") : List.of("Sol Ring")) {
+            BuilderPool.Card c = BuilderPool.find(n);
+            if (c == null || s.in.get(c.id) || !s.pool.get(c.id) || s.banned.contains(c.id) || spells(s) >= s.size - s.lands) continue;
+            Integer most = s.target.get(c.pile());
+            if (s.locked.contains(c.pile()) && most != null && s.count(c.pile()) >= most) continue;
+            double p = s.price(c), money = s.req.budget == null || s.noBudget ? -1 : s.req.budget;
+            if (money >= 0 && p != 0 && (Double.isNaN(p) || p > 0.1 * money)) continue;
+            if (p != 0 && s.req.open) continue;   // from the player's own cards first: nothing is bought for this
+            add(s, c);
+            s.firsts.set(c.id);
         }
     }
 
@@ -1204,7 +1225,7 @@ final class DeckBuilder {
         BuilderPool.Card worst = null;
         double least = Double.MAX_VALUE;
         for (BuilderPool.Card c : new ArrayList<>(s.picks)) {
-            if (c.land() || s.pinned.contains(c.id) || s.locked.contains(c.pile())) continue;
+            if (c.land() || s.pinned.contains(c.id) || s.firsts.get(c.id) || s.locked.contains(c.pile())) continue;
             if (s.low.containsKey(c.pile()) && s.count(c.pile()) <= s.low.get(c.pile())) continue;
             remove(s, c);
             double v = value(s, c, 1);
@@ -1251,7 +1272,7 @@ final class DeckBuilder {
             }
             if (ok && v > top) { top = v; best = l; }
         }
-        if (best == null) { s.notes.add("I know no two-card combo in these colours and cards, so the deck wins through its engine."); return; }
+        if (best == null) { s.notes.add("I know no two-card combo in these colors and cards, so the deck wins through its engine."); return; }
         List<String> n = new ArrayList<>();
         for (BuilderPool.Card c : best) { if (!s.in.get(c.id)) add(s, c); s.pinned = new LinkedHashSet<>(s.pinned); s.pinned.add(c.id); n.add(c.name); }
         for (BuilderPool.Card c : s.commanders) if (best.size() < 2) n.add(c.name);
@@ -1470,7 +1491,7 @@ final class DeckBuilder {
             BuilderPool.Card c = BuilderPool.find(e.getKey());
             if (c != null && s.commanders.contains(c)) continue;
             if (c == null) cut.add(gone(e.getKey(), e.getValue(), "Isn't allowed in Commander."));
-            else if (!s.allows(c)) { cut.add(gone(c.name, e.getValue(), "Has a colour " + s.cmdName() + " doesn't allow.")); if (s.in.get(c.id)) remove(s, c); else if (s.base.lands.contains(c)) LandBuilder.drop(s, s.base, c, true); }
+            else if (!s.allows(c)) { cut.add(gone(c.name, e.getValue(), "Has a color " + s.cmdName() + " doesn't allow.")); if (s.in.get(c.id)) remove(s, c); else if (s.base.lands.contains(c)) LandBuilder.drop(s, s.base, c, true); }
             else if (!c.basic && e.getValue() > 1) cut.add(gone(c.name, e.getValue() - 1, "Only one copy is allowed."));
         }
         s.aimCost = s.style.curveTarget();

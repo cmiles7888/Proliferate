@@ -916,7 +916,7 @@ public final class TesterServer {
             for (forge.item.PaperCard pc : own) {
                 if (!DeckCheck.inIdentity(pc.getRules(), mask, leaders) && !off.contains(pc.getName())) off.add(pc.getName());
             }
-            if (!off.isEmpty()) out.add(issue("identity", (off.size() == 1 ? "Outside the commander's colour identity: " : off.size() + " cards outside the commander's colour identity: ")
+            if (!off.isEmpty()) out.add(issue("identity", (off.size() == 1 ? "Outside the commander's color identity: " : off.size() + " cards outside the commander's color identity: ")
                     + String.join(", ", off) + ".", off, false));
         }
         Map<String, Integer> copies = new LinkedHashMap<>();

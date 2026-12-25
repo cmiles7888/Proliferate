@@ -23,7 +23,7 @@ export async function render(view, params) {
     <div class="row" style="margin-bottom:18px">
       <div class="search" style="flex:1;max-width:420px">${icon('search', 'sm')}<input type="search" id="q" placeholder="Search decks…${document.documentElement.classList.contains('touch') ? '' : '  ( / )'}" aria-label="Search decks"></div><!-- R23 shell2: no "/" key hint on a touch screen -->
       <label class="small dim" style="display:flex;align-items:center;gap:6px">Sort<select id="sort" aria-label="Sort decks"><!-- 0.3.2 (Savon) -->
-        <option value="name">Name</option><option value="colors">Colours</option><option value="bracket">Bracket</option><option value="winrate" title="From the games you played with the deck">Win rate (your games)</option></select></label>
+        <option value="name">Name</option><option value="colors">Colors</option><option value="bracket">Bracket</option><option value="winrate" title="From the games you played with the deck">Win rate (your games)</option></select></label>
       <span class="dim small" id="count"></span>
     </div>
     <div class="dgrid" id="grid">${'<div class="skeleton"></div>'.repeat(6)}</div>`;

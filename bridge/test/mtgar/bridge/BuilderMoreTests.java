@@ -145,7 +145,7 @@ public final class BuilderMoreTests {
         check("with 99 cards nothing has to go", !BuilderApi.call("cuts", w, data).get("full").getAsBoolean(), "");
         cant("cuts", "{'commander':'Krenko, Mob Boss'}", "\"add\"");
         cant("cuts", "{'commander':'Krenko, Mob Boss','deck':{'Shock':1},'add':'No Such Card'}", "No Such Card");
-        cant("cuts", "{'commander':'Krenko, Mob Boss','deck':{'Shock':1},'add':'Counterspell'}", "colour");
+        cant("cuts", "{'commander':'Krenko, Mob Boss','deck':{'Shock':1},'add':'Counterspell'}", "color");
         cant("cuts", "{'commander':'Krenko, Mob Boss','deck':{'Shock':1},'add':'Shock'}", "already");
         cant("cuts", "{'commander':'Krenko, Mob Boss','deck':{'Shock':1},'add':'Krenko, Mob Boss'}", "leads");
         cant("cuts", "{'commander':'Krenko, Mob Boss','deck':{'Shock':1},'keep':['Shock'],'add':'Lightning Bolt'}", "keep");

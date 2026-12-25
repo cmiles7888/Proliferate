@@ -37,7 +37,7 @@ final class CommanderPick {
             q.style = null; q.tribe = null; q.style2 = null;
             JsonObject x = suggest(q, colours, beginner, n, true);
             q.style = style; q.tribe = tribe; q.style2 = two;
-            if (has(x)) { changed = o.get("error").getAsString().replaceFirst("\\. Try .*", "") + ", so these are the best ones in " + (mask(colours) < 0 ? "any colours." : "these colours."); o = x; }
+            if (has(x)) { changed = o.get("error").getAsString().replaceFirst("\\. Try .*", "") + ", so these are the best ones in " + (mask(colours) < 0 ? "any colors." : "these colors."); o = x; }
         }
         if (changed != null) { JsonArray a = new JsonArray(); a.add(changed); o.add("changed", a); }
         return o;
@@ -125,8 +125,8 @@ final class CommanderPick {
         }
         loose.sort(Comparator.comparingDouble((Pick p) -> -p.v()).thenComparing(p -> p.c().name));
         for (Pick p : loose) if (l.size() < n) l.add(p);   // few commanders really suit this: the next best ones, last
-        if (l.isEmpty()) return cant(only ? "None of your own cards can lead such a deck: it needs a legendary creature in these colours and enough cards to go with it. Try other colours, or allow a few cards to buy."
-                : "I found no commander in " + (want < 0 ? "any colours" : BuilderWords.colours(want)) + (style == null ? "" : " that suits " + (tribe != null ? DeckBuilder.many(tribe) : BuilderStyles.plain(style).name()) + (also == null ? "" : " and " + BuilderStyles.plain(also).name())) + ". Try other colours or another style.");
+        if (l.isEmpty()) return cant(only ? "None of your own cards can lead such a deck: it needs a legendary creature in these colors and enough cards to go with it. Try other colors, or allow a few cards to buy."
+                : "I found no commander in " + (want < 0 ? "any colors" : BuilderWords.colours(want)) + (style == null ? "" : " that suits " + (tribe != null ? DeckBuilder.many(tribe) : BuilderStyles.plain(style).name()) + (also == null ? "" : " and " + BuilderStyles.plain(also).name())) + ". Try other colors or another style.");
         l.sort(Comparator.comparingDouble((Pick p) -> -p.v()).thenComparing(p -> p.c().name));
         List<Pick> out = new ArrayList<>();
         Map<String, Integer> same = new HashMap<>();
@@ -195,10 +195,12 @@ final class CommanderPick {
     }
 
     /** One plain sentence: what this commander does or likes. */
-    static String sentence(BuilderPool.Card c) {
+    static String sentence(BuilderPool.Card c) { return sentence(c, null); }
+    /** type = the creature type the player asked for: of several it helps, that one is named. */
+    static String sentence(BuilderPool.Card c, String type) {
         BuilderPool.Wants w = BuilderPool.wants(List.of(c.rules));
         List<String> t = List.copyOf(w.tribes);
-        String helps = t.isEmpty() ? null : DeckBuilder.many(t.size() == 2 ? t.get(0) + " and " + t.get(1) : t.get(0));
+        String helps = type != null ? DeckBuilder.many(type) : t.isEmpty() ? null : DeckBuilder.many(t.size() == 2 ? t.get(0) + " and " + t.get(1) : t.get(0));
         return CommanderSays.sentence(BuilderPool.own(c.rules), Optimizer.oracle(c.rules), helps, String.valueOf(c.power), String.valueOf(c.toughness));
     }
 }

@@ -140,7 +140,7 @@ final class BuilderStyles {
         n("flyers", "Attack", "Flyers", "", "An air force the others can't block.", "flying air birds");
         n("attack", "Attack", "Attack triggers", "", "Something good happens every time you attack.", "combat extra attacks aggro aggressive");
         n("alone", "Attack", "One attacker", "Exalted", "One creature attacks alone, the rest make it strong.", "exalted solo");
-        n("voltron", "Attack", "One huge creature", "Voltron", "Swords and armour on one creature, usually your commander.", "equipment equip sword armor commander damage");
+        n("voltron", "Attack", "One huge creature", "Voltron", "Swords and armor on one creature, usually your commander.", "equipment equip sword armor commander damage");
         n("auras", "Attack", "Auras", "", "Magic wrapped around one creature, and cards for doing it.", "enchant bogles aura");
         n("vehicles", "Attack", "Vehicles", "", "Ships, cars and trains, and the crews that drive them.", "crew car ship");
         n("counters", "Attack", "+1/+1 counters", "", "Creatures that grow a little bigger every turn.", "proliferate grow plus one modular");
@@ -216,7 +216,8 @@ final class BuilderStyles {
             Map.entry("reanimator", p("(?:creature|permanent) cards? [^.]*graveyard[^.]*(?:to|onto) the battlefield|put (?:it|that card) from [^.]*graveyard onto the battlefield")),
             Map.entry("artifacts", p("artifacts? you control|artifact (?:spells?|cards?|creatures?)|whenever [^.]*\\bartifacts? |for each artifact|sacrifice an artifact|\\bmodular\\b|\\bimprovise\\b")),
             Map.entry("enchantress", p("enchantments? (?:spells?|you control|cards?|enters?)|cast an enchantment|constellation|for each enchantment")),
-            Map.entry("blink", p("exile [^.]*(?:,? then|\\.)[^.]*return|return (?:it|that card|those cards|them) to the battlefield|enter(?:s|ing)[^.]*(?:causes?|triggers?)[^.]*additional time|whenever another nontoken [^.]*(?:creature|permanent)[^.]*enters")),
+            Map.entry("blink", p("exile [^.]*(?:,? then|\\.)[^.]*return|(?<!graveyard[^\\n]{0,200})return (?:it|that card|those cards|them) to the battlefield|enter(?:s|ing)[^.]*(?:causes?|triggers?)[^.]*additional time|whenever another nontoken [^.]*(?:creature|permanent)[^.]*enters")),
+            Map.entry("grouphug", p("each player (?:draws|may|gains (?!control)|puts)|each opponent (?:draws|may)|target player draws")),   // not "each player gains control of all creatures they own"
             Map.entry("combo", p("you win the game|\\bcopy (?:target|that) (?:activated|triggered)|\\bstorm\\b")),
             Map.entry("control", p("counter target|whenever an opponent casts|destroy target|exile target (?:creature|permanent|nonland)")),
             Map.entry("stax", p("(?:opponents?|players?|spells|creatures your opponents control|lands)[^.]*\\b(?:can't|don't|cost \\{?\\w+\\}? more|skip)")),

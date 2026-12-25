@@ -267,7 +267,7 @@ final class ChainManaTests {
         Run s = run("castable-chain-short.state", false, "Cast Sign in Blood", false, "auto", 0, null);
         System.out.println("  short: " + describe(s));
         check(s.option != null && !CastableTests.affordable(s.option) && Boolean.FALSE.equals(maybe(s.option)), "the chain's B G U has one B: Sign in Blood not affordable, no \"?\"");
-        check("Not enough mana of the right colours".equals(s.cmdWhy), "the colour reason: " + s.cmdWhy);
+        check("Not enough mana of the right colors".equals(s.cmdWhy), "the colour reason: " + s.cmdWhy);
         JsonObject anje = s.firstPriority == null ? null : option(s.firstPriority, "Cast Anje Falkenrath");
         check(anje != null && "Not enough mana (needs 1 more; no untapped source of yours makes red)".equals(ScriptPolicy.str(anje, "reason")),
                 "Anje: no red source: " + (anje == null ? null : ScriptPolicy.str(anje, "reason")));
@@ -285,7 +285,7 @@ final class ChainManaTests {
         check("Might not be enough mana (looks 1 short)".equals(CastWhy.unsure("Not enough mana (needs 1 more)")), "needs 1 more -> looks 1 short");
         check("Might not be enough mana (looks 2 short; no untapped source of yours makes red)".equals(
                 CastWhy.unsure("Not enough mana (needs 2 more; no untapped source of yours makes red)")), "with the colour note");
-        check("Might not be enough mana of the right colours".equals(CastWhy.unsure("Not enough mana of the right colours")), "the colour case");
+        check("Might not be enough mana of the right colors".equals(CastWhy.unsure("Not enough mana of the right colors")), "the colour case");
         check("No legal targets".equals(CastWhy.unsure("No legal targets")), "other reasons unchanged");
     }
 

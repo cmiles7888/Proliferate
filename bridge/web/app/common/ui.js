@@ -43,14 +43,14 @@ export function debounce(fn, ms) {
 /** Mana pips for a color string ("WUB") or array (["W","U"]); empty = colorless. Always letter + color. */
 export function pips(colors, size = '') {
   const list = (Array.isArray(colors) ? colors : String(colors || '').split('')).map(c => c.toUpperCase()).filter(c => 'WUBRGC'.includes(c));
-  const names = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', C: 'colourless' };   // R14 final: British spelling, as across the app
+  const names = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', C: 'colorless' };   // American spelling everywhere people read (owner, Dec 2026)
   const use = list.length ? list : ['C'];
   return `<span class="pips" role="img" aria-label="${use.map(c => names[c]).join(', ')}">${use.map(c => `<span class="pip ${c} ${size}" aria-hidden="true">${c}</span>`).join('')}</span>`;
 }
 
 /** A card's rules text as HTML, its symbols ({R}, {2}, {T}) as the pips used elsewhere. 0.3.6: they showed as typed, "{T}:". */
 export function manaText(text) {
-  const said = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', C: 'colourless', T: 'tap', Q: 'untap', S: 'snow', E: 'energy' };
+  const said = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', C: 'colorless', T: 'tap', Q: 'untap', S: 'snow', E: 'energy' };
   return esc(text || '').replace(/\{([0-9A-Z/]{1,5})\}/g, (all, s) => `<span class="pip sym ${'WUBRG'.includes(s) ? s : 'C'}" role="img" aria-label="${said[s] || s}">${s === 'T' ? '↷' : s}</span>`);
 }
 

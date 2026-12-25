@@ -692,7 +692,7 @@ final class CollectionApi {
 
     private JsonObject dismiss(JsonObject q) throws IOException {
         int id = num(q, "id", -1);
-        CollectionState s = store.change("Dismissed " + (yes(q, "all") ? "the lines not recognised" : "a line"), false, x -> {
+        CollectionState s = store.change("Dismissed " + (yes(q, "all") ? "the lines not recognized" : "a line"), false, x -> {
             if (yes(q, "all")) x.problems.clear();
             else if (!x.problems.removeIf(p -> p.get("id").getAsInt() == id)) throw new Say("That line isn't in the list any more.");
         });

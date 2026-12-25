@@ -104,7 +104,7 @@ final class BuilderAnswer {
         int weak = 0;
         for (BuilderPool.Card c : s.picks) if (!c.land() && !s.pinned.contains(c.id) && s.score[c.id] < 0.13) weak++;
         if (weak >= 5 && !s.req.open) notes.add(weak + " of these cards are only fillers" + (s.req.budget != null && s.req.budget <= 0 ? ": your collection has little more for this plan. A few cards to buy would help a lot." : "."));
-        if (late >= 6) notes.add(late + " of these cards are hard to pay for with these lands" + (s.colours >= 2 ? ": lands that make two or more of your colours would help this deck most." : "."));
+        if (late >= 6) notes.add(late + " of these cards are hard to pay for with these lands" + (s.colours >= 2 ? ": lands that make two or more of your colors would help this deck most." : "."));
         int is = b.get("bracket").getAsInt();
         if (is < s.req.bracket) s.changed.add("By its cards this deck counts as Bracket " + is + ", not " + s.req.bracket + ", because it has " + (is == 2 ? "no Game Changer" + (s.req.noGc ? " (as you asked)" : "") : "no more than three Game Changers and no two-card combo")
                 + (s.req.budget == null || s.req.noGc ? "." : s.onlyMine() ? ": none of yours fitted the plan well." : ": they are expensive, and your budget does more for this deck elsewhere.") + " You can still play it there; it is only a little milder.");
@@ -241,7 +241,7 @@ final class BuilderAnswer {
         o.addProperty("finisherCount", ends.size());
         int cost = 0;
         for (BuilderPool.Card c : s.commanders) cost = Math.max(cost, c.info.printed());
-        o.addProperty("openingHand", "Keep a hand with three or four lands" + (s.colours >= 2 ? " that make at least two of your colours" : "") + " and something to do in the first three turns"
+        o.addProperty("openingHand", "Keep a hand with three or four lands" + (s.colours >= 2 ? " that make at least two of your colors" : "") + " and something to do in the first three turns"
                 + (cost >= 5 ? ", best of all a card that gives you mana: " + who + " costs " + cost + "." : ". " + who + " can come down on turn " + Math.max(2, cost) + "."));
         return o;
     }

@@ -101,7 +101,7 @@ final class CollectionImport {
         said.forEach(notes::add);
         out.add("notes", notes);
         out.addProperty("text", fmt(r.cards) + (r.cards == 1 ? " card" : " cards") + " in your file, " + fmt(r.rowCards() + r.deckCards()) + " imported"
-                + (r.bad() > r.tokens() ? ", " + fmt(r.bad() - r.tokens()) + " not recognised" : "") + (r.tokens() > 0 ? ", " + fmt(r.tokens()) + (r.tokens() == 1 ? " token" : " tokens") + " (not kept)" : "") + (r.out() > 0 ? ", " + fmt(r.out()) + " left out (" + String.join(", ", r.leftOut.keySet()) + ")" : "") + ".");
+                + (r.bad() > r.tokens() ? ", " + fmt(r.bad() - r.tokens()) + " not recognized" : "") + (r.tokens() > 0 ? ", " + fmt(r.tokens()) + (r.tokens() == 1 ? " token" : " tokens") + " (not kept)" : "") + (r.out() > 0 ? ", " + fmt(r.out()) + " left out (" + String.join(", ", r.leftOut.keySet()) + ")" : "") + ".");
         return out;
     }
 

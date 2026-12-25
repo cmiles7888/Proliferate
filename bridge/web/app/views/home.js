@@ -19,7 +19,7 @@ const MODES = [
   { key: 'duel', href: '#/play?format=commander&duel=1', icon: 'swords', title: 'Duel', desc: 'One on one: your Commander deck against one AI, 20 life.', status: 'Loading decks…' },   // R30b: Duel Commander (it opened Constructed for a Commander deck)   // R15 shell-polish: every deck and precon here is a 100-card Commander deck (it said "60-card")
   { key: 'test', href: '#/lab?tab=test&pick=1', icon: 'flask', title: 'Test vs AI', desc: 'Hundreds of games, win rates with honest ranges.', status: '' },
   { key: 'library', href: '#/decks', icon: 'decks', title: 'Deck Library', desc: 'Your deck files, imports and new lists.', status: 'Loading decks…' },
-  { key: 'lab', href: '#/lab', icon: 'lab', title: 'Deck Lab', desc: 'Curve, colours, sample hands and live checks.', status: '' },
+  { key: 'lab', href: '#/lab', icon: 'lab', title: 'Deck Lab', desc: 'Curve, colors, sample hands and live checks.', status: '' },
   // R10 formats: live now (Two-Headed Giant: you + an AI ally vs two AIs, shared life); Brawl, Oathbreaker, Planechase and Archenemy are in Play setup
   { key: 'team', href: '#/play?format=commander&variant=team', icon: 'users', title: 'Team battle', desc: 'Two against two, you and an AI ally, shared life. More formats in setup: Brawl, Oathbreaker, Planechase, Archenemy.', status: '' },
 ];

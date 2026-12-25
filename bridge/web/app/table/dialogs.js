@@ -72,7 +72,7 @@ function titleFor(d) {
   if (d.kind === 'confirm' && /^\s*use triggered ability of\b/i.test(String(d.prompt || '')) && d.source?.name) return `Use ${d.source.name}'s ability?`;   // R30: it said "Question"
   // R15 table-polish (boards-c): "Do you want to pay 3 life?" said nothing about what for
   if (d.kind === 'confirm' && /\bpay (\d+) life\b/i.test(p) && d.source && d.source.name) return `Pay ${/\bpay (\d+) life\b/i.exec(p)[1]} life for ${d.source.name}?`;
-  if (d.kind === 'divide' && /\bmana\b/i.test(p) && (d.options || []).some(o => MANA_WORDS[String(o.label || '').trim().toUpperCase()])) return 'Choose the mana colours';   // R15 table-prompts
+  if (d.kind === 'divide' && /\bmana\b/i.test(p) && (d.options || []).some(o => MANA_WORDS[String(o.label || '').trim().toUpperCase()])) return 'Choose the mana colors';   // R15 table-prompts
   // 0.3.3 (hunt batch 2 #18: "Do you want to draw a card? If you do: you discard a card." was titled "Discard"): the title is
   // what Yes does first
   { const m = d.kind === 'confirm' && /\bdo you want to (draw|mill) (a card|\d+ cards?)\b/i.exec(p); if (m) return `${capFirst(m[1].toLowerCase())} ${m[2]}?`; }
