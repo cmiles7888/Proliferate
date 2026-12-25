@@ -366,6 +366,10 @@ public class LiveTests {
         run("othersSeeSizes", only, FriendSeatTests::othersSeeSizes);
         run("gameUnreachableKeepsTicket", only, FriendSeatTests::gameUnreachableKeepsTicket);
         run("effectNamesPlain", only, FriendSeatTests::effectNamesPlain);
+        run("friendsList", only, FriendsListTests::friendsList);   // friends list, open tables (FriendsListTests.java)
+        run("openTables", only, FriendsListTests::openTables);
+        run("friendsOldRelay", only, FriendsListTests::friendsOldRelay);
+        run("oneAgainstOne", only, FriendsListTests::oneAgainstOne);
         run("onlineHostAndGuests", only, OnlineTests::hostAndGuests);
         run("onlineJunk", only, OnlineJunkTests::junk);
         run("onlineRelayLimits", only, OnlineTests::relayLimits);   // R15 live-friends: relay traffic budget, addresses

@@ -1374,6 +1374,8 @@ public final class AppServer {
         o.addProperty("ready", LiveGame.forgeReady());
         OnlineHost room = online;
         if (room != null && room.friendsHere() > 0) o.addProperty("friends", room.friendsHere());   // 0.3.6: common/leaveguard.js asks before the window closes
+        JsonObject people = friendsNews();
+        if (people != null) o.add("people", people);   // invites and friend requests (common/friendnews.js)
         GameSession s = game;
         // QA #10/#25: "running" = a game is in progress (waiting for you to join, or being played). A finished game
         // (status "over": the result is shown, a rematch is possible) is NOT running; "over" + "winner" say how it
@@ -1474,6 +1476,20 @@ public final class AppServer {
     }
 
     int wsPort() { return wsPort; }
+
+    private Boolean hasFriends;   // was the friends list used before? (one look at the disk)
+
+    /** The friends line opens with the app when there is somebody in the list. Null = nothing of it is in use. */
+    private JsonObject friendsNews() {
+        if (!Release.onlineEnabled()) return null;
+        OnlineHost o = online;
+        if (o == null) {
+            if (hasFriends == null) hasFriends = Friends.used(Friends.folder());
+            if (!hasFriends) return null;
+            o = online();
+        }
+        return o.friendsNews();
+    }
 
     /** bridge/web/app (OnlineHost serves a few static table files from it to friends' plain browsers). */
     Path appDir() { return appDir; }
