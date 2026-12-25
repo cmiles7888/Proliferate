@@ -55,17 +55,10 @@ final class BuilderMore {
             o.addProperty("best", w == l.get(0));
             o.addProperty("why", w.by() != null ? w.by().why() : s.styleWhy != null ? s.styleWhy : "The plan you chose.");
             if (w.by() != null && w.by().why().isEmpty()) o.addProperty("why", "A less usual way to play " + s.cmdName() + ".");
-            BitSet others = new BitSet(), on = BuilderPool.onPlan(s.style, s.tribe, Set.of());
-            for (Way x : l) if (x != w) others.or(x.s().in);
-            List<BuilderPool.Card> c = new ArrayList<>(s.picks);
-            c.removeIf(x -> x.land());
-            c.sort(Comparator.comparingInt((BuilderPool.Card x) -> (on.get(x.id) ? 0 : 2) + (others.get(x.id) ? 1 : 0)).thenComparingDouble(x -> -s.score[x.id]).thenComparing(x -> x.name));
-            List<BuilderPool.Card> three = c.subList(0, Math.min(3, c.size()));
-            Map<Integer, String> whys = BuilderAnswer.whys(s, three);
-            JsonArray cards = new JsonArray();
-            for (BuilderPool.Card x : three) cards.add(BuilderAnswer.card(s, x, x.pile(), 1, whys.get(x.id)));
-            o.add("cards", cards);
-            if (q.owned != null) o.addProperty("yours", have(s));
+            o.add("cards", samples(s, l.stream().map(Way::s).toList()));
+            Tally t = tally(s);
+            o.add("count", t.json());
+            if (q.owned != null) o.addProperty("yours", t.mine());
             a.add(o);
         }
         JsonObject o = new JsonObject();
@@ -74,6 +67,20 @@ final class BuilderMore {
         o.add("ways", a);
         o.add("good", BuilderPage.good(suits));
         return o;
+    }
+
+    /** Three cards that show what this deck is about, best those none of the others plays. */
+    private static JsonArray samples(DeckBuilder.State s, List<DeckBuilder.State> all) {
+        BitSet others = new BitSet(), on = BuilderPool.onPlan(s.style, s.tribe, Set.of());
+        for (DeckBuilder.State x : all) if (x != s) others.or(x.in);
+        List<BuilderPool.Card> c = new ArrayList<>(s.picks);
+        c.removeIf(x -> x.land());
+        c.sort(Comparator.comparingInt((BuilderPool.Card x) -> (on.get(x.id) ? 0 : 2) + (others.get(x.id) ? 1 : 0)).thenComparingDouble(x -> -s.score[x.id]).thenComparing(x -> x.name));
+        List<BuilderPool.Card> three = c.subList(0, Math.min(3, c.size()));
+        Map<Integer, String> whys = BuilderAnswer.whys(s, three);
+        JsonArray cards = new JsonArray();
+        for (BuilderPool.Card x : three) cards.add(BuilderAnswer.card(s, x, x.pile(), 1, whys.get(x.id)));
+        return cards;
     }
 
     /** The part of the nonland cards two decks share. */
@@ -87,17 +94,71 @@ final class BuilderMore {
         DeckBuilder.Req r = new DeckBuilder.Req();
         r.commanders = new ArrayList<>(q.commanders); r.style = q.style; r.style2 = q.style2; r.tribe = q.tribe; r.name = q.name;
         r.bracket = q.bracket; r.asked = q.asked; r.version = q.version; r.mine = q.mine; r.stop = q.stop; r.budget = q.budget;
-        r.cap = q.cap; r.noGc = q.noGc; r.slots = q.slots; r.owned = q.owned; r.keep = new ArrayList<>(q.keep); r.never = new ArrayList<>(q.never); r.data = q.data;
+        r.cap = q.cap; r.noGc = q.noGc; r.slots = new java.util.HashMap<>(q.slots); r.owned = q.owned; r.keep = new ArrayList<>(q.keep); r.never = new ArrayList<>(q.never); r.data = q.data;
         return r;
     }
 
     // ------------------------------------------------------------------ how much of it is the player's
 
-    /** Of the 99 besides the commander. */
-    private static int have(DeckBuilder.State s) {
-        int n = 0;
-        for (BuilderPool.Card c : DeckBuilder.main(s)) if (s.owns(c)) n += s.base.count(c);
-        return n;
+    /** All 100 places of a deck, counted as the finished deck counts them: whose the cards are, and what the others cost. */
+    record Tally(int yours, int ticked, int basics, int buy, double cost, int noPrice, Map<String, Integer> piles) {
+        int mine() { return yours + ticked; }
+        JsonObject json() {
+            JsonObject o = new JsonObject(), p = new JsonObject();
+            o.addProperty("yours", yours);      // loose or in a binder
+            o.addProperty("ticked", ticked);    // in a deck that may be used
+            o.addProperty("basics", basics);    // basic lands the player has not got
+            o.addProperty("buy", buy);
+            o.addProperty("cost", Math.round(cost * 100) / 100.0);
+            o.addProperty("noPrice", noPrice);
+            piles.forEach(p::addProperty);
+            o.add("piles", p);
+            return o;
+        }
+    }
+    static Tally tally(DeckBuilder.State s) {
+        int yours = 0, ticked = 0, basics = 0, buy = 0, noPrice = 0;
+        double cost = 0;
+        Map<String, Integer> piles = new java.util.TreeMap<>();
+        List<BuilderPool.Card> l = new ArrayList<>(s.commanders);
+        l.addAll(DeckBuilder.main(s));
+        for (BuilderPool.Card c : l) {
+            boolean lead = s.commanders.contains(c);
+            int n = lead ? 1 : s.base.count(c);
+            if (!lead) piles.merge(c.pile(), n, Integer::sum);
+            if (c.basic) {
+                int have = s.req.owned == null ? 0 : Math.min(n, s.req.owned.getOrDefault(BuilderPool.key(c.name), 0));
+                yours += have;
+                basics += n - have;
+            }
+            else if (s.owns(c)) { if (s.req.mine != null && s.req.mine.onlyInDecks(c)) ticked += n; else yours += n; }
+            else {
+                buy += n;
+                double p = s.price(c);
+                if (Double.isNaN(p)) noPrice += n; else cost += p * n;
+            }
+        }
+        return new Tally(yours, ticked, basics, buy, cost, noPrice, piles);
+    }
+
+    /** The numbers of some ways to play ("style|type|second style") with every wish as it is now; each is the deck "build" would give. */
+    static JsonObject counts(DeckBuilder.Req q, List<String> ways) {
+        JsonObject o = new JsonObject(), a = new JsonObject();
+        Map<String, DeckBuilder.State> l = new java.util.LinkedHashMap<>();
+        for (String w : ways.subList(0, Math.min(8, ways.size()))) {
+            String[] p = (w + "|||").split("\\|", -1);
+            DeckBuilder.Req r = copy(q);
+            r.style = p[0].isEmpty() ? null : p[0]; r.tribe = p[1].isEmpty() ? null : p[1]; r.style2 = p[2].isEmpty() ? null : p[2];
+            try { l.put(w, DeckBuilder.solve(r)); } catch (DeckBuilder.Cant c) { a.add(w, com.google.gson.JsonNull.INSTANCE); }
+        }
+        l.forEach((w, s) -> {
+            JsonObject x = tally(s).json();
+            x.add("cards", samples(s, List.copyOf(l.values())));
+            a.add(w, x);
+        });
+        o.addProperty("ok", true);
+        o.add("counts", a);
+        return o;
     }
 
     /** The exact numbers for the commanders the page shows; each deck is built once and then remembered for this collection. */
@@ -109,18 +170,19 @@ final class BuilderMore {
         for (String n : q.commanders.subList(0, Math.min(24, q.commanders.size()))) {
             BuilderPool.Card c = BuilderPool.find(n);
             if (c == null) continue;
-            Integer have = q.owned.isEmpty() ? Integer.valueOf(0) : y.known(c, kinds);
+            Integer have = q.owned.isEmpty() ? Integer.valueOf(0) : y.known(c, kinds, q);
             if (have == null) {
                 DeckBuilder.Req r = copy(q);
                 r.commanders = new ArrayList<>(List.of(n));
-                r.budget = null; r.version = 0; r.slots = new java.util.HashMap<>(); r.keep = new ArrayList<>();
-                try { have = have(DeckBuilder.solve(r)); } catch (DeckBuilder.Cant x) { continue; }
-                y.put(c, kinds, have);
+                r.version = 0; r.slots = new java.util.HashMap<>();
+                r.keep.removeIf(k -> { BuilderPool.Card x = BuilderPool.find(k); return x == null || x == c || (x.mask & ~c.mask) != 0; });   // must-have cards of other colours can't go in
+                try { have = tally(DeckBuilder.solve(r)).mine(); } catch (DeckBuilder.Cant x) { continue; }
+                y.put(c, kinds, q, have);
             }
             JsonObject o = new JsonObject();
             o.addProperty("name", c.name);
             o.addProperty("have", have);
-            o.addProperty("of", 99);
+            o.addProperty("of", 100);
             a.add(o);
         }
         JsonObject o = new JsonObject();

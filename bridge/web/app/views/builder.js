@@ -6,7 +6,7 @@ import { openPrintings } from '../common/printings.js';
 import { saveDeckFlow } from '../common/decksave.js';
 import { loadLobby, saveLobby } from '../common/store.js';
 import { insightsOn, insightsAsked, setInsights } from '../common/insights.js';
-import { COLOUR, COLOUR_IS, SLOTS, SIX, ONE_OF, STRENGTH, strengthName, JOB, JOB_NAME, STOPS, stopOf, money, front, short, total, countsOf, numbers, stepped, balanced, slotsFor, place, diff, pairsOf,
+import { COLOUR, COLOUR_IS, SLOTS, SIX, ONE_OF, STRENGTH, strengthName, LEVEL, LEVEL_ANY, typesOf, tellCount, JOB, JOB_NAME, STOPS, stopOf, money, front, short, total, countsOf, numbers, stepped, balanced, slotsFor, place, diff, pairsOf,
   deckText, soldAs, tcgCard, tcgList, shopText, CARD_KINGDOM, ckFields, fileName, wordHits, pressed } from '../common/builder.js';
 
 /* ---------------------------------------------------------------- words */
@@ -23,14 +23,14 @@ const FACE = { big: 'Ghalta, Primal Hunger', flyers: "Sephara, Sky's Blade", att
   grouphug: 'Kynaios and Tiro of Meletis', gifts: 'Zedruu the Greathearted', combo: 'Doctor Doom, Unrivaled', cheat: 'Ghalta, Stampede Tyrant', goodstuff: 'Syr Konrad, the Grim' };
 
 /* ---------------------------------------------------------------- what is chosen, kept while the app is open and after a restart */
-const S0 = { step: 1, door: 'help', kinds: [], cols: [], easy: false, q: '', kq: '', own: false, page: 0, open: '', kg: 0, cmd: null, second: null, dir: null, src: 'any', amt: 50, br: 2, fine: false, slots: {}, adj: {}, must: [], never: [], cap: null, gc: true,
+const S0 = { step: 1, door: 'help', kinds: [], cols: [], level: 0, q: '', kq: '', own: false, page: 0, open: '', kg: 0, tg: '', tq: '', cmd: null, second: null, dir: null, src: 'any', amt: 50, br: 2, fine: false, slots: {}, adj: {}, must: [], never: [], cap: null, gc: true,
   decks: {}, note: '', back: null, shop: {}, vers: [], cur: 0, srcBy: '', group: 'job', show: 'list', pin: null, hover: null, hi: null, cmp: null, add: null, cuts: null, swap: false, keep: [], out: [], prints: {}, undo: [], say: '', saved: false, file: null, base: null, name: '', tick: {}, busy: '' };
 const S = structuredClone(S0);
-const KEPT = ['step', 'door', 'kinds', 'cols', 'easy', 'q', 'own', 'page', 'cmd', 'second', 'dir', 'src', 'srcBy', 'amt', 'br', 'fine', 'slots', 'adj', 'must', 'never', 'cap', 'gc', 'decks', 'vers', 'cur', 'group', 'show', 'keep', 'out', 'prints', 'saved', 'file', 'base', 'name', 'tick'];
+const KEPT = ['step', 'door', 'kinds', 'cols', 'level', 'q', 'own', 'page', 'cmd', 'second', 'dir', 'src', 'srcBy', 'amt', 'br', 'fine', 'slots', 'adj', 'must', 'never', 'cap', 'gc', 'decks', 'vers', 'cur', 'group', 'show', 'keep', 'out', 'prints', 'saved', 'file', 'base', 'name', 'tick'];
 const STORE = 'stackwise.builder';   // mirrored to the server's prefs.json like every setting (common/prefsync.js): it outlives the browser's own storage
 /** Every card the page has heard of: name -> what the server said about it last. */
 const K = new Map();
-const FACTS = ['n', 'm', 'v', 'y', 'ci', 'c', 'p', 'pid', 'pile', 'why', 'gc', 'mk', 'at', 'have', 'free', 'set', 'number', 'finish', 'pair', 'from', 'ps', 'pn', 'bare'];
+const FACTS = ['n', 'm', 'v', 'y', 'ci', 'c', 'p', 'pid', 'pile', 'why', 'gc', 'mk', 'at', 'have', 'free', 'set', 'number', 'finish', 'pair', 'from', 'ps', 'pn', 'bare', 'lv', 'lw'];
 let keepTimer = 0;
 const persist = () => { clearTimeout(keepTimer); keepTimer = setTimeout(persistNow, 400); };
 function persistNow() {
@@ -56,9 +56,9 @@ async function ask(route, body) {
   }
 }
 let coming = false, noPrices = false;   // the price list is on its way / couldn't be fetched
-let ready = false, styles = [], types = [], KIND = {}, prices = 0, priced = true, sum = null, ownDecks = [], hasCards = false, starting = null, startedAt = 0;
+let ready = false, styles = [], types = [], tgroups = [], KIND = {}, prices = 0, priced = true, sum = null, ownDecks = [], hasCards = false, starting = null, startedAt = 0;
 function learnStyles(o) {
-  styles = o.styles; types = o.types || types; priced = o.prices !== false; prices = o.pricesFrom || 0; coming = !!o.pricesComing; noPrices = !!o.pricesFailed;
+  styles = o.styles; types = o.types || types; tgroups = o.typeGroups || tgroups; priced = o.prices !== false; prices = o.pricesFrom || 0; coming = !!o.pricesComing; noPrices = !!o.pricesFailed;
   KIND = Object.fromEntries(styles.map(k => [k.id, { id: k.id, n: k.name, j: k.known || '', b: k.says, g: k.group, s: `${k.name} ${k.known || ''} ${k.words || ''}`.toLowerCase() }]));
 }
 const options = asked => insightsOn() ? post('/api/builder/options', { online: true, ...(asked ? { asked: true } : {}) }) : get('/api/builder/options');
@@ -79,7 +79,7 @@ async function getPrices(asked) {
     }
     if (!priced && !coming) noPrices = true;   // nothing came and nothing said why: never leave a yes without an answer
   } catch { noPrices = true; coming = false; } finally { pricing = false; }
-  if (prices !== had) { BUILT.clear(); seen.clear(); G.key = ''; W.key = ''; if (now()) { now().stale = true; if (ready) refresh(now()); } if (S.step === 2 && ready && view && view.isConnected) { ways(); prepare(); } }
+  if (prices !== had) { BUILT.clear(); CNT.clear(); seen.clear(); G.key = ''; W.key = ''; if (now()) { now().stale = true; if (ready) refresh(now()); } if (S.step === 2 && ready && view && view.isConnected) { ways(); prepare(); } }
   draw();
 }
 const priceline = () => priced ? '' : coming || pricing ? `<div class="dbpr" data-k="prices" role="status"><span class="spinner"></span><p>Getting today's card prices. You can go on; they appear by themselves.</p></div>`
@@ -104,6 +104,7 @@ function start(each) {
 function learn(x) {
   const o = K.get(x.name) || { n: x.name };
   if (x.mana != null) { o.m = x.mana.replace(/^\{|\}$/g, '').split(/\}\s*\{/).filter(Boolean); o.y = x.type; o.c = x.colors; o.ci = x.ci; o.pid = x.tcg || 0; o.pair = !!x.pair; o.ps = x.priceSet || ''; o.pn = x.priceNumber || ''; o.bare = !!x.borderless; }
+  if (x.level) { o.lv = x.level; o.lw = x.levelWhy || ''; }
   o.v = x.cost;
   if (x.pile && x.pile !== 'commander') o.pile = x.pile;
   if (x.why) o.why = x.why;
@@ -193,6 +194,7 @@ const nums = () => {
 const setSlots = o => { if (at === 3) S.adj = o; else S.slots = o; }, slotsNow = () => at === 3 ? S.adj : S.slots;
 /** The builder's own numbers for these wishes: those of the deck it would build. null = not known yet. */
 let lastAutos = null;
+const autosNow = () => at === 3 || !!BUILT.get(keyOf(wish(false)))?.r?.cards;   // the numbers on the screen are those of the choices as they are now
 const autos = () => { if (!S.cmd) return null; const e = BUILT.get(keyOf(wish(false))); if (e && e.r && e.r.cards) { const m = {}, p = {}; for (const c of e.r.cards) { m[c.name] = c.count; p[c.name] = c.pile; } lastAutos = { cmd: S.cmd + S.second, a: countsOf(m, n => p[n]) }; } return lastAutos && lastAutos.cmd === S.cmd + S.second ? lastAutos.a : null; };
 const numsReady = () => at === 3 ? !!now() : !!autos();
 const fits = () => !S.cmd || !numsReady() || nums().ok;
@@ -223,7 +225,7 @@ function wantFacts(names) {
   printingFacts(l.map(printOf)).then(m => { for (const [k, v] of m) THIS.set(k, v); if (m.size && at === 3) draw(); });
 }
 const picKey = (n, art) => { const p = shown(n); return (art ? 'art|' : '') + n + '|' + (p && !art ? p.set + '|' + p.number : ''); };
-const pic = (n, eager = false) => { const c = card(n), k = picKey(n), u = PIC.get(k); return `<span class="cd ${(own1(n) ? own1(n).borderless : c.bare) ? 'bare ' : ''}${(c.c || '').length > 1 ? 'M' : c.c || (isLand(c) ? 'L' : 'C')}" data-p="${esc(k)}"><span class="cdt"><b>${esc(front(n))}</b><i>${esc(c.y)}</i></span>${u ? `<img alt="${esc(front(n))}" src="${esc(u)}" ${eager ? '' : 'loading="lazy"'} decoding="async" draggable="false">` : ''}</span>`; };
+const pic = (n, eager = false) => { const c = card(n), k = picKey(n), u = PIC.get(k); return `<span class="cd ${(own1(n) ? own1(n).borderless : c.bare) ? 'bare ' : ''}${(c.c || '').length > 1 ? 'M' : c.c || (isLand(c) ? 'L' : 'C')}" data-p="${esc(k)}"><span class="cdt"><b>${esc(front(n))}</b><i>${esc(c.y)}</i>${c.why ? `<em>${esc(c.why)}</em>` : ''}</span>${u ? `<img alt="${esc(front(n))}" src="${esc(u)}" ${eager ? '' : 'loading="lazy"'} decoding="async" draggable="false">` : ''}</span>`; };
 const art = n => { const u = PIC.get(picKey(n, true)); return u ? `<img alt="" src="${esc(u)}" decoding="async" draggable="false">` : ''; };
 function wantPics(names, version = 'normal') {
   const isArt = version !== 'normal', l = [];
@@ -345,7 +347,7 @@ async function collection() {
     ownDecks = d && d.ok !== false ? (d.decks || []).filter(x => !x.locked) : [];
   } catch { /* an older server, or it is just loading */ }
   if (!hasCards && S.src === '0') S.src = 'any';
-  if ((hasCards ? sum.owned : 0) !== before) { BUILT.clear(); G.key = ''; }
+  if ((hasCards ? sum.owned : 0) !== before) { BUILT.clear(); CNT.clear(); G.key = ''; }
 }
 let gotNames = false;
 async function soldNames() { if (gotNames) return; gotNames = true; try { soldAs(await (await fetch('data/tcgplayer-names.json')).json()); } catch { gotNames = false; } }
@@ -373,7 +375,7 @@ function stepline() {
   const v = now(), li = (n, t, sub, on) => `<li class="${S.step === n ? 'on' : ''} ${on && S.step !== n ? 'done' : ''}"><button type="button" ${act('step', n)} ${on ? '' : 'disabled'} ${S.step === n ? 'aria-current="step"' : ''}><span class="no">${on && S.step > n ? ic('check') : n}</span><span class="tx"><b>${t}</b><span>${esc(sub)}</span></span></button></li>`;
   return `<ol class="steps" aria-label="Three steps">${li(1, 'Pick a commander', S.cmd ? leads(null).map(front).join(' and ') : 'Who leads your deck?', true)}${li(2, 'Make it yours', S.cmd ? wishText() : 'How it plays, which cards', !!S.cmd)}${li(3, 'Your deck', v ? S.name || v.name : '100 cards, ready to play', !!v)}</ol>`;
 }
-const strip = () => `<div class="sk">${S.cmd || S.kinds.length || S.cols.length || S.easy || S.vers.length ? `<button type="button" class="btn sm" ${act('restart')} title="Clear everything and begin again">${ic('undo')} Start over</button>` : ''}</div>`;
+const strip = () => `<div class="sk">${S.cmd || S.kinds.length || S.cols.length || S.level || S.vers.length ? `<button type="button" class="btn sm" ${act('restart')} title="Clear everything and begin again">${ic('undo')} Start over</button>` : ''}</div>`;
 const back = () => S.step > 1 || S.cmp ? `<button type="button" hidden data-back-here ${act('stepback')}></button>` : '';
 function drawAll() {
   if (!Object.keys(KIND).length) return;
@@ -392,7 +394,9 @@ const chip = (k, extra = '') => { const n = k.startsWith('t:') ? null : KIND[k];
 /* ---------------------------------------------------------------- step 1: the commanders that fit, page by page from the server */
 const G = { key: '', items: [], total: 0, exact: true, next: null, mine: 0, busy: false, err: '', n: 8, wl: 2, per: 16 };
 let gseq = 0, enterFor = '';   // enterFor: Enter was pressed before the answer to these words was there: its first commander is chosen when it comes
-const listReq = () => ({ ...kindsReq(S.kinds), ...(S.cols.length ? { colours: S.cols.join('') } : {}), ...(S.easy ? { easy: true } : {}), ...(S.door === 'know' && S.q.trim() ? { text: S.q.trim() } : {}), ...(S.door === 'mine' && hasCards ? { mine: true, ...(S.own ? { have: true } : {}) } : {}), ...mineReq() });
+const listReq = () => ({ ...kindsReq(S.kinds), ...(S.cols.length ? { colours: S.cols.join('') } : {}), ...(S.level ? { level: S.level } : {}), ...(S.door === 'know' && S.q.trim() ? { text: S.q.trim() } : {}), ...(S.door === 'mine' && hasCards ? { mine: true, ...(S.own ? { have: true } : {}), ...mineWish() } : {}), ...mineReq() });
+/** From my cards: the deck behind each number is the one that would be built now, with the player's strength, budget and lists. */
+const mineWish = () => { const src = S.srcBy === 'me' ? S.src : '0'; return { bracket: S.br, ...(src === '0' ? { budget: 0 } : src === 'few' ? { budget: S.amt } : {}), ...(S.must.length ? { keep: [...S.must] } : {}), ...(S.never.length ? { never: [...S.never] } : {}) }; };
 async function loadGrid() {
   if (!ready) return;
   const q = { ...listReq(), page: S.page, size: G.per }, key = JSON.stringify(q);
@@ -407,7 +411,7 @@ async function loadGrid() {
     if (!r.commanders.length && r.total && S.page) { S.page = Math.max(0, r.pages - 1); G.key = ''; loadGrid(); return; }
     r.commanders.forEach(learn);
     if (!enterFor) { await Promise.race([picsReady(r.commanders.map(c => c.name)), sleep(G.items.length ? 300 : 900)]); if (me !== gseq) return; }
-    Object.assign(G, { items: r.commanders, total: r.total, near: !!r.near, exact: r.exact, next: r.next, mine: r.mine || 0, at: S.page, pages: r.pages, got: true, shown: key });
+    Object.assign(G, { items: r.commanders, total: r.total, near: !!r.near, exact: r.exact, next: r.next, mine: r.mine || 0, fit: r.mineFit ?? r.mine ?? 0, levels: r.levels || null, atLevel: r.atLevel, at: S.page, pages: r.pages, got: true, shown: key });
     if (enterFor && enterFor === S.q && S.step === 1 && S.door === 'know') { enterFor = ''; if (G.items[0]) { chooseCmd(G.items[0].name); return; } }
     if (S.door === 'mine' && hasCards) exactNumbers(me);
     if (r.page + 1 < r.pages) ahead({ ...q, page: S.page + 1 });
@@ -419,14 +423,14 @@ async function exactNumbers(me) {
   const l = G.items.filter(c => c.yours && !c.yours.exact).map(c => c.name);
   for (let i = 0; i < l.length; i += 4) {
     let r;
-    try { r = await ask('yours', { ...kindsReq(S.kinds), ...mineReq(), commanders: l.slice(i, i + 4), job: PAGEJOB + '-yours' }); } catch { return; }
+    try { r = await ask('yours', { ...kindsReq(S.kinds), ...mineReq(), ...mineWish(), commanders: l.slice(i, i + 4), job: PAGEJOB + '-yours' }); } catch { return; }
     if (me !== gseq || S.step !== 1 || !r.yours) return;
     for (const y of r.yours) { const c = G.items.find(x => x.name === y.name); if (c) c.yours = { ...y, exact: true }; }
     fillGrid();
   }
 }
 function step1() {
-  const doors = [['help', 'Help me choose'], ['know', 'I know my commander'], ['mine', 'From my cards']];
+  const doors = [['help', 'Help me choose', 'Start with what sounds fun', 'star'], ['know', 'I know my commander', 'Type the name', 'search'], ['mine', 'From my cards', 'See what you can build', 'collection']];
   const cols = 'WUBRGC'.split('').map(x => { const on = S.cols.includes(x), next = pressed(S.cols, x), n = G.next ? G.next[x] : null, no = !on && n === 0 && next.length, kinds = S.kinds.map(kname).join(' and '), t = next.map(y => COLOUR[y].toLowerCase()).join(' and ').replace('no color', 'colorless');
     return `<button type="button" class="mana ${x} ${no ? 'half' : ''}" ${act('col', x)} aria-pressed="${on}" title="${esc(no ? `No ${kinds ? kinds + ' ' : ''}commander here is only ${t}` : `${COLOUR[x]}: ${COLOUR_IS[x]}`)}"><span class="pip ${x}">${x}</span><span>${x === 'C' ? 'None' : COLOUR[x]}</span></button>`; }).join('');
   const hits = S.kq ? wordHits(S.kq, Object.values(KIND), types).slice(0, 14) : null, own = S.kinds.filter(k => !BEST12.includes(k) && !(k.startsWith('t:') && BESTT.includes(k.slice(2)))), nk = styles.length;
@@ -436,17 +440,18 @@ function step1() {
     ${hits ? `<div class="chs" data-k="khits">${tq}</div>` : `<div class="chs" data-k="k12">${own.map(k => chip(k)).join('')}${BEST12.map(k => chip(k)).join('')}<button type="button" class="ch more" ${act('open', 'kinds')} aria-expanded="${S.open === 'kinds'}">All ${nk} kinds ${ic('chev')}</button></div>
     <h4 data-k="kh4">Or a creature you love</h4><div class="chs" data-k="kt">${BESTT.map(t => chip('t:' + t)).join('')}<button type="button" class="ch more" ${act('open', 'types')} aria-expanded="${S.open === 'types'}" ${types.length ? '' : 'disabled'}>All ${types.length || ''} types ${ic('chev')}</button></div>`}</section>`;
   const col = n => `<section class="q" data-k="cols"><h3><span class="qn">${n}</span>Which colors? <span class="opt">or none, for any</span></h3><div class="manas">${cols}</div></section>`;
-  const easy = n => `<section class="q" data-k="easy"><h3><span class="qn">${n}</span>How easy should it be?</h3><div class="seg wide"><button type="button" ${act('easy', 0)} aria-pressed="${!S.easy}">Any</button><button type="button" ${act('easy', 1)} aria-pressed="${S.easy}" title="Short card text, one or two colors, not too expensive">Easy to play</button></div></section>`;
+  const easy = n => `<section class="q" data-k="easy"><h3><span class="qn">${n}</span>How easy should it be?</h3><div class="lvls" role="group" aria-label="How easy should it be?"><button type="button" ${act('level', 0)} aria-pressed="${!S.level}"><b>Any</b></button>${[1, 2, 3, 4, 5].map(l => `<button type="button" ${act('level', l)} aria-pressed="${S.level === l}" title="${esc(LEVEL[l][1])}${G.levels ? ` ${G.levels[l - 1].toLocaleString('en-US')} commander${G.levels[l - 1] === 1 ? '' : 's'}.` : ''}"><b>${l}</b><span>${LEVEL[l][0]}</span></button>`).join('')}</div><p class="hint lvh ${S.level ? '' : 'any'}">${S.level ? `<b>${LEVEL[S.level][0]}.</b> ${LEVEL[S.level][1]}` : LEVEL_ANY}</p></section>`;
   const picked = `<section class="q" data-k="picked"><h3><span class="qn">1</span>What sounds fun?</h3><div class="chs">${S.kinds.length ? S.kinds.map(k => chip(k)).join('') : BEST12.slice(0, 8).map(k => chip(k)).join('')}<button type="button" class="ch more" ${act('open', 'kinds')}>All ${nk} kinds ${ic('chev')}</button><button type="button" class="ch more" ${act('open', 'types')} ${types.length ? '' : 'disabled'}>All creature types ${ic('chev')}</button></div></section>`;
   const know = `<section class="q" data-k="know"><h3>Who is it?</h3><div class="srch big">${ic('search')}<input id="q" type="search" placeholder="Atarka, Gonti ... or vampires" value="${esc(S.q)}" aria-label="Name of your commander" autocomplete="off" spellcheck="false"></div><p class="hint">A name, a part of it, or a word like "vampires".</p></section>`;
-  const mine = `<section class="q" data-k="mine"><h3>From my cards</h3>${hasCards ? `<p class="hint">The closest deck in every color comes first. The green number is how many of its cards are yours.</p><label class="tick"><input type="checkbox" id="own" ${S.own ? 'checked' : ''} ${G.mine || S.own ? '' : 'disabled'}><span>${G.mine === 1 ? 'Only the one commander I own' : G.mine ? `Only the ${G.mine} commanders I own` : G.got ? 'You own no commander yet' : 'Only commanders I own'}</span></label>${decksBox()}`
+  const mine = `<section class="q" data-k="mine"><h3>From my cards</h3>${hasCards ? `<p class="hint">The closest deck in every color comes first. The green number says how many cards of the finished deck are yours.</p><label class="tick"><input type="checkbox" id="own" ${S.own ? 'checked' : ''} ${G.fit || S.own ? '' : 'disabled'}><span>${!G.got ? 'Only commanders I own' : !G.mine ? 'You own no commander yet' : !G.fit ? 'You own none of these' : G.fit < G.mine ? `Only the ${G.fit === 1 ? 'one' : G.fit} of these I own` : G.mine === 1 ? 'Only the one commander I own' : `Only the ${G.mine} commanders I own`}</span></label>${decksBox()}`
     : `<p class="hint">You have no cards in My Collection yet. Add them there and this list shows what you can build with them. Until then you can pick any commander.</p><a class="btn sm" href="#/collection">${ic('collection')} Add my cards</a>`}</section>`;
   const n = G.total, wait = !ready, said = !G.got ? S.door === 'mine' && hasCards ? 'Looking through your cards' : 'Commanders' : S.door === 'mine' && hasCards && !S.own && n > 1 ? 'Your closest decks' : n && G.near ? `Nobody called "${esc(S.q.trim())}". Did you mean one of these?` : n ? `<b>${n.toLocaleString('en-US')}</b> commander${n === 1 ? ' fits' : 's fit'}` : 'Nobody found';
-  const note = !G.exact && n ? `None is only ${S.cols.map(x => COLOUR[x].toLowerCase()).join(' and ')}; these have it with other colors.` : '';
+  const few = S.level && G.got && n && G.atLevel != null && G.atLevel < n ? `${G.atLevel ? `Only ${G.atLevel} ${G.atLevel === 1 ? 'is' : 'are'}` : 'Nobody is'} exactly "${LEVEL[S.level][0].toLowerCase()}". One step easier or harder ${G.atLevel ? 'come after' : 'are here'}.` : '';
+  const note = few ? few : !G.exact && n ? `None is only ${S.cols.map(x => COLOUR[x].toLowerCase()).join(' and ')}; these have it with other colors.` : '';
   const right = S.open === 'kinds' ? allKinds('kind') : S.open === 'types' ? allTypes() : wait ? `<div class="dbready" data-k="ready"><h2>Getting the cards ready</h2><p>The first time after a start, the builder reads every Magic card there is. That takes 15 to 30 seconds, only once. You can already choose ${phone() ? 'here' : 'at the left'}.</p><div class="dbbar"><i style="width:4%"></i></div></div>`
-    : `<div class="rh" data-k="rh"><h2 aria-live="polite">${said}</h2><span class="dim">${note}</span><span class="grow"></span>${S.kinds.length || S.cols.length || S.easy || S.q || S.own ? `<button type="button" class="btn ghost sm" data-k="clr" ${act('clear')}>Clear choices</button>` : ''}<button type="button" class="btn sm" data-k="sur" ${act('surprise')} ${n ? '' : 'disabled'} title="Picks one of the best that fit">${ic('shuffle')} Surprise me</button></div>
+    : `<div class="rh" data-k="rh"><h2 aria-live="polite">${said}</h2><span class="dim note">${note}</span><span class="grow"></span>${S.kinds.length || S.cols.length || S.level || S.q || S.own ? `<button type="button" class="btn ghost sm" data-k="clr" ${act('clear')}>Clear choices</button>` : ''}<button type="button" class="btn sm" data-k="sur" ${act('surprise')} ${n ? '' : 'disabled'} title="Picks one of the best that fit">${ic('shuffle')} Surprise me</button></div>
     <div class="grid" id="grid" data-keep></div><div class="pager" id="pager" data-keep></div>`;
-  return `<div class="doors tabs" data-k="doors" role="tablist">${doors.map(([d, t]) => `<button type="button" role="tab" ${act('door', d)} aria-selected="${S.door === d}">${t}</button>`).join('')}${S.back ? `<p class="tell" data-k="tellb">Everything is cleared. <button type="button" class="lnk" ${act('bringback')}>Bring it back</button></p>` : `<p class="tell" data-k="tell">Your commander leads the deck and decides its colors. ${S.door === 'help' ? 'Click what sounds fun, then pick one on the right.' : 'Pick one on the right.'}</p>`}</div>
+  return `<div class="doors" data-k="doors" role="tablist">${doors.map(([d, t, s, i]) => `<button type="button" role="tab" class="door" ${act('door', d)} aria-selected="${S.door === d}">${ic(i)}<span><b>${t}</b><i>${s}</i></span></button>`).join('')}${S.back ? `<p class="tell" data-k="tellb">Everything is cleared. <button type="button" class="lnk" ${act('bringback')}>Bring it back</button></p>` : `<p class="tell" data-k="tell">Your commander leads the deck and decides its colors. ${S.door === 'help' ? 'Click what sounds fun, then pick one on the right.' : 'Pick one on the right.'}</p>`}</div>
   <div class="s1g" data-k="s1g"><aside class="panel ask">${S.door === 'help' ? kinds + col(2) + easy(3) : (S.door === 'know' ? know : mine) + picked + col(2) + easy(3)}</aside><section class="panel res" id="res">${right}</section></div>`;
 }
 const decksBox = brief => ownDecks.length && hasCards ? `<h4>Decks whose cards may be used</h4><p class="hint">Unticked decks stay whole${brief ? '.' : '. A card that is only in there counts as one to buy.'}</p><div class="tks">${ownDecks.map(d => `<label class="tick"><input type="checkbox" data-deck="${d.id}" ${S.decks[d.id] ? 'checked' : ''}><span>${esc(d.name)}</span><i>${d.size} cards</i></label>`).join('')}</div>` : '';
@@ -460,17 +465,46 @@ function allKinds(a) {
   return `<div class="rh" data-k="rhk"><h2>${a === 'kind' ? 'All kinds of decks' : 'Another way to play ' + esc(me)}</h2><span class="dim">${a === 'kind' ? 'Pick a group, then a deck you like.' : W.good && W.good.length ? 'The first group suits it best. The rest work too.' : 'Pick a group, then a deck you like.'}</span><span class="grow"></span><button type="button" class="btn sm" ${act('open', '')}>${ic('close')} Close</button></div>
   <div class="allk" data-k="allk"><div class="kgs" role="tablist" aria-label="Groups">${l.map(([g, w], i) => `<button type="button" role="tab" class="kg" ${act('kg', i)} aria-selected="${i === i0}"><b>${esc(g)}</b><span>${w}</span></button>`).join('')}</div><div class="kks">${l[i0][2].map(one).join('')}</div></div>`;
 }
-const allTypes = () => `<div class="rh" data-k="rht"><h2>All creature types</h2><span class="dim">With the number of commanders.</span><span class="grow"></span><div class="srch">${ic('search')}<input id="tq" type="search" placeholder="Find a type" aria-label="Find a creature type" autocomplete="off" spellcheck="false"></div><button type="button" class="btn sm" ${act('open', '')}>${ic('close')} Close</button></div><div class="allt" id="allt">${types.map(t => chip('t:' + t.id, ` <i>${t.n}</i>`)).join('')}</div>`;
-const tile = c => { const o = ownOf(card(c.name)); return `<button type="button" class="ct" data-k="ct-${esc(c.name)}" ${act('cmd', c.name)} data-c="${esc(c.name)}" aria-label="${esc(c.name)}">${pic(c.name)}<b>${esc(front(c.name))}</b><span class="l2">${dots(c.colours || c.ci)}${hasCards ? S.door === 'mine' && c.yours ? `<span class="n" title="${c.yours.exact ? 'So many of its 99 other cards are yours' : 'About; the exact number comes in a moment'}">${c.yours.exact ? '' : 'about '}${c.yours.have} of 99</span>` : o.k !== 'get' ? `<span class="mk o-${o.k}" title="${o.w}: ${esc(o.at)}">${ic(o.k === 'deck' ? 'decks' : 'check')} ${o.k === 'deck' ? 'In a deck' : 'Yours'}</span>` : '' : ''}</span><span class="wy" title="${esc(c.why)}">${esc(c.why)}</span></button>`; };
-const nameOnly = () => S.door === 'know' && S.q.trim() && !S.kinds.length && !S.cols.length && !S.easy;
+/* every creature type, in groups: the group at the left, its types at the right, the best-known with a picture */
+const TC = { key: '', wait: '', n: null };
+const typesReq = () => { const s = S.kinds.filter(k => !k.startsWith('t:')).slice(-1); const { style, tribe, style2, mine, ...q } = listReq(); return { ...q, ...(s[0] ? { style: s[0] } : {}) }; };
+/** How many commanders a click on a type leaves, with the other choices as they are. */
+async function countTypes() {
+  const q = typesReq(), key = JSON.stringify(q);
+  if (TC.key === key || TC.wait === key || !ready) return;
+  TC.wait = key;
+  let r = null;
+  try { r = await ask('types', q); } catch { /* the plain numbers stay away; the types work */ }
+  if (TC.wait !== key) return;
+  Object.assign(TC, { key, wait: '', n: r && r.counts || null });
+  if (S.step === 1 && S.open === 'types') draw();
+}
+const typeN = t => TC.n && TC.key === JSON.stringify(typesReq()) ? TC.n[t.id] ?? 0 : null;
+function allTypes() {
+  countTypes();
+  const q = S.tq.toLowerCase().trim(), hits = q ? types.filter(t => t.name.toLowerCase().includes(q) || t.id.toLowerCase().includes(q)).sort((a, b) => (b.name.toLowerCase().startsWith(q) - a.name.toLowerCase().startsWith(q)) || a.name.localeCompare(b.name)) : null;
+  const mine = S.kinds.find(k => k.startsWith('t:')), at = tgroups.find(g => g.id === S.tg) || (phone() ? null : tgroups.find(g => mine && types.some(t => t.id === mine.slice(2) && t.in[0] === g.id)) || tgroups[0]);
+  const l = hits ? { big: [], rest: hits } : at ? typesOf(at.id, types, t => t.n + (BESTT.includes(t.id) ? 1e4 : 0), 8) : { big: [], rest: [] };
+  wantPics([...(!phone() || !at ? tgroups.map(g => g.face) : []), ...l.big.map(t => t.face)], 'art_crop');
+  const num = t => { const n = typeN(t); return `<i>${n == null ? '&middot;' : n}</i>`; }, on = t => S.kinds.includes('t:' + t.id), tip = t => { const n = typeN(t); return n == null ? '' : n ? `${n} commander${n === 1 ? '' : 's'} for ${t.name}` : `No commander for ${t.name} with your other choices`; };
+  const big = t => `<button type="button" class="tb" data-k="tb-${esc(t.id)}" ${act('kind', 't:' + t.id)} aria-pressed="${on(t)}" ${typeN(t) === 0 ? 'disabled' : ''} title="${esc(tip(t))}"><span class="ka" data-art="${esc(t.face)}">${art(t.face)}</span><span class="tn"><b>${esc(t.name)}</b>${num(t)}</span></button>`;
+  const row = t => `<button type="button" class="tl" data-k="tl-${esc(t.id)}" ${act('kind', 't:' + t.id)} aria-pressed="${on(t)}" ${typeN(t) === 0 ? 'disabled' : ''} title="${esc(tip(t))}"><b>${esc(t.name)}</b>${num(t)}</button>`;
+  const other = S.cols.length || S.level || S.kinds.some(k => !k.startsWith('t:')) || S.door === 'know' && S.q.trim() || S.own;
+  return `<div class="rh" data-k="rht"><h2>All creature types</h2><span class="dim">The number says how many commanders ${other ? 'fit your other choices too' : 'there are'}.</span><span class="grow"></span><div class="srch">${ic('search')}<input id="tq" type="search" placeholder="Find a type" value="${esc(S.tq)}" aria-label="Find a creature type" autocomplete="off" spellcheck="false"></div><button type="button" class="btn sm" ${act('open', '')}>${ic('close')} Close</button></div>
+  <div class="allk allt ${hits || at ? 'one' : ''}" id="allt" data-k="allt"><div class="kgs" role="tablist" aria-label="Groups">${tgroups.map(g => `<button type="button" role="tab" class="kg tg" data-k="tg-${g.id}" ${act('tg', g.id)} aria-selected="${!hits && at === g}"><span class="ka" data-art="${esc(g.face)}">${art(g.face)}</span><span class="tx"><b>${esc(g.name)}</b><span>${esc(g.line)}</span></span></button>`).join('')}</div>
+  <div class="tys" data-k="tys">${hits ? `<h3 data-k="th">${hits.length ? `${hits.length} type${hits.length === 1 ? '' : 's'} with "${esc(S.tq.trim())}"` : `No type called "${esc(S.tq.trim())}"`}</h3>` : at ? `<h3 data-k="thg"><button type="button" class="btn sm bk" ${act('tg', '')}>${ic('undo')} All groups</button>${esc(at.name)}</h3>` : ''}${l.big.length ? `<div class="tbs" data-k="tbs">${l.big.map(big).join('')}</div>` : ''}${l.rest.length ? `<div class="tls" data-k="tls">${l.rest.map(row).join('')}</div>` : ''}</div></div>`;
+}
+const bars = l => `<span class="meter5" aria-hidden="true">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= l ? 'on' : ''}"></i>`).join('')}</span>`;
+const tile = c => { const o = ownOf(card(c.name)); return `<button type="button" class="ct" data-k="ct-${esc(c.name)}" ${act('cmd', c.name)} data-c="${esc(c.name)}" aria-label="${esc(c.name)}">${pic(c.name)}<b>${esc(front(c.name))}</b><span class="l2">${dots(c.colours || c.ci)}${hasCards ? S.door === 'mine' && c.yours ? `<span class="n" title="${c.yours.exact ? 'So many cards of the finished deck are yours, the commander counted in' : 'About; the exact number comes in a moment'}">${c.yours.exact ? '' : 'about '}${c.yours.have} of 100</span>` : o.k !== 'get' ? `<span class="mk o-${o.k}" title="${o.w}: ${esc(o.at)}">${ic(o.k === 'deck' ? 'decks' : 'check')} ${o.k === 'deck' ? 'In a deck' : 'Yours'}</span>` : '' : ''}</span>${c.level ? `<span class="ease" title="${esc(`${LEVEL[c.level][0]} to play. ` + (c.levelWhy ? `It ${c.levelWhy}.` : LEVEL[c.level][1]))}">${bars(c.level)}${LEVEL[c.level][0]}</span>` : ''}<span class="wy" title="${esc(c.why)}">${esc(c.why)}</span></button>`; };
+const nameOnly = () => S.door === 'know' && S.q.trim() && !S.kinds.length && !S.cols.length && !S.level;
 const nobody = () => S.door === 'know' && S.q.trim() ? `<h3>Nobody called "${esc(S.q.trim())}"${nameOnly() ? '' : ' fits all of that'}</h3><p class="dim">${nameOnly() ? 'Check the spelling, or type only the first part of the name.' : 'Look for the name alone, or clear everything.'}</p>${nameOnly() ? '' : `<button type="button" class="btn" ${act('nameonly')}>Only the name</button> `}<button type="button" class="btn" ${act('clear')}>Show all commanders</button>`
   : '<h3>No commander fits all of that</h3><p class="dim">Take one choice away, for instance a color.</p><button type="button" class="btn" data-a="clear" data-v="">Clear choices</button>';
 /** How many fit on this screen, then exactly those. */
 function gridSize() {
   const g = $('#grid'); if (!g) return false;
   const w = g.clientWidth, h = Math.max(270, $('#res').clientHeight - g.offsetTop - 54), cw = phone() ? 104 : w > 1500 ? 150 : 132;
-  const base = Math.max(3, Math.floor((w + 14) / (cw + 14))), tall = n => Math.floor(((w + 14) / n - 14) * 1.4) + 104;
-  const plan = n => { const lo = !phone() && w < 1000 ? 3 : 2, th = tall(n) + (lo - 2) * 17, rows = phone() ? 6 : Math.max(2, Math.floor((h + 14) / (th + 14))), extra = h + 14 - rows * (th + 14), wl = phone() ? 2 : Math.max(lo, Math.min(4, lo + Math.floor((extra + 4) / rows / 16.9))); return { n, rows, wl, left: extra - rows * (wl - lo) * 16.9 }; };
+  const base = Math.max(3, Math.floor((w + 14) / (cw + 14))), tall = n => Math.floor(((w + 14) / n - 14) * 1.4) + 123;
+  const plan = n => { const lo = !phone() && w < 1000 && innerHeight > 800 ? 3 : 2, th = tall(n) + (lo - 2) * 17, rows = phone() ? 6 : Math.max(2, Math.floor((h + 14) / (th + 14))), extra = h + 14 - rows * (th + 14), wl = phone() ? 2 : Math.max(lo, Math.min(4, lo + Math.floor((extra + 4) / rows / 16.9))); return { n, rows, wl, left: extra - rows * (wl - lo) * 16.9 }; };
   let best = plan(base);
   // a few more or fewer in a row, whichever leaves no empty strip under the last row
   if (!phone()) for (let n = base - 3; n <= base + 3; n++) { const x = plan(n), c = (w + 14) / n - 14, bad = p => (p.left < -4 ? 500 - p.left * 4 : p.left) + Math.abs(p.n - base) * 9; if (n >= 3 && c >= 122 && c <= 236 && bad(x) < bad(best)) best = x; }
@@ -485,7 +519,7 @@ function fillGrid() {
   if (!gridSize()) return;
   loadGrid();
   const g = $('#grid'), l = G.items.slice(0, G.per);
-  morph(g, G.err && !l.length ? `<div class="empty"><h3>That didn't work</h3><p class="dim">${esc(G.err)}</p><button type="button" class="btn" ${act('again')}>Try again</button></div>` : l.map(tile).join('') || (G.got ? `<div class="empty">${nobody()}</div>` : Array.from({ length: G.per }, () => '<span class="ct ghostt"><span class="cd C"></span><b></b><span class="wy"></span></span>').join('')));
+  morph(g, G.err && !l.length ? `<div class="empty"><h3>That didn't work</h3><p class="dim">${esc(G.err)}</p><button type="button" class="btn" ${act('again')}>Try again</button></div>` : l.map(tile).join('') || (G.got ? `<div class="empty">${nobody()}</div>` : Array.from({ length: G.per }, () => '<span class="ct ghostt"><span class="cd C"></span><b></b><span class="l2"></span><span class="ease"></span><span class="wy"></span></span>').join('')));
   const n = G.total, from = (G.at || 0) * G.per, pages = Math.ceil(n / G.per);
   morph($('#pager'), n > G.per ? `<button type="button" class="btn sm" ${act('page', -1)} ${S.page ? '' : 'disabled'}>Back</button><span>${from + 1} to ${Math.min(n, from + G.per)} of ${n.toLocaleString('en-US')}</span><button type="button" class="btn sm" ${act('page', 1)} ${S.page < pages - 1 ? '' : 'disabled'}>More</button>` : '');
   wantPics(l.map(c => c.name));
@@ -494,6 +528,33 @@ function fillGrid() {
 /* ---------------------------------------------------------------- step 2 */
 const W = { key: '', ways: null, good: null, err: '' }, P = { lead: '', all: 0, kind: '', list: [], q: '' };
 let wseq = 0;
+/* what each way to play is made of, with every choice as it is now: the same numbers the finished deck shows */
+const CNT = new Map();
+let cseq = 0, cntTimer = 0, cntOff = '', cntWait = '';
+const wayKeys = () => [...new Set([...(W.ways || []).map(dirKey), S.dir].filter(Boolean))];
+const countReq = () => { const { style, tribe, style2, ...w } = wish(); return { ...w, ways: wayKeys() }; };
+function recount() {
+  if (S.step !== 2 || !S.cmd || !W.ways || !ready) return;
+  const q = countReq(), key = keyOf(q);
+  if (cntWait === key) return;   // it is being counted already
+  clearTimeout(cntTimer);
+  const me = ++cseq;
+  cntWait = '';
+  if (CNT.has(key)) return;
+  cntWait = key;
+  cntTimer = setTimeout(async () => {
+    let r = null;
+    try { r = await ask('counts', { ...q, job: PAGEJOB + '-counts' }); } catch { /* the numbers stay away */ }
+    if (me !== cseq) return;
+    cntWait = '';
+    if (r && r.stopped) { recount(); return; }
+    cntOff = r && r.counts ? '' : key;
+    if (r && r.counts) { for (const k in r.counts) (r.counts[k]?.cards || []).forEach(learn); CNT.set(key, r.counts); if (CNT.size > 40) CNT.delete(CNT.keys().next().value); }
+    if (S.step === 2) draw();
+  }, 120);
+}
+/** {c: the numbers of this way, or null, wait: still counting} */
+const countOf = d => { const k = keyOf(countReq()), m = CNT.get(k); return { c: m ? m[d] || null : null, wait: !m && cntOff !== k }; };
 /** The ways to play this commander; the first one is chosen unless the player already chose. */
 async function ways() {
   const q = { commanders: leads(null), ...kindsReq(S.kinds), ...mineReq() }, key = JSON.stringify(q);
@@ -508,7 +569,7 @@ async function ways() {
   r.ways.forEach(w => (w.cards || []).forEach(learn));
   W.ways = r.ways; W.good = r.good || [];
   if (!S.dir) S.dir = dirKey(r.ways[0]);
-  if (S.step === 2) { draw(); prepare(); }
+  if (S.step === 2) { draw(); prepare(); recount(); }
 }
 async function partners() {
   if (P.lead === S.cmd) return;
@@ -525,13 +586,14 @@ async function partners() {
 let prepTimer = 0;
 /** Builds ahead while the player is still looking. */
 function prepare() {
+  recount();
   clearTimeout(prepTimer);
   prepTimer = setTimeout(async () => {
     if (S.step !== 2 || !S.cmd || !S.dir || !ready || S.busy) return;   // never in the way of the build the player asked for
     const w = wish(false);
     try {
       const had = BUILT.get(keyOf(w))?.r, r = await built(w).p;
-      if (r && r.cards && !had && S.step === 2 && keyOf(wish(false)) === keyOf(w)) draw();
+      if (r && r.cards && !had && S.step === 2 && keyOf(wish(false)) === keyOf(w)) { draw(); recount(); }
       if (S.step === 2 && Object.keys(S.slots).length && fits()) await built(wish()).p;
     } catch { /* the button asks again and says what is wrong */ }
   }, 220);
@@ -547,37 +609,39 @@ function pairPick() {
 const waySays = d => d.id === 'tribal' && d.tribe ? `Lots of ${kname('t:' + d.tribe.split(' and ')[0])}, and cards that make them stronger.` : d.says;
 function step2() {
   const c = card(S.cmd), o = ownOf(c), l = W.ways || [], other = S.dir && l.length && !l.some(d => dirKey(d) === S.dir), few = S.src === 'few', si = stopOf(S.amt);
-  wantPics([S.cmd, S.second, ...l.flatMap(d => d.cards.map(x => x.name))].filter(Boolean));
+  wantPics([S.cmd, S.second, ...l.flatMap(d => { const c = countOf(dirKey(d)).c; return (c && c.cards || d.cards).map(x => x.name); })].filter(Boolean));
   const wished = S.kinds.length > 0;
-  const dir = (d, i) => `<button type="button" class="dir" data-k="dir-${esc(dirKey(d))}" ${act('dir', dirKey(d))} aria-pressed="${S.dir === dirKey(d)}"><span class="dh"><b>${esc(d.name)}</b>${i ? '' : `<i class="tag gold">${wished ? 'You asked for it' : 'Best fit'}</i>`}${hasCards && d.yours != null ? `<i class="tag mineT">${d.yours} of 99 yours</i>` : ''}</span><span class="ds">${esc(waySays(d))}</span><span class="d3">${d.cards.map(x => `<span data-c="${esc(x.name)}">${pic(x.name)}</span>`).join('')}</span></button>`;
-  const ghost = i => `<div class="dir ghostd" data-k="gd${i}" aria-hidden="true"><span class="dh"><b>${i ? '&nbsp;' : 'Finding good ways ...'}</b></span><span class="ds">&nbsp;<br>&nbsp;</span><span class="d3"><span><span class="cd C"></span></span><span><span class="cd C"></span></span><span><span class="cd C"></span></span></span></div>`;
-  const seg = (a, v, on, t, s) => `<button type="button" class="opt3" ${act(a, v)} aria-pressed="${on}"><b>${t}</b><span>${s}</span></button>`;
+  const count = d => { const { c, wait } = countOf(dirKey(d)); return `<span class="dn" aria-live="polite">${c ? `${Object.keys(S.slots).length && S.dir !== dirKey(d) ? '<span class="ab">about</span> ' : ''}${tellCount(c, hasCards, priced).map(([k, n, t], i) => `<span class="mk o-${k}"><b>${n}</b> ${!i && hasCards ? 'of 100 yours' : t}</span>`).join(' ')}` : wait ? '<span class="wt1"><span class="spinner"></span> Counting the cards</span>' : ''}</span>`; };
+  const dir = (d, i) => { const c = countOf(dirKey(d)).c, three = c && c.cards && c.cards.length === 3 ? c.cards : d.cards; return `<button type="button" class="dir" data-k="dir-${esc(dirKey(d))}" ${act('dir', dirKey(d))} aria-pressed="${S.dir === dirKey(d)}"><span class="dh"><b>${esc(d.name)}</b>${i ? '' : `<i class="tag gold">${wished ? 'You asked for it' : 'Best fit'}</i>`}</span><span class="ds">${esc(waySays(d))}</span><span class="d3">${three.map(x => `<span data-c="${esc(x.name)}">${pic(x.name)}</span>`).join('')}</span>${count(d)}</button>`; };
+  const ghost = i => `<div class="dir ghostd" data-k="gd${i}" aria-hidden="true"><span class="dh"><b>${i ? '&nbsp;' : 'Finding good ways ...'}</b></span><span class="ds">&nbsp;<br>&nbsp;</span><span class="d3"><span><span class="cd C"></span></span><span><span class="cd C"></span></span><span><span class="cd C"></span></span></span><span class="dn"></span></div>`;
+  const seg = (a, v, on, t, s, x = '') => `<button type="button" class="opt3" ${act(a, v)} aria-pressed="${on}"><b>${t}</b><span>${s}</span>${x}</button>`;
   const right = S.open === 'dirs' ? allKinds('otherdir') : S.open === 'pair' ? pairPick() : `
    <section class="blk" data-k="ways"><div class="bh"><div class="bq"><h2>How do you want to play it?</h2><span>Good choices are already made. Change what you like, or just press Build my deck.</span></div><button type="button" class="btn sm ${other ? 'on' : ''}" ${act('open', 'dirs')}>${other ? esc(dirText(S.dir)) + ' ' : 'More ways to play '}${ic('chev')}</button></div>${W.err ? `<p class="hint" role="alert">${esc(W.err)} <button type="button" class="lnk" ${act('again')}>Try again</button></p>` : `<div class="dirs" style="--n:${Math.max(l.length || 3, 2)}">${l.length ? l.map(dir).join('') : [0, 1, 2].map(ghost).join('')}</div>`}</section>
    <div class="two" data-k="two"><section class="blk box"><div class="bq"><h2>Which cards?</h2><span>Where the other ${100 - leads(null).length} come from</span></div><div class="opts">${seg('src', '0', S.src === '0', 'Only my cards', hasCards ? 'Shows what is missing' : 'Add your cards first')}<div class="opt3 few ${few ? 'on' : ''}"><button type="button" ${act('src', 'few')} aria-pressed="${few}"><b>${hasCards ? 'Mine, plus a few' : 'Up to a price'}</b></button><label class="amt"><span>up to $</span><input id="amtn" inputmode="numeric" maxlength="4" value="${S.amt}" aria-label="Dollars for new cards"></label><input id="amt" type="range" min="0" max="${STOPS.length - 1}" step="1" value="${si}" style="--p:${si / (STOPS.length - 1) * 100}%" aria-label="Dollars for new cards" aria-valuetext="$${S.amt}"></div>${seg('src', 'any', S.src === 'any', 'Any card', 'The best ones for this deck')}</div></section>
-   <section class="blk box"><div class="bq"><h2>How strong?</h2><span>Match the people you play with</span></div><div class="opts">${[2, 3, 4].map(b => seg('br', b, S.br === b, STRENGTH[b][0], `${STRENGTH[b][1]} <i class="br" title="Players rate decks from 1 (just for fun) to 5 (no limits). This is number ${b}.">Bracket ${b}</i>`)).join('')}</div></section></div>
+   <section class="blk box"><div class="bq"><h2>How strong?</h2><span>Match the people you play with</span></div><div class="opts">${[2, 3, 4].map(b => seg('br', b, S.br === b, STRENGTH[b][0], STRENGTH[b][1], `<i class="br" title="Players rate decks from 1 (just for fun) to 5 (no limits). This is number ${b}.">Bracket ${b}</i>`)).join('')}</div></section></div>
    ${advBox()}`;
   const line = (n, x) => `<p class="own"><span class="mk o-${x.k}">${x.k === 'get' ? ic('cart') : ic(x.k === 'deck' ? 'decks' : 'check')}</span> ${n ? esc(n) + '. ' : ''}${x.w}: ${esc(x.at)}</p>`;
   const pair = S.second ? `<div class="pairb" data-k="pairb"><span class="p2" data-c="${esc(S.second)}">${pic(S.second, true)}</span><div><b>${esc(front(S.second))}</b><p>leads with it</p><button type="button" class="lnk" ${act('open', 'pair')}>Change</button> &nbsp; <button type="button" class="lnk" ${act('second', '')}>Take out</button></div></div>`
     : P.all && P.lead === S.cmd ? `<button type="button" class="btn sm ${S.open === 'pair' ? 'on' : ''}" data-k="pairb" ${act('open', 'pair')} title="${P.kind === 'background' ? 'This commander may have a Background beside it' : 'This commander may share the lead'}">${ic('plus')} Add a ${partnerWord()}</button>` : '';
-  return `<div class="s2g"><aside class="panel who"><div class="wp" data-c="${esc(S.cmd)}">${pic(S.cmd, true)}</div><div class="wt"><h2>${esc(S.cmd)}</h2><p>${esc(c.why)}</p>${line('', o)}${S.second ? line(short(S.second), ownOf(card(S.second))) : ''}${pair}<button type="button" class="btn sm" data-k="another" ${act('step', 1)}>Another commander</button></div></aside>
-   <section class="panel how" id="res">${right}<div class="go" data-k="go"><span class="gs">${S.say ? `<b class="sayb" role="alert">${esc(S.say)}</b>` : esc(goText())}</span>${goBtn('btn primary lg')}</div></section></div>`;
+  return `<div class="s2g"><aside class="panel who"><div class="wp" data-c="${esc(S.cmd)}">${pic(S.cmd, true)}</div><div class="wt"><h2>${esc(S.cmd)}</h2><p>${esc(c.why)}</p>${c.lv ? `<p class="easy1">${bars(c.lv)}<b>${LEVEL[c.lv][0]} to play.</b> <span>${esc(c.lw ? `It ${c.lw}.` : LEVEL[c.lv][1])}</span></p>` : ''}${line('', o)}${S.second ? line(short(S.second), ownOf(card(S.second))) : ''}${pair}<button type="button" class="btn sm" data-k="another" ${act('step', 1)}>Another commander</button></div></aside>
+   <section class="panel how" id="res">${right}<div class="go" data-k="go"><span class="gs">${S.say ? `<b class="sayb" role="alert">${esc(S.say)}</b>` : `<span>${esc(goText())}</span><b class="gn">${esc(goCount())}</b>`}</span>${goBtn('btn primary lg')}</div></section></div>`;
 }
 /** A dear commander eats a small budget: said before the build, not after it. */
 const dearLead = () => {
   const l = S.src === 'few' ? leads(null).filter(n => ownOf(card(n)).k === 'get') : [], p = l.reduce((x, n) => x + (priceOf(n) || 0), 0);
   return p > S.amt / 2 ? `${l.map(short).join(' and ')} alone cost${l.length > 1 ? '' : 's'} about $${Math.round(p)}, ${p > S.amt ? 'more than you chose' : 'so little is left for the other cards'}.${p + 25 > S.amt ? ` $${Math.ceil((p + 30) / 5) * 5} makes a much better deck.` : ''} ` : '';
 };
+const goCount = () => { if (!S.dir) return ''; const { c, wait } = countOf(S.dir); return c ? ' ' + tellCount(c, hasCards, priced).map(([, n, t]) => `${n} ${t}`).join(' · ') : wait ? ' Counting the cards …' : ''; };
 const goText = () => `${dearLead()}${leads(null).map(short).join(' and ')}: ${wishText()}, ${S.src === '0' ? 'only your cards' : S.src === 'few' ? 'up to $' + S.amt + ' for new cards' : 'any card'}${fineSum()}.`;
 const goBtn = cls => { const ok = fits(), busy = S.busy === 'build'; return `${ok || S.fine || phone() ? '' : `<span class="gbad">${over(nums())}</span><button type="button" class="btn" ${act('balance')}>Balance it for me</button>`}<button type="button" class="${cls}" data-k="build" ${act('build')} ${ok && !busy ? '' : `disabled ${ok ? '' : 'title="The deck must have exactly 100 cards"'}`}>${busy ? '<span class="spinner"></span> Building your deck' : `${ic('bolt')} ${ok ? now() ? 'Build my deck again' : 'Build my deck' : over(nums()) + ': not 100 yet'}`}</button>`; };
 const fineN = () => Object.keys(slotsNow()).length + S.must.length + S.never.length + (S.cap != null) + !S.gc;
 const fineSum = () => { const n = fineN(); return n ? `, ${n} advanced choice${n > 1 ? 's' : ''}` : ''; };
 /* Advanced: an experienced player sees the real numbers at once, a beginner reads "you can skip this" */
-const num = (x, id) => numsReady() ? x : '<span class="dotty">&middot;&middot;</span>';
+const num = x => numsReady() && autosNow() ? x : '<span class="dotty">&middot;&middot;</span>';
 const advBox = () => { const a = nums(), n = fineN(); return `<section class="blk ft ${S.fine ? 'open' : ''}" data-k="ft"><button type="button" class="ftb" ${act('fine')} aria-expanded="${S.fine}">${ic('sliders')}<span class="fh"><b>Advanced: customize every part</b><span>${n ? `${n} choice${n > 1 ? 's' : ''} of your own` : 'Optional. Skip it and the builder decides.'}</span></span>${S.fine ? '' : `<span class="fnums">${SLOTS.map(([id, t]) => `<span class="${S.slots[id] != null ? 'set' : ''}"><b>${num(a.n[id])}</b> ${t}</span>`).join('')}<span><b>${num(a.fun)}</b> The fun part</span></span>`}<span class="fo">${S.fine ? 'Close' : 'Open'} ${ic('chev')}</span></button>${S.fine ? fine() : ''}</section>`; };
 const numSay = x => `That makes ${x.all} cards, ${x.all - 100} too many. ${x.fun ? `The fun part can't go lower: its last ${x.fun} ${x.fun === 1 ? 'card is' : 'cards are'} on your must-have list.` : 'The fun part has nothing left to give.'} Lower a number above, or let me do it.`;
 const sumLine = () => {
-  if (!numsReady()) return `<div class="sum" id="sum"><div class="sums"><span class="spinner"></span> Working out the builder's own numbers…</div></div>`;
+  if (!numsReady() || !autosNow()) return `<div class="sum" id="sum"><div class="sums"><span class="spinner"></span> Working out the builder's own numbers…</div></div>`;
   const x = nums(), one = (n, t, c = '') => `<span class="${c}"><b>${n}</b> ${t}</span>`, set = slotsNow();
   return `<div class="sum ${x.ok ? '' : 'bad'}" id="sum"><div class="sums">${SLOTS.map(([id, t]) => one(x.n[id], t, set[id] != null ? 'set' : '')).join('<i>+</i>')}<i>+</i>${one(x.fun, 'The fun part', x.fun !== x.a.fun ? 'set' : '')}<i>+</i>${one(x.lead, x.lead > 1 ? 'Commanders' : 'Commander')}<i>=</i><strong>${x.all}<small> of 100 cards</small></strong></div>
    <div class="sumsay"><span role="status">${x.ok ? `${ic('check')} ${esc(S.note && S.noteFun === x.fun && S.note || 'Exactly 100. When you raise a number, the fun part gives a card; when you lower one, it gets a card.')}${x.must ? ` Your ${x.must} must-have card${x.must > 1 ? 's are' : ' is'} counted in.` : ''}` : esc(numSay(x))}</span>${x.ok ? '' : `<button type="button" class="btn primary sm" ${act('balance')}>Balance it for me</button>`}</div></div>`;
@@ -905,7 +969,7 @@ function edit(out, inn) {
   const m = { ...v.m };
   if (out != null) { if (m[out] > 1) m[out]--; else delete m[out]; }
   m[inn] = (m[inn] || 0) + 1;
-  const b = { ...v, id: ++vid + '-' + Date.now(), m, info: { ...v.info, [inn]: { pile: card(inn).pile, why: card(inn).why } }, fresh: [...new Set([...(v.fresh || []).filter(x => x !== out), inn])] };
+  const b = { ...v, changed: [], notes: [], id: ++vid + '-' + Date.now(), m, info: { ...v.info, [inn]: { pile: card(inn).pile, why: card(inn).why } }, fresh: [...new Set([...(v.fresh || []).filter(x => x !== out), inn])] };
   S.vers = S.vers.map((x, i) => i === S.cur ? b : x);
   S.out = S.out.filter(x => x !== inn);
   if (out != null && !isBasic(card(out)) && !S.out.includes(out)) S.out.push(out);   // it was sent away: other versions don't bring it back
@@ -972,11 +1036,12 @@ const A = {
     S.door = v; S.open = ''; S.page = 0; draw(); if (v === 'know' && !phone()) $('#q')?.focus(); },
   byname: () => { Object.assign(S, { door: 'know', q: S.kq.trim(), kq: '', kinds: [], open: '', page: 0 }); draw(); if (!phone()) $('#q')?.focus(); },
   kind: v => { const type = v.startsWith('t:'); S.back = null; S.kinds = S.kinds.includes(v) ? S.kinds.filter(x => x !== v) : [...S.kinds.filter(x => !type || !x.startsWith('t:')), v].slice(-2); S.open = ''; S.kq = ''; S.page = 0; draw(); },
-  open: v => { S.open = S.open === v ? '' : v; S.kg = 0; if (v === 'adv') { S.cmp = null; S.hover = null; } draw(); if (v && !phone()) ($('.kg[aria-selected=true]') || $('#tq, #pq') || $('.res button, #deck .stp button:not(:disabled)'))?.focus({ preventScroll: true }); if (phone() && v && v !== 'more') $('#res, #deck')?.scrollIntoView(); },
-  col: v => { S.cols = pressed(S.cols, v); S.page = 0; draw(); }, easy: v => { S.easy = v === '1'; S.page = 0; draw(); },
-  nameonly: () => { Object.assign(S, { kinds: [], cols: [], easy: false, page: 0 }); draw(); },
+  open: v => { S.open = S.open === v ? '' : v; S.kg = 0; S.tg = ''; S.tq = ''; if (v === 'adv') { S.cmp = null; S.hover = null; } draw(); if (v && !phone()) ($('#tq, #pq') || $('.kg[aria-selected=true]') || $('.res button, #deck .stp button:not(:disabled)'))?.focus({ preventScroll: true }); if (phone() && v && v !== 'more') $('#res, #deck')?.scrollIntoView(); },
+  col: v => { S.cols = pressed(S.cols, v); S.page = 0; draw(); }, level: v => { S.level = S.level === +v ? 0 : +v; S.page = 0; draw(); },
+  tg: v => { S.tg = v; S.tq = ''; draw(); if (phone()) $('#res').scrollIntoView(); else focusOn(['tg', v]); },
+  nameonly: () => { Object.assign(S, { kinds: [], cols: [], level: 0, page: 0 }); draw(); },
   prices: v => { if (+v) { noPrices = false; if (!insightsOn()) setInsights(true); else getPrices(true); } else setInsights(false); draw(); },
-  clear: () => { Object.assign(S, { kinds: [], cols: [], easy: false, q: '', kq: '', own: false, page: 0 }); draw(); },
+  clear: () => { Object.assign(S, { kinds: [], cols: [], level: 0, q: '', kq: '', own: false, page: 0 }); draw(); },
   page: v => { S.page = Math.max(0, S.page + +v); fillGrid(); if (phone()) $('#res').scrollIntoView(); },
   surprise: async () => { let r; try { r = await ask('commanders', { ...listReq(), page: 0, size: 60 }); } catch { return; } const l = r.commanders || []; if (!l.length) return; l.forEach(learn); chooseCmd(l[Math.floor(Math.random() * l.length)].name); },
   cmd: chooseCmd, toresults: () => $('#res').scrollIntoView({ block: 'start', behavior: 'smooth' }),
@@ -1077,7 +1142,8 @@ function pick(inp, n, late = false) {
   if (!late) $('#' + inp.id)?.focus({ preventScroll: true });
 }
 /* the money slider: moving it picks "up to a price" at once, nothing is drawn again while it moves */
-const pickFew = () => { S.src = 'few'; S.srcBy = 'me'; $$('[data-a=src]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === 'few')); $('.few').classList.add('on'); const g = $('.gs'); if (g) g.textContent = goText(); persist(); };
+let drawSoon = 0;
+const pickFew = () => { S.src = 'few'; S.srcBy = 'me'; S.say = ''; cancelAnimationFrame(drawSoon); drawSoon = requestAnimationFrame(() => draw()); };   // the slider moves many times a second: drawn once for each picture on the screen
 const setAmt = (n, from) => { S.amt = Math.max(1, Math.min(5000, n)); const r = $('#amt'), i = stopOf(S.amt); if (from !== 'r') r.value = i; r.style.setProperty('--p', i / (STOPS.length - 1) * 100 + '%'); r.setAttribute('aria-valuetext', '$' + S.amt); if (from !== 't') $('#amtn').value = S.amt; pickFew(); prepare(); };
 let typeTimer = 0;
 const typed = () => { clearTimeout(typeTimer); typeTimer = setTimeout(() => { S.page = 0; draw(); }, 110); };
@@ -1142,7 +1208,7 @@ function wire(on) {
     else if (t.id === 'q') { S.q = t.value; S.open = ''; typed(); }
     else if (t.id === 'kq') { S.kq = t.value; draw(); }
     else if (t.id === 'pq') { P.q = t.value; draw(); }
-    else if (t.id === 'tq') { const q = t.value.toLowerCase().trim(); $$('#allt .ch').forEach(x => { x.hidden = !x.textContent.toLowerCase().includes(q); }); }
+    else if (t.id === 'tq') { S.tq = t.value; draw(); }
     else if (['must', 'never', 'find'].includes(t.id)) typeahead(t);
   });
   on(document, 'keydown', e => {
@@ -1154,12 +1220,13 @@ function wire(on) {
       if (e.key === 'Enter') { e.preventDefault(); if (b[i] && TA.q === t.value.trim()) pick(t, b[i].dataset.pick); else quickPick(t); return; }
     }
     if (e.key === 'Enter' && t.id === 'kq') { const h = wordHits(S.kq, Object.values(KIND), types)[0]; if (h) { A.kind(h); $('#kq')?.focus(); } else if (S.kq.trim().length > 1) A.byname(); return; }
+    if (e.key === 'Enter' && t.id === 'tq') { e.preventDefault(); const b = S.tq.trim() && $('#allt [data-a=kind]:not(:disabled)'); if (b) A.kind(b.dataset.v); return; }
     if (e.key === 'Enter' && t.id === 'pq') { e.preventDefault(); const b = P.q.trim() && $('.pairg [data-a=second]'); if (b) A.second(b.dataset.v); return; }
     if (e.key === 'Enter' && t.id === 'q') { e.preventDefault(); if (typeTimerBusy()) enterFor = S.q; else if (G.items[0] && S.q.trim()) chooseCmd(G.items[0].name); return; }
     if (e.key === 'Enter' && (t.id === 'amtn' || t.id === 'dname' || t.dataset.n)) { t.blur(); return; }
     if (e.key === 'Escape') {
       const l = $$('.tal').find(x => !x.hidden);
-      if (l) { l.hidden = true; e.preventDefault(); } else if (S.open) { const o = S.open; S.open = ''; draw(); focusOn(o === 'more' ? ['more', ''] : ['open', o]); e.preventDefault(); }
+      if (l) { l.hidden = true; e.preventDefault(); } else if (S.open === 'types' && S.tq) { S.tq = ''; draw(); e.preventDefault(); } else if (S.open) { const o = S.open; S.open = ''; draw(); focusOn(o === 'more' ? ['more', ''] : ['open', o]); e.preventDefault(); }
       else if (S.cmp) { A.cmpno(); e.preventDefault(); } else if (S.pin != null || S.add != null) { S.add = null; A.unpin(); e.preventDefault(); } else if (S.hi) { A.hi(''); e.preventDefault(); }
       hidePrev();
       return;
@@ -1189,7 +1256,7 @@ function wire(on) {
   });
   let rt = 0;
   on(window, 'resize', () => { clearTimeout(rt); rt = setTimeout(draw, 80); });
-  on(window, 'collection-changed', async () => { await collection(); W.key = ''; draw(); if (S.step === 2) { ways(); prepare(); } if (now()) refresh(now()); });
+  on(window, 'collection-changed', async () => { BUILT.clear(); CNT.clear(); await collection(); G.key = ''; W.key = ''; draw(); if (S.step === 2) { ways(); prepare(); } if (now()) refresh(now()); });
   on(window, 'pagehide', persistNow);
 }
 const typeTimerBusy = () => { if (JSON.stringify({ ...listReq(), page: S.page, size: G.per }) === G.shown && G.got) return false; return true; };

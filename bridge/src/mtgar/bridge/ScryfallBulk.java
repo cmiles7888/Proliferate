@@ -129,7 +129,43 @@ final class ScryfallBulk {
         String n = BracketAnalyzer.norm(name);
         Info i = m.get(n);
         if (i == null && n.contains(" // ")) i = m.get(n.substring(0, n.indexOf(" // ")));
-        return i;
+        return i != null ? i : byPrinting(name, m);
+    }
+
+    private static final Info NOBODY = new Info("", null, 0, false, null, Map.of(), null, null, false);
+    private static volatile Map<String, Info> twins;          // name -> the same card under Scryfall's name (NOBODY = really not there)
+    private static volatile Map<String, Info> twinsOf;        // the card list they were found in
+
+    /**
+     * The same card under another name: "Eleven, the Mage" is "Cecily, Haunted Mage" there since that printing came out, "Ratonhnhake:ton" has
+     * another colon. The set and the number of a printing say which card it is, whatever it is called.
+     */
+    private static Info byPrinting(String name, Map<String, Info> m) {
+        if (!LiveGame.forgeReady()) return null;
+        Map<String, Info> t = twins;
+        if (t == null || twinsOf != m) synchronized (ScryfallBulk.class) {
+            if (twins == null || twinsOf != m) { twins = new java.util.concurrent.ConcurrentHashMap<>(); twinsOf = m; prints = null; }
+            t = twins;
+        }
+        Info i = t.computeIfAbsent(name, k -> twin(k, m));
+        return i == NOBODY ? null : i;
+    }
+    private static volatile Map<String, Info> prints;         // "slx|3" -> card
+    private static Info twin(String name, Map<String, Info> m) {
+        forge.item.PaperCard p = BuilderPool.printed(name);
+        if (p == null || !BracketAnalyzer.norm(p.getName()).equals(BracketAnalyzer.norm(name))) return NOBODY;
+        Map<String, Info> at = prints;
+        if (at == null) { at = new HashMap<>(); for (Info i : m.values()) if (i.set() != null) at.put(i.set() + "|" + i.number(), i); prints = at; }
+        for (forge.item.PaperCard q : forge.model.FModel.getMagicDb().getCommonCards().getAllCards(p.getName())) {
+            Info i = at.get(setCode(q) + "|" + q.getCollectorNumber());
+            if (i != null) return i;
+        }
+        return NOBODY;
+    }
+    /** Scryfall's code for the set of a printing. */
+    static String setCode(forge.item.PaperCard p) {
+        forge.card.CardEdition e = forge.model.FModel.getMagicDb().getEditions().get(p.getEdition());
+        return (e == null || e.getScryfallCode() == null ? p.getEdition() : e.getScryfallCode()).toLowerCase(java.util.Locale.ROOT);
     }
 
     /** Role tags of a card (empty when the tag file is missing). */
@@ -407,7 +443,7 @@ final class ScryfallBulk {
 
     /** For tests: forget everything; d = the folder to use (null = memory only). */
     static synchronized void resetForTests(Path d) {
-        dir = d; loaded = false; cards = null; tags = null; cardsAt = 0; tagsAt = 0; maxRank = 1; lastListCheck = 0; lastError = null;
+        dir = d; loaded = false; cards = null; tags = null; twins = null; cardsAt = 0; tagsAt = 0; maxRank = 1; lastListCheck = 0; lastError = null;
         getter = ScryfallBulk::httpGet;
     }
 }
