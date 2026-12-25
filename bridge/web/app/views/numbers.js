@@ -1,7 +1,7 @@
 // Proliferate: Your numbers (0.3.6): what the games you finished add up to. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
-import { esc, h, icon, timeAgo, errorNotice, isDeckFile } from '../common/ui.js';
+import { esc, h, icon, pips, timeAgo, errorNotice, isDeckFile } from '../common/ui.js';
 import { numbers, record, recordWords, share, howLong, formStrip, plural, FEW } from '../common/numbers.js';
-import { deckInfo, tileCards, preconCommanders } from '../common/decktile.js';
+import { deckInfo, tileCards, preconCommanders, tileShort, tileBracket, bracketWords, ensureExtras } from '../common/decktile.js';
 import { fillDeckMeta } from '../common/decksave.js';
 import { cardImage } from '../common/images.js';
 import { openInLab } from './home.js';
@@ -95,7 +95,7 @@ export async function render(view) {
       more.onclick = () => { all = !all; decks(n); body.querySelector('.nb-more').focus(); };
       box.append(more);
     }
-    fillDeckMeta(list.map(d => d.file).filter(f => f && isDeckFile(f)), f => { const el = [...box.children].find(x => x._deck && x._deck.file === f); if (el) picture(el); }, here);
+    fillDeckMeta(list.map(d => d.file).filter(f => f && isDeckFile(f)), f => { const el = [...box.children].find(x => x._deck && x._deck.file === f); if (el) { picture(el); marks(el); } }, here);
   }
 
   function row(d) {
@@ -106,9 +106,19 @@ export async function render(view) {
       <span class="nb-track" aria-hidden="true"><i style="width:${share(d)}%"></i></span>
       <span class="nb-rec"><b aria-label="${esc(recordWords(d))}">${record(d)}</b><small>${enough ? share(d) + '%' : ''}</small></span></${open ? 'button' : 'div'}>`);
     el._deck = d;
+    if (open) marks(el);
     if (open) el.onclick = () => openInLab(d.file ? { file: d.file } : { precon: d.precon, name: d.name });
     picture(el);
     return el;
+  }
+  /** 0.3.6 my-cards: the colors and the bracket, as on the deck's tile. */
+  function marks(el) {
+    const d = el._deck, key = d.file ? 'file:' + d.file : 'precon:' + d.precon, line = el.querySelector('.nb-name small');
+    ensureExtras().then(() => {
+      const b = tileShort(key), colors = d.file && deckInfo({ file: d.file }).colors;
+      if (colors && !line.querySelector('.pips')) line.prepend(h(`<span>${pips(colors)}</span>`), ' ');
+      if (b && !line.querySelector('.nb-br')) line.append(h(`<span class="nb-br" title="Bracket ${esc(bracketWords(tileBracket(key)))}">${b}</span>`));
+    });
   }
   async function picture(el) {
     const d = el._deck, info = d.file ? deckInfo({ file: d.file }) : { ...d };

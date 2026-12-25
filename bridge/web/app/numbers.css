@@ -49,6 +49,8 @@ button.nb-deck:focus-visible { outline: none; box-shadow: var(--focus); }
 .nb-pic .card-img:not(.has-img) { visibility: hidden; }
 .nb-name { display: flex; flex-direction: column; min-width: 0; }
 .nb-name b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-name .pip { width: 14px; height: 14px; font-size: 8.5px; }
+.nb-br { margin-left: 12px; font-weight: 700; color: var(--accent-2); }
 .nb-deck small { color: var(--ink-dim); font-size: 13px; }
 .nb-track { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .07); }
 .nb-track i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }

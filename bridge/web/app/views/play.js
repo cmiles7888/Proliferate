@@ -5,7 +5,7 @@ import { loadLobby, saveLobby, pushRecent, editedName, goOn, sameList, newLine, 
 import { EMBLEMS, rivalPic, setRivalPic, picHtml, shrink } from '../common/rivalpics.js';   // fb-0153
 import { h, esc, icon, deckTitle, isDeckFile, errorNotice, toast, confirmDialog, promptDialog, dialog, glyph } from '../common/ui.js';
 import { deckMeta, fillDeckMeta, belongsTo, keepPlayBox } from '../common/decksave.js';
-import { deckTile, keepTiles, tileBracket } from '../common/decktile.js';
+import { deckTile, keepTiles, tileBracket, tileShort, deckInfo } from '../common/decktile.js';
 import { makePicker } from '../common/picker.js';
 import { savedDeckView, deckItems, goneLine, isGone } from '../common/saveddeck.js';
 import { makeDeckEditor } from '../common/deckeditor.js';
@@ -224,7 +224,7 @@ export async function render(view, params = {}) {
   try { const r = await get('/api/ai/styles'); if (r && r.ok && Array.isArray(r.styles) && r.styles.length) styles = r.styles; } catch { /* older server: the three basic styles */ }
   if (!view.isConnected) return;
   st.styles = st.styles.map(x => (styles.some(y => y.id === x) ? x : 'Default'));
-  const preconItems = precons.map(p => ({ value: p.name, label: p.name, colors: p.colors || '' }));
+  const preconItems = precons.map(p => ({ value: p.name, label: p.name, colors: p.colors || '', get sub() { return tileShort('precon:' + p.name); } }));   // 0.3.6 my-cards: the bracket the tiles show
   const fmt = () => st.format;
   // 2026-12-17 house rules: "Allow banned cards" for this game only: OFF on every new Play setup, never saved with the lobby
   let houseRules = false;
@@ -442,7 +442,7 @@ export async function render(view, params = {}) {
         line.hidden = false;
       };
       const drawMine = () => {
-        const box = el.querySelector('.opp-mine'), items = deckItems(myFiles);
+        const box = el.querySelector('.opp-mine'), items = deckItems(myFiles).map(x => ({ ...x, colors: deckInfo(x.value).colors ?? null, sub: tileShort('file:' + x.value) }));
         drawLost();
         if (!items.length) { minePick = null; box.innerHTML = '<p class="small dim" style="margin:6px 0 0">You have no saved decks yet. <a href="#/decks?new=1">Import a list</a> in the Deck Library, or choose Paste.</p>'; return; }
         if (!minePick) minePick = makePicker(box, items, { selected: o.file, placeholder: `Search ${items.length} of your decks…`, label: `Your deck for ${AI_NAMES[i]}`, maxHeight: 190, choose: `Choose one of your decks for ${AI_NAMES[i]}`,

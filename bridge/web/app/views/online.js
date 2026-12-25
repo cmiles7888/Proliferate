@@ -1,6 +1,7 @@
 // Proliferate: "Play with friends" (docs/MULTIPLAYER.md). Host a room (Forge runs the game on your PC; friends join with
 // a code and bring their own deck; empty seats get an AI) or join a friend's room. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import { api, get, post } from '../common/api.js';
+import { ensureExtras, tileShort } from '../common/decktile.js';
 import { h, esc, icon, toast, confirmDialog, deckTitle, isDeckFile } from '../common/ui.js';
 import { audioWithFriends } from '../common/audio.js';
 import { mountGame, unmountGame, gameMounted, gameState, lastWs } from '../common/game.js';
@@ -78,6 +79,7 @@ export async function render(view, params = {}) {
   // R15 live-friends: a failed deck list (busy server) left an empty picker with no word why; now it says so + Try again
   let deckLoadFailed = false;
   try { deckList = await api.decks(); } catch { deckLoadFailed = true; }
+  await Promise.race([ensureExtras(), new Promise(r => setTimeout(r, 800))]);   // 0.3.6 my-cards: the brackets beside the names
   const deckRetryNote = () => deckLoadFailed
     ? `<p class="small ol-bad" style="margin-top:6px">Your decks could not be loaded. <button type="button" class="btn sm" data-deck-retry>Try again</button></p>` : '';
   body.addEventListener('click', async e => {
@@ -166,10 +168,10 @@ export async function render(view, params = {}) {
   // ------------------------------------------------------------------ deck picker (your own decks / precons)
   function deckOptions(selected) {
     const mine = (deckList.mine || []).filter(isDeckFile);
-    const pre = (deckList.precons || []).map(p => p.name || p);
+    const pre = (deckList.precons || []).map(p => p.name || p), br = key => tileShort(key) ? ` (${tileShort(key)})` : '';
     return `<option value="">Choose a deck…</option>
-      ${mine.length ? `<optgroup label="My decks">${mine.map(f => `<option value="file:${esc(f)}" ${selected === 'file:' + f ? 'selected' : ''}>${esc(deckTitle(f))}</option>`).join('')}</optgroup>` : ''}
-      <optgroup label="Precons">${pre.map(n => `<option value="precon:${esc(n)}" ${selected === 'precon:' + n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>`;
+      ${mine.length ? `<optgroup label="My decks">${mine.map(f => `<option value="file:${esc(f)}" ${selected === 'file:' + f ? 'selected' : ''}>${esc(deckTitle(f))}${br('file:' + f)}</option>`).join('')}</optgroup>` : ''}
+      <optgroup label="Precons">${pre.map(n => `<option value="precon:${esc(n)}" ${selected === 'precon:' + n ? 'selected' : ''}>${esc(n)}${br('precon:' + n)}</option>`).join('')}</optgroup>`;
   }
   /** 0.3.6: which deck each AI seat plays: a random precon, one of mine, a precon, or one a friend in the room offers. opts.aiDecks[i] goes with opts.seats[i]. */
   const seatSpecs = () => (opts.seats || []).map((k, i) => {
