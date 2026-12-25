@@ -12,7 +12,8 @@ final class NightBugTests {
 
     static final String[][] TESTS = { { "nightAtreus", "always" }, { "nightGathering", "always" }, { "nightSquirrels", "named" }, { "nightCoat", "always" }, { "nightRulebreaker", "always" },
         { "nightBorrowed", "always" }, { "nightGhyrson", "always" }, { "nightOptimizeTwice", "always" },
-        { "nightMabel", "named" }, { "nightTroi", "named" }, { "nightEnduring", "always" }, { "nightCatsWipe", "always" }, { "nightRiteCounter", "always" }, { "nightMainStop", "always" }, { "nightSagaMana", "always" } };
+        { "nightMabel", "named" }, { "nightTroi", "named" }, { "nightEnduring", "always" }, { "nightCatsWipe", "always" }, { "nightRiteCounter", "always" }, { "nightMainStop", "always" }, { "nightSagaMana", "always" },
+        { "nightThief", "always" }, { "nightJaceUsed", "always" }, { "nightJacePaid", "always" } };
 
     static void run(String name) throws Exception {
         switch (name) {
@@ -31,6 +32,9 @@ final class NightBugTests {
             case "nightRiteCounter" -> riteCounter();
             case "nightMainStop" -> mainStop();
             case "nightSagaMana" -> sagaMana();
+            case "nightThief" -> thief();
+            case "nightJaceUsed" -> jaceUsed();
+            case "nightJacePaid" -> jacePaid();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
     }
@@ -429,5 +433,69 @@ final class NightBugTests {
             if (b[2].equals("yes") && !cast[0]) bad.add(b[0] + ": not cast afterwards");
         }
         LiveTests.check(bad.isEmpty(), "asked to tap the Saga for mana only when that mana is of use: " + bad);
+    }
+
+    /** fb-0346: the AI doesn't draw a pile of cards while an opponent's Notion Thief (or its like) takes them; without one it still does. */
+    static void thief() throws Exception {
+        List<String> bad = new ArrayList<>();
+        String lands = "p1battlefield=" + BoardsQaTests.many("Plains", 3) + ";" + BoardsQaTests.many("Island", 3) + ";" + BoardsQaTests.many("Swamp", 2) + ";" + BoardsQaTests.many("Mountain", 2);
+        for (String card : new String[] { "Sphinx's Revelation", "Night's Whisper", "Divination", "Sign in Blood", "Wheel of Fortune", "Mulldrifter" })
+            for (String theirs : new String[] { "", "Notion Thief", "Hullbreacher" }) {
+                AiChoiceTests.Seat a = AiChoiceTests.board(2, 5, null, "p1hand=" + card, lands, "p1life=38", "p0battlefield=Wastes" + (theirs.isEmpty() ? "" : ";" + theirs));
+                boolean cast = !a.cast("Opponent", card).isEmpty();
+                System.out.println("  THIEF " + card + " against " + (theirs.isEmpty() ? "nothing" : theirs) + ": " + (cast ? "cast" : "not cast"));
+                boolean creature = card.equals("Mulldrifter");   // a body comes with it: only that it is still cast without a thief
+                if (theirs.isEmpty() && !cast || !theirs.isEmpty() && cast && !creature) bad.add(card + " / " + theirs);
+            }
+        LiveTests.check(bad.isEmpty(), "draws for itself, never for an opponent's thief; not so: " + bad);
+    }
+
+    /** fb-0347: Jace, Multiverse Architect is used in the turn he comes, with few and with many cards in hand. */
+    static void jaceUsed() throws Exception {
+        List<String> bad = new ArrayList<>();
+        for (int others : new int[] { 0, 3, 5, 6 }) {
+            AiChoiceTests.Seat a = AiChoiceTests.board(2, 3, null, "p1hand=Jace, Multiverse Architect" + (others == 0 ? "" : ";" + BoardsQaTests.many("Colossal Dreadmaw", others)),
+                    "p1battlefield=Plains;Island;Swamp;Mountain;Wastes", "p0battlefield=Wastes");
+            int n = a.cast("Opponent", "Jace, Multiverse").size();
+            System.out.println("  JACE with " + others + " other cards: " + (n == 0 ? "not cast" : n == 1 ? "cast, not used" : "cast and used"));
+            if (n < 2) bad.add(others + " other cards: " + n);
+        }
+        LiveTests.check(bad.isEmpty(), "Jace is cast and uses an ability the same turn; not so: " + bad);
+    }
+
+    /** What the Opponent taps and attacks in each turn, for jacePaid. */
+    public static final class Taxes {
+        final forge.game.Game game;
+        final java.util.Set<Integer> paid = new java.util.TreeSet<>(), atJace = new java.util.TreeSet<>(), attacked = new java.util.TreeSet<>();
+        Taxes(forge.game.Game game) { this.game = game; }
+        @com.google.common.eventbus.Subscribe
+        public synchronized void on(forge.game.event.GameEvent e) {
+            int turn = game.getPhaseHandler().getTurn();
+            if (e instanceof forge.game.event.GameEventCardTapped t && t.tapped() && String.valueOf(t.card()).startsWith("Wastes")) paid.add(turn);
+            if (e instanceof forge.game.event.GameEventAttackersDeclared d && String.valueOf(d.player()).equals("Opponent"))
+                d.attackersMap().asMap().forEach((who, with) -> { if (!with.isEmpty()) { attacked.add(turn); if (String.valueOf(who).startsWith("Jace")) atJace.add(turn); } });
+        }
+    }
+
+    /** fb-0347: {2} for the right to attack Jace is only paid by an AI that then attacks him. */
+    static void jacePaid() throws Exception {
+        List<String> bad = new ArrayList<>();
+        int hits = 0, others = 0;
+        String[][] boards = {   // your life, your creatures, Third's life, Third's creatures beside Jace, the Opponent's creatures
+            { "8", "", "30", ";Wall of Stone;Wall of Stone", "Hill Giant;Hill Giant" }, { "3", "", "30", "", "Craw Wurm" }, { "12", "", "30", ";Wall of Stone", "Hill Giant;Craw Wurm;Grizzly Bears" },
+            { "30", ";Wall of Stone;Wall of Stone;Wall of Stone", "8", "", "Hill Giant;Hill Giant" }, { "30", ";Wall of Stone", "30", ";Wall of Stone", "Grizzly Bears" } };
+        for (String[] b : boards) {
+            Taxes[] x = { null };
+            AiChoiceTests.ask = g -> { x[0] = new Taxes(g); g.subscribeToEvents(x[0]); };
+            AiChoiceTests.board(3, 9, null, "p0hand=Forest", "p1battlefield=Wastes;Wastes;" + b[4], "p0life=" + b[0], "p0battlefield=Forest" + b[1],
+                    "p2life=" + b[2], "p2battlefield=Jace, Multiverse Architect|Counters:LOYALTY=4" + b[3]);
+            LiveTests.check(x[0] != null, "the board was watched");
+            System.out.println("  JACE TAX " + String.join(" | ", b) + ": paid in turns " + x[0].paid + ", attacked him in " + x[0].atJace + ", attacked in " + x[0].attacked);
+            hits += x[0].atJace.size();
+            others += x[0].attacked.size() - x[0].atJace.size();
+            if (!x[0].paid.equals(x[0].atJace)) bad.add(String.join(" | ", b) + ": paid " + x[0].paid + ", attacked him " + x[0].atJace);
+        }
+        LiveTests.check(hits > 0 && others > 0, "the AI attacks Jace on some turns (" + hits + ") and somebody else on others (" + others + ")");
+        LiveTests.check(bad.isEmpty(), "pays only for an attack on Jace; not so: " + bad);
     }
 }

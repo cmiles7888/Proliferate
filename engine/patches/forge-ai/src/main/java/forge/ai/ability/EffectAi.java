@@ -836,7 +836,39 @@ public class EffectAi extends SpellAbilityAi {
                 return false;
             }
         }
+        if (paysForAnotherAttack(payer, sa)) {
+            return false;
+        }
         return super.willPayUnlessCost(payer, sa, cost, alreadyPaid, payers);
+    }
+
+    /**
+     * "Pay, or your creatures can't attack this" (Jace, Multiverse Architect; Champions of Minas Tirith): not worth paying
+     * when the attack the AI is about to make goes somewhere else, or when it makes none.
+     */
+    private static boolean paysForAnotherAttack(final Player payer, final SpellAbility sa) {
+        if (!sa.hasParam("StaticAbilities") || !payer.getGame().getPhaseHandler().isPlayerTurn(payer)) {
+            return false;
+        }
+        final List<String> closed = new ArrayList<>();
+        for (final String name : sa.getParam("StaticAbilities").split(",")) {
+            final Map<String, String> params = FileSection.parseToMap(sa.getSVar(name.trim()), FileSection.DOLLAR_SIGN_KV_SEPARATOR);
+            if (!"CantAttack".equals(params.get("Mode")) || !params.containsKey("Target")) {
+                return false; // it does something else too
+            }
+            closed.add(params.get("Target"));
+        }
+        final Combat combat = new Combat(payer);
+        new AiAttackController(payer).declareAttackers(combat);
+        for (final Card attacker : combat.getAttackers()) {
+            final GameEntity target = combat.getDefenderByAttacker(attacker);
+            for (final String restriction : closed) {
+                if (target != null && target.isValid(restriction.split(","), sa.getActivatingPlayer(), sa.getHostCard(), sa)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /**
