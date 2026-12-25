@@ -344,7 +344,7 @@ final class SoakFixTests {
     static void b7TableSource() throws Exception {
         String table = Files.readString(LiveTests.bridge.resolve("web/app/table/table.js"));
         String decide = Files.readString(LiveTests.bridge.resolve("web/app/table/decide.js"));
-        check(table.contains("case 'message': if (m.text) { addLog("), "table.js handles {\"type\":\"message\"} (log + feed)");
+        check(java.util.regex.Pattern.compile("case 'message':[^\\n]*if \\(m\\.text\\) \\{ addLog\\([^\\n]*pushFeed\\(m\\.text\\)").matcher(table).find(), "table.js handles {\"type\":\"message\"} (log + feed)");
         check(decide.contains("!o.useless") && decide.contains("x.useless"), "decide.js dims useless sources and hides useless pool buttons");
         check(decide.contains("cancel?.warning") && decide.contains("c.warning"), "decide.js shows the Cancel warning");
     }
