@@ -31,6 +31,45 @@ public final class BuilderTests {
         System.out.println("  " + what + " -> " + said);
         return o;
     }
+    // ------------------------------------------------------------------ what a commander does, in one sentence
+
+    private static void says(String name, String word, String never) {
+        BuilderPool.Card c = BuilderPool.find(name);
+        String s = c == null ? "no such card" : CommanderPick.sentence(c);
+        check(name + " says \"" + word + "\"", s.contains(word) && (never.isEmpty() || !s.contains(never)), s);
+    }
+
+    private static void tribe(String name, String type, boolean yes) {
+        java.util.Set<String> t = BuilderPool.wants(List.of(BuilderPool.find(name).rules)).tribes;
+        check(name + (yes ? " wants " : " doesn't want ") + type, t.contains(type) == yes, t);
+    }
+
+    private static void sentences() {
+        says("Krenko, Mob Boss", "Helps Goblins and makes more of them", "tapped");
+        says("Avacyn, Angel of Hope", "Makes your team impossible to destroy", "fighter");
+        says("Nikya of the Old Ways", "Makes extra mana", "instants");
+        says("Michiko Konda, Truth Seeker", "Makes opponents sacrifice", "your own");
+        says("Vito, Thorn of the Dusk Rose", "gaining life and makes opponents lose life", "");
+        says("Sram, Senior Edificer", "Likes Auras, Equipment and Vehicles", "");
+        says("Muldrotha, the Gravetide", "Plays cards from your graveyard", "");
+        says("Talrand, Sky Summoner", "makes Drake tokens", "");
+        says("Isamaru, Hound of Konda", "A 2/2 fighter", "");
+        tribe("Mikaeus, the Unhallowed", "Human", false);     // "whenever a Human deals damage to you, destroy it"
+        tribe("Jirina, Dauntless General", "Human", true);    // the plural of Human is not Humen
+        tribe("Amy Pond", "Doctor", false);                   // "Doctor's companion"
+        tribe("Krenko, Mob Boss", "Goblin", true);
+        tribe("Sarkhan, Dragon Ascendant", "Dragon", true);   // no Dragon himself, and Dragons are the whole point
+        tribe("Captain Jonathan Archer", "Archer", false);    // his name
+        int n = 0, plain = 0;
+        for (BuilderPool.Card c : BuilderPool.cards()) if (!c.land() && forge.deck.DeckFormat.Commander.isLegalCommander(c.rules)) {
+            String s = CommanderPick.sentence(c);
+            n++;
+            if (s.contains(" fighter")) plain++;
+            if (s.length() > 130 || s.contains("$") || s.contains("null") || !s.endsWith(".") || !Character.isUpperCase(s.charAt(0))) check("sentence of " + c.name, false, s);
+        }
+        check("nearly every commander has something to say", n > 3000 && plain < n / 25, plain + " of " + n);
+    }
+
     // ------------------------------------------------------------------ My Collection
 
     private static CollectionState.Card paper(String name, String set) { return new CollectionState.Card(name, set, "1", "", "", "", "", true, ""); }
@@ -78,6 +117,8 @@ public final class BuilderTests {
         LiveTests.bridge = Path.of(a[0]);
         CurveStats.appDir = LiveTests.bridge.resolve("web").resolve("app");
         data = OptimizerTests.data();
+        BuilderPool.warm();
+        sentences();
         // plain refusals
         cant("no commander", "{}", "commander");
         cant("unknown commander", "{'commander':'Krenkoo Mob Bosss'}", "Krenkoo");

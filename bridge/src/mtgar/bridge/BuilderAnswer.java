@@ -24,12 +24,7 @@ final class BuilderAnswer {
         for (BuilderPool.Card c : s.commanders) cmds.add(card(s, c, "commander", 1, commanderWhy(c)));
         o.add("commanders", cmds);
         o.addProperty("colours", letters(s.mask));
-        JsonObject st = new JsonObject();
-        st.addProperty("id", s.style.id());
-        st.addProperty("label", DeckBuilder.label(s));
-        st.addProperty("blurb", s.style.blurb());
-        if (s.style2 != null) st.addProperty("also", s.style2.id());
-        if (s.tribe != null && DeckBuilder.is(s, OptimizerStyles.TRIBAL)) st.addProperty("tribe", s.tribe);
+        JsonObject st = style(s);
         if (s.styleWhy != null) st.addProperty("why", s.styleWhy);   // only when the app chose it
         o.add("style", st);
         JsonObject b = DeckBuilder.bracket(s), bb = new JsonObject();
@@ -44,9 +39,10 @@ final class BuilderAnswer {
         JsonArray cards = new JsonArray();
         int own = 0, buy = 0, unknown = 0;
         double cost = 0;
+        Map<Integer, String> whys = whys(s, main);
         for (BuilderPool.Card c : main) {
             int n = s.base.count(c);
-            JsonObject x = card(s, c, c.pile(), n, why(s, c));
+            JsonObject x = card(s, c, c.pile(), n, whys.get(c.id));
             JsonArray in = new JsonArray();
             for (BuilderPool.Card i : DeckBuilder.instead(s, c, 3)) in.add(card(s, i, i.pile(), 1, why(s, i)));
             x.add("instead", in);
@@ -110,8 +106,8 @@ final class BuilderAnswer {
         if (weak >= 5 && !s.req.open) notes.add(weak + " of these cards are only fillers" + (s.req.budget != null && s.req.budget <= 0 ? ": your collection has little more for this plan. A few cards to buy would help a lot." : "."));
         if (late >= 6) notes.add(late + " of these cards are hard to pay for with these lands" + (s.colours >= 2 ? ": lands that make two or more of your colours would help this deck most." : "."));
         int is = b.get("bracket").getAsInt();
-        if (is < s.req.bracket) s.changed.add("By its cards this deck counts as Bracket " + is + ", not " + s.req.bracket + ", because it has " + (is == 2 ? "no Game Changer" : "no more than three Game Changers and no two-card combo")
-                + (s.req.budget == null ? "." : s.onlyMine() ? ": none of yours fitted the plan well." : ": they are expensive, and your budget does more for this deck elsewhere.") + " You can still play it there; it is only a little milder.");
+        if (is < s.req.bracket) s.changed.add("By its cards this deck counts as Bracket " + is + ", not " + s.req.bracket + ", because it has " + (is == 2 ? "no Game Changer" + (s.req.noGc ? " (as you asked)" : "") : "no more than three Game Changers and no two-card combo")
+                + (s.req.budget == null || s.req.noGc ? "." : s.onlyMine() ? ": none of yours fitted the plan well." : ": they are expensive, and your budget does more for this deck elsewhere.") + " You can still play it there; it is only a little milder.");
         o.add("notes", notes);
         JsonArray changed = new JsonArray();
         s.changed.stream().distinct().forEach(changed::add);
@@ -137,12 +133,34 @@ final class BuilderAnswer {
         return o;
     }
 
+    /** The plan of a deck: label as players say it, name and says in words a new player understands. */
+    static JsonObject style(DeckBuilder.State s) {
+        JsonObject st = new JsonObject();
+        st.addProperty("id", s.style.id());
+        st.addProperty("label", DeckBuilder.label(s));
+        st.addProperty("name", BuilderStyles.name(s.style, s.tribe) + (s.style2 == null ? "" : " and " + lower(BuilderStyles.name(s.style2, s.tribe), s.style2)));
+        if (!BuilderStyles.plain(s.style).known().isEmpty()) st.addProperty("known", BuilderStyles.plain(s.style).known());
+        st.addProperty("blurb", s.style.blurb());
+        st.addProperty("says", BuilderStyles.plain(s.style).says());
+        if (s.style2 != null) st.addProperty("also", s.style2.id());
+        if (s.tribe != null && DeckBuilder.is(s, OptimizerStyles.TRIBAL)) st.addProperty("tribe", s.tribe);
+        return st;
+    }
+    private static String lower(String n, OptimizerStyles.Style st) { return st.id().equals(OptimizerStyles.TRIBAL) || n.startsWith("+") || n.startsWith("Aura") ? n : Character.toLowerCase(n.charAt(0)) + n.substring(1); }
+
+    /** The few piles the page shows: the plan, mana, cards, answers, lands. */
+    static String group(String pile) {
+        return switch (pile) { case "ramp" -> "mana"; case "draw" -> "draw"; case "removal", "wipes", "protection" -> "answers"; case "lands" -> "lands"; case "commander" -> "commander"; default -> "plan"; };
+    }
+    static final Map<String, String> GROUP_NAME = Map.of("plan", "The plan", "mana", "Extra mana", "draw", "Card draw", "answers", "Answers", "lands", "Lands", "commander", "Commander");
+
     static JsonObject card(DeckBuilder.State s, BuilderPool.Card c, String pile, int n, String why) {
         JsonObject o = new JsonObject();
         o.addProperty("name", c.name);
         o.addProperty("count", n);
         o.addProperty("pile", pile);
         if (!pile.equals("commander")) o.addProperty("job", DeckBuilder.PILE_LABEL.get(pile));
+        o.addProperty("group", group(pile));
         o.addProperty("why", why);
         o.addProperty("cost", c.info.printed());
         if (s.req.owned != null) o.addProperty("owned", s.owns(c));
@@ -150,30 +168,32 @@ final class BuilderAnswer {
             double p = s.price(c);
             o.add("price", Double.isNaN(p) ? JsonNull.INSTANCE : new com.google.gson.JsonPrimitive(p));
         }
+        else if (!c.basic) { OptimizerPrices.Quote p = OptimizerPrices.quote(c.name); if (p != null && p.usd() != null) o.addProperty("worth", p.usd()); }   // the player has it already
+        if (s.req.owned != null) o.addProperty("mark", !s.owns(c) ? "get" : s.req.mine != null && s.req.mine.onlyInDecks(c) ? "deck" : "yours");
         if (s.req.mine != null) s.req.mine.tell(o, c, n, s.price(c));
         if (s.gameChanger(c)) o.addProperty("gameChanger", true);
         if (s.pinned.contains(c.id)) o.addProperty("kept", true);
         if (c.noAi) o.addProperty("aiSkips", true);
+        BuilderPage.facts(o, c);
         return o;
     }
 
     static String commanderWhy(BuilderPool.Card c) { return CommanderPick.sentence(c); }
 
-    /** One plain sentence: what the card does, and for what in this deck. */
-    static String why(DeckBuilder.State s, BuilderPool.Card c) {
-        if (c.land()) return LandBuilder.why(s, c);
-        String does = BuilderWords.does(c);
-        String tribe = null;
-        for (String t : s.wants.tribes) if (c.rules.getType().getCreatureTypes().contains(t)) tribe = t;
-        if (s.tribe != null && c.rules.getType().getCreatureTypes().contains(s.tribe)) tribe = s.tribe;
-        for (Map.Entry<Integer, String> e : comboOf(s).entrySet()) if (e.getKey() == c.id) return does + ". Together with " + e.getValue() + " it wins the game.";
-        // what the commander does stands once, above the list; here only what this card does
-        if (does.equals(BuilderWords.PLAIN)) for (DeckBuilder.Pack k : s.packs) if ((PACKS.contains(k.id) || BuilderStyles.extra(k.id.replaceAll("\\d$", "")) != null) && k.cards.get(c.id)) return "One of your " + k.label + ".";
-        return does + (tribe == null ? "." : "; " + (tribe.matches("[AEIOU].*") ? "an " : "a ") + tribe + ".");
+    /** One plain sentence: what the card does for this deck. */
+    static String why(DeckBuilder.State s, BuilderPool.Card c) { return whys(s, List.of(c)).get(c.id); }
+
+    /** The same for a whole deck, so that no line comes again and again while a card has another good one. */
+    static Map<Integer, String> whys(DeckBuilder.State s, List<BuilderPool.Card> cards) {
+        Map<Integer, String> m = BuilderReasons.deck(s, cards), combo = comboOf(s);
+        for (BuilderPool.Card c : cards) {
+            if (c.land()) m.put(c.id, LandBuilder.why(s, c));
+            else if (combo.containsKey(c.id)) m.put(c.id, BuilderWords.does(c) + ". Together with " + combo.get(c.id) + " it wins the game.");
+        }
+        return m;
     }
 
     private static final java.util.regex.Pattern ENTER_PAY = java.util.regex.Pattern.compile("(?i)whenever (?:a|another|one or more|this creature or another) (?:other )?creatures?[^.,]*\\benters?\\b");
-    private static final List<String> PACKS = List.of("pay", "make", "outlet", "fodder", "gear", "reach", "back", "fill", "fat", "blink", "etb", "gift", "safe", "tax", "evade", "slow", "late", "stop", "gain", "burn");
 
     private static Map<Integer, String> comboOf(DeckBuilder.State s) {
         if (!DeckBuilder.is(s, OptimizerStyles.COMBO) || s.req.bracket < 4) return Map.of();

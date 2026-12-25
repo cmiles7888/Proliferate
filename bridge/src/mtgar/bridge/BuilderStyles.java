@@ -33,6 +33,10 @@ final class BuilderStyles {
     }
     private static Half half(String label, int min, String cards) { return new Half(label, p(cards), min); }
 
+    private static final String DRAIN = "(?:each|target|that|an|defending) (?:opponent|player)s?[^.\\n]{0,40} loses? (?:\\d+|x|half|that much|life|twice)[^.\\n]*|opponents? each lose|\\bextort\\b",
+            BACK = "(?:return|put) (?!~)[^.\\n]*(?:from your graveyard|cards? in your graveyard)[^.\\n]*(?:to your hand|onto the battlefield|to the battlefield|on top of your library)|(?:return|put) (?:it|that card|them|those cards) from your graveyard|(?:cast|play) (?!this card|it )[^.\\n]*(?:spells?|cards?|lands?) from your graveyard",
+            HATE = "exile (?:(?:all|each|any number of|up to (?:\\w+)|target|a|one or more|\\w+)(?: other)?(?: target)? )?(?:\\w+ )?cards? (?:from|in) (?:a|all|target|an opponent's|each opponent's|that player's|any|a single|defending player's|their|graveyards)[^.\\n]*|exile (?:all graveyards|(?:target|each|that) (?:player|opponent)'s graveyard|(?:all )?opponents' graveyards|their graveyard)|would (?:be put into|go to) (?:a|an opponent's|their) graveyard[^.\\n]*exile|cards? in graveyards? can't|can't (?:cast|play) [^.\\n]*from graveyards?|graveyards?[^.\\n]*can't be the targets?|creature cards? (?:in|from) graveyards?[^.\\n]*can't";
+
     static {
         x("poison", "Poison", "Give opponents poison counters, then proliferate them to ten.", "Get one poison counter on everybody early, then add more with every proliferate: ten counters knock a player out, whatever his life is.", "counters", 0.4,
                 "\\bpoison(?:ed)?\\b|\\binfect\\b|\\btoxic\\b|\\bcorrupted\\b", "\\bpoison(?:ed)?\\b|\\binfect\\b|\\btoxic\\b|\\bproliferates?\\b|\\bcorrupted\\b",
@@ -113,7 +117,83 @@ final class BuilderStyles {
                 "\\bmonarch\\b", "\\bmonarch\\b|can't attack you|attacks? you [^.]*(?:pays?|unless)|creatures? [^.]*can't attack[^.]*unless|\\bgoad",
                 half("cards that make you the monarch", 11, "\\bmonarch\\b"), half("reasons not to attack you", 9, "can't attack (?:you|[^.]*unless)|whenever [^.]*attacks you|\\bgoad|#small[\\s\\S]*\\bdeathtouch\\b|\\bdeathtouch\\b[\\s\\S]*#small"));
         x("flyers", "Flyers", "An air force that gets stronger together.", "Attack through the air with flyers that make each other bigger.", "tribal", 0.4, "creatures? (?:you control )?with flying|flying creatures?", "#flyer|with flying", half("flyers", 24, "#flyer"), half("help for flyers", 6, "creatures? (?:you control )?with flying"));
+        x("lifedrain", "Life drain", "The others lose life, a little every turn.", "Take a little life from everybody on every turn and give it to yourself: nobody has to be attacked, and all three of them get weaker at once.", "aristocrats", 0.34,
+                DRAIN + "|whenever an opponent loses life|opponents? (?:have )?lost [^.]*life", DRAIN + "|whenever an opponent loses life|opponents? (?:have )?lost [^.]*life|whenever you gain (?:or lose )?life",
+                half("cards that drain the others", 20, DRAIN), half("drains that come back every turn", 11, "(?:whenever|at the beginning)[^\\n]*,[^\\n]*(?:each|target|that|an) (?:opponent|player)[^.\\n]* loses?|\\bextort\\b"), half("cards that make each drain count for more", 5, "whenever (?:an opponent loses|you gain)[^.]*life|lost life|loses twice|would (?:lose|gain) life"));
+        x("recursion", "Recursion", "Use your best cards again and again.", "Get your best cards back from the graveyard every turn: whatever the others destroy, you simply play it again.", "reanimator", 0.32,
+                BACK, BACK,
+                half("cards that bring something back", 16, BACK), half("cards worth using twice", 15, "sacrifice (?:~|this (?:creature|artifact|enchantment|permanent))|\\bwhen (?:~|this creature|[^.\\n,]{0,40}) (?:enters|dies)\\b"), half("ways to fill the graveyard", 5, "you mill|\\bmills? (?:a|two|three|four|five|x)\\b|surveil|into your graveyard|then discard"));
+        x("gravehate", "Graveyard hate", "Nobody else gets anything back from the graveyard.", "Empty the others' graveyards and keep them empty, use what lies there for yourself, and win a fair game nobody else can play.", "control", 0.24,
+                HATE + "|(?:in|from) (?:opponents'|all) graveyards", HATE,
+                half("cards that empty or lock graveyards", 16, HATE), half("cards that use what lies in the others' graveyards", 5, "(?:from|in) (?:an opponent's|(?:your )?opponents'|a|any|all) graveyards?[^.]*(?:battlefield|cast|counters?|you gain)|(?:put|cast)[^.]*from (?:an opponent's|a|any) graveyard"));
     }
+
+    /**
+     * The same plan in words a new player understands, the word players use for it (known, empty when it is the same), the group it stands
+     * in on the page, one sentence, and more words the search finds it by.
+     */
+    record Plain(String id, String group, String name, String known, String says, String words) {}
+    private static final Map<String, Plain> PLAIN = new LinkedHashMap<>();   // in the order the page shows them
+    private static void n(String id, String group, String name, String known, String says, String words) { PLAIN.put(id, new Plain(id, group, name, known, says, words)); }
+    static {
+        n("big", "Attack", "Big creatures", "", "Huge creatures that hit very hard.", "stompy power fatties giant huge");
+        n("flyers", "Attack", "Flyers", "", "An air force the others can't block.", "flying air birds");
+        n("attack", "Attack", "Attack triggers", "", "Something good happens every time you attack.", "combat extra attacks aggro aggressive");
+        n("alone", "Attack", "One attacker", "Exalted", "One creature attacks alone, the rest make it strong.", "exalted solo");
+        n("voltron", "Attack", "One huge creature", "Voltron", "Swords and armour on one creature, usually your commander.", "equipment equip sword armor commander damage");
+        n("auras", "Attack", "Auras", "", "Magic wrapped around one creature, and cards for doing it.", "enchant bogles aura");
+        n("vehicles", "Attack", "Vehicles", "", "Ships, cars and trains, and the crews that drive them.", "crew car ship");
+        n("counters", "Attack", "+1/+1 counters", "", "Creatures that grow a little bigger every turn.", "proliferate grow plus one modular");
+        n("tempo", "Attack", "Quick and slippery", "Tempo", "Sneaky creatures that connect while the others stay off balance.", "unblockable ninja evasive tap freeze");
+        n("tokens", "Many creatures", "Lots of tokens", "Go wide", "Fill the table with small creatures.", "wide army swarm token populate");
+        n("creatures", "Many creatures", "Creature after creature", "", "Cast a creature every turn, and get paid for it.", "creature spells creaturefall");
+        n("walls", "Many creatures", "Walls", "Defenders", "Tough creatures that win with toughness.", "defender toughness");
+        n("legends", "Many creatures", "Legends", "", "A cast of famous characters who help each other.", "legendary historic");
+        n("facedown", "Many creatures", "Face-down creatures", "Morph", "Played hidden, turned up at the right moment.", "morph manifest disguise secret");
+        n("tribal", "Many creatures", "One creature type", "Typal", "Everyone of one kind: Elves, Zombies, Dragons ...", "tribe tribal typal kindred lords");
+        n("lifegain", "Life and death", "Lifegain", "", "Gain life often and turn it into cards and damage.", "lifelink life gain heal healing soul");
+        n("lifedrain", "Life and death", "Life drain", "", "The others lose life, a little every turn.", "drain lose life bleed extort vampire");
+        n("aristocrats", "Life and death", "Sacrifice", "Aristocrats", "Your own creatures die on purpose, and everyone pays.", "sac sacrifice death dies blood");
+        n("poison", "Life and death", "Poison", "Infect", "Ten poison counters and a player is out.", "infect toxic proliferate corrupted");
+        n("reanimator", "Graveyard", "Raise the dead", "Reanimator", "Big creatures come back from the graveyard, cheaply.", "reanimate reanimation reanimator resurrect undead");
+        n("graveyard", "Graveyard", "Play from the graveyard", "", "Your graveyard is a second hand.", "flashback escape dredge self mill delve");
+        n("recursion", "Graveyard", "Bring things back", "Recursion", "Use your best cards again and again.", "recursion return regrowth again");
+        n("discard", "Graveyard", "Discard your own", "Madness", "Throw cards away on purpose and get paid.", "madness loot discard hellbent");
+        n("cycling", "Graveyard", "Cycling", "", "Swap cards for new ones, each time with a bonus.", "cycle");
+        n("mill", "Graveyard", "Empty their libraries", "Mill", "A player with no cards left to draw loses.", "mill library deck out");
+        n("gravehate", "Graveyard", "Shut down graveyards", "Graveyard hate", "Nobody else gets anything back.", "graveyard hate exile graveyards rest in peace");
+        n("spellslinger", "Spells", "Spellslinger", "", "Many quick spells, and a reward for each one.", "instants sorceries storm magecraft prowess wizard spells");
+        n("burn", "Spells", "Burn", "", "Fire straight at their life totals.", "damage fire lightning direct pingers");
+        n("draw", "Spells", "Card draw", "", "Draw more than anyone, and get paid for it.", "cards hand");
+        n("tricks", "Spells", "Cheap tricks", "Heroic", "Small spells on your own creatures, paid twice.", "heroic tricks pump");
+        n("targets", "Spells", "Many targets", "", "One spell that hits several things.", "strive target");
+        n("copy", "Spells", "Copies", "Clones", "Copy the best creatures and tokens.", "clone copy duplicate populate");
+        n("exile", "Spells", "Cards from exile", "", "Play cards from a place where others can't.", "impulse adventure foretell exile");
+        n("wheels", "Spells", "Everybody draws", "Wheels", "The whole table draws, and it hurts them.", "wheel windfall nekusar");
+        n("control", "Control", "Control", "", "Answer everything, then win late.", "counterspell counter spells removal");
+        n("stax", "Control", "Taxes and locks", "Stax", "The others pay more for everything.", "stax tax prison hatebears lock");
+        n("flash", "Control", "On their turns", "Flash", "You play when nobody expects it.", "flash instant speed");
+        n("handattack", "Control", "Hand attack", "", "They lose the cards in their hands.", "discard opponents hand specter");
+        n("steal", "Control", "Stealing", "Theft", "Win with the others' own cards.", "steal theft take control thief borrow");
+        n("goad", "Control", "Make them fight", "Goad", "The others must attack each other.", "goad force attack politics");
+        n("monarch", "Control", "Monarch", "", "Wear the crown: an extra card every turn.", "crown king queen");
+        n("landfall", "Mana and things", "Landfall", "", "Every land you play sets something off.", "lands land");
+        n("bigmana", "Mana and things", "Big mana", "", "Far more mana than anyone, spent on something huge.", "ramp mana x spells");
+        n("treasure", "Mana and things", "Treasure, Food, Clues", "", "Little objects you cash in for value.", "treasure food clue blood");
+        n("artifacts", "Mana and things", "Artifacts", "", "Machines that work better together.", "robots machines affinity artifact");
+        n("enchantress", "Mana and things", "Enchantments", "Enchantress", "Lasting magic that draws you cards.", "enchantment constellation shrine saga");
+        n("energy", "Mana and things", "Energy", "", "Collect energy, then spend it all.", "energy");
+        n("blink", "Mana and things", "Blink", "Flicker", "Creatures leave and come back, their effect happens again.", "flicker etb enter blink bounce");
+        n("walkers", "Mana and things", "Planeswalkers", "Superfriends", "A table full of powerful allies, kept safe.", "superfriends planeswalker walkers");
+        n("grouphug", "Party and tricks", "Group hug", "", "Presents for everyone. Then you win.", "politics friendly gifts");
+        n("gifts", "Party and tricks", "Giving things away", "", "Hand the others things they don't want.", "donate gift curse");
+        n("combo", "Party and tricks", "Combo", "", "Find the cards that win on the spot together.", "infinite combo tutor");
+        n("cheat", "Party and tricks", "Big things for free", "Cheat into play", "Huge creatures without paying for them.", "sneak cheat free polymorph");
+        n("goodstuff", "Party and tricks", "Good stuff", "", "Strong cards, no special theme.", "value midrange best");
+    }
+    static Plain plain(OptimizerStyles.Style s) { Plain p = PLAIN.get(s.id()); return p == null ? new Plain(s.id(), "More", s.label(), "", s.blurb(), "") : p; }
+    /** Its plain name; a creature type in the plural when the plan is one. */
+    static String name(OptimizerStyles.Style s, String tribe) { return s.id().equals(OptimizerStyles.TRIBAL) && tribe != null ? DeckBuilder.many(tribe) : plain(s).name(); }
 
     static final List<OptimizerStyles.Style> ALL = all();
     private static List<OptimizerStyles.Style> all() { List<OptimizerStyles.Style> l = new ArrayList<>(OptimizerStyles.STYLES); for (Extra e : EXTRA.values()) l.add(e.style); return List.copyOf(l); }
@@ -149,7 +229,14 @@ final class BuilderStyles {
 
     static JsonArray catalog() {
         JsonArray a = new JsonArray();
-        for (OptimizerStyles.Style s : ALL) { JsonObject o = new JsonObject(); o.addProperty("id", s.id()); o.addProperty("label", s.label()); o.addProperty("blurb", s.blurb()); a.add(o); }
+        for (OptimizerStyles.Style s : ALL) {
+            JsonObject o = new JsonObject();
+            o.addProperty("id", s.id()); o.addProperty("label", s.label()); o.addProperty("blurb", s.blurb());
+            Plain p = plain(s);
+            o.addProperty("name", p.name()); if (!p.known().isEmpty()) o.addProperty("known", p.known());
+            o.addProperty("says", p.says()); o.addProperty("group", p.group()); o.addProperty("words", p.words());
+            a.add(o);
+        }
         return a;
     }
 }
