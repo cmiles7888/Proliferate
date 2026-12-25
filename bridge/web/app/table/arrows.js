@@ -460,7 +460,7 @@ export function createArrows(root, svg, signal) {
     // R8: the table re-renders the open question often (state updates, piles opening); restarting the same aim keeps
     // the arrow where the pointer is and the target it is snapped to, instead of jumping back to the source
     const prev = aim && aim.source === source && aim.kind === kind ? aim : null;
-    stopAim();
+    stopAim(true);
     aim = { source, targetOf, onPick, onCancel, onEmpty, onMiss, onSnap, kind, committed, focusList, x: null, y: null, snap: null, focus: -1 };
     root.classList.add('tw-aiming');
     const R = rootRect();
@@ -473,11 +473,11 @@ export function createArrows(root, svg, signal) {
     if (prev && prev.snap && prev.snap.isConnected && targetOf(prev.snap) === prev.snap) setSnap(prev.snap);
     drawAim(R);
   }
-  function stopAim() {
+  function stopAim(again = false) {   // again: the same question once more; the class stays (it reaches every element of the table)
     if (!aim) return;
     aim = null;
     live.innerHTML = '';
-    root.classList.remove('tw-aiming');
+    if (!again) root.classList.remove('tw-aiming');
     root.querySelectorAll('.tw-snap').forEach(x => x.classList.remove('tw-snap'));
   }
   function setSnap(t) {
