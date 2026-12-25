@@ -77,6 +77,22 @@ for (const [w, h] of [[1280, 600], [1440, 900], [390, 844]]) cases[`scroll ${w}x
   eq(`${w}x${h}: the wheel brings "I'm ready" on the screen`, await seen('#ready'), true);
   await close();
 };
+cases['a deck, step by step'] = async b => {
+  const { p, host, close } = await joinPage(b, { phone: true, w: 390, h: 844 }), gold = () => p.evaluate(() => [...document.querySelectorAll('#lobby .btn.primary')].filter(e => e.offsetParent).map(e => e.id)), sent = t => host.got.filter(m => m.type === t);
+  await join(p); await p.waitForSelector('#seats .ol-row');
+  eq('one gold button: a deck', [await gold(), await p.locator('#preconF').isVisible(), sent('precons').length], [['randomDeck'], false, 0]);   // (an older host has no list, and is not asked)
+  host.lobby({ precons: true }); await sleep(150); host.lobby({ precons: true }); host.say({ type: 'precons', names: ['Elven Empire [KHC] [2021]', 'Mutant Menace [PIP] [2024]'] }); await sleep(150);
+  eq('asked once; the ready-made decks by name', [sent('precons').length, await p.locator('#precon option').allTextContents()], [1, ['Choose…', 'Elven Empire (KHC, 2021)', 'Mutant Menace (PIP, 2024)']]);
+  eq('it fits', await misfits(p, true), []);
+  await p.click('#ownDeck'); await p.fill('#deckText', '1 Krenko, Mob Boss\n1 Purphoros, God of the Forge\n98 Mountain'); await p.click('#sendDeck'); await p.waitForSelector('#deckNote .notice.good');
+  eq('with a deck the next step is gold', await gold(), ['ready']);
+  host.say({ type: 'deckError', text: "Which card is your commander? The list doesn't say.", commanders: ['Krenko, Mob Boss', 'Purphoros, God of the Forge'] }); await p.click('[data-cmd="Krenko, Mob Boss"]'); await sleep(150);
+  eq('one click names the commander, the list goes again', sent('deck').at(-1), { type: 'deck', name: 'My deck', text: '1 Krenko, Mob Boss\n1 Purphoros, God of the Forge\n98 Mountain', commanders: ['Krenko, Mob Boss'] });
+  host.say({ type: 'deckError', text: 'unknown card: "a<b>" - not a card.; unknown card: "c" - not a card.; no commander: put it there' }); await sleep(150);
+  eq('every problem on its own line, as text', await p.locator('#deckNote').innerText(), 'unknown card: "a<b>" - not a card\nunknown card: "c" - not a card\nno commander: put it there');
+  await p.selectOption('#precon', 'Mutant Menace [PIP] [2024]'); await sleep(150); eq('by name', sent('deck').at(-1), { type: 'deck', precon: 'Mutant Menace [PIP] [2024]' });
+  await close();
+};
 cases['voice'] = async b => {
   const { p, host, ctx, close } = await joinPage(b, { phone: true, w: 360, h: 740 }), opened = [];
   await ctx.route(/\/talk\/[A-Z0-9]{6}$/, r => { opened.push(r.request().url()); r.fulfill({ body: 'voice', contentType: 'text/plain' }); });
@@ -99,7 +115,7 @@ cases['lost answer'] = async b => {
 cases['what went wrong'] = async b => {
   const said = async (o, first = () => {}) => { const x = await joinPage(b, { phone: true, w: 390, h: 844 }, o); await first(x); await join(x.p); const t = await err(x.p); const fits = await misfits(x.p, true); await x.close(); return [t, fits]; };
   const t = {
-    'room full': await said({ onHello: h => h.say({ type: 'refused', text: 'Every seat for a friend is taken. Ask your host to add one, then press Join again.' }) }),
+    'room full': await said({ onHello: h => h.say({ type: 'refused', text: 'Every seat for a friend is taken. Ask your host for one more (they see your name and a button for it), then press Join again.' }) }),
     'wrong code': await said({}, x => { x.host.open = false; }),
     'host closed': await said({ onHello: h => h.say({ type: 'closed', text: 'The host closed Proliferate.' }) }),
     offline: await said({}, async x => { x.host.open = false; await x.p.evaluate(() => Object.defineProperty(navigator, 'onLine', { get: () => false })); }),
@@ -107,8 +123,8 @@ cases['what went wrong'] = async b => {
   };
   for (const [k, [text, fits]] of Object.entries(t)) eq(`${k}: words that say what to do, and they fit`, [/\b(ask|check|update)\b/i.test(text) ? '' : text, fits], ['', []]);
   eq('no two are the same', new Set(Object.values(t).map(x => x[0])).size, 5);
-  const x = await joinPage(b, {}, { onHello: h => h.say({ type: 'refused', back: true, text: 'The game is already running.' }) });
-  await join(x.p); await err(x.p); eq('the game is running: a place for the return code', await x.p.locator('#codeRow').isVisible(), true); await x.close();
+  const x = await joinPage(b, {}, { onHello: h => { h.say({ type: 'refused', back: true, text: 'The game is already running.' }); h.sockets.at(-1).close(); } });
+  await join(x.p); await err(x.p); await sleep(300); eq('after a no it isn\'t "Connecting" any more', await x.p.locator('#status').textContent(), ''); eq('the game is running: a place for the return code', await x.p.locator('#codeRow').isVisible(), true); await x.close();
 };
 cases['new code'] = async b => {
   const { p, host, open, close } = await joinPage(b);

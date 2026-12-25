@@ -82,8 +82,131 @@ public class AiBlockController {
         ai = p;
     }
 
+    // ---- Proliferate (fb-0331: 1,000 Squirrels on a side took the AI half a minute a turn). With a pile of tokens on a side every pair of
+    // attacker and blocker was asked about, again for each pass. Creatures that are alike (see Alike) are now asked about once, and once
+    // one of a kind finds nobody to block it, the rest of its kind doesn't look either: blocks only ever leave fewer blockers.
+    // Small boards (many == false) go exactly the old way.
+    /** Of each kind of blocker no more than this many are looked at for a gang; a random trade gets that many rolls. */
+    private static final int GANG = 12;
+    private boolean many = false;
+    private boolean sureOfPairs = false; // the attackers of this pass have no blocker yet, so a pair always gets the same answer
+    private Set<Card> busy = null; // blockers with an attacker, null = count again
+    private final Map<String, Boolean> pairs = new HashMap<>();
+    private final Map<String, Object> facts = new HashMap<>();
+    private Map<String, Integer> misses = new HashMap<>();
+
+    private void block(final Combat combat, final Card attacker, final Card blocker) {
+        combat.addBlocker(attacker, blocker);
+        if (busy != null) {
+            busy.add(blocker);
+        }
+    }
+
+    private void unblock(final Combat combat, final Card blocker) {
+        combat.removeFromCombat(blocker);
+        busy = null;
+    }
+
+    private int blocksUntilCheck = 0;
+
+    /**
+     * {@link ComputerUtilCombat#lifeInDanger} after one more block. With a pile of attackers it isn't worked out again before so many are
+     * blocked that it can have changed (900 unblocked Squirrels, 40 life: not before 860 more are blocked).
+     */
+    private boolean stillInDanger(final Combat combat) {
+        if (!many) {
+            return ComputerUtilCombat.lifeInDanger(ai, combat);
+        }
+        if (lifeInDanger && --blocksUntilCheck > 0) {
+            return true;
+        }
+        final boolean danger = ComputerUtilCombat.lifeInDanger(ai, combat);
+        blocksUntilCheck = 0;
+        if (danger && !attackersLeft.isEmpty()) {
+            int most = 1;
+            final Set<String> kinds = new HashSet<>();
+            for (final Card a : attackersLeft) {
+                final String kind = Alike.kind(a);
+                if (kind == null || kinds.add(kind)) {
+                    most = Math.max(most, fact("dmg", a, () -> ComputerUtilCombat.damageIfUnblocked(a, ai, combat, false)));
+                }
+            }
+            final int tooMuch = Math.min(AiProfileUtil.getIntProperty(ai, AiProps.AI_IN_DANGER_THRESHOLD), ai.getLife())
+                    - ComputerUtilCombat.lifeThatWouldRemain(ai, combat);
+            blocksUntilCheck = tooMuch / most;
+        }
+        return danger;
+    }
+
+    /** What is the same for all attackers of a kind while blocks are assigned. */
+    @SuppressWarnings("unchecked")
+    private <T> T fact(final String what, final Card c, final java.util.function.Supplier<T> ask) {
+        final String kind = many ? Alike.kind(c) : null;
+        return kind == null ? ask.get() : (T) facts.computeIfAbsent(what + kind, k -> ask.get());
+    }
+
+    private int minBlockers(final Card attacker, final Combat combat) {
+        return fact("min", attacker, () -> CombatUtil.getMinNumBlockersForAttacker(attacker, combat.getDefenderPlayerByAttacker(attacker)));
+    }
+
+    private boolean ask(final String what, final Card attacker, final Card blocker, final java.util.function.BooleanSupplier question) {
+        final String a = many && sureOfPairs ? Alike.kind(attacker) : null;
+        final String b = a == null ? null : Alike.kind(blocker);
+        if (b == null) {
+            return question.getAsBoolean();
+        }
+        final String key = what + a + '>' + b;
+        Boolean known = pairs.get(key);
+        if (known == null) {
+            known = question.getAsBoolean();
+            pairs.put(key, known);
+        }
+        return known;
+    }
+
+    /** A new pass over the attackers. */
+    private void newPass(final boolean unblocked) {
+        misses = new HashMap<>();
+        blocksUntilCheck = 0;
+        sureOfPairs = unblocked;
+    }
+
+    /** Whether enough of the attackers like this one found no blocker in this pass. Counts this one as a miss until {@link #found}. */
+    private boolean hopeless(final Card attacker, final int tries) {
+        final String kind = many ? Alike.kind(attacker) : null;
+        return kind != null && misses.merge(kind, 1, Integer::sum) > tries;
+    }
+
+    private void found(final Card attacker) {
+        final String kind = many ? Alike.kind(attacker) : null;
+        if (kind != null) {
+            misses.remove(kind);
+        }
+    }
+
+    /** The blockers worth looking at for one attacker: the free ones, no more than so many of each kind. */
+    private List<Card> few(final Combat combat, final List<Card> blockers, final int ofEach) {
+        if (busy == null) {
+            busy = new HashSet<>(combat.getAllBlockers());
+        }
+        final List<Card> out = new ArrayList<>();
+        final Map<String, Integer> had = new IdentityHashMap<>(); // the kinds are interned
+        for (final Card b : blockers) {
+            final String kind = Alike.kind(b);
+            if (kind == null || (!busy.contains(b) && had.merge(kind, 1, Integer::sum) <= ofEach)) {
+                out.add(b);
+            }
+        }
+        return out;
+    }
+
     // finds the creatures able to block the attacker
-    private static List<Card> getPossibleBlockers(final Combat combat, final Card attacker, final List<Card> blockersLeft, final boolean solo) {
+    private List<Card> getPossibleBlockers(final Combat combat, final Card attacker, final List<Card> blockersLeft, final boolean solo) {
+        return getPossibleBlockers(combat, attacker, blockersLeft, solo, solo ? 1 : GANG);
+    }
+
+    private List<Card> getPossibleBlockers(final Combat combat, final Card attacker, final List<Card> all, final boolean solo, final int ofEach) {
+        final List<Card> blockersLeft = many ? few(combat, all, ofEach) : all;
         final List<Card> blockers = new ArrayList<>();
 
         for (final Card blocker : blockersLeft) {
@@ -107,7 +230,7 @@ public class AiBlockController {
         // Usually don't check attacker static abilities at this point since the attackers have already attacked and, thus,
         // their P/T modifiers are active and are counted as a part of getNetPower/getNetToughness unless we're simulating an outcome outside of real combat
         for (final Card b : blockersLeft) {
-            if (!ComputerUtilCombat.canDestroyBlocker(ai, b, attacker, combat, false, attacker.getGame().getPhaseHandler().inCombat())) {
+            if (!ask("safe", attacker, b, () -> ComputerUtilCombat.canDestroyBlocker(ai, b, attacker, combat, false, attacker.getGame().getPhaseHandler().inCombat()))) {
                 blockers.add(b);
             }
         }
@@ -121,7 +244,7 @@ public class AiBlockController {
         // Usually don't check attacker static abilities at this point since the attackers have already attacked and, thus,
         // their P/T modifiers are active and are counted as a part of getNetPower/getNetToughness unless we're simulating an outcome outside of real combat
         for (final Card b : blockersLeft) {
-            if (ComputerUtilCombat.canDestroyAttacker(ai, attacker, b, combat, false, attacker.getGame().getPhaseHandler().inCombat())) {
+            if (ask("kill", attacker, b, () -> ComputerUtilCombat.canDestroyAttacker(ai, attacker, b, combat, false, attacker.getGame().getPhaseHandler().inCombat()))) {
                 blockers.add(b);
             }
         }
@@ -191,9 +314,13 @@ public class AiBlockController {
     // Good Blocks means a good trade or no trade
     private void makeGoodBlocks(final Combat combat) {
         AITimeoutTracker.check();
+        newPass(true);
         for (final Card attacker : Lists.newArrayList(attackersLeft)) {
             AITimeoutTracker.check();
-            if (CombatUtil.getMinNumBlockersForAttacker(attacker, combat.getDefenderPlayerByAttacker(attacker)) > 1) {
+            if (hopeless(attacker, 1)) {
+                continue;
+            }
+            if (minBlockers(attacker, combat) > 1) {
                 continue;
             }
 
@@ -298,14 +425,19 @@ public class AiBlockController {
             }
             if (blocker != null) {
                 attackersLeft.remove(attacker);
-                combat.addBlocker(attacker, blocker);
+                block(combat, attacker, blocker);
+                found(attacker);
             }
         }
 
         // 6. Blockers that don't survive until the next turn anyway
+        newPass(true);
         for (final Card attacker : Lists.newArrayList(attackersLeft)) {
             AITimeoutTracker.check();
-            if (CombatUtil.getMinNumBlockersForAttacker(attacker, combat.getDefenderPlayerByAttacker(attacker)) > 1) {
+            if (hopeless(attacker, 1)) {
+                continue;
+            }
+            if (minBlockers(attacker, combat) > 1) {
                 continue;
             }
 
@@ -325,7 +457,8 @@ public class AiBlockController {
             }
             if (blocker != null) {
                 attackersLeft.remove(attacker);
-                combat.addBlocker(attacker, blocker);
+                block(combat, attacker, blocker);
+                found(attacker);
             }
         }
     }
@@ -333,7 +466,7 @@ public class AiBlockController {
     private Predicate<Card> rampagesOrNeedsManyToBlock(final Combat combat) {
         return CardPredicates.hasKeyword(Keyword.RAMPAGE).or(input -> {
             // select creature that has a max blocker
-            return StaticAbilityCantAttackBlock.getMinMaxBlocker(input, combat.getDefenderPlayerByAttacker(input)).getRight() < Integer.MAX_VALUE;
+            return fact("max", input, () -> StaticAbilityCantAttackBlock.getMinMaxBlocker(input, combat.getDefenderPlayerByAttacker(input)).getRight() < Integer.MAX_VALUE);
         });
     }
 
@@ -390,8 +523,12 @@ public class AiBlockController {
         List<Card> blockers;
 
         // Try to block an attacker without first strike with a gang of first strikers
+        newPass(false);
         for (final Card attacker : attackersLeft) {
             AITimeoutTracker.check();
+            if (hopeless(attacker, 1)) {
+                continue;
+            }
             if (ComputerUtilCombat.combatantCantBeDestroyed(ai, attacker)) {
                 // don't bother with gang blocking if the attacker will regenerate or is indestructible
                 continue;
@@ -421,9 +558,10 @@ public class AiBlockController {
                             blockGang.add(blocker);
                             if (ComputerUtilCombat.totalFirstStrikeDamageOfBlockers(attacker, blockGang) >= damageNeeded) {
                                 currentAttackers.remove(attacker);
+                                found(attacker);
                                 for (final Card b : blockGang) {
                                     if (CombatUtil.canBlock(attacker, blocker, combat)) {
-                                        combat.addBlocker(attacker, b);
+                                        block(combat, attacker, b);
                                     }
                                 }
                             }
@@ -438,8 +576,12 @@ public class AiBlockController {
         boolean considerTripleBlock = true;
 
         // Try to block an attacker with two blockers of which only one will die
+        newPass(false);
         for (final Card attacker : attackersLeft) {
             AITimeoutTracker.check();
+            if (hopeless(attacker, GANG)) {
+                continue;
+            }
             if (SmartAi.on(ai, SmartAi.BLOCK_FIX)) {
                 // Proliferate (smarter AI): a "no" for one attacker used to stand for all that came after it (found by RageOfAbyss)
                 considerTripleBlock = true;
@@ -506,9 +648,10 @@ public class AiBlockController {
                         && CombatUtil.canBlock(attacker, blocker, combat)) {
                     // this is needed for attackers that can't be blocked by more than 1
                     currentAttackers.remove(attacker);
-                    combat.addBlocker(attacker, blocker);
+                    found(attacker);
+                    block(combat, attacker, blocker);
                     if (CombatUtil.canBlock(attacker, leader, combat)) {
-                        combat.addBlocker(attacker, leader);
+                        block(combat, attacker, leader);
                     }
                     foundDoubleBlock = true;
                     break;
@@ -562,12 +705,13 @@ public class AiBlockController {
                             && CombatUtil.canBlock(attacker, thirdBlocker, combat)) {
                         // this is needed for attackers that can't be blocked by more than 1
                         currentAttackers.remove(attacker);
-                        combat.addBlocker(attacker, thirdBlocker);
+                        found(attacker);
+                        block(combat, attacker, thirdBlocker);
                         if (CombatUtil.canBlock(attacker, secondBlocker, combat)) {
-                            combat.addBlocker(attacker, secondBlocker);
+                            block(combat, attacker, secondBlocker);
                         }
                         if (CombatUtil.canBlock(attacker, leader, combat)) {
-                            combat.addBlocker(attacker, leader);
+                            block(combat, attacker, leader);
                         }
                         break blockerLoop;
                     }
@@ -583,9 +727,13 @@ public class AiBlockController {
         List<Card> blockers;
 
         // Try to block a Menace attacker with two blockers, neither of which will die
+        newPass(false);
         for (final Card attacker : Lists.newArrayList(attackersLeft)) {
             AITimeoutTracker.check();
-            if (CombatUtil.getMinNumBlockersForAttacker(attacker, combat.getDefenderPlayerByAttacker(attacker)) != 2) {
+            if (hopeless(attacker, 1)) {
+                continue;
+            }
+            if (minBlockers(attacker, combat) != 2) {
                 continue;
             }
 
@@ -611,9 +759,10 @@ public class AiBlockController {
                 // only do it if neither blocking creature will die
                 if (absorbedDamage > attacker.getNetCombatDamage() && absorbedDamage2 > attacker.getNetCombatDamage()) {
                     attackersLeft.remove(attacker);
-                    combat.addBlocker(attacker, blocker);
+                    found(attacker);
+                    block(combat, attacker, blocker);
                     if (CombatUtil.canBlock(attacker, leader, combat)) {
-                        combat.addBlocker(attacker, leader);
+                        block(combat, attacker, leader);
                     }
                     break;
                 }
@@ -635,9 +784,13 @@ public class AiBlockController {
         List<Card> killingBlockers;
         boolean needsRefresh = false;
 
+        newPass(true);
         for (final Card attacker : Lists.newArrayList(attackersLeft)) {
             AITimeoutTracker.check();
-            if (CombatUtil.getMinNumBlockersForAttacker(attacker, combat.getDefenderPlayerByAttacker(attacker)) > 1) {
+            if (hopeless(attacker, GANG)) {
+                continue;
+            }
+            if (minBlockers(attacker, combat) > 1) {
                 continue;
             }
             if (ComputerUtilCombat.attackerHasThreateningAfflict(attacker, ai)) {
@@ -652,12 +805,13 @@ public class AiBlockController {
 
                 if (lifeInDanger && needsRefresh) {
                     // is it very likely to end up in danger again if we weren't already?
-                    lifeInDanger = ComputerUtilCombat.lifeInDanger(ai, combat);
+                    lifeInDanger = stillInDanger(combat);
                 }
 
                 // Randomly trade creatures with lower power and [hopefully] worse abilities, if enabled in profile
                 if (lifeInDanger || wouldLikeToRandomlyTrade(attacker, blocker, combat)) {
-                    combat.addBlocker(attacker, blocker);
+                    block(combat, attacker, blocker);
+                    found(attacker);
                     attackersLeft.remove(attacker);
                     needsRefresh = true;
                 }
@@ -669,6 +823,7 @@ public class AiBlockController {
     private void makeChumpBlocks(final Combat combat) {
         List<Card> currentAttackers = new ArrayList<>(attackersLeft);
 
+        newPass(true);
         makeChumpBlocks(combat, currentAttackers);
 
         if (lifeInDanger) {
@@ -684,8 +839,9 @@ public class AiBlockController {
     // re-evaluate it when a blocker was assigned since the last check - skipping
     // an attacker leaves the combat unchanged and the previous result still holds
     private void makeChumpBlocks(final Combat combat, List<Card> attackers, boolean recheckDanger) {
+        while (true) { // (was a call of itself for each attacker: too deep for a thousand of them)
         AITimeoutTracker.check();
-        if (recheckDanger && !ComputerUtilCombat.lifeInDanger(ai, combat)) {
+        if (recheckDanger && !stillInDanger(combat)) {
             lifeInDanger = false;
             return;
         }
@@ -695,12 +851,20 @@ public class AiBlockController {
 
         Card attacker = attackers.get(0);
 
-        if (CombatUtil.getMinNumBlockersForAttacker(attacker, combat.getDefenderPlayerByAttacker(attacker)) > 1
+        if (many && hopeless(attacker, 1)) {
+            // no blocker is left for its kind: all of them go, not one by one
+            final String kind = Alike.kind(attacker);
+            attackers.removeIf(a -> kind.equals(Alike.kind(a)));
+            recheckDanger = false;
+            continue;
+        }
+
+        if (minBlockers(attacker, combat) > 1
             || StaticAbilityAssignCombatDamageAsUnblocked.assignCombatDamageAsUnblocked(attacker)
             || ComputerUtilCombat.attackerHasThreateningAfflict(attacker, ai)) {
             attackers.remove(0);
-            makeChumpBlocks(combat, attackers, false);
-            return;
+            recheckDanger = false;
+            continue;
         }
 
         List<Card> chumpBlockers = getPossibleBlockers(combat, attacker, blockersLeft, true);
@@ -736,12 +900,14 @@ public class AiBlockController {
                 }
             }
 
-            combat.addBlocker(attacker, blocker);
+            block(combat, attacker, blocker);
+            found(attackers.get(0));
             attackersLeft.remove(attacker);
             blockedButUnkilled.add(attacker);
         }
         attackers.remove(attacker);
-        makeChumpBlocks(combat, attackers, !chumpBlockers.isEmpty());
+        recheckDanger = !chumpBlockers.isEmpty();
+        }
     }
 
     /**
@@ -754,7 +920,7 @@ public class AiBlockController {
         final int attack = attacker.getNetCombatDamage();
         Card safest = null, alive = null, most = null;
         int mostShield = 0;
-        for (final Card c : chumpBlockers.stream().sorted(Comparator.comparingInt(ComputerUtilCard::evaluateCreature)).toList()) {
+        for (final Card c : chumpBlockers.stream().sorted(Comparator.comparingInt(ComputerUtilCard::evaluateCreature)).collect(java.util.stream.Collectors.toList())) {
             final int shield = Math.min(attack, ComputerUtilCombat.shieldDamage(attacker, c));
             if (safest == null && life + shield >= safe) {
                 safest = c;
@@ -775,10 +941,10 @@ public class AiBlockController {
         AITimeoutTracker.check();
         for (final Card attacker : Lists.newArrayList(attackersLeft)) {
             AITimeoutTracker.check();
-            if (CombatUtil.getMinNumBlockersForAttacker(attacker, combat.getDefenderPlayerByAttacker(attacker)) <= 1) {
+            if (minBlockers(attacker, combat) <= 1) {
                 continue;
             }
-            List<Card> possibleBlockers = getPossibleBlockers(combat, attacker, blockersLeft, true);
+            List<Card> possibleBlockers = getPossibleBlockers(combat, attacker, blockersLeft, true, GANG);
             if (!CombatUtil.canAttackerBeBlockedWithAmount(attacker, possibleBlockers.size(), combat)) {
                 continue;
             }
@@ -786,7 +952,7 @@ public class AiBlockController {
             List<Card> usedBlockers = new ArrayList<>();
             for (Card blocker : possibleBlockers) {
                 if (CombatUtil.canBlock(attacker, blocker, combat)) {
-                    combat.addBlocker(attacker, blocker);
+                    block(combat, attacker, blocker);
                     usedBlockers.add(blocker);
                     if (CombatUtil.canAttackerBeBlockedWithAmount(attacker, usedBlockers.size(), combat)) {
                         attackersLeft.remove(attacker);
@@ -801,6 +967,7 @@ public class AiBlockController {
             }
             for (Card blocker : usedBlockers) {
                 combat.removeBlockAssignment(attacker, blocker);
+                busy = null;
             }
         }
     }
@@ -819,7 +986,7 @@ public class AiBlockController {
 
         for (final Card attacker : tramplingAttackers) {
             AITimeoutTracker.check();
-            if (CombatUtil.getMinNumBlockersForAttacker(attacker, combat.getDefenderPlayerByAttacker(attacker)) > combat.getBlockers(attacker).size()) {
+            if (minBlockers(attacker, combat) > combat.getBlockers(attacker).size()) {
                 continue;
             }
 
@@ -829,7 +996,7 @@ public class AiBlockController {
                 continue;
             }
 
-            chumpBlockers = getPossibleBlockers(combat, attacker, blockersLeft, false);
+            chumpBlockers = getPossibleBlockers(combat, attacker, blockersLeft, false, 1 + Math.max(GANG, Math.min(100, attacker.getNetCombatDamage())));
             chumpBlockers.removeAll(combat.getBlockers(attacker));
 
             // See if there's a Banding blocker that can tank the damage
@@ -838,7 +1005,7 @@ public class AiBlockController {
                         ComputerUtilCombat.getAttack(attacker) > ComputerUtilCombat.totalShieldDamage(attacker, combat.getBlockers(attacker))
                         && ComputerUtilCombat.shieldDamage(attacker, blocker) > 0
                         && CombatUtil.canBlock(attacker, blocker, combat) && ComputerUtilCombat.lifeInDanger(ai, combat)) {
-                    combat.addBlocker(attacker, blocker);
+                    block(combat, attacker, blocker);
                     needsMoreChumpBlockers = false;
                     break;
 
@@ -856,7 +1023,7 @@ public class AiBlockController {
                     if (ComputerUtilCombat.getAttack(attacker) > ComputerUtilCombat.totalShieldDamage(attacker, combat.getBlockers(attacker))
                             && ComputerUtilCombat.shieldDamage(attacker, blocker) > 0
                             && CombatUtil.canBlock(attacker, blocker, combat) && ComputerUtilCombat.lifeInDanger(ai, combat)) {
-                        combat.addBlocker(attacker, blocker);
+                        block(combat, attacker, blocker);
                     }
                 }
             }
@@ -874,8 +1041,12 @@ public class AiBlockController {
         // reinforce when actually possible without losing material.
         targetAttackers = CardLists.filter(targetAttackers, changesPTWhenBlocked(false).negate());
 
+        newPass(false);
         for (final Card attacker : targetAttackers) {
             AITimeoutTracker.check();
+            if (hopeless(attacker, 1)) {
+                continue;
+            }
             blockers = getPossibleBlockers(combat, attacker, blockersLeft, false);
             blockers.removeAll(combat.getBlockers(attacker));
 
@@ -893,7 +1064,8 @@ public class AiBlockController {
                     if (damageNeeded > ComputerUtilCombat.totalDamageOfBlockers(attacker, combat.getBlockers(attacker))
                             && ComputerUtilCombat.dealsDamageAsBlocker(attacker, blocker) > 0
                             && CombatUtil.canBlock(attacker, blocker, combat)) {
-                        combat.addBlocker(attacker, blocker);
+                        block(combat, attacker, blocker);
+                        found(attacker);
                     }
                     blockers.remove(blocker); // Don't check them again next
                 }
@@ -924,7 +1096,8 @@ public class AiBlockController {
                         && ComputerUtilCard.evaluateCreature(blocker) + diff < ComputerUtilCard.evaluateCreature(attacker)
                         && CombatUtil.canBlock(attacker, blocker, combat)
                         && !ComputerUtilCombat.canDestroyBlockerBeforeFirstStrike(blocker, attacker, false)) {
-                    combat.addBlocker(attacker, blocker);
+                    block(combat, attacker, blocker);
+                    found(attacker);
                     blockersLeft.remove(blocker);
                 }
             }
@@ -986,7 +1159,7 @@ public class AiBlockController {
                         Card blockerDecided = null;
                         for (final Card blocker : chumpPWDefenders) {
                             if (CombatUtil.canBlock(attacker, blocker, combat)) {
-                                combat.addBlocker(attacker, blocker);
+                                block(combat, attacker, blocker);
                                 pwsWithChumpBlocks.add(card);
                                 chosenChumpBlockers.add(blocker);
                                 blockerDecided = blocker;
@@ -1015,7 +1188,7 @@ public class AiBlockController {
                         if (!isFullyBlocked && damageToPW >= pw.getCounters(CounterEnumType.LOYALTY)) {
                             for (Card chump : pwDefenders) {
                                 if (chosenChumpBlockers.contains(chump)) {
-                                    combat.removeFromCombat(chump);
+                                    unblock(combat, chump);
                                 }
                             }
                         }
@@ -1042,7 +1215,7 @@ public class AiBlockController {
                     if (CombatUtil.canBlock(attacker, blocker, combat) && blockersLeft.contains(blocker)
                             && (CombatUtil.mustBlockAnAttacker(blocker, combat, null)
                                     || StaticAbilityMustBlock.blocksEachCombatIfAble(blocker))) {
-                        combat.addBlocker(attacker, blocker);
+                        block(combat, attacker, blocker);
                         if (!blocker.getMustBlockCards().isEmpty()) {
                             int mustBlockAmt = blocker.getMustBlockCards().size();
                             final CardCollectionView blockedSoFar = combat.getAttackersBlockedBy(blocker);
@@ -1062,9 +1235,10 @@ public class AiBlockController {
     private void clearBlockers(final Combat combat, final List<Card> possibleBlockers) {
         for (final Card blocker : CardLists.filterControlledBy(combat.getAllBlockers(), ai)) {
             // don't touch other player's blockers
-            combat.removeFromCombat(blocker);
+            unblock(combat, blocker);
         }
 
+        busy = null;
         attackersLeft = new ArrayList<>(attackers);
         blockersLeft = new ArrayList<>(possibleBlockers);
         blockedButUnkilled = new ArrayList<>();
@@ -1127,7 +1301,7 @@ public class AiBlockController {
             if (!CombatUtil.canAttackerBeBlockedWithAmount(attacker, combat.getBlockers(attacker).size(), combat)) {
                 for (final Card blocker : mine) {
                     // don't touch other player's blockers
-                    combat.removeFromCombat(blocker);
+                    unblock(combat, blocker);
                 }
             }
         }
@@ -1156,20 +1330,11 @@ public class AiBlockController {
             final int enough = 12 + 2 * possibleBlockers.size(); // a trade can be a roll of the dice for each attacker: leave plenty of rolls
             final Map<String, Integer> alike = new HashMap<>();
             attackers = CardLists.filter(attackers, a -> {
-                final String kind = lookAlike(a);
+                final String kind = Alike.kind(a);
                 return kind == null || alike.merge(kind, 1, Integer::sum) <= enough;
             });
         }
         assignBlockers(combat, possibleBlockers);
-    }
-
-    /** The same text for creatures that are the same to a blocker; null for one that is like no other. */
-    private static String lookAlike(final Card c) {
-        if (c.hasCardAttachments() || c.isCommander() || c.isFaceDown()) {
-            return null;
-        }
-        return c.getName() + "|" + c.isToken() + "|" + c.getNetPower() + "|" + c.getNetToughness() + "|" + c.getDamage() + "|"
-                + c.getCounters() + "|" + c.getKeywords().stream().map(k -> k.getOriginal()).sorted().collect(java.util.stream.Collectors.toList());
     }
 
     /**
@@ -1210,6 +1375,21 @@ public class AiBlockController {
             return;
         }
 
+        many = attackers.size() + possibleBlockers.size() >= 2 * Alike.MANY;
+        if (!many) {
+            assignBlockers0(combat, possibleBlockers);
+            return;
+        }
+        try (Alike.Scope thought = Alike.scope()) {
+            pairs.clear();
+            facts.clear();
+            assignBlockers0(combat, possibleBlockers);
+        } finally {
+            many = false;
+        }
+    }
+
+    private void assignBlockers0(final Combat combat, List<Card> possibleBlockers) {
         clearBlockers(combat, possibleBlockers);
         usefulCreatures.clear();
 
@@ -1225,7 +1405,7 @@ public class AiBlockController {
 
         // remove all attackers that can't be blocked anyway
         for (final Card a : attackers) {
-            if (!CombatUtil.canBeBlocked(a, null, ai)) { // pass null to skip redundant checks for performance
+            if (!fact("open", a, () -> CombatUtil.canBeBlocked(a, null, ai))) { // pass null to skip redundant checks for performance
                 attackersLeft.remove(a);
             }
         }
@@ -1236,7 +1416,7 @@ public class AiBlockController {
 
         // remove all blockers that can't block anyway
         for (final Card b : possibleBlockers) {
-            if (!CombatUtil.canBlock(b, combat)) {
+            if (!fact("able", b, () -> CombatUtil.canBlock(b, combat))) {
                 blockersLeft.remove(b);
             }
         }
@@ -1335,10 +1515,13 @@ public class AiBlockController {
 
         //Check for validity of blocks in case something slipped through
         for (Card attacker : attackers) {
+            if (many && combat.getBlockers(attacker).isEmpty()) {
+                continue;
+            }
             if (!CombatUtil.canAttackerBeBlockedWithAmount(attacker, combat.getBlockers(attacker).size(), combat)) {
                 for (final Card blocker : CardLists.filterControlledBy(combat.getBlockers(attacker), ai)) {
                     // don't touch other player's blockers
-                    combat.removeFromCombat(blocker);
+                    unblock(combat, blocker);
                 }
             }
         }
@@ -1538,7 +1721,7 @@ public class AiBlockController {
             Cost tax = CombatUtil.getBlockCost(blocker.getGame(), blocker, combat.getAttackersBlockedBy(blocker).get(0));
             int taxCMC = tax != null ? tax.getCostMana().getMana().getCMC() : 0;
             if (myFreeMana < currentBlockTax + taxCMC) {
-                combat.removeFromCombat(blocker);
+                unblock(combat, blocker);
                 modified = true;
                 continue;
             }

@@ -565,6 +565,10 @@ public class AiAttackController {
      * @return a boolean.
      */
     public final boolean isEffectiveAttacker(final Player ai, final Card attacker, final Combat combat, final GameEntity defender) {
+        return fact("effective", attacker, combat, defender, () -> isEffectiveAttacker0(ai, attacker, combat, defender));
+    }
+
+    private boolean isEffectiveAttacker0(final Player ai, final Card attacker, final Combat combat, final GameEntity defender) {
         AITimeoutTracker.check();
         // if the attacker will die when attacking don't attack
         if (attacker.getNetToughness() + ComputerUtilCombat.predictToughnessBonusOfAttacker(attacker, null, combat, true) <= 0) {
@@ -778,6 +782,18 @@ public class AiAttackController {
     }
 
     public final static List<Card> getPossibleBlockers(final List<Card> blockers, final List<Card> attackers, final boolean nextTurn) {
+        if ((long) blockers.size() * attackers.size() >= (long) Alike.MANY * Alike.MANY) {
+            // Proliferate (fb-0331): a pile of tokens is asked about once
+            try (Alike.Scope thought = Alike.scope()) {
+                final List<Card> kinds = Alike.some(attackers, 1);
+                final Map<String, Boolean> known = new HashMap<>();
+                return CardLists.filter(blockers, c -> {
+                    final String kind = Alike.kind(c);
+                    return kind == null ? canBlockAnAttacker(c, kinds, nextTurn)
+                            : known.computeIfAbsent(kind, k -> canBlockAnAttacker(c, kinds, nextTurn));
+                });
+            }
+        }
         return CardLists.filter(blockers, c -> canBlockAnAttacker(c, attackers, nextTurn));
     }
 
@@ -796,6 +812,27 @@ public class AiAttackController {
             }
         }
         return null;
+    }
+
+    // ---- Proliferate (fb-0331): with a pile of tokens on the board, what is the same for all that are alike (see Alike) is worked out once.
+    private boolean many = false;
+    private final Map<String, Object> facts = new HashMap<>();
+
+    /** An answer about one attacker, shared by its kind. How many attack already can change it, so it is asked again each time that doubles. */
+    @SuppressWarnings("unchecked")
+    private <T> T fact(final String what, final Card c, final Combat combat, final GameEntity defender, final java.util.function.Supplier<T> ask) {
+        final String kind = many ? Alike.kind(c) : null;
+        if (kind == null) {
+            return ask.get();
+        }
+        final String key = what + (combat == null ? 0 : 32 - Integer.numberOfLeadingZeros(combat.getAttackers().size())) + '/' + aiAggression + '/'
+                + (defender == null ? "" : defender.getClass().getSimpleName() + defender.getId()) + '/' + kind;
+        Object known = facts.get(key);
+        if (known == null) {
+            known = ask.get();
+            facts.put(key, known);
+        }
+        return (T) known;
     }
 
     // this checks to make sure that the computer player doesn't lose when the human player attacks
@@ -886,7 +923,61 @@ public class AiAttackController {
 
             // a quarter of the remaining time stays for choosing the attack
             final long deadline = System.nanoTime() + AITimeoutTracker.remainingNanos() / 4 * 3;
-            if (pilotsNonAggroDeck) {
+            // Proliferate (fb-0331): of a pile of tokens more and more are let go at once (1, 2, 4 ...) instead of asking for each one
+            final boolean pile = blockers.size() >= Alike.MANY;
+            final Set<String> stays = new HashSet<>();
+            final Map<String, Integer> step = new HashMap<>();
+            final Set<Card> released = new HashSet<>();
+            if (pilotsNonAggroDeck && pile) {
+                try (Alike.Scope thought = Alike.scope()) {
+                    boolean late = false;
+                    for (int i = 0; i < blockers.size() && !late; i++) {
+                        final Card c = blockers.get(i);
+                        final String kind = Alike.kind(c);
+                        if (released.contains(c) || kind != null && stays.contains(kind)) {
+                            continue;
+                        }
+                        final List<Card> group = new ArrayList<>();
+                        final int most = kind == null ? 1 : step.getOrDefault(kind, 1);
+                        for (int j = i; j < blockers.size() && group.size() < most; j++) {
+                            final Card d = blockers.get(j);
+                            if (d == c || kind != null && !released.contains(d) && kind.equals(Alike.kind(d))) {
+                                group.add(d);
+                            }
+                        }
+                        while (true) {
+                            notNeededAsBlockers.addAll(group);
+                            final int life = remainingLifeWithout(notNeededAsBlockers, playAggro, true, deadline);
+                            final int worth = (ownDamage(c) + thresholdMod) * group.size();
+                            if (life != Integer.MIN_VALUE && Math.abs(life - lastAcceptableBaselineLife) <= worth) {
+                                lastAcceptableBaselineLife = life;
+                                released.addAll(group);
+                                if (kind != null) {
+                                    // after a "too many" don't ask for as many again
+                                    step.put(kind, stays.contains(kind + '!') ? Math.max(1, group.size() / 2) : group.size() * 2);
+                                }
+                                break;
+                            }
+                            notNeededAsBlockers.removeAll(group);
+                            if (group.size() == 1) {
+                                if (kind == null) {
+                                    late = life == Integer.MIN_VALUE;
+                                } else {
+                                    stays.add(kind);
+                                    late = life == Integer.MIN_VALUE;
+                                }
+                                break;
+                            }
+                            stays.add(kind + '!');
+                            group.subList(group.size() / 2, group.size()).clear();
+                        }
+                        i--; // the same one again: released or staying now, or the next group of its kind
+                        if (kind == null) {
+                            i++;
+                        }
+                    }
+                }
+            } else if (pilotsNonAggroDeck) {
                 for (Card c : blockers) {
                     notNeededAsBlockers.add(c);
                     int currentBaselineLife = remainingLifeWithout(notNeededAsBlockers, playAggro, true, deadline);
@@ -896,17 +987,7 @@ public class AiAttackController {
                         break;
                     }
 
-                    int ownAttackerDmg = c.getNetCombatDamage();
-                    // TODO maybe add performance switch to skip these predictions?
-                    if (c.toughnessAssignsDamage()) {
-                        ownAttackerDmg += ComputerUtilCombat.predictToughnessBonusOfAttacker(c, null, null, true);
-                    } else {
-                        ownAttackerDmg += ComputerUtilCombat.predictPowerBonusOfAttacker(c, null, null, true);
-                    }
-                    if (c.hasDoubleStrike()) {
-                        ownAttackerDmg *= 2;
-                    }
-                    ownAttackerDmg += thresholdMod;
+                    final int ownAttackerDmg = ownDamage(c) + thresholdMod;
                     // bail if it would cause AI more life loss from counterattack than the damage it provides as attacker
                     if (Math.abs(currentBaselineLife - lastAcceptableBaselineLife) > ownAttackerDmg) {
                         notNeededAsBlockers.remove(c);
@@ -924,9 +1005,9 @@ public class AiAttackController {
                 int count = blockers.size();
                 // binary search is possible since the safe amounts will be ordered first (barring very niche board states)
                 while (safe < count && count < unsafe) {
-                    final CardCollection released = new CardCollection(notNeededAsBlockers);
-                    released.addAll(blockers.subList(0, count));
-                    if (remainingLifeWithout(released, playAggro, false, deadline) == Integer.MIN_VALUE) {
+                    final CardCollection free = new CardCollection(notNeededAsBlockers);
+                    free.addAll(blockers.subList(0, count));
+                    if (remainingLifeWithout(free, playAggro, false, deadline) == Integer.MIN_VALUE) {
                         unsafe = count;
                     } else {
                         safe = count;
@@ -976,6 +1057,17 @@ public class AiAttackController {
             }
         }
         return notNeededAsBlockers;
+    }
+
+    private static int ownDamage(final Card c) {
+        int dmg = c.getNetCombatDamage();
+        // TODO maybe add performance switch to skip these predictions?
+        if (c.toughnessAssignsDamage()) {
+            dmg += ComputerUtilCombat.predictToughnessBonusOfAttacker(c, null, null, true);
+        } else {
+            dmg += ComputerUtilCombat.predictPowerBonusOfAttacker(c, null, null, true);
+        }
+        return c.hasDoubleStrike() ? dmg * 2 : dmg;
     }
 
     /** {@link ComputerUtil#predictNextCombatsRemainingLife}, which also counts as lost when it can't be predicted by the deadline. */
@@ -1331,7 +1423,8 @@ public class AiAttackController {
                 attackCosts.remove(attacker);
                 continue;
             }
-            if (!CombatUtil.canBeBlocked(attacker, accountedBlockers, null)
+            final List<Card> accounted = many ? Alike.some(accountedBlockers, 4) : accountedBlockers; // no attacker needs more blockers than that
+            if (!CombatUtil.canBeBlocked(attacker, accounted, null)
                     || StaticAbilityAssignCombatDamageAsUnblocked.assignCombatDamageAsUnblocked(attacker)) {
                 unblockedAttackers.add(attacker);
             } else if (cost > 0 && !attacker.hasKeyword(Keyword.TRAMPLE) && attackCosts.keySet().stream().anyMatch(c -> c.hasKeyword(Keyword.TRAMPLE))) {
@@ -1339,7 +1432,7 @@ public class AiAttackController {
                 categorizedAttackers.add(categorizedAttackers.remove(0));
                 continue;
             } else if (predictEvasion) {
-                accountedBlockers.removeAll(CombatUtil.getPotentialBestBlockers(attacker, accountedBlockers, null));
+                accountedBlockers.removeAll(CombatUtil.getPotentialBestBlockers(attacker, accounted, null));
             }
             myFreeMana -= cost;
             categorizedAttackers.remove(attacker);
@@ -1527,6 +1620,19 @@ public class AiAttackController {
     }
 
     private int declareAttackersOn(final Combat combat) {
+        many = (myList == null ? 0 : myList.size()) + (oppList == null ? 0 : oppList.size()) >= 2 * Alike.MANY;
+        if (!many) {
+            return declareAttackersOn0(combat);
+        }
+        try (Alike.Scope thought = Alike.scope()) {
+            facts.clear();
+            return declareAttackersOn0(combat);
+        } finally {
+            many = false;
+        }
+    }
+
+    private int declareAttackersOn0(final Combat combat) {
         left = List.of();
         // TODO plan the attack with teammates, so lethal that needs both players' creatures is found (CR 805.10b)
         final long id = AITimeoutTracker.key(ai.getGame().getId(), ai.getId());
@@ -1636,7 +1742,7 @@ public class AiAttackController {
                         GameEntity mustAttackDef = null;
                         if (attacker.getSVar("MustAttack").equals("True")) {
                             mustAttackDef = finalDefender;
-                        } else if (attacker.hasSVar("EndOfTurnLeavePlay")
+                        } else if (goesBackAtEndOfTurn(attacker)
                                 && isEffectiveAttacker(ai, attacker, combat, finalDefender)) {
                             mustAttackDef = finalDefender;
                         } else if (seasonOfTheWitch) {
@@ -1842,7 +1948,8 @@ public class AiAttackController {
                 // TODO: Account for triggered power boosts.
                 if (ComputerUtilCombat.canAttackNextTurn(pCard) && (pCard.getNetCombatDamage() > 0 || "TRUE".equals(pCard.getSVar("HasAttackEffect")))) {
                     candidateAttackers.add(pCard);
-                    candidateUnblockedDamage += ComputerUtilCombat.damageIfUnblocked(pCard, defendingOpponent, null, false);
+                    candidateUnblockedDamage += fact("open", pCard, null, defendingOpponent,
+                            () -> ComputerUtilCombat.damageIfUnblocked(pCard, defendingOpponent, null, false));
                     computerForces++;
                 }
             }
@@ -2170,7 +2277,7 @@ public class AiAttackController {
             List<Card> free = null;
             for (final Card c : new ArrayList<>(attackers)) {
                 boolean attack = mustAttack(c, opp, combat)
-                        || (c.hasSVar("EndOfTurnLeavePlay") && isEffectiveAttacker(ai, c, combat, opp));
+                        || (goesBackAtEndOfTurn(c) && isEffectiveAttacker(ai, c, combat, opp));
                 if (!attack && isEffectiveAttacker(ai, c, combat, opp) && shouldAttack(c, blockers, combat, opp)) {
                     if (free == null) {
                         free = notNeededAsBlockers(combat.getAttackers(), new ArrayList<>(attackers));
@@ -2260,7 +2367,11 @@ public class AiAttackController {
                     || attacker.isWitherDamage() || attacker.hasKeyword(Keyword.LIFELINK) || attacker.hasKeyword(Keyword.AFFLICT);
 
             // contains only the defender's blockers that can actually block the attacker
-            CardCollection validBlockers = CardLists.filter(defenders, defender1 -> CombatUtil.canBlock(attacker, defender1));
+            final Map<String, Boolean> able = new HashMap<>();
+            CardCollection validBlockers = CardLists.filter(defenders, defender1 -> {
+                final String kind = many ? Alike.kind(defender1) : null;
+                return kind == null ? CombatUtil.canBlock(attacker, defender1) : able.computeIfAbsent(kind, k -> CombatUtil.canBlock(attacker, defender1));
+            });
             // an attack trigger that exiles/bounces a creature (Phelia, #13090) takes the best blocker out of the way
             if (!validBlockers.isEmpty()) {
                 validBlockers.removeAll(blockersRemovedByAttackTrigger(attacker, validBlockers, defendingOpponent));
@@ -2281,6 +2392,12 @@ public class AiAttackController {
             // number of factors about the attacking context that will be relevant
             // to the attackers decision according to the selected strategy
             for (final Card blocker : validBlockers) {
+                // the second of a kind says nothing new
+                final String same = many ? Alike.kind(blocker) : null;
+                if (same != null && able.put(same + "seen", true) != null) {
+                    numberOfPossibleBlockers += 1;
+                    continue;
+                }
                 // if both isWorthLessThanAllKillers and canKillAllDangerous are false there's nothing more to check
                 if (isWorthLessThanAllKillers || canKillAllDangerous || numberOfPossibleBlockers < 2) {
                     numberOfPossibleBlockers += 1;
@@ -2371,7 +2488,7 @@ public class AiAttackController {
         }
 
         // a creature that pays off every upkeep (Nut Collector) is not traded away unless the attack can win
-        if (isUpkeepEngine(attacker) && canBeKilledByABlocker(attacker, defenders, combat) && !isAttackLethal(attacker, combat, defender)) {
+        if ((isUpkeepEngine(attacker) || isDamageEngine(attacker)) && canBeKilledByABlocker(attacker, defenders, combat) && !isAttackLethal(attacker, combat, defender)) {
             return false;
         }
 
@@ -2387,10 +2504,13 @@ public class AiAttackController {
             return false;
         }
 
-        SpellAbilityFactors saf = new SpellAbilityFactors(attacker);
-        if (aiAggression != 5) {
-            saf.calculate(defenders, combat);
-        }
+        final SpellAbilityFactors saf = fact("factors", attacker, combat, defender, () -> {
+            final SpellAbilityFactors f = new SpellAbilityFactors(attacker);
+            if (aiAggression != 5) {
+                f.calculate(defenders, combat);
+            }
+            return f;
+        });
 
         // if the creature cannot block and can kill all opponents they might as
         // well attack, they do nothing staying back
@@ -2718,6 +2838,35 @@ public class AiAttackController {
                         // TODO Eventually The Ai will need to learn to predict if they have any use for the ability before next untap or not.
                         // TODO abilities that tap enemy creatures should probably only be saved if the enemy has nonzero creatures? Haste can be a threat though...
                     }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * It leaves the AI at end of turn whatever happens: it is sacrificed or exiled then, or it was only borrowed (Mass Mutiny, Act of
+     * Treason, Insurrection; the effect marks what it takes with SacMe 6). Such a creature is no blocker later and losing it costs
+     * the AI nothing, so it attacks whenever it can do damage (fb-0326).
+     */
+    static boolean goesBackAtEndOfTurn(final Card c) {
+        return c.hasSVar("EndOfTurnLeavePlay")
+                || (!c.getOwner().equals(c.getController()) && "6".equals(c.getSVar("SacMe")));
+    }
+
+    /**
+     * Turns the damage of the AI's other cards into more (Ghyrson Starn, Kelermorph): it works from home, and its own attack adds
+     * nothing to it (fb-0298).
+     */
+    private static boolean isDamageEngine(final Card c) {
+        for (final Trigger t : c.getTriggers()) {
+            final String source = t.getParamOrDefault("ValidSource", "");
+            if ((TriggerType.DamageDone.equals(t.getMode()) || TriggerType.DamageDoneOnce.equals(t.getMode()))
+                    && source.contains("Other") && source.contains("YouCtrl") && !source.contains("Self")) {
+                final SpellAbility effect = t.ensureAbility();
+                if (effect != null && (effect.getApi() == ApiType.DealDamage || effect.getApi() == ApiType.LoseLife
+                        || effect.getApi() == ApiType.Draw || effect.getApi() == ApiType.Token)) {
+                    return true;
                 }
             }
         }

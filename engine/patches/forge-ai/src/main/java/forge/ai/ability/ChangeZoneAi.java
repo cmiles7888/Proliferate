@@ -913,7 +913,7 @@ public class ChangeZoneAi extends SpellAbilityAi {
         if (!sorceryTiming) {
             return false;
         }
-        final CardCollection sources = new CardCollection(caster.getGame().getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES));
+        final CardCollection sources = new CardCollection(caster.getGame().getCardsIn(java.util.EnumSet.copyOf(ZoneType.STATIC_ABILITIES_SOURCE_ZONES)));
         sources.add(card);
         for (final Card source : sources) {
             for (final StaticAbility st : source.getStaticAbilities()) {

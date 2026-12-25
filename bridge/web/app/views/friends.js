@@ -104,8 +104,8 @@ export function createFriends(o) {
       <div class="fr-pick"><div class="seg fr-seg" role="group" aria-label="How many people">${[2, 3, 4].map(n => `<button type="button" data-people="${n}" aria-pressed="${n === people}">${size(n)}</button>`).join('')}</div>
         <div class="seg fr-seg" role="group" aria-label="Format">${['commander', 'constructed'].map(x => `<button type="button" data-format="${x}" aria-pressed="${x === f}">${fmt(x)}</button>`).join('')}</div>
         ${anyone ? powerSeg(+opts.power || 0) : ''}</div>
-      <p class="small dim">${people === 2 ? (anyone ? 'You against one other player.' : 'You against one friend.') : 'An AI plays every seat nobody takes.'} ${anyone ? 'Your table shows up here for everybody who is looking. You say yes or no to each one.' : 'Pressing Invite opens it.'}</p>
-      <div class="row">${anyone ? btn('open', `${icon('users', 'sm')} Open a table for anyone`, '', 'primary') : btn('openMine', `${icon('users', 'sm')} Open the table now`, '', '')}${btn('custom', 'More choices', '', 'ghost')}</div>`}
+      <p class="small dim">${people === 2 ? (anyone ? 'You against one other player.' : 'You against one friend.') : 'An AI plays every seat nobody takes.'} ${anyone ? 'Your table shows up here for everybody who is looking. You say yes or no to each one.' : 'Invite somebody from your list, or make a link: it opens in any web browser, nothing to install.'}</p>
+      <div class="row">${anyone ? btn('open', `${icon('users', 'sm')} Open a table for anyone`, '', 'primary') : btn('openMine', `${icon('external', 'sm')} Make a link for a friend`, '', F && F.friends.some(p => p.state !== 'offline') ? '' : 'primary')}${btn('custom', 'More choices', '', 'ghost')}</div>`}
       <div id="frErr"></div>`;
   }
 
@@ -115,9 +115,9 @@ export function createFriends(o) {
     const on = F.friends.filter(p => p.state !== 'offline').length, hot = F.invites.map(inviteRow).join('') + F.asks.map(askRow).join('');
     return `<div class="panel-title"><h2 id="h-fr">Friends</h2>${F.friends.length ? `<span class="dim small">${on ? `${on} online` : 'Nobody online right now'}</span>` : ''}</div>${lineNote()}${note()}
       ${hot ? `<div class="ol-list fr-news">${hot}</div>` : ''}
-      ${F.friends.length ? `<div class="ol-list fr-list">${F.friends.map(p => friendRow(p)).join('')}</div>` : hot ? '' : `<div class="empty fr-empty">${icon('users')}<div><b>Nobody here yet</b></div><p>Send your friend code to a friend, or type theirs. When they say yes you see each other here, and one click invites them to a game.</p></div>`}
+      ${F.friends.length ? `<div class="ol-list fr-list">${F.friends.map(p => friendRow(p)).join('')}</div>` : hot ? '' : `<div class="empty fr-empty">${icon('users')}<div><b>Nobody here yet</b></div><p>To play right now, press <b>Make a link for a friend</b> and send it: they need nothing but a web browser. To keep somebody in this list, send your friend code to a friend, or type theirs. When they say yes you see each other here, and one click invites them to a game.</p></div>`}
       ${F.wants.length ? `<h3 class="fr-h">Waiting for an answer</h3><div class="ol-list fr-list">${F.wants.map(wantRow).join('')}</div>` : ''}
-      ${F.friends.length && !on ? `<p class="small dim">A friend who is not online can't get an invite. Open a table and send them its link.</p>` : ''}
+      ${F.friends.length && !on ? `<p class="small dim">A friend who is not online can't get an invite. Make a link and send it to them.</p>` : ''}
       ${F.blocked.length ? `<details class="fr-blocked" ${more.has('blocked') ? 'open' : ''}><summary class="small">Blocked people (${F.blocked.length})</summary><div class="ol-list fr-list">${F.blocked.map(p => row('', '', esc(p.name), showCode(p.code), btn('unblock', 'Unblock', id(p)))).join('')}</div></details>` : ''}`;
   }
   function friendsTab() {
@@ -128,7 +128,7 @@ export function createFriends(o) {
       <div class="fr-side"><section class="panel" aria-labelledby="h-frc">
         <div class="panel-title"><h2 id="h-frc">Add a friend</h2></div>
         <div class="fr-codes"><div><div class="ol-code-label">Your friend code</div><div class="row fr-mycode"><code id="frCode">${F && F.code ? showCode(F.code) : '····-····-····'}</code>${btn('copy', 'Copy', 'aria-label="Copy your friend code"')}</div></div>
-          <form id="frAdd"><label class="field">Your friend's code<span class="row"><input type="text" id="frAddCode" placeholder="K7QP-4MXA-W2TB" maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters"><button type="submit" class="btn primary">${icon('plus', 'sm')} Add</button></span></label></form></div>
+          <form id="frAdd"><label class="field">Your friend's code<span class="row"><input type="text" id="frAddCode" placeholder="K7QP-4MXA-W2TB" maxlength="40" spellcheck="false" autocomplete="off" autocapitalize="characters"><button type="submit" class="btn">${icon('plus', 'sm')} Add</button></span></label></form></div>
         <p class="small dim">Each app has its own code; it stays the same. After a game you can also press <b>Add friend</b> beside the other player's name.</p></section>
       <section class="panel" aria-labelledby="h-frm"><div class="panel-title"><h2 id="h-frm">You</h2></div><div class="fr-mine">${mine(false)}</div></section></div></div>` : offline();
     wire(); paint();
@@ -277,7 +277,7 @@ export function createFriends(o) {
     /** The host's view: who asks to join. door = with the link (from the room), F.knocks = from the open list. */
     door(v) {
       const l = [...((F && F.knocks) || []), ...(v.door || [])];
-      return l.map(p => row('fr-hot', 'new', esc(p.name), 'asks to join your table', btn('letIn', `${icon('check', 'sm')} Let in`, `${id(p)} ${v.free < 1 ? 'disabled title="Every seat is taken"' : ''}`, 'sm primary') + btn('letNo', 'No', id(p)) + (p.code ? btn('block', 'Block', id(p), 'sm ghost') : ''))).join('');
+      return l.map(p => row('fr-hot', 'new', esc(p.name), v.free < 1 ? 'asks to join, but every seat is taken' : 'asks to join your table', btn('letIn', `${icon('check', 'sm')} Let in`, `${id(p)} ${v.free < 1 ? 'disabled title="Every seat is taken"' : ''}`, 'sm primary') + btn('letNo', 'No', id(p)) + (p.code ? btn('block', 'Block', id(p), 'sm ghost') : ''))).join('');
     },
     /** The host's room: friends to invite with one click. */
     invites(v) {

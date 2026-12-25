@@ -20,6 +20,7 @@ export function waitLine(m, s, { host = false, keep = 0, paused = false } = {}) 
     const text = `Waiting for ${m.name} to reconnect (${clock(s)})…${m.ai ? ' After that the AI plays for them.' : ''}`;
     return { text, buttons: host ? [...(m.ai ? ['ai'] : []), 'device'] : [] };
   }
+  if (m.first && s < 30) return { text: `The game is starting. ${m.name} won the coin toss and picks who goes first…`, buttons: [] };
   const text = s < 30 ? `Waiting for ${m.name}…` : `Waiting for ${m.name}… ${clock(s)}`;
   if (paused) return { text, buttons: [] };
   if (host && m.offer && s >= Math.max(m.offer, keep)) return { text: `${m.name} has not answered for ${clock(s)}. What now?`, buttons: ['keep', 'pass', 'ai'] };

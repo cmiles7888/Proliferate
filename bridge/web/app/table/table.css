@@ -847,7 +847,8 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-amt-ctl { display: flex; align-items: center; gap: 6px; }
 .tw-amt-ctl button { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--t-line); background: var(--t-bg2); font-weight: 800; font-size: 16px; }
 .tw-amt-ctl :is(.tw-leth, .tw-rest) { width: auto; padding: 0 10px; font-size: 12px; }
-.tw-amt-v { min-width: 2.2ch; text-align: center; font-weight: 850; font-size: 20px; font-variant-numeric: tabular-nums; }
+.tw-amt-v { width: 4.2ch; height: 34px; padding: 0 2px; border: 1px solid var(--t-line); border-radius: 8px; background: var(--t-bg0); color: var(--t-ink); text-align: center; font: 850 18px var(--t-font); font-variant-numeric: tabular-nums; user-select: text; appearance: textfield; -moz-appearance: textfield; }
+.tw-amt-v::-webkit-inner-spin-button { appearance: none; margin: 0; }
 .tw-amt-skull { display: none; color: var(--t-bad); font-size: 12px; font-weight: 700; gap: 3px; align-items: center; }
 .tw-lethal .tw-amt-skull { display: inline-flex; }
 

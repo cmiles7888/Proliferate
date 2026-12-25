@@ -1031,6 +1031,12 @@ public class AiController {
     }
 
     private AiPlayDecision canPlayAndPayFor(final SpellAbility sa) {
+        try (Alike.Scope thought = Alike.scope()) { // Proliferate (fb-0331): nothing changes in the game while this is thought about
+            return canPlayAndPayFor0(sa);
+        }
+    }
+
+    private AiPlayDecision canPlayAndPayFor0(final SpellAbility sa) {
         AITimeoutTracker.check();
         final Card host = sa.getHostCard();
 
