@@ -75,7 +75,8 @@ export async function render(view, params = {}) {
       <li><b>ManaBox</b> Collection, ⋮, Export. Your decks come along.</li>
       <li><b>Archidekt</b> Collection, Export. Tick Edition Code, Foil and Scryfall ID.</li>
       <li><b>Moxfield</b> Collection, More, Export CSV.</li>
-      <li><b>Any other app</b> Look for “Export” or “CSV”. A plain list, one card per line, works too.</li></ul></details>`;
+      <li><b>Any other app</b> Look for “Export” or “CSV”. A plain list, one card per line, works too.</li>
+      <li><b>Exact versions</b> A line like <code>1 Sol Ring (LEA) 269</code> says which printing you own.</li></ul></details>`;
 
   function pasteBox(host, onText) {
     host.innerHTML = `<textarea rows="7" spellcheck="false" aria-label="Your list" placeholder="3 Sol Ring\n1 Command Tower (CMR) 350"></textarea>
