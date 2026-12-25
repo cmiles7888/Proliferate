@@ -59,7 +59,7 @@
 .tw-stage {
   position: absolute; inset: 0;
   display: grid;
-  grid-template-rows: 46px minmax(150px, var(--opp-h, 31%)) 1fr clamp(150px, 25%, 230px);   /* --opp-h: table.js splitBoard (QA3 N24) */
+  grid-template-rows: 46px minmax(150px, var(--opp-h, 31%)) 1fr clamp(150px, 24%, 330px);   /* --opp-h: table.js splitBoard (QA3 N24) */
   transition: grid-template-rows var(--t-slow) var(--t-ease);
   gap: 6px;
   padding: 0 8px 6px;
@@ -491,7 +491,7 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-me-cmd { display: flex; gap: 6px; align-items: flex-start; justify-content: center; align-self: start; --cw: 72px; min-height: 0; }
 .tw-me-cmd.tw-cmd-none { display: none; }
 
-.tw-hand { --cw: clamp(82px, 7.4vw, 136px); position: relative; display: flex; justify-content: center; align-items: flex-end; min-width: 0; padding: 0 30px; }
+.tw-hand { --cw: clamp(82px, 7.4vw, 190px); position: relative; display: flex; justify-content: center; align-items: flex-end; min-width: 0; padding: 0 30px; }
 .tw-hand > .tw-card { margin-left: calc(-1 * max(var(--ov, 0px), var(--cw) * .14)); transform-origin: 50% 130%; transform: translateY(calc(var(--fan-y, 0px) + 3%)) rotate(var(--fan-r, 0deg)); transition: transform var(--t-med) var(--t-ease), margin var(--t-med); cursor: pointer; }
 .tw-hand > .tw-card:first-child { margin-left: 0; }
 /* R14 final: a huge hand scrolls sideways (22 px per card) instead of shrinking to slivers; room above for the hover lift */
