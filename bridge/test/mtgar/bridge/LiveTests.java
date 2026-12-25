@@ -178,6 +178,8 @@ public class LiveTests {
         run("squirrelTriggers", only, RepeatsTests::squirrelTriggers);   // fb-0183
         run("swarmTriggers", only, RepeatsTests::swarmTriggers);   // fb-0203, fb-0206
         run("konradMindcrank", only, RepeatsTests::konradMindcrank);   // fb-0321
+        run("graveyardLook", only, RepeatsTests::graveyardLook);   // fb-0321
+        if (only.contains("konradGame")) run("konradGame", only, RepeatsTests::konradGame);   // fb-0321: a measurement
         run("plainBoard", only, RepeatsTests::plainBoard);   // fb-0263
         run("swarmAnswer", only, RepeatsTests::swarmAnswer);
         if (!only.isEmpty()) run("squirrelMeasure", only, RepeatsTests::squirrelMeasure);   // fb-0183, measurements: only when named

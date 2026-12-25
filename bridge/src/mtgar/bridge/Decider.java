@@ -579,6 +579,7 @@ public class Decider {
             // on offer elsewhere in its round; with the offer on this very question, it says so
             boolean offer = q.has("loopOffer") || q.has("cycleOffer");
             if (q.has("cycleOffer") || !offer && cycle.offered()) return;   // a combo's offer comes with each question of its round: you have seen it many times
+            if (kind.equals("order") && !offer) return;   // fb-0321: the order of your triggers ends no loop, and the table often answers it for you
             loopKey = key;
             String line = "";
             for (String l : prompt.split("\n")) if (!l.isBlank()) line = l.trim();   // the question itself is the last line
