@@ -277,7 +277,7 @@ final class CommanderList {
         private final BitSet mine = new BitSet();
         private final Map<String, Integer> exact = new java.util.concurrent.ConcurrentHashMap<>();
         private final Map<String, Integer> guessed = new java.util.concurrent.ConcurrentHashMap<>();
-        private final Map<Integer, BitSet> byMask = new java.util.concurrent.ConcurrentHashMap<>();
+        private final Map<Integer, double[]> byMask = new java.util.concurrent.ConcurrentHashMap<>();
 
         private Yours(Map<String, Integer> owned) {
             this.owned = owned;
@@ -296,7 +296,7 @@ final class CommanderList {
 
         void put(BuilderPool.Card c, List<Kind> kinds, DeckBuilder.Req q, int have) { exact.put(id(c, kinds, q), have); }
         Integer known(BuilderPool.Card c, List<Kind> kinds, DeckBuilder.Req q) { return exact.get(id(c, kinds, q)); }
-        int have(Lead x, List<Kind> kinds, DeckBuilder.Req q) { Integer n = known(x.c, kinds, q); return n != null ? n : guessed.computeIfAbsent(id(x.c, kinds, q), k -> guess(x, kinds, q.budget != null && q.budget == 0)); }
+        int have(Lead x, List<Kind> kinds, DeckBuilder.Req q) { Integer n = known(x.c, kinds, q); return n != null ? n : guessed.computeIfAbsent(id(x.c, kinds, q), k -> guess(x, q.budget != null && q.budget == 0)); }
 
         JsonObject tell(Lead x, List<Kind> kinds, DeckBuilder.Req q, int have) {
             JsonObject o = new JsonObject();
@@ -306,44 +306,42 @@ final class CommanderList {
             return o;
         }
 
-        /** What the count is made of: the player's good cards for the plan, and for mana, cards and answers. */
-        double[] parts(Lead x, List<Kind> kinds) {
-            List<BuilderPool.Card> all = BuilderPool.cards();
-            BitSet can = byMask.computeIfAbsent(x.c.mask, m -> { BitSet b = new BitSet(); for (int i = mine.nextSetBit(0); i >= 0; i = mine.nextSetBit(i + 1)) if ((all.get(i).mask & ~m) == 0 && !all.get(i).basic) b.set(i); return b; });
-            BitSet plan = new BitSet();
-            if (kinds.isEmpty()) {
-                int best = -1;
-                for (int i = 0; i < x.fits.length; i++) if (x.fits[i] > (best < 0 ? ENOUGH : x.fits[best]) && !BuilderStyles.ALL.get(i).id().equals(OptimizerStyles.GOOD)) best = i;
-                if (best >= 0) plan.or(BuilderPool.onPlan(BuilderStyles.ALL.get(best), null, Set.of()));
-            }
-            for (Kind k : kinds) plan.or(BuilderPool.onPlan(k.style(), k.tribe(), Set.of()));
-            for (int i = 0; i < x.wants.features.size() && i < 4; i++) plan.or(x.wants.features.get(i).hits());
-            for (String t : x.wants.tribes) plan.or(BuilderPool.tribe(t));
-            double fun = 0, ramp = 0, draw = 0, answers = 0, lands = 0;
-            for (int i = can.nextSetBit(0); i >= 0; i = can.nextSetBit(i + 1)) {
-                BuilderPool.Card c = all.get(i);
-                double good = Math.min(1, 0.25 + 2 * c.pop);
-                if (c.land()) { lands += good; continue; }
-                switch (c.pile()) {
-                    case "ramp" -> ramp += good;
-                    case "draw" -> draw += good;
-                    case "removal", "wipes", "protection" -> answers += good;
-                    default -> { if (plan.get(i)) fun += good; }
+        /** What the count is made of, for a deck of these colors: the player's cards it may play besides lands, how good they are, and the same for the lands. */
+        double[] parts(int mask) {
+            return byMask.computeIfAbsent(mask, m -> {
+                List<BuilderPool.Card> all = BuilderPool.cards();
+                double count = 0, spells = 0, lands = 0;
+                for (int i = mine.nextSetBit(0); i >= 0; i = mine.nextSetBit(i + 1)) {
+                    BuilderPool.Card c = all.get(i);
+                    if ((c.mask & ~m) != 0 || c.basic) continue;
+                    double good = Math.min(1, 0.25 + 2 * c.pop);
+                    if (c.land()) lands += good; else { spells += good; count++; }
                 }
-            }
-            return new double[] { fun, ramp, draw, answers, lands };
+                return new double[] { count, spells, lands };
+            });
         }
 
-        private int guess(Lead x, List<Kind> kinds, boolean own) {
-            double[] p = parts(x, kinds);
-            double room = 100 - BASICS[Integer.bitCount(x.c.mask)];   // basic lands nobody wrote down are not "yours"
-            // "only my cards" fills up with what is there; with cards to buy, good ones from the shop push the player's own out
-            double v = room * (own ? 0.63 + 0.06 * full(p[0], 60) + 0.2 * full(p[1], 25) + 0.02 * full(p[2], 40) + 0.02 * full(p[3], 25) + 0.13 * full(p[4], 5)
-                    : 0.15 * full(p[0], 60) + 0.24 * full(p[1], 25) + 0.11 * full(p[2], 40) + 0.06 * full(p[3], 25) + 0.57 * full(p[4], 162));
-            return (int) Math.max(0, Math.min(room, Math.round(v)));
+        /**
+         * About 37 lands and 63 other cards. More colors: more of the player's lands fit, but there are only so many places for them (LANDS,
+         * the rest is basic lands), and the player's other cards have to stand against more cards from the shop. Basic lands count when the
+         * player wrote them down. Fitted to decks really built for collections of 400, 1,800, 6,000 and 12,000 cards; for others it was off by 5 on average, by 3 with "only my cards".
+         */
+        private int guess(Lead x, boolean own) {
+            double[] p = parts(x.c.mask);
+            int n = Integer.bitCount(x.c.mask), o = own ? 1 : 0;
+            double lands = LANDS[o][n] * full(p[2], MUCH[o][n]);
+            double spells = own ? Math.min(62.5, p[0]) : 62 * full(Math.pow(p[1] / SHOP[n], 0.9), 1);
+            double each = (own ? Math.max(0, 37 - lands) : BASICS[n]) / Math.max(1, n), basics = 0;   // of every color as many as the deck needs and the player has
+            if (n == 0) basics = Math.min(each, owned.getOrDefault("wastes", 0));
+            for (int i = 0; i < 5; i++) if ((x.c.mask & 1 << i) != 0) basics += Math.min(each, owned.getOrDefault(BASIC[i], 0));
+            return (int) Math.max(0, Math.min(100, Math.round(spells + lands + basics)));
         }
-        private static final double[] BASICS = { 12, 30, 16, 10, 7, 5 };   // in a deck of so many colours
-        /** Fitted to 172 decks of each sort really built from collections of 400, 3,000 and 12,000 cards; for 86 others it was off by 3 of 100 ("only my cards") and 7 on average. */
+        // by the number of colors, 0 to 5; first with cards to buy, then "only my cards"
+        private static final double[][] LANDS = { { 28, 8, 30, 32, 33.5, 33.5 }, { 28, 8.7, 18.6, 28, 30, 30 } };   // places for lands that aren't basic
+        private static final double[][] MUCH = { { 100, 42, 172, 129, 139, 187 }, { 65, 52, 56, 71, 67, 78 } };   // good lands of the player's at which 63% of those places are filled
+        private static final double[] BASICS = { 12, 30, 17, 11, 7.5, 9.5 };   // basic lands in a deck with cards to buy
+        private static final double[] SHOP = { 239, 305, 925, 1190, 1250, 2200 };   // the same as MUCH for the other cards
+        private static final String[] BASIC = { "plains", "island", "swamp", "mountain", "forest" };
         private static double full(double have, double much) { return 1 - Math.exp(-have / much); }
     }
 }
