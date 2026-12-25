@@ -16,6 +16,7 @@ async function open(f, w = 390, h = 700, big) {   // big = card pictures too (a 
   await ctx.route('**/fixtures/made-up.json', r => r.fulfill({ json: msgs })); if (big) await ctx.route(/scryfall/, async r => { if (/large/.test(r.request().url())) await big; await r.fulfill({ ...(/^https:..api/.test(r.request().url()) ? { json: { lang: 'en', image_uris: { normal: 'https://cards.scryfall.io/normal/front/a.jpg' } } } : { contentType: 'image/png', body: DOT }), headers: { 'access-control-allow-origin': '*' } }).catch(() => {}); });
   await p.setViewportSize({ width: w, height: h });
   await p.goto(`${ORIGIN}/app/table/standalone.html?fixture=made-up`); await p.waitForSelector('.tw-table'); await sleep(1200);
+  for (let was = '', same = 0, i = 0; i < 40; i++) { const now = await p.evaluate(() => [...document.querySelectorAll('.tw-card')].map(e => Math.round(e.getBoundingClientRect().top)).join()); same = now && now === was ? same + 1 : 0; if (same > 3) break; was = now; await sleep(150); }   // (a busy PC: until the table lies still)
   const cdp = await ctx.newCDPSession(p), q = msgs.find(m => m.type === 'decision') || msgs.find(m => m.state);
   const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
   const emit = m => p.evaluate(m => window.__sock.emit(m), m);
@@ -61,7 +62,7 @@ if (want('tap')) {
   { // the finger moves on: that is a swipe, not a hold; a tap still lifts
     const many = fixture('priority'), me = many[0].state.players.find(x => x.name === many[0].state.you); me.hand = Array.from({ length: 24 }, (_, i) => ({ ...me.hand[i % me.hand.length], id: 9000 + i })); many[0].options = many[0].options.filter(x => x.button).concat(me.hand.map((c, i) => ({ id: 100 + i, card: c, kindOf: 'land', label: 'Play ' + c.name, affordable: true })));
     const o = await open(many), c = await o.at('.tw-hand > .tw-card:nth-child(3)');
-    await o.touch('touchStart', c.x, c.y); for (let i = 1; i <= 12; i++) { await o.touch('touchMove', c.x - i * 8, c.y); await sleep(16); } await sleep(500); await o.touch('touchEnd'); await sleep(300);
+    await o.touch('touchStart', c.x, c.y); for (let i = 1; i <= 12; i++) { await o.touch('touchMove', c.x - 12 - i * 12, c.y); await sleep(8); } await sleep(500); await o.touch('touchEnd'); await sleep(300);
     const s = await o.look(); eq('a swipe over the hand opens and lifts nothing', [s.details, s.lifted, s.answers], [false, false, 0]);
     eq('... and scrolls it', await o.p.evaluate(() => document.querySelector('.tw-hand').scrollLeft > 40), true);
     const d = await o.at('.tw-hand > .tw-card:nth-child(5)'); await o.tap(d.x, d.y); eq('a tap lifts a card', (await o.look()).lifted, true);
