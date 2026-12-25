@@ -114,6 +114,7 @@ export async function render(view, params = {}) {
   if (saved && saved.url) tab = 'join';
   if (info.hosting) tab = 'host';
   // R22 p2p: an invite link opened in the phone app (#/online?join=ip:port/CODE, MainActivity) fills in Join
+  // 0.3.6: or proliferate://join/CODE on a computer (JoinLink.java)
   if (params && params.join) {
     if (info.hosting || (saved && saved.url)) toast(info.hosting ? 'Close your room first, then join the other game.' : 'Leave this room first, then join the other game.');
     else { tab = 'join'; opts.join = String(params.join).slice(0, 200); saveOpts(opts); }
@@ -637,6 +638,7 @@ export async function render(view, params = {}) {
   let gState = null;
   function startGuest(url, code, name, key, back = '') {
     clearInterval(poll); poll = 0;   // R22 p2p: the Wi-Fi scan of the Join form
+    if (/[?&]join=/.test(location.hash)) history.replaceState(history.state, '', '#/online');   // 0.3.6: the link is used up (a reload in the room said "Leave this room first")
     audioWithFriends(true);
     gState = { url, code, name, lobby: null, deck: null, deckErr: '', status: 'connecting', statusText: '', chat: [] };
     try { sessionStorage.setItem(SESSION, JSON.stringify({ url, code, name, key })); } catch { /* ignore */ }

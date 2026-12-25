@@ -119,6 +119,19 @@ Wi-Fi address while the room is open (mobile-data addresses are never offered, `
   (join.html) unless the friend chose Proliferate for such links; join.html therefore shows **Open in the Proliferate
   app** on Android browsers (an `intent://` link to `proliferate://join/...`, falling back to the same page when the app
   is not installed). Android 8-11 offers the app in the "Open with" chooser.
+- **The link that opens the app (computers, 0.3.6).** An online room's join page has **Open in Proliferate** beside the way in the
+  browser: `proliferate://join/<CODE>`. `JoinLink.java` takes the six letters of a room code from it and nothing else (exactly one
+  argument, the whole address must fit); anything else counts as a click on the icon. The app opens on Play with friends > Join
+  with the code filled in (`#/online?join=<CODE>`); the person presses Join. If the app runs, its launcher opens one more window there
+  and ends (no second server). Not on a home network's page: that game needs the host's address, which a link may not bring.
+  - No browser tells a page whether an app took the address. The page asks through a hidden frame (an unknown address then shows
+    no error page) and, if it kept the focus for 2.5 s, says how to go on without the app.
+  - Who registers it: the **Store** package's manifest (`tools/package-store.ps1`); the **Mac** app's `Info.plist`; the **zip** itself,
+    for this Windows user only (`HKCU\Software\Classes\proliferate`), when Play with friends is opened for the first time. It leaves the
+    entry of another copy of ours alone while that copy is there, and never touches another program's. Settings > Data >
+    **Friends' links open Proliferate** takes the entry away, or gives it to this copy (`GET`/`POST /api/online/link`).
+  - Tests: `PROLIFERATE_LINK_KEY=proliferate-selftest...` writes under that name. A copy started with a folder or
+    port of its own (`PROLIFERATE_DOCS_DIR`, `_DATA_DIR`, `_PORT`, `_QUIET`...: a try-out copy, a test) writes nothing: Windows would start it without them.
 - **Quit closes the room.** `POST /api/app/quit` closes an open room first (friends are told "The host closed
   Proliferate."; the friends' port, discovery and any router forward end). On Android Quit only closes the window and the
   process lives on, so the room must not stay open behind it.
@@ -402,6 +415,7 @@ and the open decision again).
 | `POST /api/online/chat` | `{text}` |
 | `POST /api/online/stop` | close the room (and its game) |
 | `GET /api/online/discover` | R22 p2p: `{ok, games:[{name, code, port, address, invite, link, app, protocol, format, open, started, compatible}]}`, rooms answering on this network (not our own); takes ~1.2 s, the last result is reused for 1 s. `lobby.lan.discovery` = `on|off|error` |
+| `GET /api/online/link`, `POST` `{on}` | 0.3.6: `{state}`: do `proliferate://join/...` links open this copy? `here`, `none`, `copy` (another one of ours), `gone` (one that is deleted), `other` (another program); `""` = nothing to switch (Store, Mac, a run from the project) |
 
 Server flags (`TesterServer` / `java bridge/Launcher.java app`): `--online-port` (default: game port + 1 = 7780),
 `--online-bind` (default `0.0.0.0`; `127.0.0.1` for tests), `--relay` (default: `release.properties` `relay=`).
