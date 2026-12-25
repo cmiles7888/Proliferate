@@ -340,6 +340,9 @@ public class LiveTests {
         run("emptySeats", only, JoinJourneyTests::emptySeats);   // 0.3.6: the ways into a friend's room, played through (JoinJourneyTests.java)
         run("roomForOneMore", only, JoinJourneyTests::roomForOneMore);
         run("lastSeatGoneIsTold", only, JoinJourneyTests::lastSeatGoneIsTold);
+        run("seatRules", only, OnlineSeatTests::seatRules);   // 0.3.6: the seats of the open room (OnlineSeatTests.java)
+        run("seatComeback", only, OnlineSeatTests::seatComeback);
+        run("seatRaces", only, OnlineSeatTests::seatRaces);
         run("deckWithoutHeadings", only, JoinJourneyTests::deckWithoutHeadings);
         run("whoGoesFirstIsTold", only, JoinJourneyTests::whoGoesFirstIsTold);
         run("friendSettings", only, FriendsLinkTests::friendSettings);   // 0.3.6: play with friends, the connection (FriendsLinkTests.java)
@@ -375,6 +378,7 @@ public class LiveTests {
         run("effectNamesPlain", only, FriendSeatTests::effectNamesPlain);
         run("friendsList", only, FriendsListTests::friendsList);   // friends list, open tables (FriendsListTests.java)
         run("openTables", only, FriendsListTests::openTables);
+        run("lookingForPlayers", only, FriendsListTests::lookingForPlayers);
         run("friendsAtTable", only, FriendsListTests::friendsAtTable);
         run("friendsKey", only, FriendsListTests::friendsKey);
         run("friendsOldRelay", only, FriendsListTests::friendsOldRelay);

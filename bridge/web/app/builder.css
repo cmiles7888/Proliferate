@@ -91,7 +91,6 @@
 .dbk .dbpr p span { color: var(--ink-dim); }
 /* step 1 */
 
-.dbk .doors { flex: none; margin: 0; gap: 4px; }
 .dbk .s1g { display: grid; grid-template-columns: 420px minmax(0, 1fr); gap: 16px; flex: 1; min-height: 0; }
 .dbk .ask { display: flex; flex-direction: column; gap: 16px; }
 .dbk .q { display: flex; flex-direction: column; gap: 9px; }
@@ -173,7 +172,6 @@
 .dbk .opt3 { padding: 9px 12px; gap: 3px; }
 .dbk .opt3 b { font-size: 14.5px; }
 .dbk .opt3 span { font-size: 13px; line-height: 1.35; color: var(--ink-dim); }
-.dbk .br { font-style: normal; color: var(--ink-dim); opacity: .85; white-space: nowrap; border-bottom: 1px dotted var(--line-strong); }
 .dbk .box { border: 1px solid var(--line-strong); border-radius: 14px; padding: 14px 16px 16px; background: rgba(255, 255, 255, .018); }
 .dbk .bq { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; }
 .dbk .bq span { font-size: 13.5px; color: var(--ink-dim); }
@@ -487,8 +485,6 @@ html[data-text-size] .dbk .side.one:not(.sw) .big { width: 240px; margin: 0 auto
   .dbk .sk .seg button { padding: 5px 7px; }
   .dbk.db .panel { padding: 14px; }
   .dbk .s1g, .dbk .s2g, .dbk .s3g, .dbk .two, .dbk .f3, .dbk .pairs { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .dbk .doors { display: flex; }
-  .dbk .doors button { flex: 1; padding: 8px 4px; font-size: 13.5px; }
   .dbk .srch input, .dbk .ta input { font-size: 16px; min-height: 42px; }
   .dbk .ch { min-height: 38px; padding: 5px 11px; }
   .dbk .btn, .dbk .btn.sm { min-height: 40px; }
@@ -591,14 +587,11 @@ html[data-text-size] .dbk .side.one:not(.sw) .big { width: 240px; margin: 0 auto
 }
 @media (max-width: 760px) {
   .dbk .slots { grid-template-columns: 1fr 1fr; }
-  .dbk .doors button { min-width: 0; }
   .dbk .who > * { min-width: 0; }
   .dbk .who h2 { overflow-wrap: anywhere; }
   .dbk .who .btn { white-space: normal; }
   html[data-text-size="130"] .dbk .slots { grid-template-columns: 1fr; }
   html[data-text-size="130"] .dbk .wp { width: 84px; }
-  html[data-text-size="130"] .dbk .doors button { font-size: 13px; padding: 8px 2px; }
-  html[data-text-size="130"] .dbk .doors { gap: 2px; }
 }
 @media (max-width: 1560px) and (min-width: 761px) {
   .dbk .hn { flex: 1 1 auto; min-width: 0; }
@@ -609,7 +602,6 @@ html[data-text-size] .dbk .side.one:not(.sw) .big { width: 240px; margin: 0 auto
   html[data-text-size="130"] .dbk .skn:not(.warn) { display: none; }
   html[data-text-size="130"] .dbk .sk { justify-content: center; }
   html[data-text-size="130"] .dbk .steps .no { display: none; }
-  html[data-text-size="130"] .dbk .doors button { white-space: normal; line-height: 1.2; text-align: center; min-width: 0; flex: 1 1 0; }
 }
 @media (min-width: 761px) and (max-width: 1560px) {
   .dbk .allk { grid-template-columns: 178px minmax(0, 1fr); gap: 14px; }
@@ -762,11 +754,100 @@ dialog.dbk.modal .m-body, dialog.dbk.modal .m-body:focus-visible { outline: 0; b
 @media (max-width: 760px) {
   .dbk .top .sk:empty { display: none; }
   .dbk .top .sk .btn { min-height: 36px; padding: 4px 12px; }
-  .dbk .doors.tabs { gap: 0; justify-content: space-between; }
-  .dbk .doors.tabs button { padding-left: 0; padding-right: 0; letter-spacing: -.01em; }
 }
 .dbk .at .mk { margin-right: 5px; }
 @media (max-width: 760px) { dialog.modal.dbk.w { width: 100%; max-width: 100%; } .dbk .db1 .seg button { padding-left: 4px; padding-right: 4px; } }
-@media (max-width: 760px) { .dbk .doors.tabs { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; } .dbk .doors.tabs button { flex: 0 1 auto; font-size: 14px; } }
 @media (min-width: 761px) and (max-width: 1400px) { .dbk .grid.pairg { max-height: calc(100vh - 274px); } }
 @media (min-width: 761px) { .dbk .pairs .r .nm.xl { white-space: normal; font-size: 12.5px; line-height: 1.08; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } }
+/* the three ways in: three separate buttons, the chosen one marked like every other choice */
+.dbk .doors { flex: none; display: flex; align-items: center; gap: 10px; }
+.dbk .door { display: flex; align-items: center; gap: 12px; min-width: 232px; padding: 8px 18px 8px 14px; text-align: left; border: 1px solid var(--line-strong); border-radius: 12px; background: rgba(0, 0, 0, .28); color: var(--ink); cursor: pointer; }
+.dbk .door:hover { background: rgba(255, 255, 255, .06); }
+.dbk .door .ico { width: 20px; height: 20px; flex: none; color: var(--ink-dim); }
+.dbk .door b { display: block; font: 600 16px/1.25 var(--font-heading); white-space: nowrap; }
+.dbk .door i { display: block; font-style: normal; font-size: 13px; line-height: 1.3; color: var(--ink-dim); }
+.dbk .door[aria-selected="true"] { border-color: var(--gold); background: rgba(244, 184, 96, .13); box-shadow: inset 0 0 0 1px var(--gold); }
+.dbk .door[aria-selected="true"] b, .dbk .door[aria-selected="true"] .ico { color: #ffe7bb; }
+/* how easy: a scale of five */
+.dbk .lvls { display: grid; grid-template-columns: .8fr repeat(5, 1fr); gap: 5px; }
+.dbk .lvls button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 46px; padding: 3px 1px; border: 1px solid var(--line); border-radius: 9px; background: rgba(0, 0, 0, .2); color: var(--ink); cursor: pointer; min-width: 0; }
+.dbk .lvls button:hover { background: rgba(255, 255, 255, .07); }
+.dbk .lvls b { font-size: 15px; line-height: 1.2; }
+.dbk .lvls span { font-size: 13px; line-height: 1.2; color: var(--ink-dim); white-space: nowrap; letter-spacing: -.01em; }
+.dbk .lvls button[aria-pressed="true"] { border-color: var(--gold); background: rgba(244, 184, 96, .16); color: #ffe7bb; }
+.dbk .lvls button[aria-pressed="true"] span { color: #ffe7bb; }
+.dbk .lvh { min-height: 2.8em; }
+.dbk .lvh b { color: var(--ink); }
+.dbk .meter5 { display: inline-flex; align-items: flex-end; gap: 2px; flex: none; }
+.dbk .meter5 i { width: 4px; border-radius: 1px; background: rgba(255, 255, 255, .2); height: 5px; }
+.dbk .meter5 i:nth-child(2) { height: 6.5px; } .dbk .meter5 i:nth-child(3) { height: 8px; } .dbk .meter5 i:nth-child(4) { height: 9.5px; } .dbk .meter5 i:nth-child(5) { height: 11px; }
+.dbk .meter5 i.on { background: var(--gold); }
+.dbk .ct .ease { display: flex; align-items: center; gap: 7px; min-height: 17px; font-size: 13px; line-height: 17px; color: var(--ink); }
+.dbk .wt .easy1 { color: var(--ink); }
+.dbk .wt .easy1 .meter5 { margin-right: 7px; }
+.dbk .wt .easy1 span:last-child { color: var(--ink-dim); }
+.dbk .res .rh .note { display: inline; }
+/* creature types: groups at the left, their types at the right */
+.dbk .allt .kgs { gap: 2px; }
+.dbk .allt .kg.tg { display: flex; align-items: center; gap: 11px; padding: 4px 10px 4px 5px; }
+.dbk .allt { grid-template-columns: 282px minmax(0, 1fr); }
+.dbk .allt .ka { width: 100%; min-height: 0; align-self: auto; }
+.dbk .allt .tg .ka { width: 62px; height: 40px; border-radius: 7px; }
+.dbk .tg .tx { min-width: 0; color: inherit; }
+.dbk .tg .tx > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dbk .tys { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.dbk .tys h3 { font-size: 18px; display: flex; align-items: center; gap: 10px; }
+.dbk .tys .bk { display: none; }
+.dbk .tbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.dbk .tb { display: flex; flex-direction: column; text-align: left; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: rgba(0, 0, 0, .2); color: var(--ink); cursor: pointer; }
+.dbk .allt .tb .ka { height: 108px; }
+.dbk .tn { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 7px 12px 8px; }
+.dbk .tn b { font: 600 16px/1.25 var(--font-heading); }
+.dbk .tn i, .dbk .tl i { font-style: normal; font-size: 13.5px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.dbk .tls { columns: 5 170px; column-gap: 26px; }
+.dbk .tl { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 32px; padding: 3px 10px; border: 1px solid transparent; border-bottom-color: var(--line); border-radius: 0; background: none; color: var(--ink); cursor: pointer; break-inside: avoid; text-align: left; }
+.dbk .tl b { font-weight: 500; font-size: 14.5px; }
+.dbk .tb:hover, .dbk .tl:hover { background: rgba(255, 255, 255, .06); border-color: var(--gold); }
+.dbk .tl:hover { border-radius: 8px; }
+.dbk .tb[aria-pressed="true"], .dbk .tl[aria-pressed="true"] { border-color: var(--gold); background: rgba(244, 184, 96, .16); }
+.dbk .tl[aria-pressed="true"] { border-radius: 8px; }
+.dbk .tb:disabled, .dbk .tl:disabled { cursor: default; background: none; border-color: var(--line); }
+.dbk .tl:disabled { border-color: transparent transparent var(--line); border-radius: 0; }
+/* a way to play: its name, what it is, its cards, and below a line what the deck is made of */
+.dbk .dh { justify-content: space-between; }
+.dbk .tag.gold { border: 1px solid rgba(244, 184, 96, .55); border-radius: 999px; padding: 1px 10px; white-space: nowrap; }
+.dbk .dn { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-height: 29px; margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13.5px; }
+.dbk .dn .mk, .dbk .dn .wt1 { white-space: nowrap; }
+.dbk .dn .mk b { font-weight: 650; }
+.dbk .dn .wt1, .dbk .dn .ab { color: var(--ink-dim); }
+.dbk .dn .spinner { width: 12px; height: 12px; vertical-align: -1px; }
+.dbk .br { font-style: normal; font-size: 13px; color: var(--ink-dim); white-space: nowrap; border: 1px solid var(--line-strong); border-radius: 999px; padding: 0 9px; align-self: flex-start; margin-top: auto; }
+.dbk .gs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 14px; }
+.dbk .gn { font-weight: 600; color: var(--ink); }
+/* a card without a picture is still a card one can read */
+@container (min-width: 110px) { .dbk .cdt b { font-size: max(7cqw, 13px); } .dbk .cdt i { font-size: max(5cqw, 11.5px); } .dbk .cdt em { font-size: max(5.4cqw, 12px); line-height: 1.35; opacity: .92; } }
+@container (max-width: 109px) { .dbk .cdt b { font-size: 11px; line-height: 1.15; overflow-wrap: anywhere; } .dbk .cdt i, .dbk .cdt em { display: none; } }
+@media (min-width: 2100px) { .dbk .tbs { gap: 16px; } .dbk .allt .tb .ka { height: 150px; } }
+@media (min-width: 761px) and (max-width: 1560px) {
+  .dbk .doors { gap: 8px; } .dbk .door { min-width: 0; flex: none; padding: 5px 14px 5px 11px; gap: 9px; } .dbk .door b { font-size: 15px; white-space: nowrap; } .dbk .door i { display: none; } .dbk .doors .tell { text-align: right; line-height: 1.3; }
+  .dbk .lvls button { min-height: 40px; } .dbk .lvls { gap: 4px; }
+  .dbk .allt { grid-template-columns: 226px minmax(0, 1fr); gap: 14px; } .dbk .allt .kgs { gap: 2px; padding-right: 10px; } .dbk .allt .kg.tg { padding: 3px 8px 3px 4px; gap: 9px; } .dbk .allt .tg .ka { width: 46px; height: 31px; } .dbk .tg .tx > span { display: none; } .dbk .tg b { font-size: 14px; line-height: 1.2; }
+  .dbk .tys { gap: 9px; } .dbk .tys h3 { font-size: 16px; } .dbk .tbs { gap: 9px; } .dbk .allt .tb .ka { height: 62px; } .dbk .tn { padding: 4px 9px 5px; } .dbk .tn b { font-size: 14.5px; }
+  .dbk .tls { columns: 4 150px; column-gap: 16px; } .dbk .tl { min-height: 26px; padding: 1px 7px; } .dbk .tl b { font-size: 13.5px; }
+  .dbk .dn { padding-top: 5px; margin-top: 2px; min-height: 25px; font-size: 13px; gap: 1px 10px; }
+}
+@media (max-width: 1100px) and (min-width: 761px) { .dbk .doors .tell { display: none; } }
+@media (min-width: 761px) and (max-height: 800px) { .dbk .lvh { min-height: 0; } .dbk .lvh.any { display: none; } .dbk .lvls button { min-height: 38px; } }
+@media (min-width: 761px) and (max-width: 1560px) and (max-height: 800px) { .dbk .how .bq h2 + span { display: none; } .dbk .dn .o-basic { display: none; } .dbk .d3 { grid-template-columns: repeat(3, minmax(0, 52px)); } .dbk .dir { gap: 4px; } .dbk .allt .tb .ka { height: 40px; } .dbk .tn b { font-size: 13.5px; } .dbk .tn { padding: 3px 8px; } .dbk .tys { gap: 7px; } .dbk .tys h3[data-k=thg] { display: none; } .dbk .tl { min-height: 24px; } .dbk .s2g .how, .dbk .s2g .how .two { gap: 9px; } }
+@media (max-width: 760px) {
+  .dbk .doors { gap: 6px; } .dbk .door { flex: 1 1 0; min-width: 0; min-height: 46px; justify-content: center; text-align: center; padding: 5px 6px; } .dbk .door .ico, .dbk .door i { display: none; } .dbk .door b { font-size: 13.5px; line-height: 1.2; white-space: normal; }
+  .dbk .lvls button { min-height: 48px; } .dbk .lvh { min-height: 4.2em; }
+  .dbk .allt { grid-template-columns: minmax(0, 1fr); } .dbk .allt .kgs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; } .dbk .allt.one .kgs { display: none; } .dbk .allt .kg.tg { border-color: var(--line); padding: 6px; } .dbk .allt .tg > span, .dbk .tg .tx > span { display: block; }
+  .dbk .tys .bk { display: inline-flex; } .dbk .tbs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .dbk .allt .tb .ka { height: 74px; } .dbk .tls { columns: 2 140px; column-gap: 14px; } .dbk .tl { min-height: 42px; padding: 3px 6px; }
+  .dbk .gs { justify-content: flex-start; } .dbk .ct .ease { font-size: 13px; }
+}
+@media (max-width: 760px) { html[data-text-size="130"] .dbk .lvls { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 761px) { html[data-text-size="130"] .dbk .allt { grid-template-columns: 236px minmax(0, 1fr); gap: 14px; } html[data-text-size="130"] .dbk .allt .tb .ka { height: 62px; } html[data-text-size="130"] .dbk .tn { flex-wrap: wrap; padding: 5px 9px 6px; } html[data-text-size="130"] .dbk .tn b { font-size: 14px; } html[data-text-size="130"] .dbk .tls { columns: 3 120px; } html[data-text-size="130"] .dbk .tg .ka { width: 50px; height: 34px; } }
+@media (min-width: 761px) { html[data-text-size="130"] .dbk .rh .srch { width: 150px; min-width: 0; } }
+@media (min-width: 761px) and (max-width: 1560px) { html[data-text-size="130"] .dbk .allt { grid-template-columns: 190px minmax(0, 1fr); } html[data-text-size="130"] .dbk .allt .tbs { grid-template-columns: repeat(2, minmax(0, 1fr)); } html[data-text-size="130"] .dbk .allt .tb .ka { height: 38px; } }
+@media (min-width: 761px) and (max-width: 1560px) { html[data-text-size="130"] .dbk .lvls { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

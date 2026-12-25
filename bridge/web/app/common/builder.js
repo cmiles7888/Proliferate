@@ -9,6 +9,24 @@ export const SIX = SLOTS.map(x => x[0]);
 export const ONE_OF = { lands: 'land', ramp: 'ramp card', draw: 'card draw card', removal: 'removal card', wipes: 'board wipe', protection: 'protection card' };
 export const STRENGTH = { 2: ['Like a precon', 'Like a deck you buy ready to play. Relaxed games.'], 3: ['Stronger', 'Better cards, quicker wins. A few famous strong ones.'], 4: ['High power', 'Very strong cards and fast wins. For a table that wants it.'] };
 export const strengthName = b => b <= 1 ? 'Just for fun' : STRENGTH[b] ? STRENGTH[b][0] : 'No limits';
+/** "How easy should it be?": short word, and what it means at the table. The server's CommanderLevel gives the number. */
+export const LEVEL = { 1: ['Very easy', 'Play your creatures and attack. Hardly anything to remember.'], 2: ['Easy', 'One simple plan with a small twist.'], 3: ['Medium', 'A few choices every turn that matter.'],
+  4: ['Hard', 'Many choices in a turn, and a lot to keep track of.'], 5: ['Expert', 'Combos, tricks with the timing, long turns.'] };
+export const LEVEL_ANY = 'Easy means few choices and little to remember. Hard means combos, timing tricks and long turns. It says nothing about strength.';
+/** The creature types of a group: the most popular ones with a picture, the others from A to Z. count = type id -> how many commanders. */
+export function typesOf(group, types, count, big = 8) {
+  const own = types.filter(t => t.in[0] === group), tops = own.filter(t => t.face && count(t) > 0).sort((a, b) => count(b) - count(a) || a.name.localeCompare(b.name)).slice(0, big);
+  return { big: tops, rest: types.filter(t => t.in.includes(group) && !tops.includes(t)).sort((a, b) => a.name.localeCompare(b.name)) };
+}
+/** The numbers of a deck in words, the same for a way to play and for the finished deck. c = {yours, ticked, basics, buy, cost, noPrice}. */
+export function tellCount(c, hasCards, priced) {
+  const l = [];
+  if (hasCards) l.push(['yours', c.yours, 'yours']);
+  if (hasCards && c.ticked) l.push(['deck', c.ticked, 'in ticked decks']);
+  l.push(['get', c.buy, 'to buy' + (c.buy && priced && c.cost >= .5 ? `, about $${Math.round(c.cost)}` : '')]);
+  if (c.basics) l.push(['basic', c.basics, c.basics === 1 ? 'basic land' : 'basic lands']);
+  return l;
+}
 export const JOB = { plan: 'fun', win: 'fun', ramp: 'mana', draw: 'draw', removal: 'ans', wipes: 'ans', protection: 'ans', lands: 'lands' };
 export const JOB_NAME = { fun: ['The fun part', 'The heart of the deck'], mana: ['Extra mana', 'More mana than one land a turn'], draw: ['Card draw', 'Keeps your hand full'], ans: ['Answers', 'Stops their cards, saves yours'], lands: ['Lands', 'Where your mana comes from'] };
 export const STOPS = [5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000];

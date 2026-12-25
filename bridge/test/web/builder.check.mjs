@@ -34,6 +34,11 @@ export default async ({ eq, page, root }) => {
 
   const kinds = [{ id: 'lifedrain', n: 'Life drain', s: 'life drain drain lifelink' }, { id: 'steal', n: 'Stealing', s: 'stealing theft steal' }], types = [{ id: 'Vampire', name: 'Vampires' }, { id: 'Elf', name: 'Elves' }, { id: 'Wolf', name: 'Wolves' }];
   eq('words people type', ['vampires', 'elves', 'elf', 'life drain', 'theft', 'wolv', 'qqq'].map(q => b.wordHits(q, kinds, types)[0] || ''), ['t:Vampire', 't:Elf', 't:Elf', 'lifedrain', 'steal', 't:Wolf', '']);
+  const ty = [['Cat', 'animals', 40], ['Bat', 'animals', 5], ['Ape', 'animals', 9], ['Beast', 'dragons', 30, 'animals'], ['Mite', 'water', 3]].map(([id, g, n, also]) => ({ id, name: id + 's', n, face: id === 'Bat' ? undefined : id + ' face', in: also ? [g, also] : [g] })), of = (g, n) => { const x = b.typesOf(g, ty, t => t.n, n); return [x.big.map(t => t.id).join(), x.rest.map(t => t.id).join()]; };
+  eq('a group: the best-known with a picture, the others from A to Z, guests too', [of('animals', 2), of('animals', 8), of('dragons', 8)], [['Cat,Ape', 'Bat,Beast'], ['Cat,Ape', 'Bat,Beast'], ['Beast', '']]);
+  const c1 = { yours: 40, ticked: 0, basics: 29, buy: 31, cost: 88.6, noPrice: 0 };
+  eq('what a deck is made of', [b.tellCount(c1, true, true), b.tellCount({ ...c1, ticked: 3, basics: 0, buy: 0 }, true, true), b.tellCount(c1, false, false)].map(l => l.map(x => x.slice(1).join(' ')).join(' | ')), ['40 yours | 31 to buy, about $89 | 29 basic lands', '40 yours | 3 in ticked decks | 0 to buy', '31 to buy | 29 basic lands']);
+  eq('five levels, each with a word and what it means', Object.keys(b.LEVEL).map(l => b.LEVEL[l].length), [2, 2, 2, 2, 2]);
   eq('colours: none and the five shut each other out', [b.pressed(['W', 'B'], 'C'), b.pressed(['C'], 'G'), b.pressed(['G'], 'W'), b.pressed(['W', 'G'], 'W')], [['C'], ['G'], ['W', 'G'], ['G']]);
   eq('short names', ['Meren of Clan Nel Toth', 'Krenko, Mob Boss', 'The Gaffer', 'Vito, Thorn of the Dusk Rose'].map(b.short), ['Meren', 'Krenko', 'The Gaffer', 'Vito']);
 

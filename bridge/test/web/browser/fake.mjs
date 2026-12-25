@@ -43,7 +43,7 @@ export function fakeServer({ decks = {}, prefs = null, slow = {} } = {}) {
     '/api/check': (q, b) => check(b.text, b.commanders),
     '/api/game/status': () => ({ ready: true, running: !!s.game, over: false, status: s.game ? 'running' : 'none' }),
     '/api/game/start': (q, b) => { s.started = b; return { ok: true, ws: 'ws://127.0.0.1:1/' }; },
-    '/api/ai/styles': () => ({ ok: true, styles: [{ id: 'Default', name: 'Default', about: '' }] }),
+    '/api/ai/styles': () => ({ ok: true, styles: [['Default', "Balanced: Forge's usual AI."], ['Cautious', 'Careful: rarely attacks into open mana.'], ['Reckless', 'Aggressive: attacks into trades.']].map(([id, about]) => ({ id, name: id, about })) }),
     '/api/records': () => ({ ok: true, total: 0, records: [], summary: { wins: 0, losses: 0, draws: 0, games: 0 } }),
     '/api/records/summary': () => ({ ok: true, decks: {}, total: 0 }),
     '/api/tournament/status': () => ({ status: 'idle' }),
@@ -105,6 +105,17 @@ export async function browser() {
   } };
 }
 
+/** POST /api/online/seat on a made-up room ({seats: [{sid, kind, deck, style}]}), as OnlineHost.seat does it for seats nobody sits in. */
+export function seatChange(room, q) {
+  let n = room.seats.length; for (const s of room.seats) s.sid ??= 's' + ++n + Math.random().toString(36).slice(2, 6);
+  if (q.add) { room.seats.push({ sid: 's' + ++n + 'new', kind: q.kind === 'ai' ? 'ai' : 'friend', ...(q.kind === 'ai' ? { deck: { random: true } } : {}) }); return; }
+  const i = room.seats.findIndex(s => s.sid === q.sid), s = room.seats[i]; if (!s) return;
+  if (q.remove) room.seats.splice(i, 1);
+  if (q.kind === 'friend') { s.kind = 'friend'; delete s.deck; delete s.style; }
+  if (q.kind === 'ai') { s.kind = 'ai'; s.deck ??= { random: true }; }
+  if (q.deck) s.deck = q.deck;
+  if (q.style != null) s.style = q.style;
+}
 export const read = (p, k) => p.evaluate(k => JSON.parse(localStorage.getItem(k) || 'null'), k);
 export const go = async (p, h, ms = 700) => { await p.evaluate(h => { location.hash = h; }, h); await sleep(ms); };
 /** The open dialogs' titles, the topmost last. */

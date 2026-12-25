@@ -38,6 +38,9 @@ final class JoinLinkTests {
         check(JoinLink.code(new String[] {"proliferate://join/K7QP4M", "--x"}) == null, "more than the address: not from a link");
         for (char c : OnlineHost.CODE_CHARS.toCharArray()) check(("ABCDE" + c).equals(JoinLink.code(JoinLink.address("ABCDE" + c))), "every letter a room can have: " + c);
         check(JoinLink.place("K7QP4M").equals("#/online?join=K7QP4M"), "the join screen");
+        String table = "ABCDEFGHJKLM2345";   // a table that looks for players on Discord
+        check(table.equals(JoinLink.code("proliferate://table/" + table)) && JoinLink.address(table).equals("proliferate://table/" + table) && JoinLink.place(table).equals("#/online?table=" + table), "a table from Discord");
+        for (String no : List.of("proliferate://table/K7QP4M", "proliferate://join/" + table, "proliferate://table/" + table + "A", "proliferate://table/" + table + "?x=1", "proliferate://table/ABCDEFGHJKLM234O")) check(JoinLink.code(no) == null, "nothing is taken from: " + no);
     }
 
     static void joinLinkRegistry() throws Exception {
