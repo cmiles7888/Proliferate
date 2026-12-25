@@ -487,6 +487,10 @@ public final class CollectionTests {
         check(new CollectionStore(dir).state().same(one), "... and on the disk");
         check(!st.undoInfo(true).get("ok").getAsBoolean(), "no import left to undo");
         same(st.undo(false).decks.size(), 1, "undo of the undo");
+        same(st.undoInfo(false).get("what").getAsString(), "Put back: Imported b", "its words");
+        st.undo(false);
+        same(st.undoInfo(false).get("what").getAsString(), "Took back: Imported b", "and once more: never a row of them");
+        st.undo(false);
         check(st.backups().size() >= 2, "backups: " + st.backups());
         // nothing changes when a change fails
         CollectionState before = st.state();
