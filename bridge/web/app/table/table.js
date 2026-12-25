@@ -3417,7 +3417,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       poolEl._sig = psig;
       const pool = poolHtml(p.manaPool);
       poolEl.innerHTML = (pool || rm ? pool : '<span class="tw-dim">No floating mana</span>')
-        + (rm ? `<span class="tw-ready" data-tip="${esc(rm.title)}"><span><b>${rm.up}</b>/${rm.lands} lands ready</span>${rm.mana ? `<span>up to <b>${fmtNum(rm.mana)}</b> mana</span>` : ''}</span>` : '');
+        + (rm ? `<span class="tw-landline" data-tip="${esc(rm.title)}"><span><b>${rm.up}</b>/${rm.lands} lands ready</span>${rm.mana ? `<span>up to <b>${fmtNum(rm.mana)}</b> mana</span>` : ''}</span>` : '');
     }
     renderCommandZone(box.querySelector('.tw-me-cmd'), p);
   }
