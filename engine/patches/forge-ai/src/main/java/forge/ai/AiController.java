@@ -3780,7 +3780,11 @@ public class AiController {
         t.start();
         try {
             // wait only for what is left of the shared deadline (not a fresh full timeout per call)
-            return future.get(Math.max(0, deadlineNanos - System.nanoTime()), TimeUnit.NANOSECONDS);
+            final List<SpellAbility> found = future.get(Math.max(0, deadlineNanos - System.nanoTime()), TimeUnit.NANOSECONDS);
+            if (!found.isEmpty() && System.nanoTime() - deadlineNanos >= 0) {
+                found.removeIf(sa -> !loopApproved(sa)); // Proliferate: it stopped at the deadline by itself: the same look as when it came late
+            }
+            return found;
         } catch (InterruptedException | ExecutionException | TimeoutException e) {
             e.printStackTrace();
             if (e instanceof TimeoutException) {
