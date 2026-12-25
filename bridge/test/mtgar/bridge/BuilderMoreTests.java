@@ -226,7 +226,7 @@ public final class BuilderMoreTests {
             }
         }
         System.out.println("  the quick number is off by " + Math.round(off * 10) / 10.0 + " of 100 on average");
-        check("the quick number is near", off < 16, off);
+        check("the quick number is near", off < 10, off);
         t = System.nanoTime();
         check("asked again: the same", BuilderApi.call("yours", z, data).equals(y) && System.nanoTime() - t < 200_000_000L, "");
         w.addProperty("size", 100);
@@ -234,6 +234,34 @@ public final class BuilderMoreTests {
         for (int p = 0; p < 40 && exact < 8; p++) { w.addProperty("page", p); for (JsonObject x : list(BuilderApi.call("commanders", w, data), "commanders")) if (x.getAsJsonObject("yours").get("exact").getAsBoolean()) exact++; }
         check("the list knows the exact ones now", exact == 8, exact);
         cant("yours", "{'commander':'Krenko, Mob Boss'}", "collection");
+        quick(1800, 0, false); quick(1800, 40, false); quick(400, 0, false); quick(1800, 0, true); quick(1800, 40, true);
+    }
+
+    /** The quick number against decks really built, for the first commanders of three, four and five colors, at most two each: once 28 too high with cards to buy, and without the basic lands written down. */
+    private static void quick(int size, int basics, boolean only) {
+        java.util.Random r = new java.util.Random(size + 7);
+        JsonObject own = new JsonObject();
+        List<BuilderPool.Card> all = BuilderPool.cards();
+        for (int i = 0; i < size; ) { BuilderPool.Card c = all.get(r.nextInt(all.size())); if (c.basic || r.nextDouble() > 0.02 + c.pop * c.pop) continue; own.addProperty(c.name, 1); i++; }
+        if (basics > 0) for (String b : List.of("Plains", "Island", "Swamp", "Mountain", "Forest")) own.addProperty(b, basics);
+        JsonObject w = q("{'mine':true,'size':32" + (only ? ",'budget':0" : "") + "}"), z = q(only ? "{'budget':0}" : "{}");
+        w.add("owned", own); z.add("owned", own);
+        int[] n = new int[6];
+        Map<String, Integer> guess = new HashMap<>();
+        com.google.gson.JsonArray who = new com.google.gson.JsonArray();
+        for (JsonObject x : list(BuilderApi.call("commanders", w, data), "commanders")) {
+            int c = s(x, "colours").replaceAll("[^WUBRG]", "").length();
+            if (c < 3 || n[c]++ >= 2) continue;
+            who.add(s(x, "name")); guess.put(s(x, "name"), x.getAsJsonObject("yours").get("have").getAsInt());
+        }
+        z.add("commanders", who);
+        double off = 0, high = 0;
+        StringBuilder b = new StringBuilder();
+        List<JsonObject> l = list(BuilderApi.call("yours", z, data), "yours");
+        for (JsonObject x : l) { int g = guess.get(s(x, "name")), h = x.get("have").getAsInt(); off += Math.abs(g - h) / (double) l.size(); high += (g - h) / (double) l.size(); b.append(' ').append(g).append('/').append(h); }
+        String what = size + " cards, " + (basics > 0 ? "basic lands written down, " : "") + (only ? "only my cards" : "cards to buy");
+        System.out.println("  three to five colors, " + what + ": quick/exact" + b + ", off by " + Math.round(off * 10) / 10.0);
+        check("the quick number for three to five colors is near: " + what, l.size() >= 4 && off < 10 && Math.abs(high) < 9, b);
     }
 
     /** Only my cards, and hardly one of them is what the plan is about: nothing may promise more than the deck has. */
