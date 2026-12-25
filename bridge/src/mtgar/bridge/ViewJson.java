@@ -247,6 +247,7 @@ public final class ViewJson {
                     aj.add("band", others);
                 }
                 aj.add("blockedBy", cards(combat.getBlockers(a), pv));
+                if (Boolean.TRUE.equals(combat.isBlocked(a))) aj.addProperty("blocked", true);   // also when its blocker is gone
                 attackers.add(aj);
             }
             v.add("combat", attackers);

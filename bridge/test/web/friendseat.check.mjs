@@ -1,7 +1,7 @@
 // 0.3.6: a friend's browser keeps the seat after its tab was closed; two friends in one browser keep one each.  Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import fs from 'node:fs'; import path from 'node:path';
 export default async function ({ eq, page, root }) {
-  // the notice "your host's PC doesn't answer" once took the class of the "While you were away" box, and removed that box: every later question threw
+  // the notice "your host's PC doesn't answer" once took the class of the "What just happened" box, and removed that box: every later question threw
   const src = fs.readFileSync(path.join(root, 'bridge/web/app/table/table.js'), 'utf8'), away = src.slice(src.indexOf('function showAway('), src.indexOf('let failedTries'));
   const own = away.match(/querySelector\('\.([\w-]+)'\)/)?.[1];
   eq('the notice has its own class', [own, src.split(own).length - 1], ['tw-hostaway', 2]);

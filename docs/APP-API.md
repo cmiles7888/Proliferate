@@ -650,7 +650,11 @@ POST (JSON), changes only POST. The limit of 16 MB per request holds here too (4
 | `POST /api/collection/preview` | the same as import, but nothing is saved. Show its answer before the player says yes |
 | `POST /api/collection/import` | `{"text"}` or `{"files":[{"name","text" \| "base64"}]}` plus the choices below. Any layout: it finds out by itself what the file is |
 | `GET /api/collection/card?name=` | `{"name","owned","free","inDecks","inOpenDecks","text":"You own 7. In decks: 5 (Atraxa 1, Krenko 4). Free: 2.","places":[{"set","setName","scryfallSet","number","finish","condition","language","notes","notSure"?,"count","binder","deck"?,"deckName"?,"locked"?}],"missingIn":[{"deck","deckName","count"}]}`. `inOpenDecks` = copies in decks that may be broken down |
-| `GET /api/collection/cards` | `?q=&place=&sort=name\|count&offset=&limit=` (at most 500) -> `{"names","copies","offset","cards":[as above without places, plus "decks":[{"name","count"}]]}`; with `q`, names that begin so come first; `place` = `free`, `decks`, `open`, `notsure`, `binder:<name>`, `deck:<id>` |
+| `GET /api/collection/cards` | `?q=&place=&f=&sort=&dir=back&group=&facets=1&offset=&limit=` (at most 500) -> `{"names","copies","rows","value"?,"offset","cards":[as above without places, plus "count" (copies here), "usd","colors","type","mv","lead","decks":[{"name","count"}]],"groups"?,"facets"?,"prices"?}`; see "Finding cards". `only=names` -> `{"all":[every name of this view]}` |
+| `POST /api/collection/group` | `{"names":[..],"to":"Trade" ("" = in no group),"each":"one"?,"place"?,"f"?}` or `{"parts":[{"names","place","f"}],"to","each"?}`: many cards into one group (a binder) in one step that Undo takes back; only free copies that fit `place` and the set, rarity and foil of `f` move |
+| `POST /api/collection/group/rename` | `{"from","to"}`; `to` `""` = the group goes, its cards stay |
+| `GET /api/collection/have` | `{"any","decks":{"x.txt":{"of","have","free","value"?}}}`: how much of every saved deck the player owns; basic lands always count; `value` as in the Deck Lab (`OptimizerOnline.value`, saved prices only). `any` false = no cards in My Collection |
+| `GET /api/collection/about` | `?deck=<id>` \| `file=` \| `precon=` -> `{"name","file"?,"precon"?,"deck"?,"of","have","free","value"?,"any","commanders","colors"?,"bracket":<short form of the tiles>,"plays":{"plan","about","strong":[],"low":[],"text"},"places"?:[{"binder" \| "deck","name" \| "missing":true,"count","cards"}]}`: the Optimize tab's style and its Strong/Low rings in plain words; `places` when it is no paper deck |
 | `GET /api/collection/decks` | `{"decks":[deck]}`, see below |
 | `GET /api/collection/deck?deck=<id>` | one deck with its `cards`, its `list` as text, and `listChanged`: the file in My Decks isn't the deck on paper any more (offer `deck/update`) |
 | `POST /api/collection/deck/own` | "I own this deck": `{"file" \| "precon", "locked":true, "answer":"in"\|"out"?, "again"?}` -> the deck. The app finds out by itself if the list has it already, or asks (`how: "ask"`) |
@@ -668,6 +672,16 @@ POST (JSON), changes only POST. The limit of 16 MB per request holds here too (4
 | `POST /api/collection/undo` | `{"confirm":true}` = everything exactly as before the last import (also after a restart); with `"last":true` = before the last change of any kind |
 | `GET /api/collection/backups`, `POST .../restore` | `{"backups":[{"name","at",...}]}`; `{"name"}` |
 
+**Finding cards** (CollectionFind.java). `f` = JSON, all of it together, inside one list any value is enough: `lead:true` (may lead a deck, partners
+and Backgrounds too), `colors:"WU"` (color identity fits within; `""` = colorless) with `exact:true`, `types:["Creature"]`, `subs:["Goblin"]`, `mv:["0".."6","7"]`
+(7 = 7 or more; lands have none), `roles:["ramp"\|"draw"\|"removal"\|"wipes"\|"protection"\|"win"]` (the Deck Builder's piles), `rarity:["C","U","R","M","S","L"]`, `sets:["CMR"]`,
+`from`, `to` (dollars, one copy), `copies:2\|5` (at least), `foil:true`. Set, rarity, foil and `place` must fit the same copy. `place` = `free`, `decks`, `open`, `notsure`,
+`binder:<name>`, `deck:<id>`. `q` looks at the name (first), the type line and the rules text. `sort` = `name`, `count`, `price`, `value` (all copies), `mv`, `color`, `set`,
+`rarity`, `new` (newest added). `group` = `color`, `type`, `set`, `rarity`, `deck`, `place`, `lead`: the rows come group after group, a card can stand in several;
+`groups:[{"key","label","names","copies","value"?}]` with the first page. `facets:{"types":[["Creature",120]],"sets":[["CMR",3,"Commander Legends"]],...}` = how many cards every value would leave,
+its own filter set aside. Facts come from Forge's rules (null while it loads), prices from the saved card data; nothing is looked up online. The collection file has
+an extra `added:{"<seconds>":[names]}` for `new`; a file without it loads as before, and an older version ignores it.
+
 **Import choices** (all optional): `mode` `"add"` (default) or `"replace"` (this is the newer list: the old list goes, owned decks and their
 copies stay, nothing is doubled), `added` = the cards added by hand that a list
 doesn't have: `""` (default) keep them, `"drop"` they go, `"more"` (first list only) they are other copies than the ones in the list, `as` `"collection"` | `"deck"` when the guess is wrong,
@@ -682,7 +696,7 @@ With `ok:false`: `why` = `"sameFile"` (this list was added already) | `"newer"` 
 `again:true`) | `"empty"`.
 
 **deck**: `{"id","name","file","precon","locked","size","how":"in"|"out"|"ask","decidedBy":"app"|"you"|"file","fromList","brought","commanders","inListCards",
-"ofCards","sameVersion","missing","text","missingCards"?:[{"name","count","free","alsoIn":[decks]}],"question"?:{"likely","in":"<text of the yes button>","out":"<text of the no button>"},"fileGone"?}`.
+"ofCards","sameVersion","missing","match"? (the file in My Decks with this list: marked from it or 95% the same cards; only worked out, never saved),"colors"?,"value"?,"bracket"? (when no file and no precon),"text","missingCards"?:[{"name","count","free","alsoIn":[decks]}],"question"?:{"likely","in":"<text of the yes button>","out":"<text of the no button>"},"fileGone"?}`.
 While a deck asks, only copies that are in the list are set aside for it and nothing is added, so nothing is ever counted twice in the meantime. The limits
 for deciding alone were measured with `bridge/test/mtgar/bridge/CollectionSim.java`.
 

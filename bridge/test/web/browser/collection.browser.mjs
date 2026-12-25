@@ -19,7 +19,11 @@ function server(c = {}) {
     'deck/own': b => { const d = { ...DECK, file: b.file }; s.c.decks = [d]; s.c.owned = 100; return d; },
     'deck/answer': b => { s.c.decks[0] = { ...s.c.decks[0], how: b.answer }; return s.c.decks[0]; },
     card: (b, q) => ({ name: q.get('name'), owned: 1, free: 1, places: [{ count: 1, binder: '', set: '' }], missingIn: [] }),
-    cards: (b, q) => { const at = +q.get('offset'), n = Math.max(0, Math.min(+q.get('limit'), s.c.names - at)); return { names: s.c.names, copies: s.c.owned, cards: Array.from({ length: n }, (_, i) => ({ name: 'Card ' + (at + i), owned: 1, free: 1, decks: [] })) }; },
+    have: () => ({ any: s.c.owned > 0, decks: { 'Krenko.txt': { of: 100, have: 85, free: 80, value: 97.79 } } }),
+    about: (b, q) => ({ name: 'Krenko', of: 100, have: 85, free: 80, value: 97.79, any: true, file: 'Krenko.txt', commanders: ['Krenko, Mob Boss'], colors: 'R', bracket: { bracket: 3, name: 'Clash', gc: 0, applies: true, rules: 'x' }, plays: { plan: 'Goblin tribal', about: 'Many creatures of one type.', strong: ['ramp', 'removal'], low: ['card draw'] }, ...(q.get('deck') ? { deck: 7 } : { places: [{ binder: 'Trade', count: 80, cards: ['Sol Ring'] }, { missing: true, count: 15, cards: ['Goblin King'] }] }) }),
+    deck: () => ({ ...s.c.decks[0], missingCards: [{ name: 'Goblin King', count: 1, free: 0, alsoIn: [] }], list: '1 Sol Ring' }),
+    group: b => ({ text: 'Put 2 cards in "Trade".' }),
+    cards: (b, q) => { if (s.c.find) return s.c.find(q);  const at = +q.get('offset'), n = Math.max(0, Math.min(+q.get('limit'), s.c.names - at)); return { names: s.c.names, copies: s.c.owned, cards: Array.from({ length: n }, (_, i) => ({ name: 'Card ' + (at + i), owned: 1, free: 1, decks: [] })) }; },
   };
   s.answer = async r => {
     const u = new URL(r.request().url()), m = /^\/api\/collection\/?(.*)$/.exec(u.pathname);
@@ -70,6 +74,94 @@ cases.big = async (b, eq) => {
   const r = await p.evaluate(() => ({ rows: document.querySelectorAll('.col-row').length, has: !!document.querySelector('[data-name="Card 25003"]') }));
   eq('40,000 cards: the place asked for, few rows on the page', [r.has, r.rows < 60, s.c.calls.filter(c => c[0] === 'cards').length < 6], [true, true, true]);
   eq('nothing beside the list scrolls', await p.evaluate(() => { const m = document.querySelector('#main'); return [m.scrollHeight - m.clientHeight, m.scrollWidth - m.clientWidth]; }), [0, 0]);
+  await close();
+};
+const ASK = q => ({ f: JSON.parse(q.get('f') || '{}'), place: q.get('place'), sort: q.get('sort'), group: q.get('group') || '', q: q.get('q') });
+/** Six cards; asks = every question for the first page. White: 2 cards, Red: 4. */
+function finder(asks) {
+  const names = ['Angel', 'Bishop', 'Cobra', 'Dragon', 'Elder', 'Fox'];
+  return q => {
+    if (q.get('only')) return { all: names };
+    asks.push(ASK(q));
+    const f = asks[asks.length - 1].f, l = f.lead ? ['Dragon', 'Elder'] : f.subs ? ['Dragon'] : names;
+    return { names: l.length, rows: l.length, copies: 9, value: 1234.5, prices: true, cards: l.map(n => ({ name: n, count: 1, owned: 1, free: 1, colors: 'R', type: 'Creature', mv: 3, usd: 2, decks: [] })),
+      ...(q.get('group') ? { groups: l.length === 6 ? [{ key: '0', label: 'White', names: 2, copies: 3, value: 5 }, { key: '3', label: 'Red', names: 4, copies: 6, value: 7 }] : [{ key: '3', label: 'Red', names: l.length, copies: l.length }] } : {}),
+      facets: { lead: [['yes', 2]], types: [['Creature', 5], ['Land', 1]], subs: [['Dragon', 1], ['Angel', 1]], sets: [['CMR', 3, 'Commander Legends']], roles: [['ramp', 1]], rarity: [['R', 6]], mv: [['3', 6]], copies: [['2', 1]], foil: [], place: [] } };
+  };
+}
+const list = p => p.locator('.col-row .nm').allInnerTexts(), chipsOf = p => p.locator('.col-chip').allInnerTexts();
+cases.filters = async (b, eq) => {
+  const asks = [], s = server({ owned: 9, names: 6, find: finder(asks) }), { page: p, close } = await b.open(s, { hash: '#/collection' });
+  eq('for a newcomer: a search, one button, three lists, the rest behind "More filters"', [await p.locator('.col-filters').isVisible(), await p.locator('.col-bar > .btn').allInnerTexts(), await p.locator('.col-bar select').count(), await p.locator('.col-chip').count()], [false, ['Commanders', 'More filters'], 3, 0]);
+  await p.locator('[data-lead]').click(); await sleep(400);
+  eq('one click: commanders', [await list(p), asks[asks.length - 1].f, await chipsOf(p)], [['Dragon', 'Elder'], { lead: true }, ['Commanders']]);
+  await p.locator('[data-filters]').click(); await sleep(400);
+  eq('counts beside the values, none for what would leave nothing', (await p.locator('[data-k="types"]').evaluateAll(l => l.map(x => x.closest('label').innerText.replace(/\s+/g, ' ').trim()))), ['Creature 5', 'Land 1']);
+  await p.locator('[data-k="types"][value="Creature"]').check(); await p.locator('[data-c="R"]').click(); await p.locator('[data-price="from"]').fill('5'); await p.keyboard.press('Tab'); await sleep(400);
+  eq('all of them together', [asks[asks.length - 1].f, await chipsOf(p)], [{ lead: true, types: ['Creature'], colors: 'R', from: 5 }, ['Commanders', 'Fits in Red', 'Creature', '$5 or more']]);
+  await p.locator('[data-pick="subs"]').click(); await p.keyboard.type('dra'); await sleep(200);
+  eq('a long list is searched', await p.locator('.cf-many label span').allInnerTexts(), ['Dragon']);
+  await p.locator('.cf-many input').check(); await press(p, 'Show these'); await sleep(400);
+  await p.locator('.col-chip', { hasText: 'Creature' }).first().click(); await sleep(300);
+  eq('a chip takes its filter off', asks[asks.length - 1].f, { lead: true, colors: 'R', from: 5, subs: ['Dragon'] });
+  await p.locator('[data-sort]').selectOption('price'); await p.locator('.search input').first().fill('dra'); await sleep(500);
+  await p.reload(); await sleep(1500);
+  eq('the next visit: the same view, without the search', [asks[asks.length - 1], await p.locator('.col-filters').isVisible()], [{ f: { subs: ['Dragon'], colors: 'R', lead: true, from: 5 }, place: '', sort: 'price', group: '', q: '' }, true]);
+  await p.locator('.col-chips .btn').click(); await sleep(400);
+  eq('Clear all', [asks[asks.length - 1].f, await p.locator('.col-chip').count()], [{}, 0]);
+  await close();
+};
+cases.groups = async (b, eq) => {
+  const asks = [], s = server({ owned: 9, names: 6, find: finder(asks) }), { page: p, close } = await b.open(s, { hash: '#/collection' });
+  await p.locator('[data-group]').selectOption('color'); await sleep(400);
+  const heads = () => p.locator('.col-ghead').evaluateAll(l => l.map(x => x.innerText.replace(/\s+/g, ' ').trim() + (x.getAttribute('aria-expanded') === 'true' ? ' open' : ' closed')));
+  eq('headers with count and value', [await heads(), await list(p)], [['White 3 cards, 2 different $5.00 open', 'Red 6 cards, 4 different $7.00 open'], ['Angel', 'Bishop', 'Cobra', 'Dragon', 'Elder', 'Fox']]);
+  await p.locator('.col-ghead').first().click(); await sleep(200);
+  eq('one closed', [(await heads())[0], await list(p)], ['White 3 cards, 2 different $5.00 closed', ['Cobra', 'Dragon', 'Elder', 'Fox']]);
+  await p.locator('[data-choose]').click(); await p.locator('.col-row', { hasText: 'Dragon' }).click(); await p.locator('.col-row', { hasText: 'Fox' }).click(); await sleep(200);
+  eq('chosen', [await p.locator('.col-chosen b').innerText(), await p.locator('.col-row.sel').count()], ['2 chosen', 2]);
+  await p.locator('[data-put]').click(); await sleep(300); await p.locator('[name=to]').fill('Trade'); await press(p, 'Put them in'); await sleep(600);
+  eq('both go in one call', last(s, 'group'), { to: 'Trade', each: '', parts: [{ names: ['Dragon', 'Fox'], place: '', f: {} }] });
+  await p.locator('[data-all]').click(); await sleep(300);
+  eq('all of the list, not only the ones on the screen', await p.locator('.col-chosen b').innerText(), '6 chosen');
+  await close();
+};
+cases.decks = async (b, eq) => {
+  const D = { ...DECK, how: 'out', match: 'Krenko.txt', missing: 15, value: 97.79 }, s = server({ owned: 100, names: 3, decks: [D] }), { page: p, close } = await b.open(s, { hash: '#/decks' });
+  await sleep(600);
+  const tile = root => p.evaluate(r => { const t = document.querySelector(r + ' .dtile'); return [t.dataset.key, t.querySelector('.dtile-name').textContent, [...t.querySelectorAll('.dbadge')].map(x => x.textContent), t.querySelector('.dtile-own').innerText.replace(/\s+/g, ' ')]; }, root);
+  const lib = await tile('#grid');
+  eq('the library\'s tile: owned, how many cards, value', lib, ['file:Krenko.txt', 'Krenko', ['Owned'], '85 of 100 owned $97.79']);
+  await p.locator('.dtile').first().click({ button: 'right' }); await p.locator('[data-m="about"]').click(); await sleep(500);
+  const facts = () => p.locator('.dinfo').first().evaluate(x => x.innerText.replace(/\s+/g, ' ').trim());
+  const there = await facts();
+  await press(p, 'Close');
+  await p.evaluate(() => { location.hash = '#/collection'; }); await sleep(700); await p.locator('[data-tab="decks"]').first().click(); await sleep(700);
+  eq('the same tile in My Collection, once', [await tile('.col-decks'), await p.locator('.col-decks .dtile').count()], [lib, 1]);
+  eq('and the same details', await facts(), there);
+  eq('in words', ['3 · Clash (estimated)', '85 of 100, 15 missing', '$97.79', 'Goblin tribal. Many creatures of one type.', 'Strong on ramp and removal', 'Low on card draw'].filter(x => !there.includes(x)), []);
+  eq('what My Collection adds', [await p.locator('.col-detail .col-lines').innerText(), await p.locator('.col-detail [data-lock]').innerText()], ['Goblin King\nYou have no copy.', 'Locked']);
+  s.c.decks = []; await p.evaluate(() => window.dispatchEvent(new Event('collection-changed'))); await sleep(900);
+  await p.locator('.col-decks .dtile-main').click(); await sleep(500);
+  eq('not on paper: where its cards are', [await p.locator('.col-h2').innerText(), (await p.locator('.dinfo-where summary').allInnerTexts()).map(x => x.replace(/\s+/g, ' ').trim())], ['Decks only in the app', ['80 Free, in Trade', "15 You don't have"]]);
+  await close();
+};
+cases.everywhere = async (b, eq) => {   // the bracket a tile shows stands beside the deck's name on the screens that only list names, too
+  const s = server({ owned: 100, names: 3 }), base = s.answer, brief = { bracket: 3, name: 'Clash', gc: 0, applies: true, rules: 'x' };
+  s.answer = r => {
+    const p = new URL(r.request().url()).pathname, t = { games: 6, wins: 4, losses: 2, draws: 0, lastAt: Date.now() };
+    const o = { '/api/bracket/decks': { ready: true, decks: { 'Krenko.txt': brief } }, '/api/bracket/precons': { ready: true, precons: { 'Mutant Menace': { ...brief, bracket: 2 } } },
+      '/api/records/numbers': { ...t, ever: 6, fair: 25, houseRules: 0, streak: { result: 'win', n: 1 }, bestStreak: 2, form: [{ result: 'win', deck: 'Krenko', at: 1 }], won: [], lost: [], rivals: [], decks: [{ ...t, key: 'file:Krenko.txt', file: 'Krenko.txt', name: 'Krenko', streak: { result: 'win', n: 1 } }] } }[p];
+    return o ? r.fulfill({ json: { ok: true, ...o } }).catch(() => {}) : base(r);
+  };
+  const { page: p, close } = await b.open(s, { hash: '#/numbers' });
+  await sleep(700);
+  eq('Your numbers', await p.locator('.nb-deck .nb-br').evaluateAll(l => l.map(x => [x.textContent, x.title])), [['B3', 'Bracket 3 · Clash (estimated)']]);
+  await p.evaluate(() => { location.hash = '#/play'; }); await sleep(1200);
+  await p.locator('.opp [data-m="mine"], [data-m="mine"]').first().click(); await sleep(400);
+  eq('a rival\'s deck of mine', await p.locator('.opp-mine .list button').first().evaluate(x => x.innerText.replace(/\s+/g, ' ').trim()), 'Krenko B3');
+  await p.locator('[data-m="precon"]').first().click(); await sleep(400);
+  eq('a rival\'s precon', (await p.locator('[data-o="precon"] .list button').evaluateAll(l => l.map(x => x.innerText.replace(/\s+/g, ' ').trim()))).filter(x => /B2$/.test(x)).length, 3);   // one in each of the three seats' lists
   await close();
 };
 cases.phoneback = async (b, eq) => {

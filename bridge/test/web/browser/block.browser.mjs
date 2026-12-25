@@ -117,6 +117,33 @@ for (const phone of [false, true]) {
     await t.press(/^Block/); eq(at + '... it is not sent, and nothing is lost', [await said(t), await t.sent(), await main(t)], [short + '. Add one more or take it back.', null, 'Block (1)']); await t.shot('block-menace');
     await t.click(103); await t.press(/^Block/); eq(at + '... with a second one it goes', await t.sent(), '101>500 103>500'); await t.close();
   };
+  // 0.3.6 (owner: the blocking arrows were gone before the damage was dealt, and an attacker that was blocked still pointed at him)
+  cases[at + 'declared'] = async b => {
+    const gob = some(6, 520, i => token(i, 'Goblin Token', { power: 1, toughness: 1 })), slugs = some(5, 111, i => token(i, 'Slug Token', { power: 1, toughness: 1 })), foes = [wurm, { ...angel, id: 501 }, ...gob];
+    const [q] = question([bear, giant, ...slugs], foes), me = q.you || 'You', foe = q.state.players[1].name;
+    const board = (phase, blocks, mine = [bear, giant, ...slugs]) => { const s = JSON.parse(JSON.stringify(q.state)); s.phase = phase; s.players[0].battlefield = mine; s.combat = foes.map(c => ({ ...c, attacking: me, blockedBy: (blocks[c.id] || []).map(id => [bear, giant, ...slugs].find(x => x.id === id)).filter(x => mine.includes(x)), ...(blocks[c.id] ? { blocked: true } : {}) })); return s; };
+    const say = (event, state) => ({ type: 'update', event, turn: q.state.turn, log: [], state });
+    const one = { 500: [101] }, two = { 500: [101, 102] }, many = { 500: [101, 102, 111], 501: [112], 520: [113], 521: [114], 522: [115] };
+    const t = await table(b, [say('BlockersDeclared', board('COMBAT_DECLARE_BLOCKERS', one))], phone);
+    const tell = async (...m) => { await t.p.evaluate(m => window.__sock.emit(m), say(...m)); await sleep(500); };
+    const see = () => t.p.evaluate(() => { const g = s => [...document.querySelectorAll('.tw-arrows ' + s + ', svg ' + s)].filter((e, i, a) => a.indexOf(e) === i && e.querySelector('.tw-aline')); return { blue: g('.tw-arrow-block').length, red: g('.tw-arrow-attack').length, faded: document.querySelectorAll('.tw-asec').length }; });
+    await sleep(400); const open = 2;   // the angel and one line for the pile of Goblins
+    eq(at + 'a declared block: its line, and no long arrow from the attacker it holds', await see(), { blue: 1, red: open, faded: 0 }); await t.shot('block-held');
+    await sleep(3500); eq(at + '... seconds later it is still there', (await see()).blue, 1);
+    await tell('TurnPhase', board('COMBAT_FIRST_STRIKE_DAMAGE', two)); eq(at + 'two blockers on one attacker, first strike', (await see()).blue, 2);
+    await tell('DamageDealt', board('COMBAT_DAMAGE', two)); eq(at + 'while the damage is dealt', (await see()).blue, 2);
+    await tell('CreatureDied', board('COMBAT_DAMAGE', two, [bear, ...slugs])); eq(at + 'a blocker that is gone takes its line with it, the attacker stays held', await see(), { blue: 1, red: open, faded: 0 });
+    await tell('BlockersDeclared', board('COMBAT_DECLARE_BLOCKERS', many)); await t.shot('block-held-many');
+    const crowd = await see(); eq(at + 'many against many: every blocker has its line', crowd.blue >= (phone ? 5 : 7), true);
+    if (!phone) {   // (a finger's tap opens the card there; the same class)
+      await t.p.locator('.tw-card[data-cid="500"]').first().hover({ position: { x: 14, y: 40 }, force: true }); await sleep(500);
+      eq('the attacker under the mouse: its three lines come forward, nothing fades', await t.p.evaluate(() => [document.querySelectorAll('.tw-arrow-block.tw-alead').length, document.querySelectorAll('.tw-asec').length]), [3, 0]);
+      await t.p.mouse.move(3, 300);
+    }
+    await tell('TurnPhase', board('COMBAT_END', two)); eq(at + 'combat over: no lines', await see().then(x => [x.blue, x.red]), [0, 0]); await t.close();
+    const again = await table(b, [say('TurnPhase', board('COMBAT_DAMAGE', two))], phone); await sleep(400);
+    eq(at + 'the page loaded again in the middle of it: the lines are there', await again.p.evaluate(() => [...document.querySelectorAll('.tw-arrow-block')].filter(e => e.querySelector('.tw-aline')).length), 2); await again.close();
+  };
   cases[at + 'space twice'] = async b => {
     const [q] = question([bear], [wurm]), t = await table(b, [stop(q, { canBlock: true, cantBlock: [] }), q], phone);
     await t.p.keyboard.press('Space'); await sleep(550); await t.p.keyboard.press('Space'); await sleep(300);

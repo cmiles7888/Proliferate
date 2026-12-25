@@ -33,10 +33,16 @@ final class CollectionApi {
     java.util.function.BiFunction<String, String, JsonArray> deckImport = (name, text) -> DeckImport.parse(name, text, true).lines();
     interface DeckText { String get(String file, String precon) throws IOException; }
     DeckText deckText = this::textOf;
+    /** What a card is and what it costs, for the filters; made-up in tests without Forge. */
+    java.util.function.Function<String, CollectionFind.Facts> facts = CollectionFind::forge;
+    java.util.function.Function<String, Double> price = CollectionFind::usd;
+    /** The same deck on paper and in the app, how much of it is owned, how it plays. */
+    final CollectionDecks same;
 
     CollectionApi(File myDecks, Path dir, Supplier<CollectionCards> cards) {
         this.myDecks = myDecks;
         this.cards = cards;
+        same = new CollectionDecks(myDecks, (name, file) -> wants(name, deckText.get(file, "")));
         setDir(dir);
     }
 
@@ -59,12 +65,12 @@ final class CollectionApi {
             }
         } else {
             if (!READS.contains(route)) return AppServer.error("this call needs POST");
-            for (String k : List.of("name", "q", "place", "deck", "sort", "offset", "limit", "format", "last")) { String v = AppServer.query(ex, k); if (v != null && !v.isEmpty()) req.addProperty(k, v); }
+            for (String k : List.of("name", "q", "place", "deck", "sort", "offset", "limit", "format", "last", "dir", "group", "f", "facets", "only", "file", "precon")) { String v = AppServer.query(ex, k); if (v != null && !v.isEmpty()) req.addProperty(k, v); }
         }
         return call(route, req);
     }
 
-    private static final Set<String> READS = Set.of("", "names", "card", "cards", "decks", "deck", "problems", "export", "undo", "backups");
+    private static final Set<String> READS = Set.of("", "have", "about", "names", "card", "cards", "decks", "deck", "problems", "export", "undo", "backups");
 
     /** null = no such call. */
     JsonObject call(String route, JsonObject q) {
@@ -77,6 +83,8 @@ final class CollectionApi {
                 case "card" -> card(str(q, "name"));
                 case "cards" -> list(q);
                 case "decks" -> decks();
+                case "have" -> { JsonObject o = same.all(store.state(), cards.get()); o.addProperty("any", !store.state().cards.isEmpty()); yield o; }
+                case "about" -> about(q);
                 case "deck" -> deck(find(store.state(), q), true);
                 case "problems" -> problems(q);
                 case "export" -> export(str(q, "format"));
@@ -92,13 +100,15 @@ final class CollectionApi {
                 case "add" -> add(q);
                 case "remove" -> remove(q);
                 case "move" -> move(q);
+                case "group" -> group(q);
+                case "group/rename" -> renameGroup(q);
                 case "problems/fix" -> fix(q);
                 case "problems/dismiss" -> dismiss(q);
                 default -> null;
             };
             if (out != null && !out.has("ok")) out.addProperty("ok", true);
             return out;
-        } catch (Say e) {
+        } catch (Say | IllegalArgumentException e) {
             return AppServer.error(e.getMessage());
         } catch (IOException e) {
             return AppServer.error(Notices.blocked(e, myDecks.toPath().toAbsolutePath()) ? Notices.words(e, myDecks) : e.getMessage() == null ? "Not saved. Nothing was changed." : e.getMessage());
@@ -124,8 +134,15 @@ final class CollectionApi {
 
     // ------------------------------------------------------------------ what is there
 
+    private volatile boolean warm;
     private JsonObject summary() throws IOException {
         CollectionState s = store.state();
+        if (!warm && LiveGame.forgeReady() && !s.cards.isEmpty()) {   // the first look at every card's rules takes a second or two: begin while the page draws
+            warm = true;
+            Thread t = new Thread(() -> { for (String n : s.cards.keySet()) facts.apply(n); }, "collection-facts");
+            t.setDaemon(true);
+            t.start();
+        }
         JsonObject o = new JsonObject();
         totals(s, o);
         o.addProperty("names", s.cards.size());
@@ -240,7 +257,7 @@ final class CollectionApi {
         String want = CardLookup.key(typed);
         List<String> begins = new ArrayList<>(), has = new ArrayList<>();
         if (want.length() > 1) for (String n : cards.get().names()) {
-            String k = key(n);
+            String k = CollectionFind.key(n);
             if (k.startsWith(want)) begins.add(n); else if (k.contains(want)) has.add(n);
         }
         java.util.Comparator<String> short1 = java.util.Comparator.comparingInt(String::length).thenComparing(java.util.Comparator.naturalOrder());
@@ -254,46 +271,24 @@ final class CollectionApi {
         return o;
     }
 
-    /** One row per card: {q, place: "" | "free" | "decks" | "open" | "notsure", binder via place "binder:Red", sort, offset, limit}. */
+    /**
+     * One row per card, or per card and group: {q, place: "" | "free" | "decks" | "open" | "notsure" | "binder:Red" | "deck:3", f: the other filters,
+     * sort, dir, group, offset, limit, facets, only: "names"} (CollectionFind.Ask).
+     */
     private JsonObject list(JsonObject q) throws IOException {
         CollectionState s = store.state();
-        String want = CardLookup.key(str(q, "q")), place = str(q, "place");
-        List<String> names = new ArrayList<>();
-        int copies = 0;
-        for (var e : s.cards.entrySet()) {
-            if (!want.isEmpty() && !key(e.getKey()).contains(want)) continue;
-            int n = 0;
-            for (var p : e.getValue().entrySet()) if (at(s, p.getKey(), place)) n += p.getValue();
-            if (n == 0) continue;
-            names.add(e.getKey());
-            copies += n;
+        CollectionFind.Ask a = CollectionFind.Ask.of(q);
+        CollectionFind find = new CollectionFind(s, cards.get(), facts, price);
+        if (str(q, "only").equals("names")) {   // "choose all of them"
+            JsonObject o = new JsonObject();
+            JsonArray n = new JsonArray();
+            java.util.LinkedHashSet<String> all = new java.util.LinkedHashSet<>();
+            for (CollectionFind.Row r : find.find(a).rows) all.add(r.name());
+            all.forEach(n::add);
+            o.add("all", n);
+            return o;
         }
-        if (str(q, "sort").equals("count")) names.sort(java.util.Comparator.comparingInt((String n) -> -s.owned(n)).thenComparing(String.CASE_INSENSITIVE_ORDER));
-        else names.sort(String.CASE_INSENSITIVE_ORDER);
-        if (!want.isEmpty()) names.sort(java.util.Comparator.comparing(n -> !key(n).startsWith(want)));   // "sol": Sol Ring before Absolute Grace
-        int from = num(q, "offset", 0), max = Math.min(500, num(q, "limit", 100));
-        JsonArray rows = new JsonArray();
-        for (int i = from; i < Math.min(names.size(), from + max); i++) rows.add(line(s, names.get(i)));
-        JsonObject o = new JsonObject();
-        o.addProperty("names", names.size());
-        o.addProperty("copies", copies);
-        o.addProperty("offset", from);
-        o.add("cards", rows);
-        return o;
-    }
-
-    private static final Map<String, String> KEYS = new java.util.concurrent.ConcurrentHashMap<>();
-    private static String key(String n) { return KEYS.computeIfAbsent(n, CardLookup::key); }
-
-    private static boolean at(CollectionState s, CollectionState.Pile p, String place) {
-        return switch (place) {
-            case "" -> true;
-            case "free" -> p.deck() == 0;
-            case "decks" -> p.deck() != 0;
-            case "open" -> p.deck() != 0 && !s.decks.get(p.deck()).locked;
-            case "notsure" -> !p.card().sure();
-            default -> place.startsWith("binder:") && p.deck() == 0 && p.binder().equals(place.substring(7)) || place.startsWith("deck:") && place.substring(5).equals("" + p.deck());
-        };
+        return find.answer(a, num(q, "offset", 0), Math.min(500, num(q, "limit", 100)), !str(q, "facets").isEmpty(), n -> line(s, n));
     }
 
     // ------------------------------------------------------------------ import
@@ -383,8 +378,78 @@ final class CollectionApi {
 
     private JsonArray decks(CollectionState s, boolean withFiles) {
         JsonArray a = new JsonArray();
-        for (CollectionState.Deck d : s.decks.values()) a.add(deck(s, d, false, withFiles));
+        Map<Integer, String> links = withFiles ? same.links(s, cards.get()) : Map.of();
+        for (CollectionState.Deck d : s.decks.values()) {
+            JsonObject o = deck(s, d, false, withFiles);
+            if (withFiles) more(s, d, o, links.get(d.id));
+            a.add(o);
+        }
         return a;
+    }
+
+    /** What a deck tile shows besides: its saved list ("match", also for a deck that came with a file and is saved in the app too), colors, price. */
+    private void more(CollectionState s, CollectionState.Deck d, JsonObject o, String file) {
+        if (file != null) o.addProperty("match", file);
+        List<CollectionState.Want> list = d.wants;
+        if (file != null && list.stream().noneMatch(CollectionState.Want::commander)) {   // a collection file doesn't say who leads the deck; its saved list does
+            list = same.wants(file);
+            JsonArray cmd = new JsonArray();
+            for (CollectionState.Want w : list) if (w.commander()) cmd.add(w.card().name());
+            o.add("commanders", cmd);
+        }
+        colors(o, list);
+        JsonObject h = CollectionDecks.have(s, cards.get(), d.wants);
+        if (h.has("value")) o.add("value", h.get("value"));
+        if (file == null && d.precon.isEmpty()) try {   // no other screen knows this list: its bracket by the same rules
+            JsonObject b = same.about(text(d));
+            if (b.has("bracket")) o.add("bracket", b.get("bracket"));
+        } catch (Exception e) { System.err.println("Collection: bracket of " + d.name + ": " + e); }
+    }
+
+    private void colors(JsonObject o, List<CollectionState.Want> list) {
+        int c = 0;
+        boolean known = false;
+        for (CollectionState.Want w : list) if (w.commander()) { CollectionFind.Facts f = facts.apply(w.card().name()); if (f != null && f.identity() >= 0) { c |= f.identity(); known = true; } }
+        if (known) o.addProperty("colors", CollectionFind.letters(c));
+    }
+
+    private static JsonObject text(CollectionState.Deck d) {
+        JsonObject q = new JsonObject();
+        q.addProperty("name", d.name);
+        q.addProperty("text", listOf(d));
+        return q;
+    }
+
+    /** How a deck plays, its bracket, what it costs and how much of it is owned: {deck: id} | {file} | {precon}. */
+    private JsonObject about(JsonObject q) throws IOException {
+        CollectionState s = store.state();
+        JsonObject ask = new JsonObject();
+        List<CollectionState.Want> wants;
+        String name;
+        CollectionState.Deck own = null;
+        Map<Integer, String> links = same.links(s, cards.get());
+        if (!str(q, "deck").isEmpty()) own = find(s, q);
+        else for (CollectionState.Deck d : s.decks.values()) if (!str(q, "file").isEmpty() && str(q, "file").equalsIgnoreCase(links.get(d.id)) || !str(q, "precon").isEmpty() && str(q, "precon").equals(d.precon)) { own = d; break; }
+        String file = own != null && links.containsKey(own.id) ? links.get(own.id) : str(q, "file"), precon = own != null ? own.precon : str(q, "precon");
+        if (!file.isEmpty()) ask.addProperty("file", file); else if (!precon.isEmpty()) ask.addProperty("precon", precon); else if (own != null) ask = text(own); else throw new Say("Which deck?");
+        name = own != null ? own.name : precon.isEmpty() ? CollectionReader.title(file) : precon;
+        wants = own != null ? own.wants : wants(name, deckText.get(file, file.isEmpty() ? precon : ""));
+        JsonObject o = CollectionDecks.have(s, cards.get(), wants);
+        o.addProperty("name", name);
+        if (!file.isEmpty()) o.addProperty("file", file); else if (!precon.isEmpty()) o.addProperty("precon", precon);
+        if (own != null) o.addProperty("have", own.size() - deck(s, own, false, false).get("missing").getAsInt());   // what lies in the paper deck; the tile says the same
+        if (own == null) o.add("places", CollectionDecks.places(s, cards.get(), wants));
+        if (own != null) o.addProperty("deck", own.id);
+        JsonArray cmd = new JsonArray();
+        List<CollectionState.Want> list = file.isEmpty() ? wants : same.wants(file);
+        for (CollectionState.Want w : list) if (w.commander()) cmd.add(w.card().name());
+        o.add("commanders", cmd);
+        colors(o, list);
+        o.addProperty("any", !s.cards.isEmpty());   // false: no cards in My Collection, so "you own 0 of 100" says nothing
+        try {
+            same.about(ask).entrySet().forEach(e -> o.add(e.getKey(), e.getValue()));
+        } catch (Exception e) { System.err.println("Collection: about " + name + ": " + e); }
+        return o;
     }
 
     private JsonObject deck(CollectionState.Deck d, boolean full) throws IOException { return deck(store.state(), d, full, true); }
@@ -447,20 +512,26 @@ final class CollectionApi {
             JsonArray w = new JsonArray();
             for (var e : s.held(d)) { JsonObject x = print(e.getKey().card()); x.addProperty("name", e.getKey().card().name()); x.addProperty("count", e.getValue()); x.addProperty("binder", e.getKey().binder()); x.addProperty("brought", e.getKey().from() == CollectionState.DECK); w.add(x); }
             o.add("cards", w);
-            StringBuilder t = new StringBuilder();
-            boolean any = d.wants.stream().anyMatch(CollectionState.Want::commander);
-            for (boolean c : new boolean[] {true, false}) {
-                if (any) t.append(c ? "Commander\n" : "\nDeck\n");
-                for (CollectionState.Want x : d.wants) if (x.commander() == c) t.append(x.count()).append(' ').append(x.card().name())
-                        .append(x.card().set().isEmpty() ? "" : " (" + x.card().set() + ")" + (x.card().number().isEmpty() ? "" : " " + x.card().number())).append(x.card().finish().equals("foil") ? " *F*" : "").append('\n');
-            }
-            o.addProperty("list", t.toString());
+            o.addProperty("list", listOf(d));
+            String link = same.links(s, cards.get()).get(d.id);
+            more(s, d, o, link);
             try {
                 List<CollectionState.Want> file = d.file.isEmpty() ? null : wants(d.name, deckText.get(d.file, ""));
                 if (file != null) o.addProperty("listChanged", !names(file).equals(d.names()));
             } catch (IOException | RuntimeException e) { /* the file is gone: fileGone says it */ }
         }
         return o;
+    }
+
+    private static String listOf(CollectionState.Deck d) {
+        StringBuilder t = new StringBuilder();
+        boolean any = d.wants.stream().anyMatch(CollectionState.Want::commander);
+        for (boolean c : new boolean[] {true, false}) {
+            if (any) t.append(c ? "Commander\n" : "\nDeck\n");
+            for (CollectionState.Want x : d.wants) if (x.commander() == c) t.append(x.count()).append(' ').append(x.card().name())
+                    .append(x.card().set().isEmpty() ? "" : " (" + x.card().set() + ")" + (x.card().number().isEmpty() ? "" : " " + x.card().number())).append(x.card().finish().equals("foil") ? " *F*" : "").append('\n');
+        }
+        return t.toString();
     }
 
     private static Map<String, Integer> names(List<CollectionState.Want> w) {
@@ -657,6 +728,61 @@ final class CollectionApi {
         int n = num(q, "count", 1);
         CollectionState s = store.change("Moved " + n + " " + name, false, x -> take(x, name, q, n, (p, k) -> x.move(p, new CollectionState.Pile(p.card(), str(q, "to"), 0, p.from()), k)));
         return done(s, "Moved.");
+    }
+
+    private static String groupName(String n) {
+        String t = n.trim().replaceAll("\\s+", " ");
+        if (t.length() > 60) throw new Say("Please use a shorter name, at most 60 letters.");
+        return t;
+    }
+
+    /**
+     * Many cards into one group at once: {names: [...], to: "Trade" ("" = in no group), each: "one" (one copy of each) | "" (all), and what was on
+     * the screen when they were chosen: place, f}; or parts: [{names, place, f}, ...] when that changed in between. A group is a binder: a place
+     * a free copy is in. Only copies that were shown move; copies in decks stay there.
+     */
+    private JsonObject group(JsonObject q) throws IOException {
+        String to = groupName(str(q, "to"));
+        Map<String, CollectionFind.Ask> names = new LinkedHashMap<>();   // card -> which of its copies
+        for (JsonElement e : q.has("parts") ? q.getAsJsonArray("parts") : new JsonArray()) { CollectionFind.Ask a = CollectionFind.Ask.of(e.getAsJsonObject()); for (String n : strings(e.getAsJsonObject(), "names")) names.put(n, a); }
+        if (q.has("names")) { CollectionFind.Ask a = CollectionFind.Ask.of(q); for (String n : strings(q, "names")) names.put(n, a); }
+        if (names.isEmpty()) throw new Say("Choose some cards first.");
+        boolean one = str(q, "each").equals("one");
+        int[] moved = new int[4];   // copies, cards, cards without a free copy here, cards that were there already
+        CollectionState s = store.change(to.isEmpty() ? "Took " + CollectionImport.cards(names.size()) + " out of a group" : "Put " + CollectionImport.cards(names.size()) + " in \"" + to + "\"", false, x -> {
+            CollectionFind find = new CollectionFind(x, cards.get(), facts, price);
+            for (String n : names.keySet()) {
+                int got = 0, there = 0;
+                for (var e : new ArrayList<>(x.cards.getOrDefault(n, Map.of()).entrySet())) {
+                    CollectionState.Pile p = e.getKey();
+                    if (p.deck() != 0 || !find.shows(names.get(n), p)) continue;
+                    if (p.binder().equals(to)) { there++; continue; }
+                    if (one && got + there > 0) continue;
+                    int k = one ? 1 : e.getValue();
+                    x.move(p, new CollectionState.Pile(p.card(), to, 0, p.from()), k);
+                    got += k;
+                }
+                moved[0] += got;
+                if (got > 0) moved[1]++; else if (there > 0) moved[3]++; else moved[2]++;
+            }
+            if (moved[0] == 0) throw new Say(moved[3] > 0 ? (moved[3] == 1 ? "It is" : "They are") + " in \"" + to + "\" already." : names.size() == 1 ? "All your copies of it are in decks. They stay there." : "All your copies of these cards are in decks. They stay there.");
+        });
+        String t = to.isEmpty() ? "Took " + CollectionImport.cards(moved[0]) + " out of the group." : "Put " + CollectionImport.cards(moved[0]) + " in \"" + to + "\".";
+        if (moved[2] > 0) t += " " + CollectionImport.fmt(moved[2]) + (moved[2] == 1 ? " is" : " are") + " only in decks and stay" + (moved[2] == 1 ? "s" : "") + " there.";
+        return done(s, t);
+    }
+
+    /** {from, to}: the group has another name; "" = the group is gone, its cards are in no group. */
+    private JsonObject renameGroup(JsonObject q) throws IOException {
+        String from = str(q, "from"), to = groupName(str(q, "to"));
+        if (from.isEmpty()) throw new Say("Which group?");
+        if (from.equals(to)) return done(store.state(), "");
+        CollectionState s = store.change(to.isEmpty() ? "Dissolved the group \"" + from + "\"" : "Renamed the group \"" + from + "\"", false, x -> {
+            var all = x.piles(p -> p.binder().equals(from));   // also what goes back there from a deck
+            if (all.isEmpty()) throw new Say("There is no group \"" + from + "\".");
+            for (var e : all) x.move(e.getKey(), new CollectionState.Pile(e.getKey().card(), to, e.getKey().deck(), e.getKey().from()), e.getValue());
+        });
+        return done(s, to.isEmpty() ? "The group is gone, its cards are still yours." : "Renamed.");
     }
 
     // ------------------------------------------------------------------ lines not recognised
