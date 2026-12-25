@@ -1018,6 +1018,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         if (!ctx.state) $('.tw-turn-who').textContent = 'Shuffling…';
         pace.onWelcome(m);   // R19 pause: paused right now? (before the state, which may be older)
         friends.welcome(m);   // 0.3.6: the AI may play this seat
+        if ((m.people || []).some(x => x.name !== m.name)) withFriends = true;   // ("waitingFor" comes seconds late: friends who answer fast never made it known, and "Back to the room" was missing)
         seatToken = m.token;
         if (concedeLater && concedeLater.token !== m.token) dropConcede(true);
         else if (concedeLater) { concedeLater.ok = false; pace.release(); }   // (a held game never asks: the concession would wait for Play)
