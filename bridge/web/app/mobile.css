@@ -812,7 +812,6 @@ html.phone .dtile-name { -webkit-line-clamp: 3; }
 html.android .ol-ts { display: none !important; }   /* Tailscale (and its Windows Firewall note): a PC tool */
 html.phone #olSettings { display: none; }   /* m11: the relay address is developer configuration */
 html.phone .ol-room .ol-lan-help { display: none; }   /* Share invite and the QR code say it */
-html.phone .m-share-code { margin-top: 10px; }
 html.phone .ol-code-wrap { padding: 8px 0 12px; }
 html.phone .ol-code { font-size: 38px; }
 /* a pinned Start: the host's main buttons never scroll away (views/online.js moves the row to the end of the lobby) */
@@ -823,10 +822,7 @@ html.phone .ol-startrow {
 html.phone .ol-startrow > .spacer { display: none; }
 html.phone .ol-startrow > #olStart, html.phone .ol-startrow > #olBack { flex: 1 1 auto; }
 html.phone .ol-startrow > #olClose { flex: 0 0 auto; }
-html.phone .ol-startrow > p { display: none; }   /* 0.3.6: the bar has room for the deck and the buttons, not for a text beside them */
 html.phone .ol-startrow { flex-wrap: wrap; }
-html.phone .ol-startrow #olMyDeckF { flex: 1 1 100%; order: -1; min-width: 0; }
-html.phone .ol-startrow #olMyDeckF select { width: 100%; }
 html.phone.m-kbd .ol-startrow { position: static; margin-top: 12px !important; }
 
 /* ---------------------------------------------------------------- m08: finger-sized targets */

@@ -55,7 +55,7 @@ export function guestTarget(input, relay) {
   const path = slash < 0 ? '' : s.slice(slash);
   if (!code) { const m = path.match(/^\/(?:r\/)?([A-Za-z0-9]{6})\/?$/); if (m) code = m[1]; }
   code = code.toUpperCase();
-  if (!CODE_RE.test(code)) throw new Error('That address has no room code. It looks like 192.168.1.20:7780/K7QP4M.');
+  if (!CODE_RE.test(code)) throw new Error('This is not a link or a room code. Paste the whole link your friend sent you, or type the 6 letters and numbers of the code, like K7QP4M.');
   if (!/^[A-Za-z0-9.\-]+(:\d{1,5})?$|^\[[0-9a-fA-F:]+\](:\d{1,5})?$/.test(hostPart)) throw new Error("That doesn't look like an address. It looks like 192.168.1.20:7780/K7QP4M.");
   if (!/:\d+$/.test(hostPart)) hostPart += ':' + DEFAULT_PORT;
   return { url: `ws://${hostPart}/r/${code}`, code, via: 'home' };

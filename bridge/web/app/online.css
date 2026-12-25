@@ -109,7 +109,10 @@ html.online-off .nav-item[data-route="online"] .label::after { content: "Soon"; 
 .ol-join-deck { gap: 10px; }
 .ol-join-deck .btn { flex: 1 1 200px; }
 #ownList { margin-top: 12px; }
-.ol-join-ready { margin-top: 14px; align-items: center; }
+.ol-join-deck { margin-top: 14px; }
+.ol-join-ready { margin-top: 12px; align-items: center; }
+.ol-join-ready .btn { min-width: 140px; }
+:is(#house, #versionNote):not(:empty) { margin-top: 12px; }
 .ol-row .btn[data-mute] { flex: none; }
 .btn[data-mute][aria-pressed="true"] { opacity: 0.7; }
 @media (max-width: 520px) {
@@ -120,8 +123,9 @@ html.online-off .nav-item[data-route="online"] .label::after { content: "Soon"; 
   .ol-join-page .ol-row > .btn[data-mute] { grid-column: 3; justify-self: end; min-height: 40px; }
   .ol-join-page.ol-in .page-head p { display: none; }
   .ol-join-page #nameRow .btn, .ol-join-page #codeRow .btn, .ol-join-page #sendDeck { flex: 1 1 100%; }
-  .ol-join-ready { position: sticky; bottom: 0; z-index: 5; margin: 14px -12px 0; padding: 10px 12px; background: var(--bg1); border-top: 1px solid var(--line); }
-  .ol-join-ready .btn { flex: 1 1 100%; min-height: 48px; }
+  .ol-join-ready { display: contents; }   /* the button stays in sight while the page scrolls */
+  .ol-join-ready .btn { position: sticky; top: 8px; z-index: 5; width: 100%; min-height: 48px; margin-top: 12px; }
+  .ol-join-ready #readyNote:not(:empty) { display: block; margin-top: 10px; }
 }
 /* a person's row: the name and the deck keep their room, the buttons go to a second line when it gets tight */
 .ol-row { flex-wrap: wrap; row-gap: 6px; }
@@ -129,6 +133,51 @@ html.online-off .nav-item[data-route="online"] .label::after { content: "Soon"; 
 .ol-acts { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 
 /* 0.3.6 Friends and Find a game (views/friends.js): the same panels and rows as the room */
+/* 0.3.6: the first page (three ways in), the one line that says what comes next, and what is folded away */
+.fr-you { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px 22px; }
+.fr-you > p { grid-column: 1 / -1; margin: 0; }
+.fr-ways { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); gap: 18px; margin-top: 18px; }
+.fr-ways > .panel { margin: 0; }
+/* with friends in the list: the list on the left, the other two ways above each other */
+.fr-ways:has(.fr-list, .fr-news) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+@media (min-width: 1101px) { .fr-ways:has(.fr-list, .fr-news) > .panel:first-child { grid-row: 1 / span 2; } }
+.fr-ways .fr-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr)); }
+@media (max-width: 1100px) { .fr-ways, .fr-ways:has(.fr-list, .fr-news) { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 12px; } }
+.fr-ways .row { margin-top: 12px; }
+.fr-ways .field .row { margin-top: 0; flex-wrap: nowrap; }
+.fr-ways .field input { flex: 1; min-width: 0; }
+.fr-ways p { margin: 12px 0 0; line-height: 1.5; }
+.fr-start:not(:first-child) { margin-top: 12px; }
+.fr-start { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; }
+.fr-start > .row { margin: 0; }
+.fr-start > p { flex: 1 1 100%; margin: 0; }
+.fr-start > .notice { flex: 1; align-items: center; }
+.fr-start > .notice > div { flex: 1; }
+.fr-fold { margin-top: 16px; }
+.fr-fold > summary { cursor: pointer; list-style: revert; color: var(--ink-dim); font-size: 14px; width: fit-content; padding: 4px 0; }
+.fr-fold > summary:hover, .fr-fold[open] > summary { color: var(--ink); }
+.fr-fold[open] > summary { margin-bottom: 8px; }
+.fr-how { margin-inline: 22px; }
+.fr-how ol { margin: 0; padding-left: 20px; line-height: 1.7; color: var(--ink-dim); }
+.fr-add { margin-top: 12px; }
+.ol-step { margin: 0 0 14px; font-size: 17px; font-weight: 600; line-height: 1.4; color: var(--ink); }
+#olLink .ol-copy { flex-wrap: nowrap; }
+#olLink code { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+#olLink .btn { flex: none; }
+#olOther[open] ~ #olTableOpts { margin-top: 8px; }
+.ol-row:has(> .ol-rowmore) > .ol-main { flex-basis: 120px; }
+.ol-rowmore[open] { flex: 1 1 100%; }
+.ol-rowmore[open] > summary { display: flex; width: fit-content; margin-left: auto; }
+.ol-rowmore > summary { list-style: none; padding-inline: 8px; }
+.ol-rowmore > summary::-webkit-details-marker { display: none; }
+.ol-rowmore > .ol-acts { justify-content: flex-end; flex-wrap: wrap; }
+html.phone .ol-row > .ol-rowmore[open] { grid-column: 1 / -1; }
+html.phone #olLink .ol-copy { flex-wrap: wrap; }
+html.phone #olLink code { flex: 1 1 100%; }
+html.phone #olLink .btn { flex: 1 1 0; }
+html.phone .fr-how { margin-inline: 12px; }
+html.phone .fr-fold > summary { min-height: 40px; display: list-item; padding: 9px 0; }
+
 .fr-grid { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
 @media (max-width: 1100px) { .fr-grid { grid-template-columns: minmax(0, 1fr); } }
 .fr-side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }

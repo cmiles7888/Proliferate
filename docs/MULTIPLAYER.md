@@ -114,6 +114,17 @@ Where things are:
 - **Block** takes the person out of the list and the room, on a new code. They are not told.
 - A host whose PC falls asleep leaves the list after about two minutes; one who closes the table at once.
 
+### The way to a game: first page, table, guest (0.3.6)
+
+- **First page** (`views/friends.js friendsTab`): name and deck, then three ways: *Play with a friend* (friends who are there, **Make a link for a friend**), *Find players*, *I have a link or a code*. Friend codes are under "Add a friend",
+  three lines under "How it works". The row of tabs is hidden here (it is there on the pages behind it; `data-tab` still works). Without a deck chosen it is the newest one of mine, else "A ready-made deck" (settled to a named one when the table opens).
+- **A new table for friends copies its link by itself** (`copyDue`, `copyLink`) and says so. If the browser says no, the gold button is there; if that fails too, the link is marked for Ctrl+C. An invite from the list copies nothing.
+- **One line says what is next** (`stepOf` in `views/online.js`), and only the button of that step is gold. An empty seat: the button reads "Start with an AI", with a line below the seats; no question any more. Friends who are here and not ready are still asked about.
+- Room code, Wi-Fi, QR, Tailscale and router are under "Other ways to join" (opens by itself while the online rooms can't be reached), who can join, house rules and my deck under "Table options", mute, block, remove and "Other device" under the three dots in a person's row.
+- An explanation goes away once the person has done it (`opts.did`: link, find, join).
+- **After a game**: one line "Add Pia as a friend" for app players who are not in the list yet (`online.played` in sessionStorage; in the room, and on the first page for the last one).
+- **Guest in a browser** (`join.html`): name, Join, "I'm ready". A ready-made deck comes by itself, once; another one or an own list is below the button, and a pasted list goes in by itself.
+
 ### Look for players on Discord (0.3.6)
 
 A host who picks **Anyone** can also look for players in one channel of the Proliferate Discord, for 5, 10 or 20 minutes. One message goes there: name, format, strength, free seats, whether the
