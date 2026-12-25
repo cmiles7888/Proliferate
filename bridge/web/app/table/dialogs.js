@@ -107,6 +107,8 @@ function titleFor(d) {
   if (/\bexile/i.test(p)) return 'Exile';
   if (/\breturn\b.*\bhand/i.test(p)) return 'Return to hand';
   if (/\btarget/i.test(p)) return 'Choose a target';
+  // fb-0329: a question about the top card of your library is no search ("Put that card from your library to graveyard?")
+  if (/\b(?:top card of your library|put that card from your library)\b/i.test(p)) return 'Top of your library';
   // R15 table-prompts: "Search your library for … reveal it" is a search (it said "Reveal")
   if (/\bsearch|from your library/i.test(p)) return 'Search your library';
   if (/\breveal/i.test(p)) return 'Reveal';
