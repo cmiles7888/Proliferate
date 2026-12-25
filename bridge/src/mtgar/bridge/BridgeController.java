@@ -2962,10 +2962,55 @@ public class BridgeController extends PlayerControllerHuman {
                 if (sa.isManaAbility() || sa.isSpell() || sa.isLandAbility() || !p.affordable() || sa.getHostCard() != host) continue;
                 return "Last chance to use " + host.getName() + ": its " + topName(top) + " is about to remove it";
             }
+            // fb-0340: nothing but its mana can be used (Urza's Saga, one Forest and Grizzly Bears): it lasts for the rest of this main phase
+            if (game.getPhaseHandler().isPlayerTurn(player) && game.getPhaseHandler().getPhase().isMain() && manaStillOfUse(host, playable))
+                return "Last chance to tap " + host.getName() + " for mana: its " + topName(top) + " is about to remove it";
         } catch (RuntimeException e) {
             // no stop
         }
         return null;
+    }
+
+    /**
+     * fb-0340: whether you can tap this card for mana now and that mana makes a difference this main phase: a card in your hand, your
+     * commander or an ability can be paid with it and not without it, or it lets you cast more of your hand than the rest pays for.
+     */
+    private boolean manaStillOfUse(Card host, List<Playable> playable) {
+        boolean taps = false;
+        List<SpellAbility> wants = new ArrayList<>(), spells = new ArrayList<>();
+        for (Playable p : playable) {
+            SpellAbility sa = p.sa();
+            if (sa.isManaAbility()) taps |= sa.getHostCard() == host;
+            else if (!sa.isSpell() && !sa.isLandAbility() && sa.getHostCard() != host && sa.getPayCosts() != null && sa.getPayCosts().hasManaCost()) wants.add(sa);
+        }
+        if (!taps) return false;
+        List<Card> cards = new ArrayList<>();
+        for (Card c : player.getCardsIn(ZoneType.Hand)) cards.add(c);
+        for (Card c : player.getCardsIn(ZoneType.Command)) if (c.isCommander()) cards.add(c);
+        for (Card c : cards) for (SpellAbility sa : c.getSpellAbilities()) if (sa.isSpell() && sa.getPayCosts() != null && sa.getPayCosts().hasManaCost()) {
+            sa.setActivatingPlayer(player);
+            spells.add(sa);
+        }
+        if (wants.isEmpty() && spells.isEmpty()) return false;
+        boolean[] of = { false };
+        player.runWithController(() -> {
+            ChainPay.Board all = ChainPay.board(player), rest = ChainPay.board(player, host);
+            int left = rest.pool.size(), cost = 0;
+            boolean any = false;   // a part of a cost that any mana pays: two Elves and one Forest have no use for {C}
+            for (List<ChainPay.Opt> l : rest.byCard.values()) left += l.stream().mapToInt(o -> o.out.size()).max().orElse(0);
+            wants.addAll(spells);
+            Set<Card> counted = new java.util.HashSet<>();
+            for (SpellAbility sa : wants) {
+                if (ChainPay.check(all, sa, player, null).verdict() != ChainPay.Verdict.YES) continue;
+                if (ChainPay.check(rest, sa, player, null).verdict() == ChainPay.Verdict.NO) { of[0] = true; return; }
+                if (!sa.isSpell() || !counted.add(sa.getHostCard())) continue;
+                forge.card.mana.ManaCost mc = sa.getPayCosts().getTotalMana();
+                any |= mc.countX() > 0 || mc.getGenericCost() > 0;
+                cost += mc.countX() > 0 ? 99 : mc.getCMC();
+            }
+            of[0] = any && cost > left;
+        }, new PlayerControllerAi(player.getGame(), player, player.getOriginalLobbyPlayer()));
+        return of[0];
     }
 
     /**
