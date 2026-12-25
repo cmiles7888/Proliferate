@@ -8,9 +8,11 @@ const eq = (name, got, want) => { if (JSON.stringify(got) === JSON.stringify(wan
 const shot = (p, n) => SHOTS && p.screenshot({ path: path.join(SHOTS, n + '.png') });
 const cases = {};
 
+const asMac = () => Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36' });
 /** The friend's page: at = '/CODE' (from the relay) or '/r/CODE' (from the host's PC). */
-async function page(b, at, { phone = false, w = 1280, h = 860 } = {}) {
+async function page(b, at, { phone = false, w = 1280, h = 860, mac = false } = {}) {
   const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB, phone }), joins = [];
+  if (mac) await ctx.addInitScript(asMac);
   await ctx.route(/:\d+(\/r)?\/[A-Za-z0-9<>%"']{6,}$/, r => r.fulfill({ body: fs.readFileSync(path.join(WEB, 'app/join.html')), contentType: 'text/html' }));
   await ctx.routeWebSocket(/\/(r|g)\/[A-Z0-9]{6}$/, ws => { joins.push(ws.url()); ws.onMessage(() => ws.send(JSON.stringify({ type: 'lobby', room: CODE, host: 'Hana', you: 'g1', name: 'Gus', key: 'KEY', protocol: 1, app: '', chat: [], seats: [{ seat: 1, kind: 'host', name: 'Hana', ready: true }, { seat: 2, kind: 'friend', name: 'Gus', you: true, connected: true }] }))); });
   await p.setViewportSize({ width: w, height: h });
@@ -61,6 +63,14 @@ cases['the app came'] = async b => {
 cases['where it is not'] = async b => {
   let x = await page(b, '/r/' + CODE); eq('at home the address is needed: only the copied link', [await x.sees('#ownAppOpen'), await x.sees('#ownAppCopy')], [false, true]); await shot(x.p, 'friend page at home'); await x.close();
   x = await page(b, '/' + CODE, { phone: true, w: 390, h: 800 }); eq('a small window that is a computer: it fits', await wide(x.p), false); await shot(x.p, 'friend page narrow'); await x.close();
+  x = await page(b, '/' + CODE, { mac: true }); eq('a Mac: only the copied link', [await x.sees('#ownAppOpen'), await x.sees('#ownAppCopy'), await x.sees('#go')], [false, true, true]); await shot(x.p, 'friend page on a Mac'); await x.close();
+  for (const mac of [true, false]) {   // the page of an open table
+    const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB }); if (mac) await ctx.addInitScript(asMac);
+    await ctx.route(/\/t\/[A-Z0-9]+(\/info)?$/, r => /info$/.test(r.request().url()) ? r.fulfill({ json: { open: true, name: 'Hana', format: 'commander', people: 4, free: 2, power: 1 } }) : r.fulfill({ body: fs.readFileSync(path.join(WEB, 'app/seek.html')), contentType: 'text/html' }));
+    await p.goto(ORIGIN + '/t/ABCDEFGH23'); await sleep(400); eq('an open table' + (mac ? ' on a Mac: the link to copy' : ': the button'), [await p.locator('#ownAppOpen').isVisible(), await p.locator('#ownAppCopy').isVisible(), await p.locator('#go').isVisible(), await wide(p)], [!mac, mac, true, false]);
+    if (mac) { await p.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.copied = t; } } })); await p.click('#ownAppCopy'); await sleep(100); eq('copies the link the app takes under Join', [await p.evaluate(() => window.copied), await p.locator('#ownAppCopy').textContent()], [ORIGIN + '/t/ABCDEFGH23', 'Copied']); await shot(p, 'open table on a Mac'); }
+    await close();
+  }
   x = await page(b, '/K7QP4M%3Cb%3E'); eq('an address without a code: no button', [await x.sees('#ownAppOpen'), await x.sees('#ownAppCopy')], [false, false]); await x.close();
 };
 

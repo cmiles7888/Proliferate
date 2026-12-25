@@ -95,7 +95,7 @@ if (/^[A-Z2-9]{6}$/.test(code) && !/Android|iPhone|iPad|Mobile/i.test(navigator.
   };
   // proliferate://join/<CODE> (JoinLink.java) carries only the code, so it is for online rooms. It goes through a frame nobody sees: a
   // browser that knows no such app stays on this page (Firefox and Safari would show an error page), and no browser says so to us.
-  $('#ownAppGo').hidden = atHost;
+  $('#ownAppGo').hidden = atHost || /Macintosh/.test(navigator.userAgent);   // (a Mac: the app does not hear the link yet, tried on a real one Dec 25, 2026; the copied link works)
   $('#ownAppOpen').onclick = () => {
     let left = false;
     const gone = () => { left = true; };   // (the browser's own question, or the app, is in front now)

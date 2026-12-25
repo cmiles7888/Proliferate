@@ -25,7 +25,7 @@
     <div id="err" role="status" style="margin-top:12px"></div>
     <div id="voice" hidden><div class="divider"></div><p class="small">This table talks on Discord. <a class="btn sm" id="voiceA" target="_blank" rel="noopener">Go to their voice room</a></p></div>
   </section>
-  <p id="ownApp" class="small" style="margin-top:20px;line-height:2.3" hidden>Do you have Proliferate 0.3.6 or newer on this computer? Then play with your own saved decks: <button type="button" class="btn sm" id="ownAppOpen">Open in Proliferate</button></p>
+  <p id="ownApp" class="small" style="margin-top:20px;line-height:2.3" hidden>Do you have Proliferate 0.3.6 or newer on this computer? Then play with your own saved decks: <button type="button" class="btn sm" id="ownAppOpen">Open in Proliferate</button><span id="ownAppMac" hidden><button type="button" class="btn sm" id="ownAppCopy">Copy this link</button> and paste it in the app under <b>Play with friends › Join</b>.</span></p>
   <p id="ownAppNo" class="small dim" role="status" hidden>Nothing opened? No problem: type your name and ask right here.</p>
 </main>
 <script type="module">
@@ -60,6 +60,8 @@ function paint() {
   $('#ask').hidden = false;
   $('#voice').hidden = !I.talk; $('#voiceA').href = at + '/talk';
   $('#ownApp').hidden = asking || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  const mac = /Macintosh/.test(navigator.userAgent);   // (the app doesn't hear the link there yet, see join.html; its Join takes this page's link)
+  $('#ownAppOpen').hidden = mac; $('#ownAppMac').hidden = !mac;
 }
 setInterval(() => { if (!document.hidden && !asking && looks++ < 40 && !(I && !I.open)) look(); }, 20000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !asking) look(); });
@@ -121,6 +123,12 @@ $('#ownAppOpen').onclick = () => {
   if (!f) { f = Object.assign(document.createElement('iframe'), { id: 'ownAppFrame', hidden: true, title: '' }); document.body.append(f); }
   f.src = 'proliferate://table/' + link;
   setTimeout(() => { removeEventListener('blur', gone); $('#ownAppNo').hidden = left; }, 2500);
+};
+$('#ownAppCopy').onclick = async e => {
+  const b = e.currentTarget, url = location.origin + at;
+  try { await navigator.clipboard.writeText(url); b.textContent = 'Copied'; }
+  catch { b.replaceWith(Object.assign(document.createElement('b'), { textContent: url })); }
+  setTimeout(() => { b.textContent = 'Copy this link'; }, 4000);
 };
 look();
 </script>
