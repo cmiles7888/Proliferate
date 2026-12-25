@@ -168,6 +168,7 @@ export const DEFAULTS = {
     stopOnMassEffects: true, stopBeforeMyTurn: true, stopOnEveryOpponentSpell: false, endTurnInterrupts: true, aiPaceMs: 600,
     autoEndTurn: true,    // R14: "End my turn automatically when I have nothing to play" (server SmartStops.autoEndTurn)
     yieldTo: [],          // card names whose spells/abilities always resolve without a stop (unless they target you)
+    oppPace: 'smart',     // 0.3.6: the speed of anybody who never chose one (a saved choice stays)
     payMode: 'smart',     // R26 mana: auto-pay's plan: 'smart' (keeps instants castable) or 'forge' (server SmartStops.payMode)
   },
   midCaptions: false,     // fb-0177: "Show each action in the middle of the table" (captions.js)

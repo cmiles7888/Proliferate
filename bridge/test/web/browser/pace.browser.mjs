@@ -33,12 +33,12 @@ function story(watch) {
     [{ type: 'update', event: 'TurnBegan', turn: 10, log: ['Turn: Turn 10 (Player 4)'], state: s6 }],
   ];
 }
-const watching = (paused, steps = 0) => ({ watch: { seat: 'You', paused, speed: 'slow', showHands: false, ...(steps === null ? {} : { steps }) } });
+const watching = (paused, steps = 0) => ({ watch: { seat: 'You', paused, speed: 'smart', showHands: false, ...(steps === null ? {} : { steps }) } });
 
 const b = await browser();
 const VIEWS = [['1366x768', 1366, 768, false], ['1920x1080', 1920, 1080, false], ['390x844', 390, 844, true], ['844x390', 844, 390, true]];
 async function table(first, phone, w, h) {
-  const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB, phone, state: { 'tw.watch': '{"speed":"slow"}' } });
+  const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB, phone, state: { 'tw.watch': '{"speed":"smart"}' } });
   await ctx.route('**/fixtures/made-up.json', r => r.fulfill({ json: [first] }));
   await p.setViewportSize({ width: w, height: h });
   await p.goto(`${ORIGIN}/app/table/standalone.html?fixture=made-up`); await p.waitForSelector('.tw-playgrp'); await sleep(900);
@@ -140,6 +140,30 @@ for (const [at, w, h, phone] of VIEWS) {
   });
   eq('60 moments back, fewer of a heavy board', size, [60, 61, 0, 8, 0]);
   await t.close();
+}
+for (const [what, state, want, w] of [   // 0.3.6: the four speeds; Smart for whoever never chose
+  ['a new player', {}, 'smart'], ['saved settings without a speed', { 'play.settings': '{"stops":{"stopWhenAttacked":true}}' }, 'smart'],
+  ['a saved Normal', { 'play.settings': '{"stops":{"oppPace":"normal"}}' }, 'normal'], ['a saved Relaxed', { 'play.settings': '{"stops":{"oppPace":"relaxed"}}' }, 'slow'], ['a saved Fast', { 'play.settings': '{"stops":{"oppPace":"fast"}}' }, 'fast'],
+  ['Watch the AI, new', {}, 'smart', true], ['Watch the AI, a saved Normal', { 'tw.watch': '{"speed":"normal"}' }, 'normal', true],
+]) {
+  const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB, phone: false, state });
+  const first = started(w ? { watch: { seat: 'You', paused: false, steps: 0, showHands: false } } : {});
+  await ctx.route('**/fixtures/made-up.json', r => r.fulfill({ json: [first] }));
+  await p.setViewportSize({ width: 1366, height: 768 }); await p.goto(`${ORIGIN}/app/table/standalone.html?fixture=made-up`); await p.waitForSelector('.tw-playgrp'); await sleep(700);
+  const now = () => p.evaluate(() => [document.querySelector('.tw-playgrp [data-speed].tw-on')?.dataset.speed, [...document.querySelectorAll('.tw-playgrp [data-speed]')].map(e => e.textContent).join(' ')]);
+  eq(`speed: ${what}`, await now(), [want, 'Smart Slow Normal Fast']);
+  if (what === 'a new player') {
+    eq('Smart says what it does', await p.locator('[data-speed=smart]').getAttribute('title'), "Smart: quick when it doesn't concern you, slower for big plays and attacks on you");
+    const k = await p.evaluate(() => window.__sock.sent.length); await p.locator('[data-speed=slow]').click(); await p.locator('[data-speed=smart]').click(); await sleep(200);
+    eq('the server hears smart', (await p.evaluate(k => window.__sock.sent.slice(k), k)).map(m => m.smartStops?.oppPace).filter(Boolean), ['relaxed', 'smart']);
+  }
+  if (want === 'smart') {   // the table's Settings: the same four
+    await p.keyboard.press('s'); await sleep(400);
+    eq(`${what}: Settings`, await p.evaluate(() => { const s = document.querySelector('.tw-pace'); return [[...s.options].map(o => o.text).join(' '), s.selectedOptions[0].text]; }), ['Smart Slow Normal Fast', 'Smart']);
+    if (w) { const k = await p.evaluate(() => window.__sock.sent.length); await p.locator('.tw-pace').selectOption('relaxed'); await sleep(200);
+      eq('Settings set the watched game\'s speed', [(await p.evaluate(k => window.__sock.sent.slice(k), k)).at(-1)?.smartStops?.watch?.speed, (await now())[0]], ['slow', 'slow']); }
+  }
+  await close();
 }
 eq('no page errors', b.errors, []);
 await b.close();

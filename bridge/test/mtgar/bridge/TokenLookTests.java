@@ -97,6 +97,9 @@ public class TokenLookTests {
         check(s.paceFactor() == 0.5, "Fast = 0.5 (Round 9)");
         s.apply(JsonParser.parseString("{\"oppPace\":\"relaxed\"}").getAsJsonObject(), null);
         check(s.paceFactor() == SmartStops.SLOW && SmartStops.SLOW == 2.5 && "relaxed".equals(ScriptPolicy.str(s.toJson(null), "oppPace")), "Relaxed (the top bar's Slow) = 2.5, was 1.6: 0.3.6; echoed");
+        s.apply(JsonParser.parseString("{\"oppPace\":\"smart\"}").getAsJsonObject(), null);
+        check(s.paceFactor() == 1.0 && s.paceWeighted() && "smart".equals(ScriptPolicy.str(s.toJson(null), "oppPace")), "Smart: weighed (PaceTests), echoed");
+        s.apply(JsonParser.parseString("{\"oppPace\":\"relaxed\"}").getAsJsonObject(), null);
         s.apply(JsonParser.parseString("{\"oppPace\":\"bogus\"}").getAsJsonObject(), null);
         check(s.paceFactor() == SmartStops.SLOW, "unknown value keeps the pace");
         check(!s.passingEverything(null), "nothing skipped by default");

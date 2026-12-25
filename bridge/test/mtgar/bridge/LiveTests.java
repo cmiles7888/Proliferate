@@ -596,6 +596,8 @@ public class LiveTests {
         run("watchGameVsTwo", only, WatchTests::watchGameVsTwo);     // R18 watch: watch the AI play seat 1 vs 2 AIs (WatchTests.java)
         run("watchPauseLeave", only, WatchTests::watchPauseLeave);   // R18 watch: Pause holds the game, Leave ends it cleanly
         run("watchNext", only, WatchTests::watchNext);   // 0.3.6: Next while paused: exactly one visible thing, then held again
+        run("paceSmart", only, PaceTests::paceSmart);   // 0.3.6: Smart and Slow, longer for what matters to you
+        if (!only.isEmpty()) run("paceProbe", only, PaceTests::paceProbe);   // measuring only, when named
         if (!only.isEmpty()) run("watchPaceProbe", only, WatchTests::watchPaceProbe);   // measuring only, when named
         run("watchStrongAiRealGame", only, WatchTests::watchStrongAiRealGame);   // 0.3.3: Strong AI's simulated copies never take over the watched view (Discord, MythNight)
         run("strongAiNormalGame", only, WatchTests::strongAiNormalGame);   // 0.3.3: a person's game vs Strong AIs still plays normally

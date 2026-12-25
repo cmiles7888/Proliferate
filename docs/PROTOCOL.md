@@ -601,7 +601,7 @@ Any reply may carry `"smartStops":{...}`. With `"enabled":true` the fixed phase 
 Fields (all optional): `enabled`, `myStops` / `theirStops` (extra PhaseType names), `stopWhenTargeted`,
 `stopWhenAttacked`, `stopOnMassEffects`, `stopBeforeMyTurn` (end step of the player before you,
 and an opponent's upkeep or end step with a new free action: a token to sacrifice, a `{T}` ability that untaps in every turn, also by its own trigger at each end step),
-`stopOnEveryOpponentSpell`, `endTurnInterrupts`, `oppPace` (Round 8: `fast`/`normal`/`relaxed`/`off` or a number, see
+`stopOnEveryOpponentSpell`, `endTurnInterrupts`, `oppPace` (Round 8: `fast`/`normal`/`relaxed`/`off` or a number; `smart` since 0.3.6; see
 below), `aiPaceMs` (older clients: 0 turns opponent pacing off, anything else = Normal),
 one-shot flags `hold` (stop at your next priority, even for your own spell), `endTurn` (pass until your
 next turn) and `resolveAll` (pass until the stack is empty; still stops if an opponent's item targets you), and
@@ -683,14 +683,23 @@ visible; no beat before it, and nothing waits after your OWN spells and abilitie
 2500 (only if something blocks, also when the AI blocks your attack); combat damage 1800 (once per damage step; on your
 own turn only when an opponent blocked); plus a 400 beat between two consecutive actions of different kinds (not before a
 resolution). Times
-`oppPace` (Fast 0.5, Normal 1, Relaxed 2.5 since 0.3.6, was 1.6: the top bar's Slow; the third of the same trigger or
-resolution in a row and on stays at 1.6; default Normal), at most 40 s per turn x the factor (`-Dmtgar.paceCapMs`,
+`oppPace` (Fast 0.5, Normal 1; Smart and Relaxed, the top bar's Slow, weigh each action, see below; a client that sends none:
+Normal), at most 40 s per turn x the factor (`-Dmtgar.paceCapMs`,
 default 40000). The update is sent first (held-back updates flushed, so the action is on screen), then the pause is
 owed and paid when the game goes on without asking this seat (its next automatic pass, the next paced action, a new
 step or turn); a decision for this seat drops it, so a question is never delayed. None with smart stops off,
 `"animSpeed":0`, Resolve all, End turn pressed during the current turn, a `yieldTo` card, mulligans/turn 0 or a
 disconnected seat; 0.3x while this seat is out of the game and watching. (Round 8 times were land 350, cast 900/1300,
 trigger 500, resolution 700, attackers 1600-2500, blockers 1200, damage 900, Fast 0.4, cap 12 s.)
+
+**Smart and Slow (0.3.6, `PaceWeight`)**: an action's time also depends on how much it matters to this seat: Smart 0.5 / 0.85 /
+1.8 / 2.5 and Slow 1 / 2.5 / 3.2 / 4 for quick / normal / long / longest, one pause at most 9 s. Quick: combat between other players
+in which nothing dies, lands, mana, ramp, creatures of mana value 2 or less, the same trigger again. Long: attacks on you, what
+targets you or yours, yours leaving the battlefield, damage to you, a commander cast, a counterspell on something of mana
+value 4 or more, an extra turn, a player out of the game (1500 x the weight, only on Smart and Slow). Longest: a board wipe, twice:
+when it is cast (an ability that hits all of a kind, with three or more permanents it could hit) and when it has resolved, there
+by what left the battlefield since the last priority (four or more, or three of yours; 1800 instead of 1000). Long and longest
+may go to twice the cap per turn. An older server ignores `smart` and stays at its last pace (Normal).
 
 **`autoPassed` (optional, Round 6):** with smart stops on, when the table passes priority for this seat without asking,
 the server sends `{"type":"autoPassed","reason":"Nothing you can do","turn":12,"phase":"MAIN1","count":37}` (`reason` =
@@ -808,7 +817,8 @@ The client still joins seat 1 and gets everything a seat gets (`welcome`, `updat
   seat's own `hand` is listed face up as for any seat. With Show all hands on, every other player still in the game also
   has `hand` (cards as that player sees them) and `"handRevealed":true`.
 - Every player's actions are paced (casts, targets, attacks, blocks, combat damage, resolutions, the watched seat's own
-  too) with the presentation pauses of "Opponent pace" (Updates), times the watch speed: `slow` 2.5x (0.3.6, was 1.6x), `normal` 1x,
+  too) with the presentation pauses of "Opponent pace" (Updates), times the watch speed: `smart` and `slow`
+  (weighed, 0.3.6; the watched seat counts as "you"), `normal` 1x,
   `fast` 0.5x (`instant` = no pauses, for tests). The game thread pauses; the AI still thinks at full speed.
 - After an update, a caption of what the watched AI just decided (optional; old clients ignore it):
   `{"type":"watch","kind":"cast","caption":"Casts Abrade","targets":["Sol Ring"],"why":"Removal: destroys a permanent",

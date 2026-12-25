@@ -88,7 +88,7 @@ final class WatchMode {
     private final OneStep step = new OneStep();
     private java.lang.ref.WeakReference<Decider> decider = new java.lang.ref.WeakReference<>(null);
 
-    /** The pacing multiplier (Decider.paceFactor): Slow 2.5, Normal 1, Fast 0.5; "instant" (tests) and leaving = none. */
+    /** The pacing multiplier (Decider.paceFactor): Smart 1 and Slow 2.5 (both weighted), Normal 1, Fast 0.5; "instant" (tests) and leaving = none. */
     double factor() {
         if (leaving) return 0;
         return switch (speed) {
@@ -98,6 +98,9 @@ final class WatchMode {
             default -> 1.0;
         };
     }
+
+    /** Smart and Slow weigh each action by how much it matters to the watched seat (PaceWeight). */
+    boolean weighted() { return speed.equals("smart") || speed.equals("slow"); }
 
     /** The watched seat's current Decider, or null (tests). */
     Decider decider() { return decider.get(); }
@@ -128,7 +131,7 @@ final class WatchMode {
         if (w.has("showHands")) showHands = bool(w, "showHands");
         if (w.has("speed") && w.get("speed").isJsonPrimitive()) {
             String s = w.get("speed").getAsString().toLowerCase();
-            if (List.of("slow", "normal", "fast", "instant").contains(s)) speed = s;
+            if (List.of("smart", "slow", "normal", "fast", "instant").contains(s)) speed = s;
         }
         dirty = true;
         synchronized (lock) { lock.notifyAll(); }

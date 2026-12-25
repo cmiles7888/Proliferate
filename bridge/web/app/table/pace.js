@@ -1,4 +1,4 @@
-// R19 pause: Pause / Play and the game's speed (Slow / Normal / Fast), one compact group in the top bar beside
+// R19 pause: Pause / Play and the game's speed (Smart / Slow / Normal / Fast), one compact group in the top bar beside
 // Focus / Split / All. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 // Owner: "I'm trying to talk to you right now but the AI keeps playing in the background" (fix #3). The group replaces the
 // old animation-speed button (1×) and Watch the AI's Pause / speed row, so there is one speed control in every game.
@@ -10,8 +10,10 @@
 //     when the server says it can: "steps" on state.watch / pause). Watch the AI also has Back (B): the table one thing
 //     earlier (lookback.js); Next then goes forward again, at the newest moment it is Next once more. The chip says what
 //     you look at.
-//   - Slow / Normal / Fast: how long each action stays on screen and how fast the table animates. A normal game: opponent
-//     pace Relaxed / Normal / Fast (the server's presentation pauses) with animations 1× / 1× / 2×; a watch game: its speed
+//   - Smart / Slow / Normal / Fast: how long each action stays on screen and how fast the table animates. Smart (0.3.6, the
+//     choice of a new player): quick when it doesn't concern you, slower for big plays and attacks on you; Slow weighs the same
+//     way with more time (server: PaceWeight). A normal game: opponent
+//     pace Smart / Relaxed / Normal / Fast (the server's presentation pauses) with animations 1× / 1× / 1× / 2×; a watch game: its speed
 //     (every player paced) with the same animations. Finer choices (Instant animations, Opponent pace) stay in Settings.
 //   - Paused: a calm chip in the top bar, in the step rail's place like the opponent-action ticker ("Paused  P to play",
 //     or "Paused by Ashling"); pointing at the bar shows the steps.
@@ -26,11 +28,11 @@ const BACK_IC = '<svg class="tw-ic" viewBox="0 0 24 24" aria-hidden="true"><path
 const NEXT_IC = '<svg class="tw-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 5.5v13l9-6.5z" fill="currentColor" stroke="none"/><rect x="16.4" y="5.5" width="2.6" height="13" rx="1" fill="currentColor" stroke="none"/></svg>';
 export { PAUSE_IC, PLAY_IC };
 
-const SPEEDS = ['slow', 'normal', 'fast'];
-const LABEL = { slow: 'Slow', normal: 'Normal', fast: 'Fast' };
+const SPEEDS = ['smart', 'slow', 'normal', 'fast'];
+const LABEL = { smart: 'Smart', slow: 'Slow', normal: 'Normal', fast: 'Fast' };
 /** A normal game's presets: the server's opponent pace and the table's animation speed. */
-const PRESET = { slow: { pace: 'relaxed', anim: 1 }, normal: { pace: 'normal', anim: 1 }, fast: { pace: 'fast', anim: 2 } };
-const PACE_TO = { relaxed: 'slow', normal: 'normal', fast: 'fast' };
+const PRESET = { smart: { pace: 'smart', anim: 1 }, slow: { pace: 'relaxed', anim: 1 }, normal: { pace: 'normal', anim: 1 }, fast: { pace: 'fast', anim: 2 } };
+const PACE_TO = { smart: 'smart', relaxed: 'slow', normal: 'normal', fast: 'fast' };
 
 export function createPace(ctx, { root, signal, send, anim, watch, look, isRemote, toast, onChange }) {
   const $ = s => root.querySelector(s);
@@ -113,7 +115,8 @@ export function createPace(ctx, { root, signal, send, anim, watch, look, isRemot
 
   function tip(v) {
     const who = watching() ? "every player's actions" : "opponents' actions";
-    return v === 'slow' ? `Slow: ${who} stay on screen longer`
+    return v === 'smart' ? `Smart: quick when it doesn't concern ${watching() ? 'the seat you watch' : 'you'}, slower for big plays and attacks on ${watching() ? 'it' : 'you'}`
+      : v === 'slow' ? `Slow: ${who} stay on screen much longer, most of all what concerns ${watching() ? 'the seat you watch' : 'you'}`
       : v === 'fast' ? `Fast: ${who} move along quickly, animations 2×`
       : `Normal: ${who} stay on screen long enough to follow`;
   }
@@ -239,6 +242,8 @@ export function createPace(ctx, { root, signal, send, anim, watch, look, isRemot
     release() { if (paused && !watching() && !isRemote) setPaused(false); },
     draw,
     isPaused,
+    /** 0.3.6: the table's Settings (a phone's only place for the speed) set the watched game's speed too. */
+    speed: speedNow, setSpeed, watching,
     /** R19 finish: the animation speed the top bar's choice gives (Settings' "Instant animations" turns back to it). */
     animSpeed: () => PRESET[speedNow()]?.anim ?? 1,
   };
