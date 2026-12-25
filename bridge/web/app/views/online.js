@@ -96,7 +96,7 @@ export async function render(view, params = {}) {
     b.disabled = true;
     try { deckList = await api.decks(); deckLoadFailed = false; } catch { deckLoadFailed = true; }
     if (!alive) return;
-    const sel = body.querySelector('#olDeck, #olGDeck, #frDeck');
+    const sel = body.querySelector('#olDeck, #olMyDeck, #olGDeck, #frDeck');
     if (!deckLoadFailed) opts.deck = deckNow(opts.deck);
     if (sel) sel.innerHTML = deckOptions(sel.id === 'olGDeck' ? opts.guestDeck || opts.deck : opts.deck);
     b.closest('p').outerHTML = deckRetryNote() || '<span></span>';
@@ -194,12 +194,7 @@ export async function render(view, params = {}) {
       ${mine.length ? `<optgroup label="My decks">${mine.map(f => `<option value="file:${esc(f)}" ${selected === 'file:' + f ? 'selected' : ''}>${esc(deckTitle(f))}</option>`).join('')}</optgroup>` : ''}
       <optgroup label="Precons">${pre.map(n => `<option value="precon:${esc(n)}" ${selected === 'precon:' + n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>`;
   }
-  /** 0.3.6: which deck each AI seat plays: a random precon, one of mine, a precon, or one a friend in the room offers. opts.aiDecks[i] goes with opts.seats[i]. */
-  const seatSpecs = () => (opts.seats || []).map((k, i) => {
-    if (k !== 'ai') return { kind: 'friend' };
-    const d = (opts.aiDecks || [])[i] || '';
-    return { kind: 'ai', deck: d.startsWith('offer:') ? { offered: d.slice(6) } : specOf(d) || { random: true } };
-  });
+  /** 0.3.6: which deck an AI seat plays: a random precon, one of mine, a precon, or one a friend in the room offers. */
   const aiDeckOptions = (selected, offers = []) => `<option value="">Random precon</option>`
     + (offers.length ? `<optgroup label="Offered by friends">${offers.map(o => `<option value="offer:${esc(o.id)}" ${selected === 'offer:' + o.id ? 'selected' : ''}>${esc(o.offers)} (${esc(o.name)})</option>`).join('')}</optgroup>` : '')
     + deckOptions(selected).replace(/<option.*?<\/option>/, '');
@@ -262,32 +257,86 @@ export async function render(view, params = {}) {
   let paintDoor = null;   // the host's room is on the screen: who asks, whom to invite
   function badge(el, n) { let b = el.querySelector('.fr-badge'); if (!n) { b?.remove(); return; } if (!b) { b = document.createElement('span'); b.className = 'fr-badge'; el.append(b); } b.textContent = n; b.setAttribute('aria-label', `${n} new`); }
 
-  // ------------------------------------------------------------------ host: set up the room
+  // ------------------------------------------------------------------ host: the table (0.3.6: the same rows before and after "Make a link")
+  const COLORS = ['#e3c07a', '#8cc8f2', '#f39a7c', '#8ccf9a', '#c9a6f0', '#f0b0c8'], AIS = ['Aria', 'Bram', 'Cyra', 'Dorn', 'Esme'];
+  let styles = [{ id: 'Default', about: "Balanced: Forge's usual AI." }];   // the Play page's list (/api/ai/styles)
+  const stylesHere = get('/api/ai/styles').then(r => { if (r && Array.isArray(r.styles) && r.styles.length) styles = r.styles; }).catch(() => {});
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  /** "4 players: 2 friends, 1 AI" (free = seats nobody has yet; before there is a link they are simply friends). */
+  function countText(seats, draft) {
+    const n = k => seats.filter(s => s.kind === k).length, open = n('open'), fr = n('friend') + (draft ? open : 0), ai = n('ai');
+    return `${seats.length} players: ` + [fr && count(fr, 'friend', 'friends'), ai && count(ai, 'AI', 'AIs'), !draft && open && `${open} free`].filter(Boolean).join(', ');
+  }
+  /** What an AI seat plays, as the menu's value. */
+  const pickOf = d => !d || d.random ? '' : d.precon ? 'precon:' + d.precon : d.file ? 'file:' + d.file : d.offered ? 'offer:' + d.offered : '';
+  const pickSpec = v => v.startsWith('offer:') ? { offered: v.slice(6) } : specOf(v) || { random: true };
+  /** One seat of my table. draft = there is no room yet. The buttons say what they do in data-do, see seatClicks. */
+  function tableRow(s, v, draft) {
+    const live = !v.started, me = s.kind === 'host', open = s.kind === 'open', ai = s.kind === 'ai', name = s.name || '', more = v.seats.length > 2;
+    const lost = s.kind === 'friend' && s.away >= 4 && live, left = !ai && live && (s.left || lost ? s.left || name : ''), back = live && ai && (v.door || []).find(d => d.seat === s.sid);
+    const face = open && !left ? `<span class="avatar ol-free">${icon('users', 'sm')}</span>` : `<span class="avatar" style="background:${COLORS[(s.seat - 1) % 6]}">${esc([...(left || name || '?')][0].toUpperCase())}</span>`;
+    const says = left ? (lost ? 'Closed the page or lost the connection. The seat waits.' : 'The seat is free.') : open ? (draft ? 'You get a link for them' : v.open ? 'Free: whoever asks can have it' : 'Send them the link')
+      : ai ? '' : s.deck ? `${s.deck}${s.commander ? ` (${s.commander})` : ''}${s.offers ? ` · offers ${s.offers} for an AI` : ''}` : s.kind === 'friend' ? 'Choosing a deck…' : '';
+    const title = left ? (lost ? `${left} is gone` : s.how === 'removed' ? `You removed ${left}` : `${left} left`) : open ? 'Open seat' : name;
+    const who = `<div class="ol-main"><div class="ol-who">${esc(title)}${me ? ' <span class="dim small">· you</span>' : ai ? ' <span class="dim small">· AI</span>' : ''}</div>${says && !(me && live) ? `<div class="dim small ol-says">${esc(says)}</div>` : ''}</div>`;
+    const sw = !live || me || left ? '' : `<div class="seg ol-kind" role="group" aria-label="Seat ${s.seat}"><button type="button" data-do="friend" aria-pressed="${!ai}">Friend</button><button type="button" data-do="ai" aria-pressed="${ai}">AI</button></div>`;
+    const x = !live || me || left || s.kind === 'friend' ? '' : `<button type="button" class="btn sm ghost ol-x" data-do="remove" aria-label="Remove seat ${s.seat}" title="Take this seat away" ${more ? '' : 'disabled'}>${icon('close', 'sm')}</button>`;
+    const deck = me && live ? `<select class="ol-pick" id="${draft ? 'olDeck' : 'olMyDeck'}" aria-label="Your deck">${deckOptions(opts.deck || '')}</select>`
+      : ai && live ? `<select class="ol-pick ol-aideck" data-do="deck" aria-label="${esc(name)}'s deck">${aiDeckOptions(pickOf(s.spec), v.seats.filter(o => o.offers && o.id))}</select>
+        <select class="ol-style" data-do="style" aria-label="${esc(name)}'s personality" title="How this AI plays">${styles.map(o => `<option value="${esc(o.id)}" title="${esc(o.about || '')}" ${o.id === (s.style || 'Default') ? 'selected' : ''}>${esc(o.name || o.id)}</option>`).join('')}</select>`
+      : ai ? `<span class="dim small ol-pick">${esc(s.deck || '')}</span>` : '';
+    const choice = left ? `<div class="ol-choice"><button type="button" class="btn sm" data-do="ai">Let an AI play</button><button type="button" class="btn sm" data-do="keep">Keep the seat open</button></div>` : '';
+    const again = back ? `<div class="ol-again"><b>${esc(back.name)} is back and asks for this seat.</b><button type="button" class="btn sm primary" data-do="back" data-id="${esc(back.id)}">Give it back</button><button type="button" class="btn sm" data-do="noback" data-id="${esc(back.id)}">Let the AI play on</button></div>` : '';
+    return `${face}${who}${left || draft ? '' : `<div class="ol-badges">${friendChips(s)}</div>`}${deck}${choice}${sw}${x}${left && !lost ? '' : moreOf(s, title)}${again}`;
+  }
+  /** Draws the rows that changed (an open menu or a click in another row is not lost). */
+  function paintRows(list, v, draft) {
+    const rows = [...list.children];
+    v.seats.forEach((s, i) => {
+      const html = tableRow(s, v, draft), key = s.sid || 'me';
+      let el = rows[i];
+      if (!el) { el = document.createElement('div'); list.append(el); }
+      el.className = `ol-row ol-p${s.kind === 'open' && !s.left ? ' ol-open' : ''}${s.kind === 'host' ? ' ol-you' : ''}`;
+      if (el._html === html && el.dataset.sid === key) return;
+      const at = el.dataset.sid === key && el.contains(document.activeElement) ? document.activeElement.dataset.do : '';
+      el.dataset.sid = key; el._html = html; el.innerHTML = html;
+      if (at) el.querySelector(`[data-do="${at}"]`)?.focus();
+    });
+    rows.slice(v.seats.length).forEach(el => el.remove());
+  }
+  /** The buttons and menus of the rows; act(what, seat's id, more) does it: on this page before there is a room, else on the server. */
+  function seatClicks(list, act) {
+    list.addEventListener('click', e => { const b = e.target.closest('button[data-do]'); if (b && b.getAttribute('aria-pressed') !== 'true') act(b.dataset.do, b.closest('.ol-row').dataset.sid, b.dataset.id, b); });
+    list.addEventListener('change', e => { const b = e.target.closest('select[data-do]'); if (b) act(b.dataset.do, b.closest('.ol-row').dataset.sid, b.value, b); });
+  }
+
   // R15 acceptance: the four text inputs of this view (name, chat, join name, room code) carry type="text" so app.css styles them
   function hostSetup() {
     audioWithFriends(false);
     const fmt = opts.format === 'constructed' ? 'constructed' : 'commander';
-    let seats = Array.isArray(opts.seats) && opts.seats.length ? opts.seats.slice(0, 5) : (fmt === 'commander' ? ['friend', 'friend', 'ai'] : ['friend']);
-    let aiDecks = seats.map((k, i) => { const d = String((opts.aiDecks || [])[i] || ''); return d.startsWith('offer:') ? '' : d; });   // (an offer was for that room)
+    let sid = 0;
+    const seat = (kind, spec = { random: true }, style = '') => ({ sid: 'd' + ++sid, kind: kind === 'ai' ? 'ai' : 'open', spec, style });
+    const kinds = Array.isArray(opts.seats) && opts.seats.length ? opts.seats.slice(0, 5) : (fmt === 'commander' ? ['friend', 'friend', 'ai'] : ['friend']);
+    let seats = kinds.map((k, i) => { const d = String((opts.aiDecks || [])[i] || ''); return seat(k, pickSpec(d.startsWith('offer:') ? '' : d), (opts.aiStyles || [])[i] || ''); });   // (an offer was for that room)
     const relayOn = !!relay();
     body.innerHTML = `
       ${!info.ready ? `<div class="notice">${icon('hourglass')}<div>The card database is still loading…</div></div>` : ''}
-      <div class="ol-grid">
-        <section class="panel" aria-labelledby="h-olh1">
-          <div class="panel-title"><h2 id="h-olh1"><span class="step-num">1</span>Your table</h2>
-            <div class="seg" role="group" aria-label="Format"><button type="button" data-fmt="commander">Commander</button><button type="button" data-fmt="constructed">Constructed</button></div></div>
-          <label class="field">Your name<input type="text" id="olName" maxlength="24" value="${esc(opts.name || '')}" placeholder="Host"></label>
-          <label class="field" style="margin-top:12px">Your deck<select id="olDeck">${deckOptions(opts.deck || '')}</select></label>${deckRetryNote()}
-          <div class="row ol-sizes" role="group" aria-label="How many people"><span class="small dim">Quick choice</span>${[2, 3, 4].map(n => `<button type="button" class="btn sm" data-size="${n}">${n === 2 ? '1 against 1' : n + ' people'}</button>`).join('')}</div>
-          <div class="ol-seats" id="olSeats"></div>
-          <div class="row" style="margin-top:10px"><button type="button" class="btn sm" id="olAddFriend">${icon('plus', 'sm')} Friend seat</button>
-            <button type="button" class="btn sm" id="olAddAi">${icon('plus', 'sm')} AI seat</button><span class="dim small" id="olSeatNote"></span></div>
+      <div class="ol-grid ol-table">
+        <section class="panel ol-players" aria-labelledby="h-olh1">
+          <div class="panel-title"><h2 id="h-olh1">Players</h2><div class="opp-count"><span class="dim small" id="olSeatNote"></span>
+            <div class="seg" role="group" aria-label="How many players">${[2, 3, 4].map(n => `<button type="button" data-size="${n}">${n}</button>`).join('')}</div></div></div>
+          <div class="ol-list" id="olSeats"></div>
+          <div class="row ol-more"><button type="button" class="btn sm" id="olAddSeat">${icon('plus', 'sm')} Add a seat</button></div>${deckRetryNote()}
         </section>
         <section class="panel" aria-labelledby="h-olh2">
-          <div class="panel-title"><h2 id="h-olh2"><span class="step-num">2</span>Who can join</h2>
-            <div class="seg" role="group" aria-label="Who can join"><button type="button" data-open="0">Friends only</button><button type="button" data-open="1" ${relayOn ? '' : 'disabled'}>Anyone</button></div></div>
+          <div class="panel-title"><h2 id="h-olh2">Your table</h2>
+            <div class="seg" role="group" aria-label="Format"><button type="button" data-fmt="commander">Commander</button><button type="button" data-fmt="constructed">Constructed</button></div></div>
+          <label class="field">Your name<input type="text" id="olName" maxlength="24" value="${esc(opts.name || '')}" placeholder="Host"></label>
+          <div class="row" style="margin-top:14px"><span class="small dim">Who can join</span><div class="seg" role="group" aria-label="Who can join"><button type="button" data-open="0">Friends only</button><button type="button" data-open="1" ${relayOn ? '' : 'disabled'}>Anyone</button></div></div>
           <div class="ol-anyone" id="olAnyone" hidden><p class="small">Your table is on the open list under <b>Find a game</b>. You say yes or no to each player. There are only the ready phrases, no free chat.</p>
             <div class="row"><span class="small dim">How strong</span><span id="olPower">${powerSeg(hostPower, 'data-hpower')}</span></div><div class="fr-seek" id="olSeekSet" hidden></div></div>
+          <div class="row" style="margin-top:16px"><button type="button" class="btn primary" id="olOpen"></button><span class="small dim">You can change every seat later too.</span></div>
+          <div id="olHostErr" style="margin-top:12px"></div>
           <details class="fr-fold" id="olSetMore"><summary>More options</summary>
           <label class="ol-check"><input type="checkbox" id="olLan" ${opts.lan !== false ? 'checked' : ''}><span><b>Home network</b> · friends on the same Wi-Fi or router. They type your address (shown after you open the room).</span></label>
           <label class="ol-check"><input type="checkbox" id="olOnline" ${relayOn && !opts.onlineOff ? 'checked' : ''} ${relayOn ? '' : 'disabled'}><span><b>Online</b> · friends anywhere, with just the room code. ${relayOn ? 'Goes through the relay; no port forwarding.' : '<span class="ol-off">Off: no relay server is set up (see Online rooms below).</span>'}</span></label>
@@ -298,8 +347,6 @@ export async function render(view, params = {}) {
           <div class="row" style="margin-top:12px"><span class="small dim">AI difficulty</span>
             <div class="seg" role="group" aria-label="AI difficulty"><button type="button" data-ai="std">Standard</button><button type="button" data-ai="strong" title="Forge's look-ahead AI: finds better lines, takes longer to act">Strong</button></div></div><!-- R19 screens: same tooltip as Play setup -->
           <p class="small dim" style="margin-top:14px">Your ${onAndroid() ? 'phone' : DEV} runs the game, so keep Proliferate open until it ends. A friend whose connection drops has ${Math.round((info.graceSeconds || 180) / 60)} minutes to come back before their seat concedes.</p></details>
-          <div class="row" style="margin-top:16px"><button type="button" class="btn primary" id="olOpen">${icon('users', 'sm')} Open the table</button></div>
-          <div id="olHostErr" style="margin-top:12px"></div>
         </section>
       </div>`;
     const fmtBtns = body.querySelectorAll('[data-fmt]');
@@ -327,53 +374,69 @@ export async function render(view, params = {}) {
       body.querySelector('#olAnyone').hidden = !anyone;
       body.querySelectorAll('[data-hpower]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.hpower === power)));
       const on = body.querySelector('#olOnline'); if (anyone) on.checked = true; on.disabled = anyone || !relayOn;   // (the open list is online)
+      body.querySelector('#olOpen').innerHTML = anyone || !relayOn ? `${icon('users', 'sm')} Open the table` : `${icon('external', 'sm')} Make a link`;
     };
     body.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { anyone = b.dataset.open === '1'; paintOpen(); });
     body.querySelectorAll('[data-hpower]').forEach(b => b.onclick = () => { power = +b.dataset.hpower; paintOpen(); });
-    body.querySelectorAll('[data-size]').forEach(b => b.onclick = () => { seats = Array(+b.dataset.size - 1).fill('friend'); aiDecks = seats.map(() => ''); paintSeats(); });
+    // (fewer: the last ones go; more: free seats. What is set in the others stays)
+    body.querySelectorAll('[data-size]').forEach(b => b.onclick = () => { const n = +b.dataset.size - 1; seats = seats.slice(0, n); while (seats.length < n) seats.push(seat('friend')); paintSeats(); });
     paintOpen();
+    const list = body.querySelector('#olSeats');
     function paintSeats() {
-      const el = body.querySelector('#olSeats');
-      el.innerHTML = `<div class="ol-seat ol-me"><span class="ol-num">1</span><span class="ol-who">You</span><span class="dim small">host</span></div>`
-        + seats.map((k, i) => `<div class="ol-seat"><span class="ol-num">${i + 2}</span>
-            <div class="seg" role="group" aria-label="Seat ${i + 2}"><button type="button" data-k="friend" data-i="${i}" aria-pressed="${k === 'friend'}">${icon('users', 'sm')} Friend</button><button type="button" data-k="ai" data-i="${i}" aria-pressed="${k === 'ai'}">AI</button></div>
-            ${k === 'ai' ? `<select class="ol-aideck" data-aideck="${i}" aria-label="Deck for the AI in seat ${i + 2}">${aiDeckOptions(aiDecks[i])}</select>` : '<span class="dim small">Brings their own deck</span>'}
-            <button type="button" class="btn sm ghost" data-rm="${i}" aria-label="Remove seat ${i + 2}" ${seats.length <= 1 ? 'disabled' : ''}>${icon('close', 'sm')}</button></div>`).join('');
-      el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { seats[+b.dataset.i] = b.dataset.k; paintSeats(); });
-      el.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { seats.splice(+b.dataset.rm, 1); aiDecks.splice(+b.dataset.rm, 1); paintSeats(); });
-      el.querySelectorAll('[data-aideck]').forEach(s => s.onchange = () => { aiDecks[+s.dataset.aideck] = s.value; });
-      const friends = seats.filter(k => k === 'friend').length;
-      body.querySelector('#olSeatNote').textContent = `${seats.length + 1} players · ${friends} friend${friends === 1 ? '' : 's'}`;
-      body.querySelector('#olAddFriend').disabled = body.querySelector('#olAddAi').disabled = seats.length >= 5;
+      const used = seats.map(s => s.kind === 'ai' && s.name).filter(Boolean);
+      for (const s of seats) if (s.kind === 'ai' && !s.name) used.push(s.name = AIS.find(n => !used.includes(n)));
+      const all = [{ kind: 'host', name: opts.name || 'Host' }, ...seats].map((s, i) => ({ ...s, seat: i + 1 }));
+      paintRows(list, { seats: all }, true);
+      body.querySelector('#olSeatNote').textContent = countText(all, true);
+      body.querySelectorAll('[data-size]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.size === all.length)));
+      body.querySelector('#olAddSeat').disabled = seats.length >= 5;
     }
-    body.querySelector('#olAddFriend').onclick = () => { if (seats.length < 5) seats.push('friend'); paintSeats(); };
-    body.querySelector('#olAddAi').onclick = () => { if (seats.length < 5) seats.push('ai'); paintSeats(); };
+    body.querySelector('#olAddSeat').onclick = () => { if (seats.length < 5) seats.push(seat('friend')); paintSeats(); };
+    body.querySelector('#olName').oninput = e => { opts.name = e.target.value.trim(); paintSeats(); };
+    seatClicks(list, (what, id, value) => {
+      const i = seats.findIndex(s => s.sid === id), s = seats[i];
+      if (!s) return;
+      if (what === 'remove') seats.splice(i, 1);
+      else if (what === 'deck') s.spec = pickSpec(value);
+      else if (what === 'style') s.style = value === 'Default' ? '' : value;
+      else { s.kind = what === 'ai' ? 'ai' : 'open'; if (what !== 'ai') s.name = ''; }
+      paintSeats();
+    });
+    list.addEventListener('change', e => { if (e.target.id === 'olDeck') opts.deck = e.target.value; });
     paintSeats();
+    stylesHere.then(() => { if (alive && list.isConnected) paintSeats(); });
     body.querySelector('#olOpen').onclick = async () => {
       const deck = settled(body.querySelector('#olDeck').value, format);
       const err = body.querySelector('#olHostErr');
       err.innerHTML = '';
       if (!specOf(deck)) { err.innerHTML = `<div class="notice bad">${icon('warn')}<div>Pick your deck first.</div></div>`; return; }
-      if (!seats.includes('friend')) { err.innerHTML = `<div class="notice bad">${icon('warn')}<div>Add at least one friend seat.</div></div>`; return; }
+      if (!seats.some(s => s.kind === 'open')) { err.innerHTML = `<div class="notice bad">${icon('warn')}<div>Set one seat to Friend. To play against AIs only, use Play.</div></div>`; return; }
       const lan = body.querySelector('#olLan').checked, online = body.querySelector('#olOnline').checked, internet = body.querySelector('#olNet').checked;   // R16 upnp
       if (!lan && !online && !internet) { err.innerHTML = `<div class="notice bad">${icon('warn')}<div>Choose at least one way for friends to join.</div></div>`; return; }
-      Object.assign(opts, { name: body.querySelector('#olName').value.trim(), format, deck, seats, aiDecks: seats.map((k, i) => (k === 'ai' && aiDecks[i]) || ''), lan, online, internet, strict: body.querySelector('#olStrict').checked, strongAi: strong, power });
+      Object.assign(opts, { name: body.querySelector('#olName').value.trim(), format, deck, lan, online, internet, strict: body.querySelector('#olStrict').checked, strongAi: strong, power });
+      keepSeats(seats);
       if (relayOn) opts.onlineOff = !online;   // 0.3.6: "off" counts only when somebody could choose it (rooms opened before there was a relay had saved online: false)
       saveOpts(opts);
       hostHouse = format !== 'constructed' && body.querySelector('#olHouse').checked;   // 2026-12-17: not saved with opts
-      const btn = body.querySelector('#olOpen');
+      const btn = body.querySelector('#olOpen'), was = btn.innerHTML;
       btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Opening…';
       try {
-        const r = await post('/api/online/host', { name: opts.name || 'Host', format, deck: specOf(deck), seats: seatSpecs(),
+        const r = await post('/api/online/host', { name: opts.name || 'Host', format, deck: specOf(deck), seats: seats.map(s => s.kind === 'ai' ? { kind: 'ai', deck: s.spec, style: s.style } : { kind: 'friend' }),
           lan, online, internet, relay: relay(), strict: opts.strict, strongAi: strong, houseRules: hostHouse, open: anyone, power, ...(anyone && seekOn ? F.seekAsk() : {}) });
         if (!r || r.ok === false) throw new Error((r && r.error) || 'The room could not be opened.');
         info.hosting = true; copyDue = !anyone;
         if (alive) hostLobby(r);
       } catch (e) {
         err.innerHTML = `<div class="notice bad">${icon('warn')}<div>${esc(e.message)}</div></div>`;
-        btn.disabled = false; btn.innerHTML = `${icon('users', 'sm')} Open the table`;
+        btn.disabled = false; btn.innerHTML = was;
       }
     };
+  }
+  /** The seats as they are now, for the next table. */
+  function keepSeats(seats) {
+    opts.seats = seats.map(s => s.kind === 'ai' ? 'ai' : 'friend');
+    opts.aiDecks = seats.map(s => s.kind === 'ai' ? pickOf(s.spec) : '');
+    opts.aiStyles = seats.map(s => s.kind === 'ai' && s.style || '');
   }
 
   // ------------------------------------------------------------------ host: the lobby
@@ -388,35 +451,36 @@ export async function render(view, params = {}) {
     bars();
     audioWithFriends(true);   // 0.3.6: the quiet volume from the room on, so you hear each other before the game starts
     body.innerHTML = `
-      <div class="ol-grid">
+      <div class="ol-grid ol-table">
+        <section class="panel ol-players" aria-labelledby="h-olseats">
+          <div class="panel-title"><h2 id="h-olseats">Players</h2><span class="dim small" id="olCount" role="status"></span></div>
+          <div class="ol-list fr-news" id="olDoor" aria-live="polite" hidden></div>
+          <div class="ol-list" id="olList"></div>
+          <div class="row ol-more" id="olMore" hidden><button type="button" class="btn sm" id="olMoreBtn"></button><span class="small" id="olAway2" role="status"></span></div>
+          <div class="row ol-startrow">
+            <button type="button" class="btn" id="olStart">${icon('play', 'sm')} <span>Start the game</span></button>
+            <button type="button" class="btn primary" id="olBack" hidden>${icon('swords', 'sm')} Back to the game</button>
+            <span class="small dim" id="olStartNote"></span>
+            <span class="spacer"></span>
+            <button type="button" class="btn danger" id="olClose">${icon('close', 'sm')} <span>Close<span class="ol-long"> the table</span></span></button></div>
+          <div id="olStartErr" style="margin-top:12px"></div>
+        </section>
         <section class="panel ol-room" aria-labelledby="h-olroom">
-          <div class="panel-title"><h2 id="h-olroom">Your table</h2><span class="chip" id="olFmt"></span></div>
+          <div class="panel-title"><h2 id="h-olroom">Invite</h2><span class="chip" id="olFmt"></span></div>
           <p class="ol-step" id="olStep" role="status"></p>
           <div id="olLink"></div>
           <div id="olAdd"></div>
           <div class="fr-seek" id="olSeek" aria-live="polite" hidden></div>
           <div id="olInvite"></div>
+          <div class="row ol-find" id="olFindRow" hidden><button type="button" class="btn sm" id="olFind">${icon('search', 'sm')} Find players</button><span class="small dim">Puts your table on the open list. You say yes or no to each.</span></div>
           <details class="fr-fold" id="olOther"><summary>Other ways to join</summary>
             <div class="ol-code-wrap"><div class="ol-code-label">Room code</div><div class="ol-code" id="olCode">······</div>
               <button type="button" class="btn sm ghost" id="olNewCode" title="The old code and link let nobody else in. Whoever is here stays.">New code</button></div>
             <div id="olWhere"></div></details>
           <details class="fr-fold" id="olTableOpts"><summary>Table options</summary>
             <div class="row ol-who-row" id="olWho" hidden><span class="small dim">Who can join</span><div class="seg" role="group" aria-label="Who can join"><button type="button" data-wopen="0">Friends only</button><button type="button" data-wopen="1">Anyone</button></div><span class="small dim" id="olWhoNote"></span></div>
-            <label class="ol-check ol-house"><input type="checkbox" id="olHouseLive"><span><b>House rules: Allow banned cards</b> · friends see it in the lobby; changing it asks everyone to ready up again.</span></label><!-- 2026-12-17 -->
-            <label class="field" id="olMyDeckF" hidden>Your deck<select id="olMyDeck">${deckOptions(opts.deck)}</select></label></details>
-        </section>
-        <section class="panel" aria-labelledby="h-olseats">
-          <div class="panel-title"><h2 id="h-olseats">At the table</h2></div>
-          <div class="ol-list fr-news" id="olDoor" aria-live="polite" hidden></div>
-          <div class="ol-list" id="olList"></div>
-          <div class="row ol-more" id="olMore" style="margin-top:10px" hidden><button type="button" class="btn sm" id="olMoreBtn">${icon('plus', 'sm')} Seat for one more friend</button><span class="small" id="olAway2" role="status"></span></div>
-          <p class="small dim" id="olStartNote" style="margin:14px 0 0"></p>
-          <div class="row ol-startrow" style="margin-top:12px">
-            <button type="button" class="btn" id="olStart">${icon('play', 'sm')} <span>Start the game</span></button>
-            <button type="button" class="btn primary" id="olBack" hidden>${icon('swords', 'sm')} Back to the game</button>
-            <span class="spacer"></span>
-            <button type="button" class="btn danger" id="olClose">${icon('close', 'sm')} Close the table</button></div>
-          <div id="olStartErr" style="margin-top:12px"></div>
+            <div class="row" id="olAiHard"><span class="small dim">AI difficulty</span><div class="seg" role="group" aria-label="AI difficulty"><button type="button" data-ai="std">Standard</button><button type="button" data-ai="strong" title="Forge's look-ahead AI: finds better lines, takes longer to act">Strong</button></div></div>
+            <label class="ol-check ol-house"><input type="checkbox" id="olHouseLive"><span><b>House rules: Allow banned cards</b> · friends see it in the lobby; changing it asks everyone to ready up again.</span></label></details><!-- 2026-12-17 -->
           <div id="olChatBox" hidden><div class="divider"></div><div id="olChat"></div></div>
         </section>
       </div>`;
@@ -450,7 +514,7 @@ export async function render(view, params = {}) {
       b.disabled = false;
     };
     const chat = chatBox(body.querySelector('#olChat'), text => post('/api/online/chat', { text }).then(paint).catch(e => toast(e.message, 'bad')));
-    let lastSeats = '', last = null, doorHtml = '', inviteHtml = '';
+    let last = null, doorHtml = '', inviteHtml = '';
     /** Who asks to join, and which friend to invite: also when only the friends list has news. */
     paintDoor = () => {
       const d = body.querySelector('#olDoor'), i = body.querySelector('#olInvite');
@@ -460,14 +524,17 @@ export async function render(view, params = {}) {
       if (b !== inviteHtml) { inviteHtml = b; i.innerHTML = b; }
       paintStep(last);
       const p = JSON.stringify([F.view?.friends.map(x => x.code), F.view?.wants.map(x => x.code)]);   // ("Add friend" beside the people at the table)
-      if (p !== knownBy) { const was = knownBy; knownBy = p; if (was && lastSeats) { lastSeats = ''; paint(last); } }
+      if (p !== knownBy) { const was = knownBy; knownBy = p; if (was) paint(last); }
     };
     /** The one line that says what comes next, and which button is the gold one: 'copy', 'start' or none. */
     function stepOf(v) {
-      const asks = [...((F.view && F.view.knocks) || []), ...(v.door || [])], here = v.seats.filter(s => s.kind === 'friend'), free = v.seats.filter(s => s.kind === 'open').length;
+      const asks = [...((F.view && F.view.knocks) || []), ...(v.door || []).filter(d => !d.seat)], back = (v.door || []).filter(d => d.seat), gone = v.seats.filter(s => s.left && s.kind === 'open').map(s => s.left).concat(v.seats.filter(s => s.away >= 4).map(s => s.name)), here = v.seats.filter(s => s.kind === 'friend'), free = v.seats.filter(s => s.kind === 'open').length;
       const is = (l, one, many) => `${names(l.map(s => s.name))} ${l.length > 1 ? many : one}`;
       if (v.started) return ['The game is on.'];
       if (asks.length && free) return [`${is(asks, 'asks', 'ask')} to join. Let them in?`];
+      if (back.length) return [`${is(back, 'is', 'are')} back. An AI has the seat.`];
+      if (gone.length) return [`${names(gone)} ${gone.length > 1 ? 'are' : 'is'} gone. Let an AI play, or keep the seat open.`];
+      if (!here.length && !free && !asks.length) return ['Only AIs play. To invite somebody, set a seat to Friend.', 'start'];
       const picking = here.filter(s => !s.deck), late = here.filter(s => s.deck && !s.ready);
       if (v.turnedAway && !free) return [`Add a seat for ${v.turnedAway}, or start without them.`];
       if (picking.length) return [`${is(picking, 'is', 'are')} here and choosing a deck.`];
@@ -482,14 +549,19 @@ export async function render(view, params = {}) {
       const lan = v.lan && v.lan.enabled && v.lan.invite, net = v.internet && v.internet.enabled && v.internet.invite;
       return [(st === 'error' ? "The online rooms can't be reached right now. " : '') + (net ? 'A friend can join with the internet invite below.' : lan ? 'A friend on the same Wi-Fi can join with the address below.' : st === 'error' ? 'It is tried again by itself.' : 'Turn on a way to join below.')];
     }
+    /** What the button does: free seats get an AI. */
+    function startText(v) {
+      const fr = v.seats.filter(s => s.kind === 'friend').length, ai = v.seats.length - 1 - fr;
+      return 'Start: ' + [fr && count(fr, 'friend', 'friends'), ai && count(ai, 'AI', 'AIs')].filter(Boolean).join(', ');
+    }
     let otherBy = false;   // "Other ways to join" was opened by us, because the link doesn't work
     function paintStep(v) {
       const [text, gold] = stepOf(v), st = v.online && v.online.enabled ? v.online.status : 'off', el = body.querySelector('#olStep'), free = v.seats.filter(s => s.kind === 'open').length;
       if (el.textContent !== text) el.textContent = text;
       const b = body.querySelector('#olStart'), other = body.querySelector('#olOther'), broken = st !== 'ready' && st !== 'connecting';
       b.classList.toggle('primary', gold === 'start');
-      b.lastElementChild.textContent = free ? 'Start with an AI' : 'Start the game';
-      const note = v.started || !free ? '' : `If you start now, an AI takes the ${free === 1 ? 'free seat' : `${free} free seats`}.`, n = body.querySelector('#olStartNote');
+      b.lastElementChild.textContent = v.started ? '' : startText(v);
+      const note = v.started || !free ? '' : free === 1 ? 'An AI takes the free seat.' : `AIs take the ${free} free seats.`, n = body.querySelector('#olStartNote');
       if (n.textContent !== note) { n.textContent = note; n.hidden = !note; }
       if (broken && !otherBy && !v.started) { otherBy = other.open = true; } else if (!broken && otherBy) { otherBy = other.open = false; }
       const link = st === 'ready' && !v.started ? webLink(v) : '', l = body.querySelector('#olLink'), html = !link || v.open || !free ? '' : `<div class="ol-copy"><code>${esc(link)}</code><button type="button" class="btn ${gold === 'copy' ? 'primary' : ''}" data-link>${copied === v.code ? 'Copy again' : 'Copy the link'}</button><button type="button" class="btn ph-only" data-share>${icon('external', 'sm')} Share</button></div>`;
@@ -541,11 +613,41 @@ export async function render(view, params = {}) {
     }
     /** The room with the settings of now (the same request as "Open the room"). */
     async function sendRoom(but = {}) {
-      const r = await post('/api/online/host', { name: opts.name || 'Host', format: opts.format, deck: specOf(opts.deck), seats: seatSpecs(),
+      const r = await post('/api/online/host', { name: opts.name || 'Host', format: opts.format, deck: specOf(opts.deck),   // (the seats stay as they are)
         lan: opts.lan !== false, online: !!opts.online, internet: !!opts.internet, relay: relay(), strict: !!opts.strict, strongAi: !!opts.strongAi, houseRules: hostHouse, open: hostOpen, power: hostPower, ...but });
       if (!r || r.ok === false) throw new Error((r && r.error) || 'That did not work. Try again.');
       return r;
     }
+    /** One change to the seats, done by the server: for everybody at once, and nobody loses a seat by accident. */
+    async function seatAct(q, but) {
+      if (but) but.disabled = true;
+      try {
+        const r = await post('/api/online/seat', q);
+        if (!r || r.ok === false) throw new Error((r && r.error) || 'That did not work. Try again.');
+        keepSeats(r.seats.slice(1)); saveOpts(opts); paint(r);
+        return true;
+      } catch (e) { toast(e.message, 'bad'); body.querySelectorAll('#olList .ol-row').forEach(el => { el._html = ''; }); refresh(); return false; } finally { if (but) but.disabled = false; }
+    }
+    seatClicks(body.querySelector('#olList'), async (what, sid, value, but) => {
+      const s = last?.seats.find(x => x.sid === sid);
+      if (!s) return;
+      if (what === 'back' || what === 'noback') { but.disabled = true; try { const r = await post('/api/online/friends/let', { id: value, ok: what === 'back' }); if (r && r.ok === false) toast(r.error, 'bad'); } catch (e) { toast(e.message, 'bad'); } refresh(); return; }
+      if (what === 'deck') return seatAct({ sid, deck: pickSpec(value) });
+      if (what === 'style') return seatAct({ sid, style: value });
+      if (what === 'remove' || what === 'keep') return seatAct({ sid, [what]: true, gone: true }, but);
+      if (what === 'friend') return seatAct({ sid, kind: 'friend' }, but);
+      const gone = s.kind === 'friend' && s.away >= 4;
+      if (s.kind === 'friend' && !gone && !(await confirmDialog(`Let an AI play instead of ${s.name}?`, `${s.name} leaves the table. If they come back, you are asked whether they get the seat again.`, 'Let an AI play', 'danger'))) return;
+      if (await seatAct({ sid, kind: 'ai', ...(s.kind === 'friend' ? { instead: s.id, ...(gone ? { gone: true } : {}) } : {}) }, but)) body.querySelector(`#olList [data-sid="${CSS.escape(sid)}"] .ol-aideck`)?.focus();
+    });
+    body.querySelector('#olList').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.dataset.do) rowClick(b); });
+    body.querySelector('#olFind').onclick = async e => { const b = e.currentTarget; b.disabled = true; try { paint(await sendRoom({ open: true })); } catch (x) { toast(x.message, 'bad'); } b.disabled = false; };
+    body.querySelectorAll('#olAiHard [data-ai]').forEach(b => b.onclick = async () => {
+      const was = !!opts.strongAi; opts.strongAi = b.dataset.ai === 'strong'; paintHard();
+      try { const r = await sendRoom(); saveOpts(opts); paint(r); } catch (e) { opts.strongAi = was; paintHard(); toast(e.message, 'bad'); }
+    });
+    const paintHard = () => body.querySelectorAll('#olAiHard [data-ai]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.ai === 'strong') === !!opts.strongAi)));
+    paintHard();
     function paint(v) {
       if (!alive || !v) return;
       if (!v.hosting) { info.hosting = false; renderTab(); return; }
@@ -616,60 +718,37 @@ export async function render(view, params = {}) {
         const again = where.querySelector('[data-net-retry]');
         if (again) again.onclick = () => setNet(true);
       }
-      const sj = JSON.stringify(v.seats);
-      if (sj !== lastSeats) {
-        lastSeats = sj;
-        body.querySelector('#olList').innerHTML = v.seats.map(seatRow).join('');
-        // 0.3.6: the deck of each AI, also while friends are here (they can offer one of theirs)
-        if (!v.started) v.seats.forEach((s, i) => {
-          if (s.kind !== 'ai') return;
-          const row = body.querySelectorAll('#olList .ol-row')[i], sel = document.createElement('select'), now = (opts.aiDecks || [])[i - 1] || '';
-          sel.className = 'ol-aideck'; sel.setAttribute('aria-label', `Deck for ${s.name}`);
-          sel.innerHTML = aiDeckOptions(now, v.seats.filter(x => x.offers && x.id));
-          sel.onchange = async () => {
-            const was = opts.aiDecks;
-            opts.aiDecks = (opts.seats || []).map((_, n) => n === i - 1 ? sel.value : (was || [])[n] || '');
-            try { const r = await sendRoom(); saveOpts(opts); paint(r); } catch (e) { opts.aiDecks = was; sel.value = now; toast(e.message, 'bad'); }
-          };
-          row?.append(sel);
-        });
-        muteButtons(body.querySelector('#olList'), () => { lastSeats = ''; paint(v); });
-        body.querySelectorAll('[data-back]').forEach(b => b.onclick = async () => {
-          try {
-            toast(await returnCode({ id: b.dataset.back }), '', 12000);
-            refresh();
-          } catch (e) { toast(e.message, 'bad'); }
-        });
-        body.querySelectorAll('[data-kick]').forEach(b => b.onclick = async () => {
-          // R15 live-friends (M4): a player in the game can be removed too (their seat concedes): an idle friend no longer stalls everyone
-          const inGame = b.dataset.ingame === '1';
-          if (!(await confirmDialog(inGame ? 'Remove this player from the game?' : 'Remove this player?',
-            hostOpen ? `${inGame ? 'Their seat concedes and the game goes on without them.' : 'They leave the room.'} You get a new code, and you are asked before they can come back. To never see them again, press Block.`
-              : inGame ? 'Their seat concedes and the game goes on without them. With the code they can join your next game; to keep them out, press New code after this.' : 'They leave the room. With the code they can come back; to keep them out, press New code after this.',
-            inGame ? 'Remove from the game' : 'Remove', 'danger'))) return;
-          try { paint(await post('/api/online/kick', { id: b.dataset.kick })); } catch (e) { toast(e.message, 'bad'); }
-        });
-      }
-      { // a seat more in the open room: an AI makes room first, else the table grows (a friend who found it full reads "your host can add a seat")
-        const plan = opts.seats || [], ai = plan.lastIndexOf('ai'), full = !v.seats.some(s => s.kind === 'open'), can = !v.started && full && plan.length === v.seats.length - 1 && (ai >= 0 || plan.length < (v.open ? 3 : 5));
+      paintRows(body.querySelector('#olList'), v, false);
+      body.querySelector('#olCount').textContent = countText(v.seats, false);
+      { // a seat more; for somebody who found every seat taken an AI makes room first, else the table grows
+        const taken = v.seats.filter(s => s.kind === 'friend' || s.kind === 'open').length, full = v.open && taken >= 3, ai = v.seats.filter(s => s.kind === 'ai').at(-1), want = !v.free && v.turnedAway, more = body.querySelector('#olMoreBtn'), can = !v.started && (v.seats.length < 6 || want && ai && !full);
         body.querySelector('#olMore').hidden = !can;
-        body.querySelector('#olAway2').textContent = v.turnedAway ? `${v.turnedAway} wants to come in, but every seat is taken.` : '';
-        const more = body.querySelector('#olMoreBtn');
-        more.classList.toggle('primary', !!v.turnedAway);
-        more.onclick = async () => {
-          const was = opts.seats, decks = opts.aiDecks;
-          opts.seats = ai >= 0 ? plan.map((k, i) => i === ai ? 'friend' : k) : [...plan, 'friend'];
-          opts.aiDecks = opts.seats.map((k, i) => k === 'ai' && (decks || [])[i] || '');
-          more.disabled = true;
-          try { const r = await sendRoom(); saveOpts(opts); paint(r); if (v.turnedAway) toast(`There is a seat now. Tell ${v.turnedAway} to press Join again.`, 'good', 8000); } catch (e) { opts.seats = was; opts.aiDecks = decks; toast(e.message, 'bad'); }
-          more.disabled = false;
-        };
+        body.querySelector('#olAway2').textContent = want ? `${want} wants to come in, but every seat is taken.` : '';
+        const label = `${icon('plus', 'sm')} ${want && !full ? `A seat for ${esc(want)}` : 'Add a seat'}`;
+        if (more._html !== label) more.innerHTML = more._html = label;
+        more.classList.toggle('primary', !!want && !full);
+        more.onclick = async () => { if (await seatAct(want && ai && !full ? { sid: ai.sid, kind: 'friend' } : { add: true, kind: full ? 'ai' : 'friend' }, more) && want && !full) toast(`There is a seat now. Tell ${want} to press Join again.`, 'good', 8000); };
       }
+      body.querySelector('#olFindRow').hidden = !!v.open || !!v.started || !v.free || !(v.online && v.online.enabled && v.online.status === 'ready');
+      body.querySelector('#olAiHard').hidden = !!v.started;
       body.querySelector('#olChatBox').hidden = !(v.chat || []).length && !v.seats.some(s => s.kind === 'friend') && !(v.open && v.talk);
-      body.querySelector('#olStart').hidden = body.querySelector('#olMyDeckF').hidden = !!v.started;
+      body.querySelector('#olStart').hidden = !!v.started;
       shareWhat = { code: v.code, invite: (v.lan && v.lan.invite) || (v.internet && v.internet.invite) || '', link: (v.lan && v.lan.link) || '', web: v.online && v.online.enabled && v.online.status === 'ready' ? webLink(v) : '' };
       body.querySelector('#olBack').hidden = !v.started;
       chat.set(v.chat || [], v.quick);
+    }
+    /** The rest of a row: mute, other device, remove. (Add friend and Block: friends.js.) */
+    async function rowClick(b) {
+      if (b.dataset.mute) { muted.set(b.dataset.mute, !muted.has(b.dataset.mute)); if (last) paint(last); return; }
+      if (b.dataset.back) { try { toast(await returnCode({ id: b.dataset.back }), '', 12000); refresh(); } catch (e) { toast(e.message, 'bad'); } return; }
+      if (!b.dataset.kick) return;
+      // R15 live-friends (M4): a player in the game can be removed too (their seat concedes): an idle friend no longer stalls everyone
+      const inGame = b.dataset.ingame === '1';
+      if (!(await confirmDialog(inGame ? 'Remove this player from the game?' : 'Remove this player?',
+        hostOpen ? `${inGame ? 'Their seat concedes and the game goes on without them.' : 'They leave the room.'} You get a new code, and you are asked before they can come back. To never see them again, press Block.`
+          : inGame ? 'Their seat concedes and the game goes on without them. With the code they can join your next game; to keep them out, press New code after this.' : 'They leave the room. With the code they can come back; to keep them out, press New code after this.',
+        inGame ? 'Remove from the game' : 'Remove', 'danger'))) return;
+      try { paint(await post('/api/online/kick', { id: b.dataset.kick })); } catch (e) { toast(e.message, 'bad'); }
     }
     async function refresh() { try { paint(await get('/api/online/lobby')); } catch { /* next poll */ } }
     /**
@@ -693,14 +772,15 @@ export async function render(view, params = {}) {
       return `<div class="ol-where"><div class="ol-where-h">${icon('external', 'sm')} Internet</div>${sw}${inner}</div>`;
     }
     // 0.3.6: another deck for the next game, without a new room (the same request as "Open the room")
-    body.querySelector('#olMyDeck').onchange = async e => {
+    body.querySelector('#olList').addEventListener('change', async e => {
+      if (e.target.id !== 'olMyDeck') return;
       const pick = settled(e.target.value, opts.format), deck = specOf(pick), before = opts.deck;
       if (!deck) { e.target.value = before; return; }
       try {
         const r = await sendRoom({ deck });
         opts.deck = e.target.value = pick; saveOpts(opts); paint(r);
       } catch (x) { e.target.value = before; toast(x.message, 'bad'); }
-    };
+    });
     body.querySelector('#olStart').onclick = async () => {
       const err = body.querySelector('#olStartErr');
       err.innerHTML = '';
@@ -734,11 +814,9 @@ export async function render(view, params = {}) {
     poll = setInterval(() => { if (!document.hidden && !gameMounted()) refresh(); }, 1500);
   }
 
-  function seatRow(s) {
-    const { who, deck } = seatLine(s);
+  /** What there is to say about a seat: ready, idle, away, not legal. */
+  function friendChips(s) {
     const badges = [];
-    if (s.kind === 'host') badges.push('<span class="chip">Host</span>');
-    if (s.kind === 'ai') badges.push('<span class="chip">AI</span>');
     if (s.ai) badges.push('<span class="chip ol-warn" title="They can take the seat back at any time">The AI plays for them</span>');   // 0.3.6
     if (s.kind === 'friend') {
       badges.push(s.inGame ? '<span class="chip ol-good">Playing</span>' : s.ready ? `<span class="chip ol-good">${icon('check', 'sm')} Ready</span>` : '<span class="chip ol-wait">Not ready</span>');
@@ -749,22 +827,30 @@ export async function render(view, params = {}) {
       }
       // R15 live-friends (M3): a friend on another app version (same protocol, so they can play)
       if (s.app && info.appVersion && s.app !== info.appVersion) badges.push(`<span class="chip ol-warn" title="You have Proliferate ${esc(info.appVersion)}">Proliferate ${esc(s.app)}</span>`);
-      if (s.via) badges.push(`<span class="chip">${s.via === 'online' ? 'Online' : s.via === 'internet' ? 'Internet' : 'Home network'}</span>`);   // R16 upnp: internet
+      if (s.via && s.via !== 'online') badges.push(`<span class="chip">${s.via === 'internet' ? 'Internet' : 'Home network'}</span>`);   // R16 upnp: internet
       if (s.connected === false && !s.inGame) badges.push('<span class="chip ol-wait">Away</span>');
       if (s.legality) badges.push(`<span class="chip ol-warn" title="${esc(s.legality)}">${icon('warn', 'sm')} Not format-legal</span>`);
     }
     if (s.banned) badges.push(`<span class="chip ol-warn" title="${esc(s.banned)}">Banned cards (house rules)</span>`);   // 2026-12-17
+    return badges.join('');
+  }
+  /** Behind the three dots of a person's row. */
+  function moreOf(s, who) {
     const other = !s.you && (s.kind === 'friend' || s.kind === 'host' && tab === 'join');
     const acts = (other ? F.personButtons(s, tab === 'host') + muteButton(s.name) : '')
       + (s.id && !s.back ? `<button type="button" class="btn sm ghost" data-back="${esc(s.id)}" title="They changed to another device or browser: a code gives them this seat there">Other device</button>` : '')
       + (s.id ? `<button type="button" class="btn sm ghost" data-kick="${esc(s.id)}" data-ingame="${s.inGame ? 1 : 0}" aria-label="Remove ${esc(who)}${s.inGame ? ' from the game' : ''}">Remove</button>` : '');
-    return `<div class="ol-row ${s.kind === 'open' ? 'ol-open' : ''} ${s.you ? 'ol-you' : ''}">
-      <span class="ol-num">${s.seat}</span>
-      <div class="ol-main"><div class="ol-who">${esc(who)}${s.you ? ' <span class="dim small">(you)</span>' : ''}</div>
-        <div class="dim small">${s.kind === 'open' ? 'An AI plays it if nobody comes' : esc(deck || (s.kind === 'friend' ? 'Choosing a deck…' : ''))}</div></div>
-      <div class="ol-badges">${badges.join('')}</div>
-      ${s.id && s.back ? `<span class="small">Return code <b>${esc(s.back)}</b></span>` : ''}
-      ${acts ? `<details class="ol-rowmore" data-more="${esc(who)}" ${openRows.has(who) ? 'open' : ''}><summary class="btn sm ghost" aria-label="More for ${esc(who)}" title="Mute, block, remove">${glyph('more', 'sm')}</summary><div class="ol-acts">${acts}</div></details>` : ''}
+    return (s.id && s.back ? `<span class="small">Return code <b>${esc(s.back)}</b></span>` : '')
+      + (acts ? `<details class="ol-rowmore" data-more="${esc(who)}" ${openRows.has(who) ? 'open' : ''}><summary class="btn sm ghost" aria-label="More for ${esc(who)}" title="Mute, block, remove">${glyph('more', 'sm')}</summary><div class="ol-acts">${acts}</div></details>` : '');
+  }
+  /** A seat as a friend sees it. */
+  function seatRow(s) {
+    const { who, deck } = seatLine(s);
+    return `<div class="ol-row ol-p ${s.kind === 'open' ? 'ol-open' : ''} ${s.you ? 'ol-you' : ''}">
+      ${s.kind === 'open' ? `<span class="avatar ol-free">${icon('users', 'sm')}</span>` : `<span class="avatar" style="background:${COLORS[(s.seat - 1) % 6]}">${esc([...(who || '?')][0].toUpperCase())}</span>`}
+      <div class="ol-main"><div class="ol-who">${esc(who)}${s.you ? ' <span class="dim small">· you</span>' : s.kind === 'host' ? ' <span class="dim small">· host</span>' : s.kind === 'ai' ? ' <span class="dim small">· AI</span>' : ''}</div>
+        <div class="dim small ol-says">${esc(deck || (s.kind === 'friend' ? 'Choosing a deck…' : ''))}</div></div>
+      <div class="ol-badges">${friendChips(s)}</div>${moreOf(s, who)}
     </div>`;
   }
 
@@ -1009,7 +1095,7 @@ export async function render(view, params = {}) {
     if (!alive || !gState || tab !== 'join' || !body.querySelector('#olGList')) return;
     const L = gState.lobby;
     let step = gState.status === 'waiting' ? 'The host is asked whether you may join.' : 'Connecting…';
-    if (!L && gState.status === 'waiting') body.querySelector('#olGList').innerHTML = `<div class="notice"><span class="spinner"></span><div><b>${esc(gState.statusText || 'The host is asked whether you may join.')}</b><br><span class="small">This table is open to anyone, so the host says yes to each new player. You go in by yourself.</span></div></div>`;
+    if (!L && gState.status === 'waiting') body.querySelector('#olGList').innerHTML = `<div class="notice"><span class="spinner"></span><div><b>${esc(gState.statusText || 'The host is asked whether you may join.')}</b><br><span class="small">${/^An AI/.test(gState.statusText || '') ? 'If they say yes you' : 'This table is open to anyone, so the host says yes to each new player. You'} go in by yourself.</span></div></div>`;
     const st = body.querySelector('#olGStatus');
     st.textContent = gState.status === 'open' ? (L ? 'Room' : '') : gState.status === 'waiting' ? '' : gState.status === 'reconnecting' ? (gState.statusText || 'Reconnecting…') : 'Connecting…';
     if (L) {

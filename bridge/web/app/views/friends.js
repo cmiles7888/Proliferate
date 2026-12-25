@@ -119,7 +119,7 @@ export function createFriends(o) {
   function start1() {
     const on = F && (F.friends.some(p => p.state !== 'offline') || F.invites.length || F.asks.length);
     return mineIs() || `<div class="fr-pick">${sizes()}${opts.format === 'constructed' ? '<span class="chip">Constructed</span>' : ''}</div>
-      <div class="row">${btn('openMine', `${icon('external', 'sm')} Make a link for a friend`, '', on ? '' : 'primary')}${btn('custom', 'More choices', '', 'ghost')}</div>
+      <div class="row">${btn('openMine', `${icon('external', 'sm')} Make a link for a friend`, '', on ? '' : 'primary')}${btn('custom', 'Set up the table', '', 'ghost')}</div>
       ${hint('link', 'Send it to your friend. It opens in any web browser, nothing to install.')}`;
   }
 
@@ -367,7 +367,7 @@ export function createFriends(o) {
     },
     /** The host's view: who asks to join. door = with the link (from the room), F.knocks = from the open list. */
     door(v) {
-      const l = [...((F && F.knocks) || []), ...(v.door || [])];
+      const l = [...((F && F.knocks) || []), ...(v.door || []).filter(p => !p.seat)];   // (who wants an old seat back: in that seat's row)
       return l.map(p => row('fr-hot', 'new', esc(p.name), v.free < 1 ? 'asks to join, but every seat is taken' : `asks to join your table${p.web ? ', from a web browser' : ''}`, btn('letIn', `${icon('check', 'sm')} Let in`, `${id(p)} ${v.free < 1 ? 'disabled title="Every seat is taken"' : ''}`, 'sm primary') + btn('letNo', 'No', id(p)) + (p.code ? btn('block', 'Block', id(p), 'sm ghost') : ''))).join('');
     },
     /** The host's room: friends to invite with one click. */

@@ -1515,12 +1515,18 @@ public final class AppServer {
     /** 2026-12-17: houseRules = the host's "Allow banned cards" (OnlineHost checked every human deck already). */
     synchronized JsonObject startOnline(List<String> names, List<Deck> decks, List<String> tokens, boolean commander,
                                         boolean strongAi, int aiThink, boolean houseRules) {
+        return startOnline(names, decks, tokens, commander, strongAi, aiThink, houseRules, Map.of());
+    }
+
+    /** 0.3.6: styles = how the AI in a seat plays (its name -> AiStyles). */
+    synchronized JsonObject startOnline(List<String> names, List<Deck> decks, List<String> tokens, boolean commander,
+                                        boolean strongAi, int aiThink, boolean houseRules, Map<String, String> styles) {
         try {
             LiveGame.initForge();
             long seed = new Random().nextLong();
             stopCurrent("A new game was started.");
             GameSession s = new GameSession(names, decks, commander ? GameType.Commander : GameType.Constructed, seed, strongAi, aiThink, tokens);
-            if (houseRules) s.setup = AiStyles.Setup.NONE.withHouseRules(true);   // log line, chip, records tagged
+            if (houseRules || !styles.isEmpty()) s.setup = new AiStyles.Setup(styles, 0, true).withHouseRules(houseRules);   // log line, chip, records tagged
             s.houseRules = houseRules;
             s.open();
             game = s;

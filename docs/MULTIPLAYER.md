@@ -125,6 +125,17 @@ Where things are:
 - **After a game**: one line "Add Pia as a friend" for app players who are not in the list yet (`online.played` in sessionStorage; in the room, and on the first page for the last one).
 - **Guest in a browser** (`join.html`): name, Join, "I'm ready". A ready-made deck comes by itself, once; another one or an own list is below the button, and a pasted list goes in by itself.
 
+### The seats of the open room (0.3.6)
+
+The host's page is one list of seats, the same before and after "Make a link" (`tableRow`/`paintRows` in views/online.js). In the open room every
+change goes to `POST /api/online/seat` (`OnlineHost.seat`): `{add, kind}`, or `{sid, ...}` with `remove`, `keep`, `kind:"ai"` (`deck`, `style`,
+`instead`: the guest it is about, `gone`: only if they are still away), `kind:"friend"`, or `deck`/`style` of an AI. `POST /api/online/host` without
+`seats` leaves the seats as they are. Rules: a guest keeps the seat (`SeatPlan.guest`), whatever changes around it; nobody else's "I'm ready" is
+touched; a seat somebody has just taken is refused instead of changed. A seat remembers who left it (`left`): with their key, their friend code or
+(friends only) their name they get it back while it is free. If an AI has it and no other seat is free they wait at the door (`Visitor.seat`) and the
+host is asked in that seat's row. The host's view adds `sid`, `spec`, `how`, `away`; everybody's view adds `left` and `style`. The relay knows
+nothing of this.
+
 ### Look for players on Discord (0.3.6)
 
 A host who picks **Anyone** can also look for players in one channel of the Proliferate Discord, for 5, 10 or 20 minutes. One message goes there: name, format, strength, free seats, whether the

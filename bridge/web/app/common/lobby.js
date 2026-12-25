@@ -253,5 +253,7 @@ export function rememberSeat(url, token) {
 export function seatLine(s) {
   const who = s.kind === 'open' ? 'Open seat' : s.name || '';
   const deck = s.deck ? `${s.deck}${s.commander ? ` (${s.commander})` : ''}` : '';
+  if (s.kind === 'open') return { who, deck: s.left ? `${s.left} left. The seat is free` : 'Waiting for a friend' };
+  if (s.kind === 'ai' && s.style) return { who, deck: `${deck} · ${s.style}` };
   return { who, deck: s.offers ? `${deck}${deck ? ' · ' : ''}offers ${s.offers} for an AI` : deck };
 }

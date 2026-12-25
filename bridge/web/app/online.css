@@ -164,6 +164,33 @@ html.online-off .nav-item[data-route="online"] .label::after { content: "Soon"; 
 #olLink .ol-copy { flex-wrap: nowrap; }
 #olLink code { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
 #olLink .btn { flex: none; }
+/* 0.3.6: the seats of my table, as the rivals on the Play page: one line each */
+.ol-table { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+.ol-p { padding: 9px 12px; background: rgba(0, 0, 0, 0.18); gap: 10px; min-height: 56px; }
+.ol-row.ol-p.ol-open { opacity: 1; }
+.ol-p > .avatar { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; color: #0b0f1c; }
+.ol-p > .avatar.ol-free { border: 1px dashed var(--line); color: var(--ink-dim); }
+.ol-p > .ol-main { flex: 1 1 110px; }
+.ol-p > .ol-badges:empty { display: none; }
+.ol-p:has(> .ol-aideck) > .ol-main { flex: 1 1 80px; }
+.ol-p > .ol-pick { flex: 2 1 120px; min-width: 0; max-width: 340px; min-height: 36px; font-size: 13.5px; }
+.ol-p > span.ol-pick { min-height: 0; }
+.ol-p.ol-you > .ol-pick { margin-left: auto; }
+.ol-p > .ol-style { flex: 0 1 112px; width: auto; min-width: 0; min-height: 36px; font-size: 13px; }
+.ol-p > .ol-kind { flex: none; }
+.ol-p > .ol-x, .ol-p > .ol-rowmore > summary { flex: none; min-width: 38px; padding-inline: 8px; justify-content: center; }
+.ol-join-seats { justify-content: space-between; flex-wrap: nowrap; margin-bottom: 8px; }
+.ol-join-seats > .ol-join-h { margin: 0; }
+.ol-join-seats > #leave { flex: none; width: auto; }
+.ol-room #olChat { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; row-gap: 8px; }
+.ol-room #olChat > :not(.ol-chat-h, .ol-talk) { flex: 1 1 100%; margin: 0; }
+.ol-choice { display: flex; gap: 8px; flex-wrap: wrap; }
+.ol-again { flex: 1 1 100%; display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; padding-top: 6px; }
+.ol-players .ol-more { margin-top: 10px; }
+.ol-players .ol-startrow { margin-top: 16px; }
+.ol-find { margin-top: 14px; }
+#olTableOpts > .row { margin-bottom: 10px; }
+@media (max-width: 1100px) { .ol-table { grid-template-columns: 1fr; } }
 #olOther[open] ~ #olTableOpts { margin-top: 8px; }
 .ol-row:has(> .ol-rowmore) > .ol-main { flex-basis: 120px; }
 .ol-rowmore[open] { flex: 1 1 100%; }
@@ -172,6 +199,24 @@ html.online-off .nav-item[data-route="online"] .label::after { content: "Soon"; 
 .ol-rowmore > summary::-webkit-details-marker { display: none; }
 .ol-rowmore > .ol-acts { justify-content: flex-end; flex-wrap: wrap; }
 html.phone .ol-row > .ol-rowmore[open] { grid-column: 1 / -1; }
+html.phone .ol-row.ol-p { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto; gap: 8px 10px; }
+html.phone .ol-p > .avatar { grid-area: 1 / 1; }
+html.phone .ol-p > .ol-main { display: contents; }
+html.phone .ol-p > .ol-main > .ol-who { grid-area: 1 / 2; align-self: center; }
+html.phone .ol-p > .ol-main > .ol-says { grid-area: 2 / 1 / 3 / 5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.phone .ol-p:has(> .ol-badges > *) > .ol-main > .ol-says { grid-column: 1 / 3; align-self: center; }
+html.phone #olStartNote, html.phone .ol-startrow .ol-long { display: none; }
+html.phone .ol-p > .ol-kind { grid-area: 1 / 3; }
+html.phone .ol-p > .ol-x, html.phone .ol-p > .ol-rowmore { grid-area: 1 / 4; margin: 0; }
+html.phone .ol-p > .ol-rowmore[open] { grid-area: auto / 1 / auto / -1; }
+html.phone .ol-row.ol-p > .ol-badges { grid-area: 2 / 3 / 3 / 5; justify-content: flex-end; }
+html.phone .ol-p > select { padding-left: 10px; padding-right: 22px; }
+html.phone .ol-p > .ol-pick { grid-area: 2 / 1 / 3 / 3; max-width: none; margin: 0; width: 100%; }
+html.phone .ol-p.ol-you > .ol-pick { grid-column: 1 / -1; }
+html.phone .ol-p > .ol-aideck { grid-area: 2 / 1 / 3 / 5; width: calc(100% - 118px); }
+html.phone .ol-p > .ol-style { grid-area: 2 / 1 / 3 / 5; justify-self: end; width: 110px; }
+html.phone .ol-p > .ol-choice, html.phone .ol-p > .ol-again { grid-column: 1 / -1; }
+html.phone .ol-choice > .btn { flex: 1 1 0; }
 html.phone #olLink .ol-copy { flex-wrap: wrap; }
 html.phone #olLink code { flex: 1 1 100%; }
 html.phone #olLink .btn { flex: 1 1 0; }

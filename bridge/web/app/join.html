@@ -41,7 +41,7 @@
           <button type="button" class="btn ghost" id="offerDeck" hidden title="The host can let an AI play it. Your own deck stays the one you chose.">Let an AI play this list</button></div></div>
       <label class="field" id="preconF" style="margin-top:12px" hidden>Or choose a ready-made deck by name<select id="precon"><option value="">Choose…</option></select></label>
       <div class="divider"></div>
-      <h3 class="ol-join-h">At the table</h3>
+      <div class="row ol-join-seats"><h3 class="ol-join-h">At the table</h3><button type="button" class="btn sm ghost" id="leave">Leave</button></div>
       <div class="ol-list" id="seats"></div>
       <div class="divider"></div>
       <button type="button" class="btn sm ol-talk" id="talk" hidden>Talk on Discord</button>
@@ -117,7 +117,7 @@ function paint(m) {
   $('#code').textContent = m.room || code;   // (the host may have made a new one)
   $('#talk').hidden = !talk.link;
   $('#seats').innerHTML = m.seats.map(s => { const { who, deck } = seatLine(s);
-    return `<div class="ol-row ${s.kind === 'open' ? 'ol-open' : ''} ${s.you ? 'ol-you' : ''}"><span class="ol-num">${s.seat}</span><div class="ol-main"><div class="ol-who">${esc(who)}${s.you ? ' (you)' : ''}</div><div class="dim small">${esc(deck || (s.kind === 'ai' ? 'AI' : s.kind === 'open' ? 'An AI plays it if nobody comes' : s.kind === 'friend' ? 'Choosing a deck…' : ''))}</div></div>${s.kind === 'host' || s.kind === 'friend' && !s.you ? muteButton(s.name) : ''}<div class="ol-badges">${s.kind === 'friend' ? (s.ready ? '<span class="chip ol-good">Ready</span>' : '<span class="chip ol-wait">Not ready</span>') : `<span class="chip">${s.kind === 'host' ? 'Host' : s.kind === 'ai' ? 'AI' : 'Open'}</span>`}</div></div>`; }).join('');
+    return `<div class="ol-row ${s.kind === 'open' ? 'ol-open' : ''} ${s.you ? 'ol-you' : ''}"><span class="ol-num">${s.seat}</span><div class="ol-main"><div class="ol-who">${esc(who)}${s.you ? ' (you)' : ''}</div><div class="dim small">${esc(deck || (s.kind === 'friend' ? 'Choosing a deck…' : ''))}</div></div>${s.kind === 'host' || s.kind === 'friend' && !s.you ? muteButton(s.name) : ''}<div class="ol-badges">${s.kind === 'friend' ? (s.ready ? '<span class="chip ol-good">Ready</span>' : '<span class="chip ol-wait">Not ready</span>') : `<span class="chip">${s.kind === 'host' ? 'Host' : s.kind === 'ai' ? 'AI' : 'Open'}</span>`}</div></div>`; }).join('');
   $('#seats').querySelectorAll('[data-mute]').forEach(b => b.onclick = () => { muted.set(b.dataset.mute, !muted.has(b.dataset.mute)); paint(room); });
   $('#ready').disabled = !me || !me.deck;
   // nobody has to choose: a ready-made deck comes by itself, once, and another one or an own list is right below
@@ -154,7 +154,7 @@ function go(name, key, back = '') {
   $('#nameRow').hidden = $('#backRow').hidden = $('#codeRow').hidden = true; $('#lobby').hidden = false;
   lobby = connectLobby(url, { room: code, name, key, back, pass,
     onStatus: (st, t) => { $('#status').textContent = st === 'waiting' || st === 'closed' ? '' : st === 'open' ? 'Connected' : t || (st === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'); },
-    onWaiting: t => { if (t) $('#doorWhat').textContent = t; $('#lobby').hidden = true; $('#door').hidden = false; },
+    onWaiting: t => { if (t) $('#doorWhat').textContent = t; if (/^An AI/.test(t || '')) $('#door .small').textContent = 'Keep this page open. If they say yes you come in by yourself.'; $('#lobby').hidden = true; $('#door').hidden = false; },
     onLobby: m => { $('#door').hidden = true; $('#lobby').hidden = false; if (wasPlaying && !m.started && closeTable) { closeTable(); note('#deckNote', '', 'Back in the room. Keep your deck or pick another one, then press I\'m ready.'); } wasPlaying = !!m.started; sessionStorage.setItem('join.key.' + code, m.key); saveRoom(url, { code, name: m.name, key: m.key }); paint(m); if (!atHost) checkVersion(m.app); },
     onDeckOk: m => { deckBad = false; $('#ownList').hidden = true; $('#ownDeck').setAttribute('aria-expanded', 'false'); note('#deckNote', 'good', `${m.name}${m.commander ? ' · ' + m.commander : ''} · ${m.cards} cards${m.legality ? ' (not format-legal: ' + m.legality + ')' : ''}${m.banned ? '. ' + m.banned : ''}`); },
     onDeckError: (t, maybe = []) => {
@@ -204,6 +204,15 @@ $('#offerDeck').onclick = () => { const text = $('#deckText').value; if (!text.t
 $('#randomDeck').onclick = () => { $('#precon').value = ''; note('#deckNote', '', 'Getting a deck for you…'); lobby.deck({ random: true }); };
 $('#precon').onchange = () => { const precon = $('#precon').value; if (!precon || !lobby) return; note('#deckNote', '', 'Getting that deck…'); lobby.deck({ precon }); };
 $('#ready').onclick = () => lobby && lobby.ready(!(me && me.ready));
+// two clicks, no question in a window of its own; the host reads it at once and can let an AI play
+$('#leave').onclick = () => {
+  const b = $('#leave');
+  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Leave the table?'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Leave'; }, 4000); return; }
+  if (lobby) lobby.leave();
+  sessionStorage.removeItem('join.key.' + code); forgetRoom(url, (lobby && lobby.key) || 'none'); lobby = null; dealt = false;
+  $('#lobby').hidden = true; $('#nameRow').hidden = false; $('#status').textContent = ''; $('#page').classList.remove('ol-in'); offerBack();
+  note('#err', '', 'You left the table. Changed your mind? Press Join: the seat is yours again if nobody has it yet.');
+};
 $('#doorNo').onclick = () => { if (lobby) lobby.leave(); lobby = null; $('#door').hidden = true; $('#nameRow').hidden = false; $('#status').textContent = ''; $('#page').classList.remove('ol-in'); };
 $('#name').addEventListener('keydown', e => { if (e.key === 'Enter') $('#go').click(); });
 </script>
