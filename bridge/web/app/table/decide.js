@@ -12,8 +12,10 @@ export const capFirst = s => { const t = String(s ?? ''); const i = t.search(/\S
 /** R15 table-prompts2 (coordinator, live-practice report): questions whose answer is never remembered nor replayed. A remembered
  *  answer is keyed with every number blanked (promptKey), so "Pay 3 life?" (Toxic Deluge) would later also answer "Pay 20
  *  life?": no remember for anything that pays (mana, life, a cost), carries a number, or that the server marks important,
- *  unless / optional (pay-or-else), an offer to cast a card, a commander move, or a reveal. */
+ *  unless / optional (pay-or-else), an offer to cast a card, a commander move, or a reveal. 0.3.6: nor for turning a card over
+ *  (Ajani, Nacatl Pariah): a kept No was silent in every later game, and he never became a planeswalker again. */
 export const noRemember = d => !!(d && (d.important || d.commanderMove || d.unless || d.optional || d.reveal || offerVerb(d)
+  || /\b(?:transform|convert)(?:s|ed)?\b/i.test(`${d.prompt} ${d.abilityTrigger || d.abilityText}`)
   || /\bpay|\blife\b|\{[^}]*\}|\d/i.test(String(d.prompt || '').replace(/\(\s*#?\d+\s*\)|#\d+/g, ''))));
 
 /**

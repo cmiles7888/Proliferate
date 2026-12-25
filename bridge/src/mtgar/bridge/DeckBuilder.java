@@ -84,6 +84,9 @@ final class DeckBuilder {
         final int min;
         final double weight;
         int have;
+        OptimizerStyles.Style of;               // the plan it belongs to; want, whole: the number and the cards before the player's pool cut them (thin)
+        int want;
+        BitSet whole;
         Pack(String id, String label, BitSet cards, int min, double weight) { this.id = id; this.label = label; this.cards = cards; this.min = min; this.weight = weight; }
     }
 
@@ -122,6 +125,7 @@ final class DeckBuilder {
         Set<Integer> pinned = new LinkedHashSet<>(), banned = new HashSet<>();
         // the deck so far
         List<BuilderPool.Card> picks = new ArrayList<>();
+        final Map<String, Boolean> there = new java.util.concurrent.ConcurrentHashMap<>();   // BuilderReasons.there
         BitSet in = new BitSet();
         Map<String, Integer> pile = new HashMap<>();
         int[] curve = new int[8];
@@ -291,7 +295,7 @@ final class DeckBuilder {
         t.banned.addAll(s.banned);
         for (BuilderPool.Card c : s.commanders) { if (s.gameChanger(c)) t.gc++; if (s.fasts.get(c.id)) t.fast++; }   // a commander can be a Game Changer itself
         t.notes.addAll(s.notes); t.changed.addAll(s.changed); t.noBudget = s.noBudget; t.lands0 = s.lands0;
-        for (Pack p : s.packs) t.packs.add(new Pack(p.id, p.label, p.cards, p.min, p.weight));
+        for (Pack p : s.packs) { Pack x = new Pack(p.id, p.label, p.cards, p.min, p.weight); x.of = p.of; x.want = p.want; x.whole = p.whole; t.packs.add(x); }
         return t;
     }
 
@@ -678,7 +682,40 @@ final class DeckBuilder {
         BitSet b = (BitSet) cards.clone();
         b.and(s.pool);
         for (int i = b.nextSetBit(0); i >= 0; i = b.nextSetBit(i + 1)) if (s.all.get(i).land()) b.clear(i);
-        s.packs.add(new Pack(id, label, b, Math.min(min, b.cardinality()), w));
+        Pack x = new Pack(id, label, b, Math.min(min, b.cardinality()), w);
+        x.want = min; x.whole = cards;
+        s.packs.add(x);
+    }
+
+    // ------------------------------------------------------------------ does the deck hold what its plan promises?
+
+    /** The part a plan can't do without (packs); for the plans of BuilderStyles it is their first half. The others are strong cards anyway. */
+    private static final Map<String, List<String>> CORE = Map.ofEntries(Map.entry("spellslinger", List.of("spells")), Map.entry("burn", List.of("burn")), Map.entry("lifegain", List.of("gain")), Map.entry("tokens", List.of("make")),
+            Map.entry("voltron", List.of("gear")), Map.entry("aristocrats", List.of("outlet", "pay")), Map.entry("counters", List.of("make")), Map.entry("reanimator", List.of("back")), Map.entry("landfall", List.of("pay")),
+            Map.entry("artifacts", List.of("arts")), Map.entry("enchantress", List.of("ench")), Map.entry("blink", List.of("blink")), Map.entry("grouphug", List.of("gift")), Map.entry("stax", List.of("tax")), Map.entry("tempo", List.of("evade")));
+
+    /** The other half of a plan: it may be small, or the commander itself when it comes early enough, but not missing. */
+    private static final Map<String, String> HALF = Map.of("spellslinger", "pay", "lifegain", "pay", "artifacts", "pay", "reanimator", "fat", "cheat", "cheat1", "wheels", "wheels1", "creatures", "creatures1", "graveyard", "graveyard1", "discard", "discard1", "bigmana", "bigmana1");
+
+    /** What the finished deck lacks for this plan, in words ("no Dragons", "only 4 Slivers"), or null when it holds at least a third of it: nothing may promise more than is there. */
+    static String thin(State s, OptimizerStyles.Style st) {
+        Pack worst = null;
+        double least = 1 / 3.0;
+        int have = 0;
+        for (Pack k : s.packs) {
+            if (k.of != st || k.want < 3) continue;
+            boolean half = k.id.equals(HALF.get(st.id()));
+            if (half ? s.commanders.stream().anyMatch(c -> k.whole.get(c.id) && c.info.printed() <= 6) : !(CORE.containsKey(st.id()) ? CORE.get(st.id()).contains(k.id) : k.id.startsWith("tribe") || k.id.equals(st.id() + "0"))) continue;
+            int n = 0;
+            for (BuilderPool.Card c : s.picks) if (!c.land() && k.whole.get(c.id)) n++;
+            if (half ? n == 0 && worst == null : n / (double) k.want < least) { least = n / (double) k.want; worst = k; have = n; }
+        }
+        return worst == null ? null : have == 0 ? "no " + worst.label : have == 1 ? "hardly any " + worst.label + " (just one)" : "only " + have + " " + worst.label;
+    }
+    /** The same for the whole plan, both halves of it. */
+    static String thin(State s) {
+        String a = thin(s, s.style), b = s.style2 == null ? null : thin(s, s.style2);
+        return a == null ? b : b == null ? a : a + " and " + b;
     }
 
     private static BitSet and(BitSet a, BitSet b) { BitSet x = (BitSet) a.clone(); x.and(b); return x; }
@@ -688,7 +725,8 @@ final class DeckBuilder {
     private static void packs(State s) {
         double k = s.style2 == null ? 1 : 0.6;
         packs(s, s.style, k);
-        if (s.style2 != null) packs(s, s.style2, 0.5);
+        for (Pack x : s.packs) x.of = s.style;
+        if (s.style2 != null) { packs(s, s.style2, 0.5); for (Pack x : s.packs) if (x.of == null) x.of = s.style2; }
         BitSet creatures = BuilderPool.hits(CREATURE);
         boolean few = List.of("spellslinger", "control", "enchantress", "artifacts", "stax", "grouphug", "combo", "burn").contains(s.style.id());
         pack(s, "win", "ways to end the game", ids(c -> ends(c) > 0), 8, 0.14);
@@ -713,7 +751,7 @@ final class DeckBuilder {
         double w = 0.13;
         switch (st.id()) {
             case "spellslinger" -> {
-                pack(s, "pay", "payoffs for casting spells", h("magecraft|whenever you (?:cast|copy)[^.]*(?:instant|sorcery|noncreature|a spell)|copy target instant|\\bprowess\\b|for each instant and sorcery|instant and sorcery (?:spells|cards)"), n(10, k), w);
+                pack(s, "pay", "cards that pay you for casting spells", h("magecraft|whenever you (?:cast|copy)[^.]*(?:instant|sorcery|noncreature|a spell)|copy target instant|\\bprowess\\b|for each instant and sorcery|instant and sorcery (?:spells|cards)"), n(10, k), w);
                 pack(s, "spells", "cheap instants and sorceries", ids(c -> c.cost() <= 3 && (c.rules.getType().isInstant() || c.rules.getType().isSorcery())), n(24, k), 0.10);
             }
             case "burn" -> {
@@ -721,7 +759,7 @@ final class DeckBuilder {
                 pack(s, "burn", "burn", h("deals? (?:x|\\d+|that much)?[^.]*damage to (?:any target|each opponent|each player|target (?:player|opponent|creature or))"), n(18, k), w);
             }
             case "lifegain" -> {
-                pack(s, "pay", "payoffs for gaining life", h("whenever you gain[^.]*life|you gained [^.]*life|would gain life|life total is|life you gained|equal to your life"), n(10, k), w);
+                pack(s, "pay", "cards that pay you for gaining life", h("whenever you gain[^.]*life|you gained [^.]*life|would gain life|life total is|life you gained|equal to your life"), n(10, k), w);
                 pack(s, "gain", "cards that gain life over and over", h("(?:whenever|at the beginning)[^.]*you gain|\\blifelink\\b|\\{T\\}[^\\n]*you gain"), n(12, k), w);
             }
             case "tokens" -> {
@@ -735,7 +773,7 @@ final class DeckBuilder {
             }
             case "aristocrats" -> {
                 pack(s, "outlet", "ways to sacrifice whenever you like", h("sacrifice (?:a|an|another) (?:nontoken )?(?:creature|permanent)[^.\\n]*:"), n(7, k), 0.16);
-                pack(s, "pay", "payoffs when creatures die", h("whenever [^.]*(?:creature|permanent|token)s?[^.]*\\b(?:dies?|sacrificed?)\\b|whenever you sacrifice|whenever this creature or another"), n(11, k), w);
+                pack(s, "pay", "cards that pay you when creatures die", h("whenever [^.]*(?:creature|permanent|token)s?[^.]*\\b(?:dies?|sacrificed?)\\b|whenever you sacrifice|whenever this creature or another"), n(11, k), w);
                 pack(s, "fodder", "things worth sacrificing", h("create[^.]*creature tokens?|when this creature dies|return this card from your graveyard|\\bundying\\b|\\bpersist\\b"), n(16, k), w);
             }
             case "counters" -> {
@@ -748,11 +786,11 @@ final class DeckBuilder {
                 pack(s, "fat", "creatures worth cheating into play", ids(c -> c.rules.getType().isCreature() && c.info.printed() >= 6), n(9, k), w);
             }
             case "landfall" -> {
-                pack(s, "pay", "payoffs for lands", h("\\blandfall\\b|whenever (?:a|one or more) lands?[^.]*enters?|number of lands you control|for each land you control"), n(13, k), 0.16);
+                pack(s, "pay", "cards that pay you for lands", h("\\blandfall\\b|whenever (?:a|one or more) lands?[^.]*enters?|number of lands you control|for each land you control"), n(13, k), 0.16);
                 pack(s, "lands", "extra land drops and land searches", h("additional lands?|search your library for [^.]*lands?[^.]*battlefield|land cards? from your graveyard|play lands? from|put [^.]*land cards?[^.]*battlefield"), n(14, k), w);
             }
             case "artifacts" -> {
-                pack(s, "pay", "payoffs for artifacts", h("whenever [^.]*artifact|artifacts? you control|for each artifact|number of artifacts|affinity for artifacts|improvise|artifact (?:spells?|creatures?) you"), n(12, k), w);
+                pack(s, "pay", "cards that pay you for artifacts", h("whenever [^.]*artifact|artifacts? you control|for each artifact|number of artifacts|affinity for artifacts|improvise|artifact (?:spells?|creatures?) you"), n(12, k), w);
                 pack(s, "arts", "artifacts", h("^[^\\n]*\\bartifact\\b"), n(28, k), 0.08);
             }
             case "enchantress" -> {
@@ -1301,10 +1339,17 @@ final class DeckBuilder {
     }
 
     static Deck deck(State s) {
-        Deck d = new Deck(s.req.name == null || s.req.name.isBlank() ? s.cmdName() + " " + label(s) : s.req.name.trim());
+        Deck d = new Deck(s.req.name == null || s.req.name.isBlank() ? s.cmdName() + " " + holds(s) : s.req.name.trim());
         for (BuilderPool.Card c : s.commanders) d.getOrCreate(DeckSection.Commander).add(c.paper);
         for (BuilderPool.Card c : main(s)) d.getMain().add(c.paper, s.base.count(c));
         return d;
+    }
+
+    /** For the deck's name: only the plans it really has cards for. */
+    private static String holds(State s) {
+        if (thin(s) == null) return label(s);
+        OptimizerStyles.Style st = thin(s, s.style) == null ? s.style : s.style2 != null && thin(s, s.style2) == null ? s.style2 : null;
+        return st == null ? "Deck" : st.id().equals(OptimizerStyles.TRIBAL) ? many(s.tribe) : st.label();
     }
 
     static String label(State s) {

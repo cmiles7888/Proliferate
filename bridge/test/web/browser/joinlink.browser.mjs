@@ -64,6 +64,39 @@ cases['where it is not'] = async b => {
   x = await page(b, '/K7QP4M%3Cb%3E'); eq('an address without a code: no button', [await x.sees('#ownAppOpen'), await x.sees('#ownAppCopy')], [false, false]); await x.close();
 };
 
+/** The friend's page with a room we speak for: say(message) goes to the friend, heard = what the friend sent. */
+async function room(b, { w = 1280, h = 860, answers = true } = {}) {
+  const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB }), r = { p, close, heard: [], ws: null };
+  await ctx.route(/:\d+(\/r)?\/[A-Za-z0-9]{6,}$/, x => x.fulfill({ body: fs.readFileSync(path.join(WEB, 'app/join.html')), contentType: 'text/html' }));
+  r.say = m => r.ws.send(JSON.stringify(m));
+  r.lobby = (me = {}, more = {}) => r.say({ type: 'lobby', room: CODE, host: 'Hana', you: 'g1', name: 'Gus', key: 'KEY', protocol: 1, app: '', chat: [], seats: [{ seat: 1, kind: 'host', name: 'Hana', ready: true }, { seat: 2, kind: 'friend', name: 'Gus', you: true, connected: true, ...me }], ...more });
+  await ctx.routeWebSocket(/\/(r|g)\/[A-Z0-9]{6}$/, ws => { r.ws = ws; if (answers) ws.onMessage(m => r.heard.push(JSON.parse(m))); else ws.close({ code: 4404, reason: '' }); });
+  await p.setViewportSize({ width: w, height: h }); await p.goto(ORIGIN + '/' + CODE); await sleep(300);
+  r.join = async () => { await p.fill('#name', 'Gus'); await p.click('#go'); await sleep(400); };
+  r.text = s => p.locator(s).innerText().then(t => t.replace(/\s+/g, ' ').trim());
+  return r;
+}
+cases['a refused deck is not played'] = async b => {
+  for (const [w, h] of [[1366, 700], [1920, 1080], [390, 844]]) {
+    const r = await room(b, { w, h }), { p } = r; await r.join();
+    eq('no room on the screen before it answers', [await p.locator('#lobby').isVisible(), await p.locator('#finding').isVisible()], [false, true]);
+    r.lobby({ deck: 'Random deck', commander: 'Krenko, Mob Boss' }); await sleep(200);
+    eq('a deck: ready can be pressed', await p.locator('#ready').isEnabled(), true);
+    r.say({ type: 'deckError', text: 'Your deck has 1 banned card: Golos, Tireless Pilgrim. This table plays without it.' }); await sleep(200);
+    eq('refused: ready waits, even before the room says so', [await p.locator('#ready').isEnabled(), await r.text('#readyNote'), await r.text('#randomDeck'), await p.locator('#randomDeck').getAttribute('class').then(c => /primary/.test(c))], [false, 'You have no deck for this game yet.', 'Play a ready-made deck instead', true]);
+    r.lobby(); await sleep(200); await shot(p, 'refused-' + w); eq('and after it', [await p.locator('#ready').isEnabled(), await wide(p)], [false, false]);
+    await p.click('#randomDeck'); eq('asks for one', r.heard.filter(m => m.type === 'deck').pop(), { type: 'deck', random: true });
+    r.lobby({ deck: 'Random deck' }); r.say({ type: 'deckOk', name: 'Random deck', cards: 100 }); await sleep(200); eq('then it can be pressed', await p.locator('#ready').isEnabled(), true);
+    r.say({ type: 'deckError', keeps: true, text: 'One deck at a time, please; try again in a few seconds.' }); await sleep(200); eq('too fast: the deck stays', await p.locator('#ready').isEnabled(), true);
+    r.lobby({ deck: 'Random deck' }, { started: true }); await sleep(200);
+    eq('a game without them: said on top', await p.evaluate(() => { const e = document.querySelector('#gameOn'); return [/^The game started without you/.test(e.textContent.trim()), e.getBoundingClientRect().bottom < innerHeight, e.getBoundingClientRect().top < document.querySelector('#ready').getBoundingClientRect().top]; }), [true, true, true]); await shot(p, 'missed-' + w); await r.close();
+  }
+};
+cases['a wrong code never looks like a room'] = async b => {
+  const r = await room(b, { answers: false }), { p } = r; await r.join();
+  eq('no room', [await p.locator('#lobby').isVisible(), await p.locator('#seats .ol-row').count()], [false, 0]); await shot(p, 'wrong code'); await r.close();
+};
+
 /** A server with online play (settings = what /api/online/link says). */
 function appServer(link = { ok: true, state: 'here' }) {
   const s = fakeServer(), orig = s.answer; s.link = link; s.asked = [];

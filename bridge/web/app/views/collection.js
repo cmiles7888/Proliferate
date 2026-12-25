@@ -346,7 +346,8 @@ export async function render(view, params = {}) {
     $('.col-head p').textContent = `${num(sum.free)} free${sum.ownedDecks ? `, ${num(sum.inDecks)} in ${sum.ownedDecks === 1 ? 'one deck' : sum.ownedDecks + ' decks'}` : ''}. ${num(sum.names)} different cards.`;
     const u = $('[data-undo]');
     u.hidden = !(sum.undoLast && sum.undoLast.ok);
-    u.title = sum.undoLast && sum.undoLast.what ? `Take back: ${sum.undoLast.what}` : 'Take back the last change';
+    const was = sum.undoLast && sum.undoLast.what;
+    u.title = !was ? 'Take back the last change' : /^Took back: /.test(was) ? was.replace('Took', 'Put') : 'Take back: ' + was.replace(/^Put back: /, '');
     const place = tools2.place, o = (x, t) => `<option value="${esc(x)}">${esc(t)}</option>`, some = sum.binders.some(b => b.name);
     place.innerHTML = o('', 'All cards') + o('free', 'Free cards') + (sum.ownedDecks ? o('decks', 'In a deck') : '') + (sum.decks || []).filter(d => !d.locked).slice(0, 1).map(() => o('open', 'In decks I may take apart')).join('') + (sum.notSure ? o('notsure', 'Version not sure') : '')
       + (some ? `<optgroup label="My groups">${sum.binders.map(b => o('binder:' + b.name, `${b.name || 'In no group'} (${num(b.cards)})`)).join('')}</optgroup>` : '')
@@ -722,6 +723,7 @@ export async function render(view, params = {}) {
     if (!here()) return;
     const files = new Set(own.decks.flatMap(d => [d.file, d.match])), precons = new Set(own.decks.map(d => d.precon));
     const mine = (all.mine || []).filter(isDeckFile).filter(f => !files.has(f)).map(f => ({ file: f, name: deckTitle(f) })), pre = (all.precons || []).map(p => p.name || p).filter(n => !precons.has(n)).map(n => ({ precon: n, name: n }));
+    for (const x of mine) if (mine.some(y => y !== x && y.name.toLowerCase() === x.name.toLowerCase())) x.file2 = (/\.\w+$/.exec(x.file) || [''])[0];   // two files of one name: which is which
     const picked = new Map(), id = d => d.file || 'precon:' + d.precon;
     const r = await dialog({
       title: 'Which decks do you have on paper?', wide: true,
@@ -732,7 +734,7 @@ export async function render(view, params = {}) {
         const box = d.querySelector('.col-pick'), t = d.querySelector('input'), ok = d.querySelector('[data-primary]');
         const draw = () => {
           const q = t.value.trim().toLowerCase(), fit = l => l.filter(x => x.name.toLowerCase().includes(q));
-          const part = (title, l) => l.length ? `<h3>${title}</h3><div class="col-ticks">${l.map(x => `<label><input type="checkbox" value="${esc(id(x))}" ${picked.has(id(x)) ? 'checked' : ''}> <span>${esc(x.name)}</span></label>`).join('')}</div>` : '';
+          const part = (title, l) => l.length ? `<h3>${title}</h3><div class="col-ticks">${l.map(x => `<label><input type="checkbox" value="${esc(id(x))}" ${picked.has(id(x)) ? 'checked' : ''}> <span>${esc(x.name)}${x.file2 ? ` <small class="dim">${esc(x.file2)} file</small>` : ''}</span></label>`).join('')}</div>` : '';
           const a = fit(mine), b = fit(pre);
           box.innerHTML = part('My decks', a) + part('Precons, as you bought them', b) || '<p class="dim">No deck is called that.</p>';
           ok.disabled = !picked.size;

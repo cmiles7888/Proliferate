@@ -123,7 +123,7 @@ export function deckTile(input, opts = {}) {
           <span class="dtile-ph"><span class="dtile-initial">${esc((name.trim()[0] || '?').toUpperCase())}</span>${d.colors != null ? pips(d.colors) : ''}
             ${noCmd ? `<span class="dtile-nocmd"><b>No commander set</b>${fixHint ? `<small>${esc(fixHint)}</small>` : ''}</span>` : pic.names.length ? `<span class="dtile-phname">${esc(pic.names[0])}</span>` : ''}</span>
           ${pic.names.length === 1 && pic.kind === 'commander' && pic.extra ? `<span class="dtile-chip">+${pic.extra}</span>` : ''}
-          ${!noCmd && pic.kind === 'top' ? (document.documentElement.classList.contains('phone') ? '<span class="dtile-chip" title="The card this deck has the most copies of">Most copies</span>' : '<span class="dtile-chip" title="The card this deck plays most">Most played</span>') : ''}<!-- R31 screens: on a phone it says what it is (no games are counted) -->
+          ${!noCmd && pic.kind === 'top' ? '<span class="dtile-chip" title="The card this deck has the most copies of">Most copies</span>' : ''}<!-- R31 screens: it says what it is (no games are counted) -->
           <span class="dtile-badges" data-badges></span>
         </span>
         <span class="dtile-name">${esc(name)}</span>

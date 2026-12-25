@@ -164,6 +164,13 @@ final class HouseRules {
                 + String.join(", ", banned) + ". Turn on House rules > Allow banned cards to play them by agreement.";
     }
 
+    /** The same for a friend in somebody's room: only the host has the switch. */
+    static String guestRefusal(List<String> banned) {
+        boolean one = banned.size() == 1;
+        return "Your deck has " + count(banned) + ": " + String.join(", ", banned) + ". This table plays without " + (one ? "it" : "them")
+                + ". Take " + (one ? "it" : "them") + " out or play another deck. Or ask your host to allow banned cards for this game, then send the deck again.";
+    }
+
     /** Why an AI rival's own list is refused: house rules cover the players' own decks only. */
     static String rivalRefusal(String seatName, List<String> banned) {
         return seatName + "'s deck contains " + count(banned) + ": " + String.join(", ", banned)

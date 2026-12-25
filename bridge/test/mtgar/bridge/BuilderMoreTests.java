@@ -236,6 +236,29 @@ public final class BuilderMoreTests {
         cant("yours", "{'commander':'Krenko, Mob Boss'}", "collection");
     }
 
+    /** Only my cards, and hardly one of them is what the plan is about: nothing may promise more than the deck has. */
+    private static void honest() {
+        java.util.Random r = new java.util.Random(11);
+        List<BuilderPool.Card> all = new ArrayList<>(BuilderPool.cards());
+        java.util.Collections.shuffle(all, r);
+        JsonObject few = new JsonObject();
+        for (BuilderPool.Card c : all) if (few.size() < 700 && !BuilderPool.tribeCreatures("Dragon").get(c.id) && !(c.hay.contains("Dragon") && c.hay.contains("reate"))) few.addProperty(c.name, 1);
+        for (String n : List.of("Dragonspeaker Shaman", "Dragonlord's Servant", "Dragon's Hoard")) few.addProperty(n, 1);
+        JsonObject w = q("{'commander':'The Ur-Dragon','style':'tribal','budget':0,'bracket':2}");
+        w.add("owned", few);
+        JsonObject o = BuilderApi.call("build", w, data), st = o.getAsJsonObject("style");
+        check("no Dragons is said", s(st, "thin").equals("no Dragons") && st.get("thinMain").getAsBoolean(), st);
+        check("no Dragons in the name and in how it wins", s(o, "name").equals("The Ur-Dragon Deck") && !s(o.getAsJsonObject("plan"), "wins").contains("Play Dragons") && s(o.getAsJsonObject("plan"), "wins").startsWith("Your cards bring no Dragons, so"), s(o, "name") + ": " + o.get("plan"));
+        check("no card is there for the Dragons", list(o, "cards").stream().noneMatch(c -> s(c, "why").contains("our Dragons")), list(o, "cards").stream().filter(c -> s(c, "why").contains("our Dragons")).toList());
+        // and the other way round: with every card to choose from no plan of theirs is ever called empty
+        int n = 0;
+        for (JsonObject c : list(call("commanders", "{'size':40}"), "commanders")) {
+            JsonObject b = call("build", "{'commander':'" + s(c, "name").replace('\'', '`') + "','bracket':3}");
+            if (b.has("style") ) { n++; check("any card, " + s(c, "name"), !b.getAsJsonObject("style").has("thin"), b.get("style")); }
+        }
+        check("forty of them looked at", n > 35, n);
+    }
+
     /** A page that asks while everything is still being loaded: nobody may wait for somebody who waits for him. Needs a fresh start. */
     private static void early() throws Exception {
         List<Thread> l = new ArrayList<>();
@@ -263,6 +286,7 @@ public final class BuilderMoreTests {
         BuilderPool.warm();
         if (part.matches("all|1")) { commanders(); styles(); }
         if (part.matches("all|2")) { ways(); cuts(); compared(); yours(); }
+        if (part.matches("all|4")) honest();
         System.out.println(bad == 0 ? "ALL " + ok + " CHECKS AROUND THE DECK PASSED" : bad + " FAILED, " + ok + " passed");
         System.exit(bad == 0 ? 0 : 1);
     }

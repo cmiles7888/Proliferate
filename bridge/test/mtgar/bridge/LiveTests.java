@@ -344,6 +344,7 @@ public class LiveTests {
         run("seatComeback", only, OnlineSeatTests::seatComeback);
         run("seatRaces", only, OnlineSeatTests::seatRaces);
         run("deckWithoutHeadings", only, JoinJourneyTests::deckWithoutHeadings);
+        run("refusedDeckLeavesNone", only, JoinJourneyTests::refusedDeckLeavesNone);
         run("whoGoesFirstIsTold", only, JoinJourneyTests::whoGoesFirstIsTold);
         run("friendSettings", only, FriendsLinkTests::friendSettings);   // 0.3.6: play with friends, the connection (FriendsLinkTests.java)
         run("relayKeepsClicks", only, FriendsLinkTests::relayKeepsClicks);

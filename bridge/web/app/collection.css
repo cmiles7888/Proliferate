@@ -81,6 +81,7 @@
 .col-n { font-variant-numeric: tabular-nums; color: var(--accent-2); }
 .col-grid { flex: 1 0 380px; display: grid; grid-auto-rows: minmax(0, 1fr); height: 380px; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .col-grid.open { grid-template-columns: minmax(0, 1fr) minmax(300px, 420px); }
+@media (max-width: 1699px) { html:not(.phone):has(.col-grid.open) .toasts { right: auto; left: calc(var(--nav-w) + 22px); align-items: flex-start; } }   /* beside the open card or deck, not on its buttons */
 .col-grid.filters[data-tab="cards"] { grid-template-columns: minmax(236px, 280px) minmax(0, 1fr); }
 .col-grid.filters.open[data-tab="cards"] { grid-template-columns: minmax(236px, 280px) minmax(0, 1fr) minmax(290px, 420px); }
 .col-grid[data-tab="cards"] .col-decks, .col-grid[data-tab="decks"] :is(.col-list, .col-filters) { display: none !important; }
