@@ -27,18 +27,20 @@ for (const [width, height, phone] of [[1366, 768], [1920, 1080], [900, 620], [39
   if (!await p.evaluate(() => [...document.styleSheets].some(s => /a11y/.test(s.href || '')))) await p.addStyleTag({ url: '/app/common/a11y.css' });
   for (const i of [0, 7]) {
     const name = `${width}x${height}, text ${size} %, ${ways} ways, ${i ? 'last' : 'first'} card`;
+    await p.waitForFunction(c => { const e = document.querySelector(c), r = e && e.getBoundingClientRect(), was = window.__at; window.__at = r && r.left + ' ' + r.top; return r && was === window.__at; }, `.tw-hand > .tw-card[data-cid="${9000 + i}"]`, { polling: 250, timeout: 15000 });   // dealt, and lying still
     const at = await p.evaluate(i => {   // a point where that card is in front; its options as the table opens them
       const e = document.querySelector(`.tw-hand > .tw-card[data-cid="${9000 + i}"]`); e.scrollIntoView({ inline: 'nearest' }); const r = e.getBoundingClientRect();
       for (let y = r.top + 8; y < Math.min(innerHeight, r.bottom); y += 5) for (let x = Math.max(2, r.left + 4); x < Math.min(innerWidth, r.right); x += 5) if (document.elementFromPoint(x, y)?.closest('.tw-card') === e) return { x, y };
       return null;
     }, i);
-    await p.mouse.move(at.x, at.y); await sleep(150); await p.mouse.down(); await p.mouse.up(); await sleep(400);
-    const got = await p.evaluate(() => {
+    await p.mouse.move(at.x, at.y); await sleep(150); await p.mouse.down(); await p.mouse.up(); await p.waitForSelector('.tw-menu:not([hidden]) button', { timeout: 5000 }).catch(() => { /* told below */ }); await sleep(300);   // a busy PC is slow to open it
+    const look = () => p.evaluate(() => {
       const m = document.querySelector('.tw-menu'); if (!m || m.hidden) return 'no menu';
       const r = m.getBoundingClientRect(), t = document.querySelector('.tw-table').getBoundingClientRect(), out = [];
       if (r.left < t.left - 1) out.push('left'); if (r.top < t.top - 1) out.push('top'); if (r.right > t.right + 1) out.push('right'); if (r.bottom > t.bottom + 1) out.push('bottom');
       return out.length ? `off screen: ${out.join(', ')} (${[r.left, r.top, r.right, r.bottom].map(Math.round)} of ${Math.round(t.width)}x${Math.round(t.height)})` : `${m.querySelectorAll('button').length} ways on screen`;
     });
+    let got = await look(); for (let i = 0; i < 12 && !/ways on screen/.test(got); i++) { await sleep(400); got = await look(); }   // it slides in: a busy PC draws 5 to 10 frames a second
     if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `menu-${width}-${size}-${ways}-${i}.png`) });
     eq(name, got, `${ways} ways on screen`);
     await p.keyboard.press('Escape'); await sleep(200);

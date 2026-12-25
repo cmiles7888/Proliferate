@@ -96,17 +96,21 @@ public final class BuilderTests {
         check("binder", c.get("Goblin Chieftain").get("where").getAsString().equals("In your binder \"Trades\"."), c.get("Goblin Chieftain"));
         check("open deck", c.get("Goblin Warchief").get("where").getAsString().equals("In your deck \"Old Goblins\"."), c.get("Goblin Warchief"));
         check("a locked deck's cards count as cards to get", c.get("Goblin Matron").get("where").getAsString().startsWith("To get") && !c.get("Sol Ring").get("owned").getAsBoolean(), c.get("Goblin Matron"));
+        check("... and it says which deck keeps the player's own", c.get("Goblin Matron").getAsJsonArray("elsewhere").toString().equals("[\"Safe deck\"]") && c.get("Sol Ring").has("elsewhere")
+                && !c.get("Goblin Warchief").has("elsewhere") && !c.get("Goblin Chieftain").has("elsewhere") && !c.get("Mountain").has("elsewhere"), c.get("Sol Ring"));
         check("own basics first, never those of a deck", c.get("Mountain").getAsJsonArray("from").get(0).getAsJsonObject().get("count").getAsInt() == 7 && c.get("Mountain").get("where").getAsString().contains("more: any you have"), c.get("Mountain"));
         check("what it takes out of a deck", o.getAsJsonArray("takes").size() == 1 && o.getAsJsonArray("takes").get(0).getAsJsonObject().get("count").getAsInt() == 2 && o.getAsJsonArray("takes").get(0).getAsJsonObject().get("left").getAsInt() == 0, o.get("takes"));
         check("a locked deck that was ticked is said, a gone one too", o.get("changed").toString().contains("is locked") && o.get("changed").toString().contains("any more"), o.get("changed"));
         check("the shopping list has what is missing, and only that", o.getAsJsonObject("money").get("list").getAsString().split("\n").length == o.getAsJsonObject("money").get("missing").getAsInt() && !o.getAsJsonObject("money").get("list").getAsString().contains("Chieftain"), o.get("money"));
         check("building changes nothing in the collection", before.equals(s.json().toString()), "");
         o = mine("{'commander':'Krenko, Mob Boss','collection':true}", s);
-        check("no deck ticked: only free cards", o.getAsJsonArray("takes").isEmpty() && !o.toString().contains("Old Goblins"), o.get("takes"));
+        check("no deck ticked: only free cards", o.getAsJsonArray("takes").isEmpty() && !used(o).contains("Old Goblins"), o.get("takes"));
         o = mine("{'commander':'Krenko, Mob Boss','collection':true,'decks':'open'}", s);
-        check("every open deck", o.getAsJsonArray("takes").size() == 1 && !o.toString().contains("Safe deck"), o.get("takes"));
+        check("every open deck", o.getAsJsonArray("takes").size() == 1 && !used(o).contains("Safe deck"), o.get("takes"));
         System.out.println("  " + o.getAsJsonArray("takes").get(0).getAsJsonObject().get("text").getAsString());
     }
+    /** The answer without the decks it only names because they stay whole. */
+    private static String used(JsonObject o) { JsonObject c = o.deepCopy(); for (String l : List.of("cards", "commanders")) for (JsonElement e : c.getAsJsonArray(l)) e.getAsJsonObject().remove("elsewhere"); return c.toString(); }
     private static JsonObject mine(String json, CollectionState s) { return BuilderApi.call("build", JsonParser.parseString(json.replace('\'', '"')).getAsJsonObject(), data, () -> s); }
 
     private static List<String> names(JsonObject o) { List<String> l = new ArrayList<>(); for (JsonElement e : o.getAsJsonArray("cards")) l.add(e.getAsJsonObject().get("name").getAsString()); return l; }

@@ -170,7 +170,7 @@ final class BuilderAnswer {
         }
         else if (!c.basic) { OptimizerPrices.Quote p = OptimizerPrices.quote(c.name); if (p != null && p.usd() != null) o.addProperty("worth", p.usd()); }   // the player has it already
         if (s.req.owned != null) o.addProperty("mark", !s.owns(c) ? "get" : s.req.mine != null && s.req.mine.onlyInDecks(c) ? "deck" : "yours");
-        if (s.req.mine != null) s.req.mine.tell(o, c, n, s.price(c));
+        if (s.req.mine != null) { s.req.mine.tell(o, c, n, s.price(c)); s.req.mine.tellElsewhere(o, c); }
         if (s.gameChanger(c)) o.addProperty("gameChanger", true);
         if (s.pinned.contains(c.id)) o.addProperty("kept", true);
         if (c.noAi) o.addProperty("aiSkips", true);
