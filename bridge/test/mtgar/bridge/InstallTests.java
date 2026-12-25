@@ -88,6 +88,7 @@ final class InstallTests {
         m.put("cardCheckInstalledSince", InstallTests::cardCheckInstalledSince);
         m.put("updateSpaceReported", InstallTests::updateSpaceReported);
         m.put("clickGoesBackToTheGame", InstallTests::clickGoesBackToTheGame);
+        m.putAll(JoinLinkTests.all());
         return m;
     }
 
@@ -165,7 +166,7 @@ final class InstallTests {
             Files.createDirectories(root.resolve("app"));
             try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(root.resolve("app/bridge.jar")))) {
                 try (Stream<Path> s = Files.list(ours.resolve("mtgar/bridge"))) {
-                    for (Path c : s.filter(f -> f.getFileName().toString().matches("(ProliferateMain|Updater|Release|ArgsEnv|IoCompat)(\\$.*)?\\.class")).toList()) add(jar, "mtgar/bridge/" + c.getFileName(), Files.readAllBytes(c));
+                    for (Path c : s.filter(f -> f.getFileName().toString().matches("(ProliferateMain|JoinLink|Updater|Release|ArgsEnv|IoCompat)(\\$.*)?\\.class")).toList()) add(jar, "mtgar/bridge/" + c.getFileName(), Files.readAllBytes(c));
                 }
                 add(jar, "mtgar/bridge/TesterServer.class", Files.readAllBytes(out.resolve("mtgar/bridge/TesterServer.class")));
                 add(jar, "mtgar/bridge/version.txt", "0.3.3".getBytes());
@@ -184,11 +185,15 @@ final class InstallTests {
         }
 
         /** Clicks the icon as this user; env = more environment (name, value, ...). Output goes to <dir>/<n>.txt. */
-        Click click(String user, String... env) throws IOException {
+        Click click(String user, String... env) throws IOException { return clickWith(user, List.of(), env); }
+
+        /** The same with arguments (a link that opens the app). */
+        Click clickWith(String user, List<String> args, String... env) throws IOException {
             Path docs = dir.resolve(user).resolve("Documents").resolve("Proliferate"), out = dir.resolve("click-" + started.size() + ".txt");
             Files.createDirectories(docs.getParent());
             ProcessBuilder pb = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx64m",
                     "-cp", root.resolve("app/bridge.jar").toString(), "mtgar.bridge.ProliferateMain").redirectErrorStream(true).redirectOutput(out.toFile());
+            pb.command().addAll(args);
             pb.environment().putAll(Map.of("PROLIFERATE_NO_WINDOW", "1", "PROLIFERATE_DOCS_DIR", docs.toString(), "PROLIFERATE_DATA_DIR", dir.resolve(user).resolve("data").toString(),
                     "PROLIFERATE_PORT", "" + port, "PROLIFERATE_WS_PORT", "" + ws, "PROLIFERATE_START_WAIT", "60", "PROLIFERATE_HEAP_MB", "512"));
             pb.environment().remove("PROLIFERATE_" + Updater.FROM_UPDATER);

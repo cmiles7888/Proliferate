@@ -203,7 +203,8 @@ public final class AppServer {
         } else if (path.startsWith("/api/online/")) {   // R10 play with friends: OnlineHost (docs/MULTIPLAYER.md)
             JsonObject out;
             try {
-                out = online().api(ex, path, method);
+                if (path.equals("/api/online/info")) JoinLink.registerOnce(AppUpdate.packagedRoot());   // 0.3.6: Play with friends was opened
+                out = path.equals("/api/online/link") ? joinLink(method.equals("POST") ? body(ex) : null) : online().api(ex, path, method);
             } catch (Exception e) {
                 out = error(e.getMessage() == null ? e.toString() : e.getMessage());
             }
@@ -240,6 +241,15 @@ public final class AppServer {
             return false;
         }
         return true;
+    }
+
+    /** 0.3.6: /api/online/link, the switch in Settings for links that open the app (JoinLink.settings). */
+    private static JsonObject joinLink(JsonObject b) throws IOException {
+        Boolean on = b != null && b.has("on") && b.get("on").isJsonPrimitive() ? b.get("on").getAsBoolean() : null;
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", true);
+        o.addProperty("state", JoinLink.settings(AppUpdate.packagedRoot(), on));
+        return o;
     }
 
     /** The JSON routes; null = not one of them. */
