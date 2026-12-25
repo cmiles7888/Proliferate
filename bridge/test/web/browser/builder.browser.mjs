@@ -3,10 +3,12 @@
 //   PORT=18961 node bridge/test/web/browser/builder.browser.mjs [case ...]      exit code 0 = every case passed. Not part of run.mjs.
 // No shop is ever opened: /api/app/open-* is answered here.  Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import { createRequire } from 'node:module'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import { enoughMemory, tellCrash } from './fake.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), from = process.env.PLAYWRIGHT || path.resolve(here, '../../../../site/package.json');
 const { chromium } = createRequire(from)('playwright'), PORT = process.env.PORT || 18961, APP = `http://127.0.0.1:${PORT}/app/`, only = process.argv.slice(2);
 const cases = {}, OWNED = ['Sol Ring', 'Arcane Signet', 'Swords to Plowshares', 'Goblin Glasswright'];
 let bad = 0, good = 0;
+await enoughMemory();
 const chrome = await chromium.launch({ channel: process.env.CHANNEL || 'chrome', headless: true, args: ['--mute-audio'] });
 async function open({ w = 1920, h = 1080, phone = false, cards = false, prefs = false } = {}) {
   const c = await chrome.newContext(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36' } : { viewport: { width: w, height: h } });
@@ -16,7 +18,7 @@ async function open({ w = 1920, h = 1080, phone = false, cards = false, prefs = 
   if (!cards) await c.route('**/api/collection', r => r.fulfill({ json: { ok: true, owned: 0, names: 0 } }));
   if (!prefs) await c.route('**/api/prefs*', r => r.fulfill({ json: { ok: false } }));   // every case starts as somebody new
   await c.addInitScript(() => { try { localStorage.setItem('app.tourSeen', '1'); localStorage.setItem('app.walkthrough', '{"off":true}'); } catch { /* not yet */ } });
-  const p = t.p = await c.newPage();
+  const p = t.p = await c.newPage(); tellCrash(p);
   p.setDefaultTimeout(15000);
   p.on('pageerror', e => t.errs.push(String(e.stack || e).slice(0, 300)));
   p.on('request', r => { if (/\/api\/builder\//.test(r.url())) t.asked.push([r.url().replace(/.*builder\//, ''), r.postDataJSON?.() || null]); });
@@ -84,9 +86,9 @@ cases.numbers = async () => {   // every number on the way tiles follows the cho
   const t = await open({ cards: true }), { p } = t, tile = () => p.$eval('.dir[aria-pressed=true] .dn', e => e.textContent.replace(/\s+/g, ' ').trim()), settled = async () => { await p.waitForTimeout(200); await p.waitForFunction(() => document.querySelectorAll('.dn .mk').length > 2 && !document.querySelector('.dn .spinner')); };
   await t.home(); await t.pick('Krenko, Mob Boss'); await settled();
   const seen = { start: await tile() };
-  for (const [k, q] of [['stronger', '[data-a=br][data-v="3"]'], ['own cards', '[data-a=src][data-v="0"]'], ['high power', '[data-a=br][data-v="4"]']]) { await p.click(q); is(k + ': the old number is gone at once', await t.count('.dn .mk'), 0); await settled(); seen[k] = await tile(); }
+  for (const [k, q] of [['stronger', '[data-a=br][data-v="3"]'], ['high power', '[data-a=br][data-v="4"]'], ['own cards', '[data-a=src][data-v="0"]']]) { await p.click(q); is(k + ': the old number is gone at once', await t.count('.dn .mk'), 0); await settled(); seen[k] = await tile(); }
   is('every choice moved it', new Set(Object.values(seen)).size, 4);
-  const [yours, buy, cash, basic] = [/^(\d+) of 100 yours/, /(\d+) to buy/, /about \$(\d+)/, /(\d+) basic/].map(r => +(r.exec(seen['high power']) || [0, 0])[1]);
+  const [yours, buy, cash, basic] = [/^(\d+) of 100 yours/, /(\d+) to buy/, /about \$(\d+)/, /(\d+) basic/].map(r => +(r.exec(seen['own cards']) || [0, 0])[1]);
   is('all 100 are told', yours + buy + basic, 100); is('the line beside the button says the same', (await t.text('.gn')).startsWith(yours + ' yours'));
   await t.build(); is('and so does the deck', await p.$$eval('.ow [data-a=hi]', l => l.map(e => e.textContent.replace(/\s+/g, ' ').trim())), [...(yours ? [yours + ' Yours'] : []), ...(basic ? [basic + ' Basic lands to add'] : []), buy ? buy + ' to buy' + (cash ? ', about $' + cash : '') : 'Nothing to buy']);
   await p.click('[data-a=step][data-v="2"]'); await settled(); await p.route('**/api/builder/counts', async r => { await new Promise(s => setTimeout(s, 600)); await r.continue().catch(() => {}); });
@@ -252,10 +254,12 @@ cases.owned = async () => {   // "Yours" only for what My Collection holds (the 
   await t.home();
   if (!await t.peek('p => p.isReady()') || !(await p.evaluate(async () => (await (await fetch('/api/collection')).json()).owned))) { console.log('  (skipped: My Collection is empty here)'); await t.end(); return; }
   await t.pick('Krenko, Mob Boss'); await t.build();
-  const names = new Set((await p.evaluate(async () => { const o = []; for (let i = 0; ; i += 500) { const r = await (await fetch(`/api/collection/cards?offset=${i}&limit=500`)).json(); o.push(...r.cards.map(c => c.name)); if (!r.cards.length || i + 500 >= r.names) return o; } })).map(n => n.split(' // ')[0]));
+  const all = await p.evaluate(async () => { const o = []; for (let i = 0; ; i += 500) { const r = await (await fetch(`/api/collection/cards?offset=${i}&limit=500`)).json(); o.push(...r.cards.map(c => ({ n: c.name.split(' // ')[0], free: c.free, decks: (c.decks || []).map(d => d.name) }))); if (!r.cards.length || i + 500 >= r.names) return o; } }), names = new Set(all.map(c => c.n));
   const said = await t.peek(`p => Object.keys(p.now().m).filter(n => p.ownOf(p.card(n)).k === 'yours')`), got = await t.peek(`p => Object.keys(p.now().m).filter(n => p.ownOf(p.card(n)).k === 'get')`);
   is('every "Yours" is in My Collection', said.filter(n => !names.has(n.split(' // ')[0])), []);
-  is('nothing owned is on the shopping list', got.filter(n => names.has(n.split(' // ')[0])), []);
+  const tied = got.map(n => [n, all.find(c => c.n === n.split(' // ')[0])]).filter(x => x[1]);   // owned, and still to buy: only when every copy lies in a deck nobody ticked, and then the page says which
+  is('nothing free is on the shopping list', tied.filter(([, c]) => c.free > 0 || !c.decks.length).map(x => x[0]), []);
+  is('to buy although owned: it says in which deck yours is', await t.peek(`(p, l) => l.map(n => p.ownOf(p.card(n)).away)`, tied.map(x => x[0])), tied.map(([, c]) => `Yours is in ${[...c.decks].sort((a, b) => a.localeCompare(b)).map(d => `"${d}"`).join(' and ')}, which stays whole.`));
   is('some are', said.length > 0);
   await p.click('[data-v="own:yours"]'); is('a click shows only those', await p.$$eval('#cols .r', l => l.length), await t.peek(`p => Object.keys(p.now().m).filter(n => { const o = p.ownOf(p.card(n)); return o.k === 'yours' || o.k === 'basic' && o.free > 0; }).length`));
   is('no errors', t.errs, []); await t.end();

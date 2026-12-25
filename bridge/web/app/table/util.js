@@ -148,6 +148,26 @@ export function unpackStack(state) {
 }
 
 /**
+ * 0.3.6 (Discord, 2,762 Scute Swarm triggers): neighbours on the stack that read exactly alike and target nothing are one
+ * entry with a number. In: state.stack; out: [{ item: the one that resolves first, n }], in the same order.
+ */
+export const FOLD_FROM = 4;
+export function foldStack(items) {
+  const alike = it => it.spell || it.targetCards || it.targetPlayers || it.targetStack ? null
+    : [it.controller, it.source?.name, !!it.noTargetLeft, it.text].join('|');
+  const out = [];
+  for (let i = 0; i < items.length;) {
+    const k = alike(items[i]);
+    let n = 1;
+    if (k != null) while (i + n < items.length && alike(items[i + n]) === k) n++;
+    if (n >= FOLD_FROM) out.push({ item: items[i], n, key: k });
+    else for (let j = 0; j < n; j++) out.push({ item: items[i + j], n: 1 });
+    i += n;
+  }
+  return out;
+}
+
+/**
  * 0.3.3 (A-72): "Always let X resolve" is for one game. Does this welcome belong to the game the list was made in? Only when
  * the same seat (its token) is taken back in a game that is under way: not a first join, another game, or mulligans.
  */

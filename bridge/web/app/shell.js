@@ -13,10 +13,10 @@ import { markFeatures } from './common/features.js';   // 2026-12-17: <html clas
 const ROUTES = {
   home: () => import('./views/home.js'),
   play: () => import('./views/play.js'),
-  online: () => import('./views/online.js'),   // R10: Play with friends (docs/MULTIPLAYER.md); no Alt+number shortcut
+  online: () => import('./views/online.js'),   // R10: Play with friends (docs/MULTIPLAYER.md)
   decks: () => import('./views/library.js'),
-  collection: () => import('./views/collection.js'),   // 0.3.6: My Collection; no Alt+number shortcut
-  builder: () => import('./views/builder.js'),   // 0.3.6: the Deck Builder; no Alt+number shortcut
+  collection: () => import('./views/collection.js'),   // 0.3.6: My Collection
+  builder: () => import('./views/builder.js'),   // 0.3.6: the Deck Builder
   numbers: () => import('./views/numbers.js'),   // 0.3.6: Your numbers; from Home, the Deck Lab and the result screen
   lab: () => import('./views/lab.js'),
   settings: () => import('./views/settings.js'),
@@ -24,7 +24,7 @@ const ROUTES = {
   about: () => import('./views/about.js'),
   tournament: () => import('./views/tournament.js'),   // 0.3.2: AI tournaments; only from the quiet link under Test vs AI
 };
-const ORDER = ['home', 'play', 'decks', 'lab', 'settings', 'support', 'about'];
+const ORDER = ['home', 'play', 'decks', 'lab', 'settings', 'support', 'about', 'collection', 'builder', 'online'];   // Alt+1 ... Alt+9, Alt+0: the newer screens got the free numbers, nobody has to learn an old one again
 
 // ------------------------------------------------------------------ preferences -> CSS
 const SPEED_BASE = { fast: 120, med: 240, slow: 400 };
@@ -274,18 +274,18 @@ async function pollServer() {
 }
 
 // ------------------------------------------------------------------ keyboard
-// Alt+1..7 switch screens; "/" focuses the screen's search box; shortcuts never fire while typing.
+// Alt+1..9 and Alt+0 switch screens; "/" focuses the screen's search box; shortcuts never fire while typing.
 function typing(e) {
   const t = e.target;
   return t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 }
 document.addEventListener('keydown', e => {
   if (gameMounted()) return;   // the table owns the keyboard during a game
-  // 2026-12-20 Mac app: Option+1 types "¡" on a Mac keyboard, so the digit comes from the key's code (Digit1..Digit7)
-  const digit = /^[1-7]$/.test(e.key) ? e.key : (/^Digit([1-7])$/.exec(e.code || '') || [])[1];
+  // 2026-12-20 Mac app: Option+1 types "¡" on a Mac keyboard, so the digit comes from the key's code (Digit0..Digit9)
+  const digit = /^[0-9]$/.test(e.key) ? e.key : (/^Digit([0-9])$/.exec(e.code || '') || [])[1];
   if (e.altKey && !e.ctrlKey && !e.metaKey && digit) {
     e.preventDefault();
-    go('#/' + ORDER[+digit - 1]);
+    go('#/' + ORDER[(+digit + 9) % 10]);
     return;
   }
   // R9: Alt+Left, or Backspace when not typing, = Back (not while a dialog is open)

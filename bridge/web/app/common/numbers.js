@@ -43,6 +43,12 @@ export async function numbersLink() {
   } catch { return null; }
 }
 
+/** Home's row: the last played deck first, the never played ones by date, the newest first. lastAt: file -> when a game with it ended. */
+export function playedFirst(list, lastAt = {}, mtimes = {}) {
+  const at = d => Math.max(d.at || 0, lastAt[d.file || d.from] || 0), made = d => mtimes[d.file] || 0;
+  return [...list].sort((a, b) => at(b) - at(a) || made(b) - made(a));
+}
+
 /**
  * One line for the result screen once this game is on file: "Firesong is 9–8 now. That's 3 wins in a row." '' when the game
  * was not filed (practice, a house-rules game). since = when the result came up.
@@ -54,9 +60,9 @@ export async function resultLine(since) {
     const last = n && (n.form || []).slice(-1)[0];
     if (!last || last.at < since - 5000) continue;
     const d = n.decks.reduce((a, b) => (b.lastAt > a.lastAt ? b : a));
-    const s = last.result === 'win' ? streakText(d.streak) : '';
-    if (d.games === 1) return `That was your first finished game with ${d.name}.`;
-    return `${d.name} is ${record(d)} now.${s ? ` That’s ${s}.` : ''}`;
+    const name = d.precon ? (await import('./precons.js')).preconTitle(d.name) : d.name, s = last.result === 'win' ? streakText(d.streak) : '';
+    if (d.games === 1) return `That was your first finished game with ${name}.`;
+    return `${name} is ${record(d)} now.${s ? ` That’s ${s}.` : ''}`;
   }
   return '';
 }
