@@ -75,7 +75,7 @@ More: [docs/MAC.md](docs/MAC.md).
 - **Play with friends** online, free: one link or room code, friends without the app join in a browser, own decks, chat, AI
   opponents in empty seats. See [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
   Phone, web and Linux versions are on the list too. No dates.
-- Friends list, open tables you can find, and invite links that open the app.
+- Friends list, open tables you can find, and invite links that open the app (Windows).
 - **Deck Builder**: help choosing a commander, from your own cards or any budget, brackets 2 to 4, exact numbers if you want
   them, shopping list for TCGplayer or Card Kingdom.
 - **My Collection**: import from other apps' lists or CSV.
