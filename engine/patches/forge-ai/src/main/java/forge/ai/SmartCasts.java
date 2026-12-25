@@ -740,7 +740,6 @@ public final class SmartCasts {
             Reverse the Sands
             Whirlpool Whelm
             Mystic Barrier
-            Whims of the Fates
             Ride the Avalanche
             Order of Succession
             Merciful Mandate
@@ -753,7 +752,6 @@ public final class SmartCasts {
             Cleansing Beam
             Sudden Spoiling
             Quirion Ranger
-            The Chain Veil
             Sacrifice
             Summoner's Pact
             Rain of Filth

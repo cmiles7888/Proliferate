@@ -21,7 +21,7 @@ import forge.ai.SmartAi;
  *   aiCastRedirect  Bolt Bend, Misdirection, Wild Ricochet, Commandeer: your Murder hits your own best creature
  *   aiCastTwice     Strionic Resonator copies a good trigger; Throes of Chaos is cast
  *   aiCastMoments   Turnabout, Mandate of Peace, Reverse the Sands, Sacrifice, Summoner's Pact ...: each at its moment, not before
- *   aiCastChances   Desolation Giant, The Chain Veil, Moonmist, Storm King's Thunder ...: a board of their own each
+ *   aiCastChances   Desolation Giant, Moonmist, Storm King's Thunder ...: a board of their own each
  *   aiCastReturns   Unspeakable Symbol, Claws of Gix, Soulgorger Orgg, Cataclysm, Winnowing ...: no longer against their own player
  */
 final class AiCastTests {
@@ -308,11 +308,9 @@ final class AiCastTests {
     private static void chances() throws Exception {
         AiChoiceTests.Findings f = new AiChoiceTests.Findings();
         String lib = "p1library=" + many("Hill Giant", 25);
-        String dg = "Desolation Giant", cv = "The Chain Veil", mm = "Moonmist", st = "Storm King's Thunder", mt = "Magnetic Theft", eo = "Edge of Autumn", ss = "Sudden Substitution", as = "Aether Snap";
+        String dg = "Desolation Giant", mm = "Moonmist", st = "Storm King's Thunder", mt = "Magnetic Theft", eo = "Edge of Autumn", ss = "Sudden Substitution", as = "Aether Snap";
         AiChoiceTests.Seat m1 = play(f, dg, 3, null, "p1hand=" + dg, "p1battlefield=" + many("Plains", 3) + ";" + many("Mountain", 3), lib, "p0battlefield=Forest;Serra Angel;Hill Giant;Grizzly Bears");
         f.check(m1.on("Opponent", dg) == 1 && m1.on("You", "Serra Angel") == 0, dg + " kicked clears the table: " + m1.log);
-        AiChoiceTests.Seat m2 = play(f, cv, 3, null, "p1hand=" + cv, "p1battlefield=" + many("Plains", 8) + ";Karn, Scion of Urza|Counters:LOYALTY=5", lib, "p0battlefield=Forest");
-        f.check(m2.on("Opponent", cv) == 1, cv + " next to a planeswalker: " + m2.log);
         AiChoiceTests.Seat m3 = play(f, mm, 2, AiChoiceTests::attackAll, "p1life=14", "p1hand=" + mm, "p1battlefield=" + many("Forest", 3), lib, "p0battlefield=Forest;Colossal Dreadmaw;Colossal Dreadmaw");
         f.check(m3.cast("Opponent", mm).size() == 1 && m3.life("Opponent") == 14, mm + " as a fog: " + m3.life("Opponent") + " " + m3.log);
         AiChoiceTests.Seat m4 = play(f, st, 3, null, "p1hand=" + st + ";Divination", "p1battlefield=" + many("Mountain", 5) + ";" + many("Island", 4), lib, "p0battlefield=Forest");
@@ -325,6 +323,14 @@ final class AiCastTests {
         f.check(m7.cast("Opponent", ss).size() == 1, ss + " gives a Bears for the Tidings: " + m7.log);
         AiChoiceTests.Seat m8 = play(f, as, 3, () -> AiChoiceTests.castOnce("Captain's Call"), "p0hand=Captain's Call", "p1hand=" + as, "p1battlefield=" + many("Swamp", 5), lib, "p0battlefield=" + many("Plains", 4));
         f.check(m8.cast("Opponent", as).size() == 1, as + " against three tokens: " + m8.log);
+        AiChoiceTests.Seat bio = AiChoiceTests.board(2, 3, null, "p0life=8", "p1life=36", "p1hand=Biorhythm", "p1battlefield=" + many("Forest", 8) + ";" + many("Grizzly Bears", 4), lib, "p0battlefield=Forest;Hill Giant");
+        f.check(bio.cast("Opponent", "Biorhythm").isEmpty(), "Biorhythm doesn't cost it 32 life for 7 of theirs: " + bio.log);
+        // you cast this one: the creature dies of the damage and still deals it (the engine lost it, and the game broke off)
+        var arcbond = AiChoiceTests.castAt("Arcbond", "Hill Giant");
+        var bolt = AiChoiceTests.castAt("Lightning Bolt", "Hill Giant");
+        AiChoiceTests.Seat arc = AiChoiceTests.board(2, 2, d -> { var first = arcbond.apply(d); return first != null ? first : bolt.apply(d); },
+                "p0hand=Arcbond;Lightning Bolt", "p0battlefield=" + many("Mountain", 4) + ";Hill Giant", "p1battlefield=Forest;Grizzly Bears", lib);
+        f.check(arc.life("You") == 27 && arc.life("Opponent") == 27 && arc.on("Opponent", "Grizzly Bears") == 0, "Arcbond on a creature that dies of it: " + arc.life("You") + " and " + arc.life("Opponent") + " " + arc.log);
         AiChoiceTests.Seat m9 = play(f, "Irencrag Feat", 3, null, "p1hand=Irencrag Feat;Inferno Titan", "p1battlefield=" + many("Mountain", 4), "p1library=" + many("Shock", 25), "p0battlefield=Forest;Serra Angel");
         f.check(m9.on("Opponent", "Inferno Titan") == 1, "Irencrag Feat casts the Titan: " + m9.log);
         AiChoiceTests.Seat n1 = play(f, "Metamorphosis", 3, null, "p1hand=Metamorphosis;Colossal Dreadmaw", "p1battlefield=" + many("Forest", 3) + ";Hill Giant", "p1library=" + many("Shock", 25), "p0battlefield=Forest;Serra Angel");

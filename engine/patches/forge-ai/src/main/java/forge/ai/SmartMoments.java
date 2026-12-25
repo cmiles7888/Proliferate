@@ -106,7 +106,7 @@ final class SmartMoments {
             case "Mystic Reflection" -> reflection(ai, sa);
             // ---- a card from the library or a graveyard
             case "Summoner's Pact" -> main(ai) && paysNextUpkeep(ai) && ai.getCardsIn(ZoneType.Library).anyMatch(c -> c.isCreature() && c.isGreen() && c.getCMC() >= 3 && c.getCMC() <= ComputerUtilMana.getAvailableManaEstimate(ai, false));
-            case "Bring to Light" -> main(ai) && ai.getCardsIn(ZoneType.Library).anyMatch(c -> c.isCreature() && c.getCMC() >= 2 && c.getCMC() <= 5);
+            case "Bring to Light" -> main(ai) && ai.getCardsIn(ZoneType.Library).anyMatch(c -> c.isCreature() && c.getCMC() >= 2 && c.getCMC() <= colors(ai)) && colors(ai) >= 3;
             case "Praetor's Grasp", "Knowledge Exploitation", "Worst Fears", "Choice of Damnations" -> main2(ai) && aim(sa, strongest(ai, sa));
             case "Quiet Speculation" -> main(ai) && CardLists.count(ai.getCardsIn(ZoneType.Library), c -> c.hasKeyword(Keyword.FLASHBACK)) >= 2 && aim(sa, ai);
             case "Insidious Dreams" -> insidious(ai, sa);
@@ -155,7 +155,7 @@ final class SmartMoments {
             case "Order of Succession" -> main2(ai) && ai.getOpponents().stream().allMatch(p -> top(p.getCreaturesInPlay()) >= top(ai.getCreaturesInPlay()) + 40);
             // ---- everything changes hands or goes: only from behind
             case "Sway of the Stars", "Scrambleverse", "Decree of Annihilation" -> main2(ai) && 2 * all(ai) < ai.getOpponents().stream().mapToInt(SmartMoments::all).max().orElse(0);
-            case "Biorhythm" -> main(ai) && ai.getCreaturesInPlay().size() >= 3 && ai.getOpponents().stream().allMatch(p -> p.getCreaturesInPlay().size() + 2 <= ai.getCreaturesInPlay().size() || p.getCreaturesInPlay().isEmpty());
+            case "Biorhythm" -> main(ai) && biorhythm(ai);
             case "Firecat Blitz" -> blitz(ai, sa);
             case "Give", "Give // Take" -> main1(ai) && aim(sa, best(ai.getCreaturesInPlay(), c -> CombatUtil.canAttack(c) ? value(c) : 0));
             default -> SmartReturns.decide(ai, sa);
@@ -576,6 +576,25 @@ final class SmartMoments {
         final CardCollection lands = CardLists.filter(ai.getLandsInPlay(), c -> !c.getManaAbilities().isEmpty() && c.canUntap(ai, true));
         final int green = CardLists.count(lands, c -> c.getManaAbilities().stream().anyMatch(m -> m.canProduce("G")));
         return lands.size() > 4 * pacts && green > 2 * pacts;
+    }
+
+    /** How many colors its lands and rocks give: converge counts them. */
+    private static int colors(final Player ai) {
+        int n = 0;
+        for (final String one : List.of("W", "U", "B", "R", "G")) {
+            n += ai.getCardsIn(ZoneType.Battlefield).anyMatch(c -> c.getManaAbilities().stream().anyMatch(m -> m.canProduce(one))) ? 1 : 0;
+        }
+        return n;
+    }
+
+    /** Life becomes the number of creatures: when every opponent is out, or when they lose clearly more than it does and it keeps enough. */
+    private static boolean biorhythm(final Player ai) {
+        final int own = ai.getCreaturesInPlay().size();
+        if (own > 0 && ai.getOpponents().stream().allMatch(p -> p.getCreaturesInPlay().isEmpty())) {
+            return true;
+        }
+        final int least = ai.getOpponents().stream().mapToInt(p -> p.getLife() - p.getCreaturesInPlay().size()).min().orElse(0);
+        return own >= 5 && least >= ai.getLife() - own + 5 && ai.getOpponents().stream().allMatch(p -> p.getCreaturesInPlay().size() + 2 <= own);
     }
 
     /** Turnabout: its own lands again for a big card, the way free for an attack that wins, or an attack that never comes. */
