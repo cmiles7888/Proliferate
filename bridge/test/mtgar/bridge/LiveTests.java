@@ -15,7 +15,8 @@ import com.google.gson.JsonParser;
 /**
  * Plays real Forge games through the bridge and checks what the client saw.
  * Usage: LiveTests <bridgeDir> [testName ...]      (run with cwd = engine/forge/forge-gui)
- * Prints PASS/FAIL per test; exit code 0 only if all pass.
+ * Prints PASS/FAIL per test, or SKIP when the private deck it is built on isn't there; exit code 0 only if none fails.
+ * "ALL LIVE TESTS PASSED" is printed only when none was skipped either.
  */
 public class LiveTests {
     static Path bridge;
@@ -23,6 +24,7 @@ public class LiveTests {
     /** The console as it was at the start: a deck test with "quiet" switches System.out off, and results must be seen all the same. */
     static final java.io.PrintStream OUT = System.out;
     static final List<String> failed = java.util.Collections.synchronizedList(new ArrayList<>());
+    static final List<String> skipped = java.util.Collections.synchronizedList(new ArrayList<>());
 
     public static void main(String[] args) throws Exception {
         bridge = Path.of(args[0]);
@@ -166,6 +168,7 @@ public class LiveTests {
         run("aiCommanderDestroyed", only, PlayerReportTests::aiCommanderDestroyed);
         run("enduringComesBack", only, PlayerReportTests::enduringComesBack);
         run("ajaniLaterDeath", only, PlayerReportTests::ajaniLaterDeath);
+        run("privateDeckMissing", only, PlayerReportTests::privateDeckMissing);   // fb-0317
         run("discardBelowZero", only, PlayerReportTests::discardBelowZero);
         run("sameTriggers", only, PlayerReportTests::sameTriggers);
         if (!only.isEmpty()) run("sameTriggersBig", only, PlayerReportTests::sameTriggersBig);   // the player's 390, a measurement: only when named
@@ -670,12 +673,30 @@ public class LiveTests {
         run("boardNames", only, BoardNames::boardNames);   // 0.3.3: a misspelt card in a test board fails the test
         run("soakFixPreviewRefresh", only, SoakFixTests::previewRefresh);   // 0.3.1: "Auto-pay will tap" re-planned after a free hand tap
         if (!failed.isEmpty()) OUT.println("FAILED TESTS: " + String.join(" ", failed));   // read by .github/workflows/mac.yml
-        OUT.println(System.getenv("LIVETESTS_LIST") != null ? "LIST ONLY, NOTHING WAS TESTED" : failures == 0 ? "ALL LIVE TESTS PASSED" : failures + " LIVE TEST(S) FAILED");
+        if (!skipped.isEmpty()) OUT.println("SKIPPED TESTS (they need a deck that is not in the repository): " + String.join(" ", skipped));
+        OUT.println(System.getenv("LIVETESTS_LIST") != null ? "LIST ONLY, NOTHING WAS TESTED" : failures > 0 ? failures + " LIVE TEST(S) FAILED"
+                : skipped.isEmpty() ? "ALL LIVE TESTS PASSED" : "NO LIVE TEST FAILED, " + skipped.size() + " SKIPPED");
         suiteDone = true;
         System.exit(failures == 0 ? 0 : 1);
     }
 
     interface Test { void run() throws Exception; }
+
+    /** fb-0317: the deck this test is built on is somebody's own and not in the repository, so the test can't run here. */
+    static final class NeedsPrivateDeck extends RuntimeException {
+        final String file;
+        NeedsPrivateDeck(String file) {
+            super("needs " + file + ", a private deck that is not in the repository. The app doesn't need it.");
+            this.file = file;
+        }
+    }
+
+    /** A deck of my-decks/ that is left out of the repository on purpose: without it the test is skipped, not failed. */
+    static java.io.File privateDeck(String name) {
+        java.io.File f = bridge.resolve("..").resolve("my-decks").resolve(name).toFile();
+        if (!f.isFile()) throw new NeedsPrivateDeck("my-decks/" + name);
+        return f;
+    }
 
     /** Another program a test waits for: stopped after this time, so that a stuck one fails its test and not the whole run. */
     static Process atMost(int seconds, Process p) {
@@ -717,6 +738,13 @@ public class LiveTests {
             AssertionError board = BoardNames.wrong();
             if (board != null && error != null) board = new AssertionError(board.getMessage() + "; the test itself: " + error, error);
             if (board != null) throw board;
+            if (error instanceof NeedsPrivateDeck need) {
+                // GitHub's own runs (mac.yml) count these tests themselves, by a FAIL line with these words
+                if (System.getenv("GITHUB_ACTIONS") != null) throw new AssertionError(need.file + " exists", need);
+                skipped.add(name);
+                OUT.println("SKIP " + name + ": " + need.getMessage());
+                return;
+            }
             if (error != null) throw error;
             OUT.println("PASS " + name + " (" + (System.currentTimeMillis() - start) / 1000.0 + " s)");
         } catch (Throwable e) {

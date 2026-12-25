@@ -37,6 +37,8 @@ import java.util.TreeMap;
  *                      mana before Rakdos Carnarium's trigger returned it
  *   holdWhileCasting   fb-0173 / GitHub 13: Molten Duplication, Dualcaster Mage in answer, Mages without end, with Hold pressed while
  *                      casting. (The server did this before too; the grey button is checked in web/stopshint.check.mjs)
+ *   privateDeckMissing fb-0317: somebody who builds from the source got errors, because some tests need a deck that is not in the
+ *                      repository: those tests are left out with a clear line now
  *   firebendNotice     fb-0184 / GitHub 15: firebending mana with nothing to spend it on is said once; with a use, the game stops
  *   stackKeywords      fb-0170: with a card that gives spells cascade or replicate (Slivers), the whole table was worked out again
  *                      twice for every card an AI could cast; blitz from Henzie is still found
@@ -610,5 +612,22 @@ final class PlayerReportTests {
         check(two.contains("2") && two.get(two.size() - 1).startsWith("1") && two.stream().noneMatch(x -> x.contains("gone")), "one of two targets is gone: one arrow left: " + two);
         check(bestow.contains("1") && bestow.contains("0") && bestow.stream().noneMatch(x -> x.contains("gone")), "a bestowed creature still resolves: no arrow, no such words: " + bestow);
         check(plain.equals(List.of("1")), "nobody answers: the arrow stays, also while the spell kills its target: " + plain);
+    }
+
+    /** fb-0317: without the private deck its tests say so and are left out; they are neither failed nor counted as passed. */
+    static void privateDeckMissing() throws Exception {
+        if (CurveStats.appDir == null) CurveStats.appDir = LiveTests.bridge.resolve("web").resolve("app");
+        Path was = LiveTests.bridge;
+        LiveTests.bridge = Files.createTempDirectory("no-private-deck").resolve("bridge");   // a source copy as strangers get it
+        try {
+            for (LiveTests.Test t : List.<LiveTests.Test>of(() -> OptimizerTests.firesongDeck(), () -> OptimizerTests.firesong())) {
+                Throwable said = null;
+                try { t.run(); } catch (Throwable e) { said = e; }
+                check(said != null && said.getClass().getSimpleName().equals("NeedsPrivateDeck"), "without the deck the test is left out, not failed: " + said);
+                check(said.getMessage().contains("my-decks/firesong-v6b.txt") && said.getMessage().contains("not in the repository"), "it names the file and why it isn't there: " + said.getMessage());
+            }
+        } finally {
+            LiveTests.bridge = was;
+        }
     }
 }
