@@ -486,6 +486,14 @@ final class ValuePack {
         }
     }
 
+    /** What a list that is no file here is called: the name it came with, else its commander's, else "". */
+    private static String listName(JsonObject spec) {
+        if (spec.has("name") && spec.get("name").isJsonPrimitive() && !spec.get("name").getAsString().isBlank()) return spec.get("name").getAsString().trim();
+        List<String> cmds = new ArrayList<>();
+        if (spec.has("commanders") && spec.get("commanders").isJsonArray()) for (JsonElement c : spec.getAsJsonArray("commanders")) if (c.isJsonPrimitive() && !c.getAsString().isBlank()) cmds.add(c.getAsString().trim());
+        return String.join(" + ", cmds);
+    }
+
     static JsonObject buildRecord(List<String> names, List<String> deckNames, JsonElement humanSpec, boolean commander,
                                   JsonObject result, long seed, AiStyles.Setup setup, boolean stopped, long startedAt) {
         String you = names.get(0);
@@ -504,7 +512,9 @@ final class ValuePack {
             deck.addProperty("precon", deckNames.get(0));
             deck.addProperty("name", deckNames.get(0));
         } else {
-            deck.addProperty("name", "Pasted list");
+            String called = listName(spec);
+            deck.addProperty("name", called.isEmpty() ? "Pasted list" : called);
+            if (!called.isEmpty()) deck.addProperty("list", called);   // its own record, not one with every other pasted list
         }
         deck.addProperty("key", RecordsStore.deckKey(deck));
 

@@ -875,7 +875,7 @@ export async function render(view, params = {}) {
     if (from && !st.textFrom.here && !sameList(youEd.text(), st.textFrom.text)) st.textFrom = { ...st.textFrom, here: true, ...goOn(st.textFrom, true) };
     if (from) return { line: st.textFrom.line, over: st.textFrom.over, deck: { name: editedName(deckTitle(from)), text: youEd.text(), commanders: youEd.commanders }, name: editedName(deckTitle(from)), from, base: st.textFrom.base, text: youEd.text(), commander: cmds[0], shown: cmds };
     if (given && given !== boxNow() && !st.textLine.here) st.textLine = { here: true, ...goOn(st.textLine, true) };   // as above, for a list of no saved deck
-    return { line: st.textLine.line, over: st.textLine.over, deck: { text: youEd.text(), commanders: youEd.commanders }, name: cmds.length ? cmds.join(' + ') : 'Pasted list', text: youEd.text(), commander: cmds[0], shown: cmds };
+    return { line: st.textLine.line, over: st.textLine.over, deck: { ...(cmds.length ? { name: cmds.join(' + ') } : {}), text: youEd.text(), commanders: youEd.commanders }, name: cmds.length ? cmds.join(' + ') : 'Pasted list', text: youEd.text(), commander: cmds[0], shown: cmds };
   }
 
   /**
