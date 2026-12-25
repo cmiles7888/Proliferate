@@ -62,14 +62,27 @@ final class AiTimingTests {
         final List<String> wipes = new ArrayList<>();
         final List<String> casts = Collections.synchronizedList(new ArrayList<>());
 
-        Clock(boolean wipe) { super(d -> d.has("state") && (wipe || turn(d) >= 3) ? concede() : null); this.wipe = wipe; }
+        private final boolean[] asked;
+
+        Clock(boolean wipe) { this(wipe, new boolean[1]); }
+
+        private Clock(boolean wipe, boolean[] asked) {
+            super(d -> d.has("state") && (wipe ? asked[0] : turn(d) >= 3) ? concede() : null);
+            this.wipe = wipe;
+            this.asked = asked;
+        }
 
         @Override
         public synchronized JsonObject onMessage(JsonObject msg) {
             if (game == null && server != null) {
                 Decider d = Decider.forChannel(server);
                 Game g = d == null ? null : d.game();
-                if (g != null) { game = g; g.subscribeToEvents(this); if (wipe) askWipe(); }
+                if (g != null) { game = g; g.subscribeToEvents(this); }
+            }
+            // the first message comes before the board is there (0.3.6): giving up on it left three players for a board of four
+            if (wipe && !asked[0] && game != null && game.getPlayers().stream().anyMatch(q -> q.getName().equals("Opponent") && !q.getCardsIn(forge.game.zone.ZoneType.Battlefield).isEmpty())) {
+                asked[0] = true;
+                askWipe();
             }
             return super.onMessage(msg);
         }
