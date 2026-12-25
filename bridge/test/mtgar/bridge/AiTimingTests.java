@@ -154,7 +154,7 @@ final class AiTimingTests {
                 if (over) return false;
                 if (!"Game AI Eval".equals(Thread.currentThread().getName())) return true; // the game thread only collects it
                 // only while it is looked at as a play itself: the engine also asks a land's abilities while it works out the mana for the Bears
-                if (!StackWalker.getInstance().walk(f -> f.skip(1).findFirst()).map(f -> f.getMethodName().equals("canPlayAndPayFor")).orElse(false)) return true;
+                if (!StackWalker.getInstance().walk(f -> f.skip(1).findFirst()).map(f -> f.getMethodName().startsWith("canPlayAndPayFor")).orElse(false)) return true;
                 if (!started) { started = true; first.run(); }
                 while (true) {
                     try { forge.util.AITimeoutTracker.check(); }
