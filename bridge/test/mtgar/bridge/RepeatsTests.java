@@ -589,6 +589,49 @@ final class RepeatsTests {
         check(r.offers.size() == 2 && ends(r).equals("[5: Repeated 5 times]"), "with the reminder's stop: " + r.byHandAtOffer + " " + ends(r) + " " + r.asked);
     }
 
+    /** fb-0325: Lilysplash Mentor blinks Peregrine Drake, five lands untap. taps: the lands tapped in each round, in that order; untap: the order they are untapped in. */
+    private static Combo mentor(String[] taps, String[] untap, int... rounds) throws Exception {
+        int[] round = { 0 }, at = { 0 };
+        int[] asked = { 0 };
+        return combo(BigNumberTests.board("p0life=20", "p0hand=", "p0battlefield=Lilysplash Mentor;Peregrine Drake;" + String.join(";", LANDS), "p1life=20", "p1hand=", "p1battlefield=", "p0library=" + many("Island", 30), "p1library=" + many("Island", 30)), "Activate Lilysplash Mentor", 9, d -> {
+            if (++asked[0] > 300) return concede();
+            if (is(d, "priority") && BoardsQaTests.stackEmpty(d)) {
+                String[] now = taps[Math.min(round[0], taps.length - 1)].split("");
+                if (at[0] < now.length) { int o = opt(d, "Tap for mana: " + LANDS[Integer.parseInt(now[at[0]++])]); return o < 0 ? null : pick(d, o); }
+                at[0] = 0;
+                round[0]++;
+                int o = opt(d, "Activate Lilysplash Mentor");
+                return o < 0 ? null : pick(d, o);
+            }
+            if (opt(d, "Peregrine Drake") >= 0 && !is(d, "priority")) return pick(d, opt(d, "Peregrine Drake"));
+            if (opt(d, "Island") >= 0 && !is(d, "priority")) {
+                List<Integer> ids = new ArrayList<>();
+                for (String x : untap[Math.min(round[0] - 1, untap.length - 1)].split("")) if (opt(d, LANDS[Integer.parseInt(x)]) >= 0) ids.add(opt(d, LANDS[Integer.parseInt(x)]));
+                return pick(d, ids.stream().mapToInt(Integer::intValue).toArray());
+            }
+            if (is(d, "payMana")) for (var o : d.getAsJsonArray("options")) if (o.toString().contains("\"auto\"") || ScriptPolicy.str(o.getAsJsonObject(), "label").startsWith("Auto")) return pick(d, o.getAsJsonObject().get("id").getAsInt());
+            if (is(d, "payMana")) for (String mana : new String[] { "Use {C}", "Use {G}", "Use {U}" })   // City of Traitors' mana is left over from round to round
+                for (var o : d.getAsJsonArray("options")) if (!o.getAsJsonObject().has("useless") && ScriptPolicy.str(o.getAsJsonObject(), "label").startsWith(mana)) return pick(d, o.getAsJsonObject().get("id").getAsInt());
+            if (opt(d, "GREEN") >= 0) return pick(d, opt(d, "GREEN"));
+            return null;
+        }, rounds);
+    }
+
+    private static final String[] LANDS = { "City of Traitors", "Hedge Maze", "Island", "Tropical Island", "Hinterland Harbor", "Willowrush Verge" };
+
+    /** The lands tapped or untapped in another order are the same round; other lands are not. */
+    static void mentorRepeat() throws Exception {
+        String[] five = { "01234" };
+        Combo same = mentor(five, five, 5);
+        check(same.byHandAtOffer.equals(List.of(3, 3)) && ends(same).equals("[5: Repeated 5 times]"), "three equal rounds: " + same.byHandAtOffer + ends(same));
+        Combo taps = mentor(new String[] { "01234", "10234", "43210" }, five, 5);
+        check(taps.byHandAtOffer.equals(List.of(3, 3)) && ends(taps).equals("[5: Repeated 5 times]"), "tapped in another order each round: " + taps.byHandAtOffer + ends(taps));
+        Combo untap = mentor(five, new String[] { "01234", "43210", "12340" }, 5);
+        check(untap.byHandAtOffer.equals(List.of(3, 3)) && ends(untap).equals("[5: Repeated 5 times]"), "untapped in another order each round: " + untap.byHandAtOffer + ends(untap));
+        Combo other = mentor(new String[] { "012345", "1234", "01234" }, five, 5);   // the player's own first rounds
+        check(other.byHandAtOffer.equals(List.of(5, 5)), "six lands, four, then five each: the first three rounds alike are the third to the fifth: " + other.byHandAtOffer);
+    }
+
     /** fb-0197: the reminder about exiled cards you could play with floating mana doesn't stop a running repeat, nor hide the next offer. */
     static void repeatReminder() throws Exception {
         java.util.function.Function<JsonObject, JsonObject> clique = d -> {

@@ -177,6 +177,7 @@ public class LiveTests {
         run("sproutSwarm", only, RepeatsTests::sproutSwarm);   // fb-0131, fb-0138
         run("statueRepeat", only, RepeatsTests::statueRepeat);   // fb-0196
         run("drakeRepeat", only, RepeatsTests::drakeRepeat);   // fb-0196
+        run("mentorRepeat", only, RepeatsTests::mentorRepeat);   // fb-0325
         run("repeatReminder", only, RepeatsTests::repeatReminder);   // fb-0197
         run("squirrelTriggers", only, RepeatsTests::squirrelTriggers);   // fb-0183
         run("swarmTriggers", only, RepeatsTests::swarmTriggers);   // fb-0203, fb-0206
