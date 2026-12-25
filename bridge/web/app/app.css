@@ -227,13 +227,16 @@ kbd {
 .spinner { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255,255,255,.2); border-top-color: currentColor; animation: spin 0.8s linear infinite; }
 
 /* segmented control */
-.seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 12px; background: rgba(0, 0, 0, 0.28); border: 1px solid var(--line); }
+.seg { display: inline-flex; padding: 3px; gap: 7px; border-radius: 12px; background: rgba(0, 0, 0, 0.28); border: 1px solid var(--line); }
 .seg button {
-  padding: 7px 14px; border: 0; border-radius: 9px; background: transparent; color: var(--ink-dim);
+  position: relative; padding: 7px 14px; border: 0; border-radius: 9px; background: transparent; color: var(--ink-dim);
   font: 600 13.5px/1.1 var(--font); cursor: pointer; transition: background var(--fast) var(--ease-out), color var(--fast);
 }
-.seg button:hover { color: var(--ink); }
-.seg button[aria-pressed="true"], .seg button[aria-selected="true"] { background: var(--panel-hi); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong), 0 2px 8px rgba(0,0,0,.3); }
+.seg button:hover { color: var(--ink); background: rgba(255, 255, 255, .05); }
+.seg button[aria-pressed="true"], .seg button[aria-selected="true"] { background: var(--panel-hi); color: #ffe9c6; box-shadow: inset 0 0 0 1px rgba(226, 195, 138, .6), 0 2px 8px rgba(0,0,0,.3); }
+/* 0.3.6 (owner: "it all runs together"): a thin line between two choices, on every screen; none beside the chosen one, its frame does it */
+.seg button + button:not([hidden])::before { content: ""; position: absolute; left: -4px; top: 22%; bottom: 22%; width: 1px; background: var(--line-strong); pointer-events: none; }
+.seg button:is([aria-pressed="true"], [aria-selected="true"])::before, .seg button:is([aria-pressed="true"], [aria-selected="true"]) + button::before { opacity: 0; }
 
 /* tabs */
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
@@ -882,9 +885,9 @@ a.mode:hover .go { transform: translateX(3px); color: var(--ink); }
 .deck-filters { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .deck-filters .search { flex: 1 1 260px; max-width: 420px; }
 .pip-filter { display: inline-flex; gap: 6px; padding: 4px 8px; border-radius: 99px; background: rgba(0, 0, 0, .25); border: 1px solid var(--line); }
-.pip-filter .pip { width: 26px; height: 26px; font-size: 12px; border: 0; cursor: pointer; opacity: .38; transition: opacity var(--fast), transform var(--fast), box-shadow var(--fast); }
-.pip-filter .pip:hover { opacity: .75; }
-.pip-filter .pip[aria-pressed="true"] { opacity: 1; box-shadow: 0 0 0 2px var(--bg1), 0 0 0 3px #e2c38a; }
+.pip-filter .pip { width: 26px; height: 26px; font-size: 12px; border: 0; cursor: pointer; transition: filter var(--fast), transform var(--fast), box-shadow var(--fast); }
+.pip-filter .pip:hover { filter: brightness(1.12); }
+.pip-filter .pip[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg1), 0 0 0 4px #e2c38a; }   /* 0.3.6: the others keep their color: nothing is switched off */
 .pip-filter .pip:focus-visible { box-shadow: var(--focus); border-radius: 50%; }
 .cmd-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 16px 14px;
@@ -1109,7 +1112,8 @@ body:has(#tableLayer:not([hidden])) #updateNotices { display: none !important; }
 .setup2 .opp { padding: 10px 14px; }
 .setup2 .opp + .opp { margin-top: 8px; }
 .setup2 .opp-head { margin-bottom: 6px; }
-.setup2 .opp-head > .seg { flex-wrap: wrap; max-width: 100%; }   /* a very narrow window or large text: a second row, never cut off */
+.setup2 .opp-head > .seg { flex-wrap: wrap; max-width: 100%; }
+@media (max-width: 1500px) { .setup2 .opp-head > .seg button { padding-left: 11px; padding-right: 11px; } }   /* a very narrow window or large text: a second row, never cut off */
 .opp-mine { margin-top: 8px; }   /* 0.3.3: a rival with one of your decks */
 .opp-check:not([hidden]) { margin-top: 8px; }
 .setup2 .divider { margin: 12px 0; }
@@ -1147,7 +1151,8 @@ body:has(#tableLayer:not([hidden])) #updateNotices { display: none !important; }
   .set-col { display: contents; }
   .set-col > * { break-inside: avoid; margin: 0 0 18px; }
 }
-@media (max-width: 1400px) { .set-cols { column-count: 1; } }
+@media (max-width: 1240px) { .set-cols { column-count: 1; } }
+@media (max-width: 1500px) { html[data-text-size="130"] .set-cols { column-count: 1; } }
 /* Deck Lab overview (R9): commander beside the two charts on a wide panel; stacked (with a rule) when narrower */
 .lab > .panel + .panel { margin-top: 0; }
 .ov-row.has-cmd { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px; align-items: start; }
@@ -1353,7 +1358,16 @@ html.phone .bk-table td { white-space: normal; }
 .setup2 > .setup-row > .panel:only-child { grid-row: 1 / -1; }
 /* Play setup: the precon list is as tall as the My decks grid (it was a fixed 360 px, leaving the panel half empty
    beside a taller Rivals + Options column); its colour row + search take ~48 px more than the grid's one filter row */
-.setup2 [data-pane="precon"] .precon-list .list { max-height: max(300px, calc(100vh - 460px)) !important; }
+/* 0.3.6: precons by year (common/picker.js) */
+.pick-group { grid-column: 1 / -1; position: sticky; top: -6px; z-index: 6; display: flex; align-items: baseline; gap: 10px; padding: 8px 4px 6px; background: #10172b; border-bottom: 1px solid var(--line); }
+.pick-group b { font: 600 17px/1.1 var(--font-display); }
+.pick-group span { font-size: 12.5px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.list > .pick-group { top: 0; padding: 7px 10px 5px; }
+.list > .pick-group b { font-size: 15px; }
+.list.dgrid > .pick-group { top: -6px; }
+.lib-bar { flex-wrap: wrap; }
+.lib-bar > .search { flex: 1 1 260px !important; min-width: 220px; }
+.list-item .name small { font-size: 12px; color: var(--ink-dim); margin-left: 4px; }
 /* Play setup: no empty row (with its gap) when the Duel Commander / bracket line has nothing to show (Brawl, Oathbreaker) */
 .opt-grid > .opt-sw:not(:has(> #duelPreset:not([hidden]), > #matchWrap:not([hidden]))) { display: none; }
 /* Play setup: the sticky Start bar floated 8 px above the window's edge and the panels showed through that gap */

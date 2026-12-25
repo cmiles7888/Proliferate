@@ -3,6 +3,7 @@
 import { decks, get, post, askAgainIn } from '../common/api.js';
 import { esc, icon, toast, isDeckFile, deckTitle, confirmDialog } from '../common/ui.js';
 import { makePicker } from '../common/picker.js';
+import { preconItems, preconTitle } from '../common/precons.js';
 import { readJson, writeJson } from '../common/store.js';
 import { savedDeckLine } from '../common/saveddeck.js';
 
@@ -29,7 +30,7 @@ export function estimateSeconds(n, rounds, gamesPerPod, finalTable, threads, gam
   return Math.round(rounds * Math.ceil(pods / t) * gamesPerPod * gameThreadSeconds + (finalTable && n > 4 ? Math.ceil(3 / t) * gameThreadSeconds : 0));
 }
 const minutes = s => { const m = Math.round(s / 60); return s < 60 ? 'under a minute' : s < 5400 ? `${m} minute${m === 1 ? '' : 's'}` : `${(s / 3600).toFixed(1)} hours`; };
-const nameOf = spec => spec.startsWith('precon:') ? spec.slice(7) : deckTitle(spec);
+const nameOf = spec => spec.startsWith('precon:') ? preconTitle(spec.slice(7)) : deckTitle(spec);
 const gamesWord = n => `${n} game${n === 1 ? '' : 's'}`;
 
 const CSS = `
@@ -190,7 +191,7 @@ export async function render(view) {
       pane.innerHTML = '';
       const items = kind === 'mine'
         ? mine.filter(f => !o.decks.includes(f)).map(f => ({ value: f, label: deckTitle(f) }))
-        : precons.filter(p => !o.decks.includes('precon:' + p.name)).map(p => ({ value: 'precon:' + p.name, label: p.name, colors: p.colors || '' }));
+        : preconItems(precons.filter(p => !o.decks.includes('precon:' + p.name)), 'precon:');
       makePicker(pane, items, { placeholder: kind === 'mine' ? `Search ${items.length} of your decks…` : `Search ${items.length} precons…`, label: kind === 'mine' ? 'My decks' : 'Precons', maxHeight: 280,
         empty: 'All of them are picked.', onPick: v => { addSpec(v); drawSetup(); const again = body.querySelector(`[data-add="${kind}"]`); if (again) again.click(); } });
     });

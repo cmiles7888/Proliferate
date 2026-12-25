@@ -263,7 +263,7 @@ export function render(view, params = {}) {
 }
 
 // R9: three hand-balanced columns of panels on wide windows (CSS turns them into one flow on narrower ones).
-const SET_COLS = [['s-stops', 's-auto'], ['s-display', 's-access', 's-sound', 's-support', 's-data'], ['s-cards', 's-insights', 's-updates']];
+const SET_COLS = [['s-stops', 's-auto'], ['s-display', 's-access', 's-sound'], ['s-cards', 's-insights', 's-updates', 's-support', 's-data']];
 function arrangeColumns(stack) {
   if (!stack) return;
   const wrap = document.createElement('div');

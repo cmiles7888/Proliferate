@@ -64,9 +64,9 @@ The game WebSocket port also serves `/pic` (same card folders), as before.
 ```json
 {"ready": true, "folder": "C:\\Users\\...\\MTGsimV2\\my-decks",
  "mine": ["example-mutant-menace.txt", "firesong-original.txt", "firesong-v2.txt", ...],
- "precons": [{"name": "Abzan Armor [TDC] [2025]", "colors": "WBG"}, ...]}
+ "precons": [{"name": "Abzan Armor [TDC] [2025]", "colors": "WBG", "commanders": ["Felothar the Steadfast"], "set": "Tarkir: Dragonstorm Commander"}, ...]}
 ```
-`ready:false` (and no lists) while Forge is still loading its cards (about 20-40 s after start); ask again.
+`set` is left out when the code in the name is no known set. `ready:false` (and no lists) while Forge is still loading its cards (about 20-40 s after start); ask again.
 
 ### GET /api/deckfile?name=x.txt  |  name=precon:Name   (unchanged)
 `{"text": "1 Sol Ring\n...", "name": "x"}` or `{"error": "no such deck file: x.txt"}`.

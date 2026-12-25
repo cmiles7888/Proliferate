@@ -12,6 +12,8 @@ import { cardImage } from './images.js';
 import { get, decksSnapshot } from './api.js';
 import { ownedDecks, ownDeck, lockDeck, releaseDeck } from './owned.js';   // My Collection: the decks owned on paper
 import { money } from './insights.js';
+import { bracketWord, bracketFull } from './bracket.js';
+import { preconTitle } from './precons.js';
 import { longPress } from './mobile.js';   // R21 mscreens: a long-press on a tile opens its menu (phones have no hover or right-click)
 
 // pictures load when a tile comes near the screen (Library and Play can list a hundred decks)
@@ -95,7 +97,7 @@ export function deckInfo(d) {
  */
 export function deckTile(input, opts = {}) {
   const d = deckInfo(input);
-  const name = d.name || 'Deck';
+  const name = d.precon && !d.file ? preconTitle(d.name || d.precon) : d.name || 'Deck';   // "Abzan Armor", not "Abzan Armor [TDC] [2025]"
   const pic = tileCards(d);
   const manage = opts.manage ?? !!d.file;
   // R33 screens: a recent deck that is not a file (a precon or a pasted list you played) had no buttons at all, so some
@@ -125,7 +127,7 @@ export function deckTile(input, opts = {}) {
           <span class="dtile-badges" data-badges></span>
         </span>
         <span class="dtile-name">${esc(name)}</span>
-        <span class="dtile-sub">${d.colors != null ? pips(d.colors) : ''}<span class="t"${pic.kind === 'commander' ? ' data-cmd' : ''}>${esc(sub)}</span></span>${opts.own ? '<span class="dtile-own" data-own></span>' : ''}
+        <span class="dtile-sub">${d.colors != null ? pips(d.colors) : ''}<span class="t"${pic.kind === 'commander' ? ' data-cmd' : ''}>${esc(sub)}</span></span>${opts.own ? '<span class="dtile-own" data-own></span>' : d.note ? `<span class="dtile-own">${esc(d.note)}</span>` : ''}
       </button>
       ${manage ? `<div class="dtile-acts">
         <button type="button" class="dtile-act" data-act="rename" tabindex="-1" title="Rename" aria-label="Rename ${esc(name)}">${glyph('pencil', 'sm')}</button>
@@ -394,7 +396,7 @@ export function bracketWords(b) {
   if (!b) return '';
   if (b.banned) return `None: ${b.banned} banned card${b.banned === 1 ? '' : 's'}`;
   if (b.applies === false || !b.bracket) return 'None';
-  return `${b.bracket}${b.rules && b.name ? ' · ' + b.name : ''} (estimated)`;
+  return `${b.rules ? bracketWord(b.bracket, b.name) : b.bracket} (estimated)`;
 }
 /** The tile's badge as plain text, for lists of names: "B3", "Banned", '' = none or not known yet. */
 export function tileShort(key) {
@@ -441,7 +443,7 @@ function paintBadges(el) {
     // Brackets 2026-12: an answer without "rules" was worked out under the old brackets (names Core / Upgraded /
     // Optimized / cEDH): show the number only, never an old name (the server works it out again)
     const bname = b.rules ? (b.name || '') : '';
-    html += `<span class="dbadge br b${b.bracket}" title="Bracket ${b.bracket}${bname ? ' · ' + esc(bname) : ''} (estimated)${b.gc ? ` · ${b.gc} Game Changer${b.gc === 1 ? '' : 's'}` : ''}${b.fast ? ` (${b.fast} fast mana)` : ''}">B${b.bracket}</span>`;
+    html += `<span class="dbadge br b${b.bracket}" title="${esc(bname ? bracketFull(b.bracket, bname) : 'Bracket ' + b.bracket)} (estimated)${b.gc ? ` · ${b.gc} Game Changer${b.gc === 1 ? '' : 's'}` : ''}${b.fast ? ` (${b.fast} fast mana)` : ''}">B${b.bracket}</span>`;
   }
   if (r && r.games) {
     const tip = `${r.wins} win${r.wins === 1 ? '' : 's'}, ${r.losses} loss${r.losses === 1 ? '' : 'es'}${r.draws ? `, ${r.draws} draw${r.draws === 1 ? '' : 's'}` : ''}`;

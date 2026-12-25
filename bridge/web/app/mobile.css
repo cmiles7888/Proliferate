@@ -876,6 +876,8 @@ html.phone.landscape .about-brand > img { display: none; }
 /* ---------------------------------------------------------------- m2: every target at least 44 px */
 html.phone .btn.sm { min-height: 44px; }
 html.phone .seg > button, html.phone.touch .seg > button { min-height: 44px; }
+html.phone .setup2 .opt-line > .seg > button::before, html.phone.portrait .seg[aria-label="Format"]:has(> button:nth-child(5)) > button:nth-child(4)::before { display: none; }   /* 0.3.6: no line in front of the first choice of a second row */
+html.phone .lib-bar > .pip-filter, html.phone .lib-bar > .seg { display: none; }   /* the search finds a deck; two more rows would push the decks down */
 html.phone :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), select) { min-height: 44px; }
 html.phone .lab-head input.deck-name { min-height: 44px; }
 html.phone label.switch { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; }

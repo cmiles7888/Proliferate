@@ -57,7 +57,7 @@ export function renderCurve(body, ctx) {
     const leftOut = r.leftOut || [];   // 0.3.3 (lab audit): unrecognized lines were left out without a word
     body.innerHTML = `
       <div class="rc">
-        ${leftOut.length ? `<div class="notice warn" style="margin-bottom:10px">${icon('warn')}<div>Not counted: ${leftOut.length} line${leftOut.length === 1 ? '' : 's'} the game does not recognise (${leftOut.slice(0, 5).map(n => esc(n)).join(', ')}${leftOut.length > 5 ? '…' : ''}). Every number here leaves ${leftOut.length === 1 ? 'it' : 'them'} out.</div></div>` : ''}
+        ${leftOut.length ? `<div class="notice warn" style="margin-bottom:10px">${icon('warn')}<div>Not counted: ${leftOut.length} line${leftOut.length === 1 ? '' : 's'} the game does not recognize (${leftOut.slice(0, 5).map(n => esc(n)).join(', ')}${leftOut.length > 5 ? '…' : ''}). Every number here leaves ${leftOut.length === 1 ? 'it' : 'them'} out.</div></div>` : ''}
         <div class="rc-head">
           <p class="dim small" style="margin:0">What each card really costs to do its thing (an equipment's cast plus its equip, X spells at a useful X, kicker when cheap) and what it does once it's out. <b class="rc-est">Estimated</b> from Forge's card scripts.</p>
           <div class="rc-chips">

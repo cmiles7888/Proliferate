@@ -56,11 +56,14 @@ export function render(view) {
         <details><summary>Undo a misclick</summary><p>During a game, the Undo button (or <kbd>Z</kbd>) takes back the land you tapped or played, or the spell you just started, as long as no other player has acted since.</p></details>
       </div>
     </section>
+    <!-- in this order the columns end at about the same height, two or three of them -->
+    <section class="panel howto">
+      <h2>${icon('play')} The buttons in a game</h2>
+      ${BUTTONS_HTML.replace('<dl class="howto-dl">', '<dl class="howto-dl keys dim" style="align-items:baseline">').replaceAll('<dd>', '<dd style="margin:0">')}
+    </section>
     <section class="panel howto">
       <h2>${icon('hourglass')} How a turn works</h2>
       ${TURN_HTML.replace('<ol class="howto-steps">', '<ol class="howto-steps dim" style="padding-left:18px;display:grid;gap:4px">')}
-      <h3>The buttons in a game</h3>
-      ${BUTTONS_HTML.replace('<dl class="howto-dl">', '<dl class="howto-dl keys dim" style="align-items:baseline">').replaceAll('<dd>', '<dd style="margin:0">')}
     </section>
     <section class="panel howto">
       <h2>${icon('keyboard')} Keys and mouse in a game</h2>
@@ -76,7 +79,7 @@ export function render(view) {
       <h2>${icon('star')} Credits</h2>
       <p><b>Original Proliferate by Smiles.</b> <span class="dim">Copyright © 2026 Smiles. Free software under the GNU GPL v3 or later; copies and changed versions must keep this line (see NOTICE.md in the source).</span></p>
       <p class="dim">Rules engine and AI by the Forge project and its contributors. Many ideas for smarter AI opponents by RageOfAbyss. Card images from Scryfall. Interface, icons and logo drawn for Proliferate. Fonts are your system's own.</p>
-      <p class="dim">Original music and sound effects made for this app: the tracks <i>Clash of Banners</i> (games), <i>Gathering Light</i> (menus) and <i>Last Stand</i> (low life), and every game and interface sound, are made for Proliferate by the app's own scripts (tools/audio): the music is composed and synthesised from scratch, and the sound effects are built from public-domain (CC0) recordings by Kenney, Freesound contributors and VSCO 2 CE.</p>
+      <p class="dim">Original music and sound effects made for this app: the tracks <i>Clash of Banners</i> (games), <i>Gathering Light</i> (menus) and <i>Last Stand</i> (low life), and every game and interface sound, are made for Proliferate by the app's own scripts (tools/audio): the music is composed and synthesized from scratch, and the sound effects are built from public-domain (CC0) recordings by Kenney, Freesound contributors and VSCO 2 CE.</p>
       <div class="divider"></div>
       <h3>Legal</h3>
       <div class="legal">${LEGAL_HTML}</div>

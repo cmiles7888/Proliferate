@@ -139,7 +139,7 @@ cases.decks = async (b, eq) => {
   await p.evaluate(() => { location.hash = '#/collection'; }); await sleep(700); await p.locator('[data-tab="decks"]').first().click(); await sleep(700);
   eq('the same tile in My Collection, once', [await tile('.col-decks'), await p.locator('.col-decks .dtile').count()], [lib, 1]);
   eq('and the same details', await facts(), there);
-  eq('in words', ['3 · Clash (estimated)', '85 of 100, 15 missing', '$97.79', 'Goblin tribal. Many creatures of one type.', 'Strong on ramp and removal', 'Low on card draw'].filter(x => !there.includes(x)), []);
+  eq('in words', ['3 · Clash, stronger than a precon (estimated)', '85 of 100, 15 missing', '$97.79', 'Goblin tribal. Many creatures of one type.', 'Strong on ramp and removal', 'Low on card draw'].filter(x => !there.includes(x)), []);
   eq('what My Collection adds', [await p.locator('.col-detail .col-lines').innerText(), await p.locator('.col-detail [data-lock]').innerText()], ['Goblin King\nYou have no copy.', 'Locked']);
   s.c.decks = []; await p.evaluate(() => window.dispatchEvent(new Event('collection-changed'))); await sleep(900);
   await p.locator('.col-decks .dtile-main').click(); await sleep(500);
@@ -156,7 +156,7 @@ cases.everywhere = async (b, eq) => {   // the bracket a tile shows stands besid
   };
   const { page: p, close } = await b.open(s, { hash: '#/numbers' });
   await sleep(700);
-  eq('Your numbers', await p.locator('.nb-deck .nb-br').evaluateAll(l => l.map(x => [x.textContent, x.title])), [['B3', 'Bracket 3 · Clash (estimated)']]);
+  eq('Your numbers', await p.locator('.nb-deck .nb-br').evaluateAll(l => l.map(x => [x.textContent, x.title])), [['B3', 'Bracket 3 · Clash, stronger than a precon (estimated)']]);
   await p.evaluate(() => { location.hash = '#/play'; }); await sleep(1200);
   await p.locator('.opp [data-m="mine"], [data-m="mine"]').first().click(); await sleep(400);
   eq('a rival\'s deck of mine', await p.locator('.opp-mine .list button').first().evaluate(x => x.innerText.replace(/\s+/g, ' ').trim()), 'Krenko B3');
