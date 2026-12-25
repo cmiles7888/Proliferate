@@ -1,12 +1,16 @@
 # Builds and tests the Mac app (2026-12-20): Proliferate-<version>-mac.dmg, one app for Apple silicon and Intel Macs.
 #
-#   build  (macos-15, Apple silicon): builds Forge, runs the bridge's rules test suite on macOS, packages the app
-#          (tools/package-mac.sh) and uploads the .dmg as a build artifact (Actions -> this run -> Artifacts).
-#   smoke  (macos-15 = Apple silicon, macos-15-intel = Intel): tools/mac/smoke.sh, the end-user paths:
-#          the app starts, serves its pages (checked in headless Chrome), the Deck Lab bracket check, a game against
-#          1 AI, the app window opened like a user opens the app, and Quit.
-#   result: says in one line how all of it went, and ends the run red when anything failed. Failed tests don't stop the
-#          packaging and the smoke test, but their .dmg is called ...-mac-TESTS-FAILED and the run is never green.
+#   build     (macos-15, Apple silicon): builds Forge, packs the cards, packages the app (tools/package-mac.sh) and uploads it
+#             as ...-mac-UNTESTED (Actions -> this run -> Artifacts).
+#   mac-tests (macos-15, three machines at the same time, 0.3.6: one alone would need about 100 minutes): the bridge's rules
+#             test suite on macOS, a third of the names each. Each builds Forge itself, so none waits for another.
+#   smoke     (macos-15 = Apple silicon, macos-15-intel = Intel): tools/mac/smoke.sh, the end-user paths:
+#             the app starts, serves its pages (checked in headless Chrome), the Deck Lab bracket check, a game against
+#             1 AI, the app window opened like a user opens the app, and Quit.
+#   result:   says in one line how all of it went. Only when everything passed it uploads the same .dmg under its good name
+#             (Proliferate-<version>-mac), the only one release.yml and make-release.ps1 take; otherwise the run is red.
+# A job that got no machine ("not acquired by Runner", often with Apple silicon) or failed: gh run rerun <number> --failed repeats
+# only that one and "result"; everything that passed is kept.
 # Short run (2026-12-22): started by hand with names of tests in "only", it builds what they need, runs just those (once, no
 #   second try) and is red when one fails or does not exist. It makes no .dmg, so release.yml can't take it for a full run.
 # Windows (2026-12-22): the same tests on GitHub's Windows machines, started together with the Mac run ("where": both, mac or windows).
@@ -58,7 +62,7 @@ on:
         default: ''
         type: string
       intel:
-        description: 'Short run on an Intel Mac, for when GitHub has no free Apple silicon one'
+        description: 'Tests (short run, or the three parts of a full one) on Intel Macs, for when GitHub has no free Apple silicon ones'
         required: false
         default: false
         type: boolean
@@ -79,11 +83,9 @@ jobs:
   build:
     if: ${{ inputs.where != 'windows' && !startsWith(inputs.where, 'site') }}
     runs-on: ${{ inputs.intel && inputs.only != '' && 'macos-15-intel' || 'macos-15' }}   # a full run is always on Apple silicon
-    timeout-minutes: 150
+    timeout-minutes: 90
     outputs:
       version: ${{ steps.ver.outputs.version }}
-      tests: ${{ steps.tests.outputs.tests }}   # passed | failed; empty = they never began
-      names: ${{ steps.tests.outputs.names }}
       package: ${{ steps.package.outcome }}
     steps:
       - name: Get the source
@@ -157,53 +159,14 @@ jobs:
           command -v mvn >/dev/null || brew install maven
           mvn -B -q -pl forge-gui-desktop -am -DskipTests package
 
-      - name: Build the bridge, pack the cards, run the rules test suite (on macOS)
-        id: tests
+      - name: Build the bridge, pack the cards, one test (the job mac-tests runs all of them)
         if: ${{ inputs.only == '' }}
-        env:
-          START: ${{ inputs.start }}
         run: |
-          if [ "$START" = true ]; then   # builds and packs everything with one test; "tests" stays without "passed", so the .dmg is marked and the run red
+          for i in 1 2; do
             java bridge/Launcher.java test portAfterGame 2>&1 | tee live-tests.txt
-            grep -qE '^PASS portAfterGame( |$)' live-tests.txt || exit 1
-            echo "tests=left out" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          # Failed tests don't stop this job: the app is still packaged and tried (its .dmg is then called TESTS-FAILED), and the
-          # job "result" ends the run red. Only when the tests never began (compiling or packing failed) it stops here.
-          set +e
-          java bridge/Launcher.java test 2>&1 | tee live-tests.txt
-          code=${PIPESTATUS[0]}
-          if ! grep -qE '^(PASS|FAIL) ' live-tests.txt; then echo "The tests did not start (exit code $code)"; exit 1; fi
-          still=""; skipped=0; skippedNames=""
-          failed=$(sed -n 's/^FAILED TESTS: //p' live-tests.txt | tail -1 | tr -cd 'A-Za-z0-9_ ')
-          if [ -n "$failed" ]; then
-            # networkVsAi and friends can clash over ports on a busy machine: run the failed ones once more, alone
-            echo "Retrying: $failed"
-            cp bridge/out/test-live-forge.log first-forge.log || true   # the repeat writes that file anew
-            java bridge/Launcher.java test $failed 2>&1 | tee retry-tests.txt
-            for t in $failed; do
-              if grep -qE "^PASS $t( |$)" retry-tests.txt; then continue; fi
-              # tests built on the owner's own deck (my-decks/firesong-v6b.txt, not in the repository) cannot run here
-              if grep -qE "^FAIL $t:.*my-decks/firesong-v6b.txt exists" retry-tests.txt; then skipped=$((skipped + 1)); skippedNames="$skippedNames $t"; else still="$still $t"; fi
-            done
-          fi
-          # the count line comes last: without it, or with a red end and no names, not everything was tested
-          if ! grep -qE '^(ALL LIVE TESTS PASSED|[0-9]+ LIVE TEST\(S\) FAILED)' live-tests.txt; then still="$still the-tests-ended-half-way"
-          elif [ $code != 0 ] && [ -z "$failed" ]; then still="$still unnamed-exit-code-$code"; fi
-          jar=$(ls engine/forge/forge-gui-desktop/target/*-jar-with-dependencies.jar | head -1)
-          java -cp "bridge/build:$jar" mtgar.bridge.UpdateTests 2>&1 | tee update-tests.txt
-          if [ ${PIPESTATUS[0]} != 0 ]; then still="$still UpdateTests"; fi
-          if [ $skipped != 0 ]; then echo "Skipped here, $skipped that need the owner's own deck:$skippedNames"; fi
-          if [ -n "$still" ]; then
-            echo "Still failing:$still"
-            grep -hE '^FAIL ' retry-tests.txt update-tests.txt 2>/dev/null | grep -v 'my-decks/firesong-v6b.txt exists'
-            echo "tests=failed" >> "$GITHUB_OUTPUT"
-          else
-            echo "All rules tests passed on macOS, except $skipped that need the owner's own deck (my-decks/firesong-v6b.txt): skipped on CI"
-            echo "tests=passed" >> "$GITHUB_OUTPUT"
-          fi
-          echo "names=${still# }" >> "$GITHUB_OUTPUT"
-          exit 0
+            if grep -qE '^PASS portAfterGame( |$)' live-tests.txt; then exit 0; fi
+          done
+          exit 1
 
       - name: Short run, only the named tests
         if: ${{ inputs.only != '' }}
@@ -230,19 +193,19 @@ jobs:
         env:
           JDK_ARM64: ${{ steps.jdk.outputs.path }}
           JDK_X64: ${{ steps.jdk-x64.outputs.path }}
-          TESTS: ${{ steps.tests.outputs.tests }}
         run: |
           bash tools/package-mac.sh
-          # the file says it too, so make-release.ps1 can't find it under the name of a good one
-          if [ "$TESTS" != passed ]; then mv "dist/Proliferate-$VERSION-mac.dmg" "dist/Proliferate-$VERSION-mac-TESTS-FAILED.dmg"; fi
+          # the file says it too, so make-release.ps1 can't find it under the name of a good one (the job result gives it that)
+          mv "dist/Proliferate-$VERSION-mac.dmg" "dist/Proliferate-$VERSION-mac-UNTESTED.dmg"
 
       - name: Upload the disk image
         if: ${{ inputs.only == '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: Proliferate-${{ env.VERSION }}-mac${{ steps.tests.outputs.tests != 'passed' && '-TESTS-FAILED' || '' }}
-          path: dist/Proliferate-${{ env.VERSION }}-mac${{ steps.tests.outputs.tests != 'passed' && '-TESTS-FAILED' || '' }}.dmg
+          name: Proliferate-${{ env.VERSION }}-mac-UNTESTED
+          path: dist/Proliferate-${{ env.VERSION }}-mac-UNTESTED.dmg
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
           compression-level: 0
 
@@ -250,13 +213,120 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rules-tests-mac
+          name: build-tests-mac
           path: |
+            live-tests.txt
+            bridge/out/test-live-forge.log
+          overwrite: true
+          retention-days: 14
+
+  mac-tests:
+    if: ${{ inputs.only == '' && !inputs.start && inputs.where != 'windows' && !startsWith(inputs.where, 'site') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]   # as many as PARTS below
+    runs-on: ${{ inputs.intel && 'macos-15-intel' || 'macos-15' }}
+    timeout-minutes: 120
+    env:
+      PARTS: '3'
+      PART: ${{ matrix.part }}
+    steps:
+      - name: Get the source
+        uses: actions/checkout@v4
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Pinned Forge commit
+        run: |
+          forge="$(tr -d '[:space:]' < engine/FORGE_COMMIT)"
+          [[ "$forge" =~ ^[0-9a-f]{40}$ ]] || { echo "engine/FORGE_COMMIT must hold one full commit id"; exit 1; }
+          echo "FORGE_COMMIT=$forge" >> "$GITHUB_ENV"
+          java -version
+
+      - name: Forge from an earlier run
+        id: forge-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: engine/forge
+          key: forge-mac-${{ env.FORGE_COMMIT }}-${{ hashFiles('engine/patches/**') }}-v1
+
+      - name: Or built now, with Proliferate's engine patches
+        if: steps.forge-cache.outputs.cache-hit != 'true'
+        run: |
+          git init -q engine/forge
+          git -C engine/forge remote add origin https://github.com/Card-Forge/forge.git
+          git -C engine/forge fetch -q --depth 1 origin "$FORGE_COMMIT"
+          git -C engine/forge -c advice.detachedHead=false checkout -q FETCH_HEAD
+          rsync -a --exclude README.md engine/patches/ engine/forge/
+          command -v mvn >/dev/null || brew install maven
+          cd engine/forge
+          mvn -B -q -pl forge-gui-desktop -am -DskipTests package
+
+      - name: Every third test
+        run: |
+          set +e
+          LIVETESTS_LIST=1 java bridge/Launcher.java test > list.txt 2>&1
+          sed -n 's/^TEST \([A-Za-z0-9_]*\)$/\1/p' list.txt | awk '!seen[$0]++' > known.txt
+          all=$(grep -c . known.txt)
+          if [ "$all" -lt 1000 ]; then echo "The list of tests was not made:"; tail -40 list.txt; exit 1; fi
+          awk -v n="$PARTS" -v p="$PART" '(NR - 1) % n + 1 == p' known.txt > names.txt
+          mine=$(grep -c . names.txt)
+          echo "Part $PART of $PARTS: $mine of $all tests on commit $GITHUB_SHA"
+          java bridge/Launcher.java test $(cat names.txt) 2>&1 | tee live-tests.txt
+          again=""; skipped=""
+          for t in $(cat names.txt); do
+            if grep -qE "^PASS $t( |$)" live-tests.txt; then continue; fi
+            # tests built on the owner's own deck (my-decks/firesong-v6b.txt, not in the repository) cannot run here
+            if grep -qE "^FAIL $t:.*my-decks/firesong-v6b.txt exists" live-tests.txt; then skipped="$skipped $t"; else again="$again $t"; fi
+          done
+          still=""
+          if [ -n "$again" ]; then
+            # networkVsAi and friends can clash over ports on a busy machine: what failed, or never had its turn, once more
+            echo "Retrying:$again"
+            grep -hE '^FAIL ' live-tests.txt | grep -v 'my-decks/firesong-v6b.txt exists' | cut -c1-400
+            cp bridge/out/test-live-forge.log first-forge.log || true   # the repeat writes that file anew
+            java bridge/Launcher.java test $again 2>&1 | tee retry-tests.txt
+            for t in $again; do
+              if grep -qE "^PASS $t( |$)" retry-tests.txt; then continue; fi
+              if grep -qE "^FAIL $t:.*my-decks/firesong-v6b.txt exists" retry-tests.txt; then skipped="$skipped $t"; else still="$still $t"; fi
+            done
+          fi
+          failed=$(($(echo $still | wc -w))); left=$(($(echo $skipped | wc -w)))
+          if [ "$PART" = 1 ]; then   # has a main of its own, so it isn't on the list
+            jar=$(ls engine/forge/forge-gui-desktop/target/*-jar-with-dependencies.jar | head -1)
+            java -cp "bridge/build:$jar" mtgar.bridge.UpdateTests 2>&1 | tee update-tests.txt
+            if [ ${PIPESTATUS[0]} != 0 ]; then still="$still UpdateTests"; fi
+          fi
+          echo $all $mine $((mine - failed - left)) $failed $left > counts.txt
+          echo "${still# }" > still.txt
+          line="Part $PART: $mine on the list = $((mine - failed - left)) passed + $failed failed + $left skipped (they need the owner's own deck:$skipped)"
+          if [ -n "$again" ]; then line="$line; repeated:$again"; fi
+          echo "$line"; echo "$line" >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$still" ]; then exit 0; fi
+          echo "Still failing:$still"; echo "Still failing:$still" >> "$GITHUB_STEP_SUMMARY"
+          grep -hE '^FAIL ' retry-tests.txt update-tests.txt 2>/dev/null | grep -v 'my-decks/firesong-v6b.txt exists' | cut -c1-600
+          exit 1
+
+      - name: Upload the test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rules-tests-mac-${{ matrix.part }}
+          path: |
+            counts.txt
+            still.txt
+            names.txt
             live-tests.txt
             retry-tests.txt
             first-forge.log
             bridge/out/test-live-forge.log
             update-tests.txt
+          overwrite: true
           retention-days: 14
 
   smoke:
@@ -279,7 +349,7 @@ jobs:
       - name: Get the disk image
         uses: actions/download-artifact@v4
         with:
-          name: Proliferate-${{ needs.build.outputs.version }}-mac${{ needs.build.outputs.tests != 'passed' && '-TESTS-FAILED' || '' }}
+          name: Proliferate-${{ needs.build.outputs.version }}-mac-UNTESTED
           path: dmg
 
       - uses: actions/setup-node@v4
@@ -303,7 +373,7 @@ jobs:
           PW_DIR: ${{ runner.temp }}/pw
           DMG: dmg/Proliferate-${{ needs.build.outputs.version }}-mac.dmg
         run: |
-          if [ ! -f "$DMG" ]; then mv "${DMG%.dmg}-TESTS-FAILED.dmg" "$DMG"; fi   # smoke.sh reads the version from the name
+          mv "${DMG%.dmg}-UNTESTED.dmg" "$DMG"   # smoke.sh reads the version from the name
           bash tools/mac/smoke.sh "$DMG" smoke-out
 
       - name: Note the outcome for the summary
@@ -320,32 +390,69 @@ jobs:
         with:
           name: smoke-${{ matrix.runner }}
           path: smoke-out
+          overwrite: true
           retention-days: 14
 
   result:
-    needs: [build, smoke]
+    needs: [build, mac-tests, smoke]
     if: ${{ !cancelled() && inputs.only == '' && inputs.where != 'windows' && !startsWith(inputs.where, 'site') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
+      - name: What the parts of the tests said
+        if: ${{ !inputs.start }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: rules-tests-mac-*
+          path: said
+
       - name: How the run went
         env:
           BUILD: ${{ needs.build.result }}
+          TESTS: ${{ needs.mac-tests.result }}
           SMOKE: ${{ needs.smoke.result }}
-          TESTS: ${{ needs.build.outputs.tests }}
-          NAMES: ${{ needs.build.outputs.names }}
           PACKAGE: ${{ needs.build.outputs.package }}
           ARM64: ${{ needs.smoke.outputs.arm64 }}
           INTEL: ${{ needs.smoke.outputs.intel }}
+          START: ${{ inputs.start }}
         run: |
           word() { case "$1" in success) echo "$2" ;; failure) echo FAILED ;; *) echo "not run" ;; esac; }
-          case "$TESTS" in passed) tests=passed ;; failed) tests="FAILED ($NAMES)" ;; 'left out') tests="left out (start-and-play check only)" ;; *) tests="not finished" ;; esac
+          # <tests in all> <in this part> <passed> <failed> <skipped>, one line for each part
+          read -r all mine passed failed skipped < <(cat said/*/counts.txt 2>/dev/null | awk '{ a = $1; m += $2; p += $3; f += $4; k += $5 } END { print a + 0, m + 0, p + 0, f + 0, k + 0 }')
+          names=$(cat said/*/still.txt 2>/dev/null | tr '\n' ' ')
+          tests="$passed of $all passed, $failed failed, $skipped skipped"
+          if [ "$TESTS" = success ] && [ "$all" -ge 1000 ] && [ "$mine" = "$all" ] && [ $((passed + skipped)) = "$all" ]; then good=1; tests="passed ($tests)"; else good=0; tests="NOT ALL PASSED ($tests${names:+: $names})"; fi
+          if [ "$START" = true ]; then tests="left out (start-and-play check only)"; fi
           line="rules tests: $tests; package: $(word "$PACKAGE" built); smoke arm64: $(word "$ARM64" passed); smoke Intel: $(word "$INTEL" passed)"
           echo "$line"
           echo "$line" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$BUILD" = success ] && [ "$SMOKE" = success ] && [ "$TESTS" = passed ]; then exit 0; fi
-          echo "This run is red (jobs: build $BUILD, smoke $SMOKE). Its .dmg is not for a release."
+          if [ "$BUILD" = success ] && [ "$SMOKE" = success ] && [ $good = 1 ]; then exit 0; fi
+          echo "This run is red (jobs: build $BUILD, tests $TESTS, smoke $SMOKE). Its .dmg is not for a release."
           exit 1
+
+      - name: All passed, get the disk image
+        uses: actions/download-artifact@v4
+        with:
+          name: Proliferate-${{ needs.build.outputs.version }}-mac-UNTESTED
+          path: dmg
+
+      - name: Its good name
+        env:
+          DMG: dmg/Proliferate-${{ needs.build.outputs.version }}-mac.dmg
+        run: |
+          mv "${DMG%.dmg}-UNTESTED.dmg" "$DMG"
+          sha256sum "$DMG" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the disk image for the release
+        uses: actions/upload-artifact@v4
+        with:
+          name: Proliferate-${{ needs.build.outputs.version }}-mac
+          path: dmg/Proliferate-${{ needs.build.outputs.version }}-mac.dmg
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+          compression-level: 0
 
   win-build:
     if: ${{ inputs.where == 'both' || inputs.where == 'windows' }}
