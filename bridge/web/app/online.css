@@ -298,7 +298,7 @@ html.phone .fr-row:not(.fr-hot, .fr-table) > .ol-acts { flex: 0 0 auto; grid-col
 html.phone .fr-row:not(.fr-hot, .fr-table) > .ol-main { flex: 1 1 120px; }
 html.phone .fr-mine .fr-seg, html.phone .ol-anyone .fr-seg, html.phone .fr-seek .fr-seg { display: grid; grid-auto-flow: column; width: 100%; }
 html.phone .fr-seg:has(> :nth-child(4)) { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
-#olInvite:not(:empty) { margin-bottom: 14px; padding-top: 2px; border-top: 1px solid var(--line); }
+#olInvite:not(:empty) { margin: 10px 0 14px; padding-top: 2px; border-top: 1px solid var(--line); }
 #olInvite .fr-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
 html.phone .fr-tables .ol-row.fr-row.fr-table { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; }
 html.phone .fr-tables .ol-row.fr-row.fr-table > .ol-badges { grid-area: 2 / 1 / 3 / 3; justify-content: flex-start; }
