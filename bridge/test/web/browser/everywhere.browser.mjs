@@ -24,6 +24,17 @@ function server(more = {}) {
 const heads = l => l.locator('.pick-group').evaluateAll(x => x.map(e => [e.querySelector('b').textContent, e.querySelector('span').textContent]));
 const names = l => l.locator('.dtile-name').allInnerTexts();
 const cases = {
+  async friends(b) {
+    const s = server(), base = s.answer;
+    s.answer = r => { const j = { '/api/status': { ready: true, status: 'idle', platform: 'desktop', os: 'windows', online: true }, '/api/online/info': { ok: true, ready: true, relayDefault: 'wss://relay.example', lanPort: 7780, addresses: [] }, '/api/online/lobby': { ok: true, hosting: false } }[new URL(r.request().url()).pathname]; return j ? r.fulfill({ json: j }) : base(r); };
+    const { page: p, close } = await b.open(s, { hash: '#/online' }); await sleep(600);
+    await p.evaluate(() => document.querySelector('[data-tab="host"]').click()); await p.waitForSelector('#olDeck');
+    eq('Play with friends: precons by year, plain names, the bracket', await p.locator('#olDeck optgroup').evaluateAll(l => l.map(g => g.label + ': ' + [...g.children].map(o => o.text).join(', '))),
+      ['My decks: Krenko (B2), Sixty', 'Precons, 2025: Abzan Armor (B2), Jeskai Striker (B2)', 'Precons, 2022: First Flight (B2)', 'Precons, 2018: Adaptive Enchantment (B2)']);
+    await p.selectOption('#olDeck', 'precon:First Flight [SCD] [2022]'); await p.evaluate(() => document.querySelector('[data-tab="join"]').click()); await sleep(200); await p.evaluate(() => document.querySelector('[data-tab="host"]').click()); await sleep(400);
+    eq('the choice stays, by its full name', await p.locator('#olDeck').inputValue(), 'precon:First Flight [SCD] [2022]');
+    await close();
+  },
   async precons(b) {
     const s = server(), { page: p, close } = await b.open(s, { hash: '#/play' });
     await p.locator('[data-you="precon"]').click(); await sleep(900);
@@ -46,6 +57,7 @@ const cases = {
     await go(p, '#/lab?tab=test&pick=1', 1200); await p.locator('[data-src="precon"]').click(); await sleep(400);
     eq('Test vs AI: the same', await names(p.locator('.tchoose [data-pane="precon"]')), ['Abzan Armor', 'Jeskai Striker', 'First Flight', 'Adaptive Enchantment']);
     await p.locator('.tchoose [data-pane="precon"] .dtile-main').first().click(); await sleep(900);
+    eq('what is tested: the plain name', await p.locator('.tdeck b').innerText(), 'Abzan Armor');
     eq('its opponents by year', await p.locator('#opps select').first().locator('optgroup').evaluateAll(l => l.map(x => x.label)), ['My decks', 'Precons, 2025', 'Precons, 2022', 'Precons, 2018']);
     await close();
   },

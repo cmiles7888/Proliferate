@@ -17,9 +17,9 @@ export function preconItems(precons, prefix = '') {
       group: year || 'Other', note: set.replace(/(.) Commander$/, '$1'), find: [p.name, set, ...(p.commanders || [])].join(' '), get sub() { return tileShort('precon:' + p.name); } };
   }).sort((a, b) => (b.group === 'Other' ? -1 : +b.group) - (a.group === 'Other' ? -1 : +a.group) || a.label.localeCompare(b.label));
 }
-/** The same as <optgroup>s, for a plain drop-down. */
-export function preconOptions(precons, esc) {
+/** The same as <optgroup>s, for a plain drop-down. more(item) = what stands behind the name; selected = the chosen value. */
+export function preconOptions(precons, esc, more = i => i.colors ? ' · ' + i.colors : '', selected = '') {
   const by = new Map();
-  for (const i of preconItems(precons, 'precon:')) by.set(i.group, (by.get(i.group) || '') + `<option value="${esc(i.value)}">${esc(i.label)}${i.colors ? ' · ' + esc(i.colors) : ''}</option>`);
+  for (const i of preconItems(precons, 'precon:')) by.set(i.group, (by.get(i.group) || '') + `<option value="${esc(i.value)}"${i.value === selected ? ' selected' : ''}>${esc(i.label + more(i))}</option>`);
   return [...by].map(([year, options]) => `<optgroup label="Precons, ${esc(year)}">${options}</optgroup>`).join('');
 }

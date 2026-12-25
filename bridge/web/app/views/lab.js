@@ -2,6 +2,7 @@
 // Test vs AI tabs on the right. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import { loadDraft, saveDraft, saveLobby, loadLobby, pushRecent, recentEditSaved, recentCopySaved, goOn, newLine, keepList, sameList, startsOver } from '../common/store.js';
 import { h, esc, icon, glyph, debounce, throttle, pips, deckTitle, cardName, manaText, timeAgo, toast } from '../common/ui.js';
+import { preconTitle } from '../common/precons.js';
 import { makeDeckEditor, deckCards, deckCount, markCommanders, textWithCommanders, pickLost } from '../common/deckeditor.js';
 import { lookupMany, primaryType, isLand, typeLine, peekCard } from '../common/cards.js';
 import { cardImage } from '../common/images.js';
@@ -373,7 +374,7 @@ export async function render(view, params) {
       // R14 final: no deck yet (the focused page without &deck=, or the Lab with an empty list): choose one first
       const labName = () => $('#deckName').value.trim() || 'My deck';
       const pick = d => { location.hash = '#/lab?tab=test&pick=1&deck=' + encodeURIComponent(d.spec); };
-      const deck = testOnly && params.deck ? { spec: params.deck, label: params.deck === 'lab' ? labName() : deckTitle(params.deck.replace(/^precon:/, '')) } : null;
+      const deck = testOnly && params.deck ? { spec: params.deck, label: params.deck === 'lab' ? labName() : params.deck.startsWith('precon:') ? preconTitle(params.deck.slice(7)) : deckTitle(params.deck.replace(/^precon:/, '')) } : null;
       const test = () => {
         const c = renderTest(body, { editor: ed, name: labName, format: () => state.format, deck,
           onChangeDeck: () => location.replace('#/lab?tab=test&pick=1'),

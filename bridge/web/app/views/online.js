@@ -3,6 +3,7 @@
 import { api, get, post } from '../common/api.js';
 import { h, esc, icon, glyph, toast, confirmDialog, deckTitle, isDeckFile } from '../common/ui.js';
 import { ensureExtras, tileShort } from '../common/decktile.js';
+import { preconOptions, preconTitle } from '../common/precons.js';
 import { audioWithFriends } from '../common/audio.js';
 import { mountGame, unmountGame, gameMounted, gameState, lastWs } from '../common/game.js';
 import { QUICK_CHAT, guestTarget, cleanRelay, connectLobby, rememberSeat, seatLine, styleWord, saveRoom, savedSeats, forgetRoom, seatGone, muted, muteButton, talk } from '../common/lobby.js';
@@ -191,10 +192,10 @@ export async function render(view, params = {}) {
   // ------------------------------------------------------------------ deck picker (your own decks / precons)
   function deckOptions(selected) {
     const mine = (deckList.mine || []).filter(isDeckFile);
-    const pre = (deckList.precons || []).map(p => p.name || p), br = key => tileShort(key) ? ` (${tileShort(key)})` : '';
+    const pre = (deckList.precons || []).map(p => p.name ? p : { name: p }), br = key => tileShort(key) ? ` (${tileShort(key)})` : '';
     return `${deckLoadFailed ? '<option value="">Choose a deck…</option>' : `<option value="${READY}" ${selected === READY ? 'selected' : ''}>A ready-made deck</option>`}
       ${mine.length ? `<optgroup label="My decks">${mine.map(f => `<option value="file:${esc(f)}" ${selected === 'file:' + f ? 'selected' : ''}>${esc(deckTitle(f))}${br('file:' + f)}</option>`).join('')}</optgroup>` : ''}
-      <optgroup label="Precons">${pre.map(n => `<option value="precon:${esc(n)}" ${selected === 'precon:' + n ? 'selected' : ''}>${esc(n)}${br('precon:' + n)}</option>`).join('')}</optgroup>`;
+      ${preconOptions(pre, esc, i => br(i.value), selected)}`;
   }
   /** 0.3.6: which deck an AI seat plays: a random precon, one of mine, a precon, or one a friend in the room offers. */
   const aiDeckOptions = (selected, offers = []) => `<option value="">Random precon</option>`
@@ -276,7 +277,7 @@ export async function render(view, params = {}) {
   /** The decks for an AI seat. The one it has stays in the menu, also when the friend who offered it has gone. */
   function aiMenu(s, offers) {
     const now = pickOf(s.spec), html = aiDeckOptions(now, offers);
-    return !now || html.includes(`value="${esc(now)}"`) ? html : `<option value="${esc(now)}" selected>${esc(s.deck || 'The deck it has')}</option>` + html;
+    return !now || html.includes(`value="${esc(now)}"`) ? html : `<option value="${esc(now)}" selected>${esc(preconTitle(s.deck) || 'The deck it has')}</option>` + html;
   }
   /** One seat of my table. draft = there is no room yet. The buttons say what they do in data-do, see seatClicks. */
   function tableRow(s, v, draft) {
@@ -284,15 +285,15 @@ export async function render(view, params = {}) {
     const lost = s.kind === 'friend' && s.away >= 4 && live, left = !ai && live && (s.left || lost ? s.left || name : ''), back = live && ai && (v.door || []).find(d => d.seat === s.sid);
     const face = open && !left ? `<span class="avatar ol-free">${icon('users', 'sm')}</span>` : `<span class="avatar" style="background:${COLORS[(s.seat - 1) % 6]}">${esc([...(left || name || '?')][0].toUpperCase())}</span>`;
     const says = left ? (lost ? 'Closed the page or lost the connection. The seat waits.' : 'The seat is free.') : open ? (draft ? 'You get a link for them' : v.open ? 'Free: whoever asks can have it' : 'Send them the link')
-      : ai ? '' : s.deck ? `${s.deck}${s.commander ? ` (${s.commander})` : ''}${s.offers ? ` · offers ${s.offers} for an AI` : ''}` : s.kind === 'friend' ? 'Choosing a deck…' : '';
+      : ai ? '' : s.deck ? `${preconTitle(s.deck)}${s.commander ? ` (${s.commander})` : ''}${s.offers ? ` · offers ${s.offers} for an AI` : ''}` : s.kind === 'friend' ? 'Choosing a deck…' : '';
     const title = left ? (lost ? `${left} is gone` : s.how === 'removed' ? `You removed ${left}` : `${left} left`) : open ? 'Open seat' : name;
     const who = `<div class="ol-main"><div class="ol-who">${esc(title)}${me ? ' <span class="dim small">· you</span>' : ai ? ' <span class="dim small">· AI</span>' : ''}</div>${says && !(me && live) ? `<div class="dim small ol-says">${esc(says)}</div>` : ''}</div>`;
     const sw = !live || me || left ? '' : `<div class="seg ol-kind" role="group" aria-label="Seat ${s.seat}"><button type="button" data-do="friend" aria-pressed="${!ai}">Friend</button><button type="button" data-do="ai" aria-pressed="${ai}">AI</button></div>`;
     const x = !live || me || left || s.kind === 'friend' ? '' : `<button type="button" class="btn sm ghost ol-x" data-do="remove" aria-label="Remove seat ${s.seat}" title="Take this seat away" ${more ? '' : 'disabled'}>${icon('close', 'sm')}</button>`;
     const deck = me && live ? `<select class="ol-pick" id="${draft ? 'olDeck' : 'olMyDeck'}" aria-label="Your deck">${deckOptions(opts.deck || '')}</select>`
-      : ai && live ? `<select class="ol-pick ol-aideck" data-do="deck" aria-label="${esc(name)}'s deck" title="${esc(s.deck || '')}">${aiMenu(s, v.seats.filter(o => o.offers && o.id))}</select>
+      : ai && live ? `<select class="ol-pick ol-aideck" data-do="deck" aria-label="${esc(name)}'s deck" title="${esc(preconTitle(s.deck))}">${aiMenu(s, v.seats.filter(o => o.offers && o.id))}</select>
         <select class="ol-style" data-do="style" aria-label="How ${esc(name)} plays" title="How ${esc(name)} plays. ${esc(styles.find(o => o.id === (s.style || 'Default'))?.about || '')}">${styles.map(o => `<option value="${esc(o.id)}" title="${esc(o.about || '')}" ${o.id === (s.style || 'Default') ? 'selected' : ''}>${esc(styleWord(o.id))}</option>`).join('')}</select>`
-      : ai ? `<span class="dim small ol-pick">${esc(s.deck || '')}</span>` : '';
+      : ai ? `<span class="dim small ol-pick">${esc(preconTitle(s.deck))}</span>` : '';
     const choice = left ? `<div class="ol-choice"><button type="button" class="btn sm" data-do="ai">Let an AI play</button><button type="button" class="btn sm" data-do="keep">Keep the seat open</button></div>` : '';
     const again = back ? `<div class="ol-again"><b>${esc(back.name)} is back and asks for this seat.</b><button type="button" class="btn sm primary" data-do="back" data-id="${esc(back.id)}">Give it back</button><button type="button" class="btn sm" data-do="noback" data-id="${esc(back.id)}">Let the AI play on</button></div>` : '';
     return `${face}${who}${left || draft ? '' : `<div class="ol-badges">${friendChips(s)}</div>`}${deck}${choice}${sw}${x}${left && !lost ? '' : moreOf(s, title)}${again}`;
@@ -1136,7 +1137,7 @@ export async function render(view, params = {}) {
     const note = body.querySelector('#olGDeckNote');
     note.innerHTML = gState.sending ? ''
       : gState.deckErr ? `<div class="notice bad">${icon('warn')}<div>${esc(gState.deckErr)}</div></div>`
-      : gState.deck ? `<div class="notice good">${icon('check')}<div><b>${esc(gState.deck.name)}</b>${gState.deck.commander ? ` · ${esc(gState.deck.commander)}` : ''} · ${gState.deck.cards} cards${gState.deck.legality ? `<br><span class="small">Not format-legal: ${esc(gState.deck.legality)}. The host allows it.</span>` : ''}${gState.deck.banned ? `<br><span class="small">${esc(gState.deck.banned)}</span>` : ''}</div></div>` : '';
+      : gState.deck ? `<div class="notice good">${icon('check')}<div><b>${esc(preconTitle(gState.deck.name))}</b>${gState.deck.commander ? ` · ${esc(gState.deck.commander)}` : ''} · ${gState.deck.cards} cards${gState.deck.legality ? `<br><span class="small">Not format-legal: ${esc(gState.deck.legality)}. The host allows it.</span>` : ''}${gState.deck.banned ? `<br><span class="small">${esc(gState.deck.banned)}</span>` : ''}</div></div>` : '';
     if (gState.chatBox) gState.chatBox.set(gState.chat || [], L && L.quick);
   }
 
