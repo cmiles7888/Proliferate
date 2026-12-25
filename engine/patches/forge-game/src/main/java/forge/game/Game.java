@@ -132,6 +132,8 @@ public class Game {
     private CardZoneTable untilHostLeavesPlayTriggerList = new CardZoneTable();
 
     private Table<CounterType, Player, List<Pair<Card, Integer>>> countersAddedThisTurn = HashBasedTable.create();
+    // Proliferate (fb-0331): the same entries by card id; Cathars' Crusade with 200 tokens adds 30,000 in a turn and each one is looked up
+    private Table<CounterType, Integer, List<Pair<Card, Integer>>> countersAddedByCard = HashBasedTable.create();
     private Multimap<CounterType, Pair<GameEntity, Integer>> countersRemovedThisTurn = ArrayListMultimap.create();
 
     private List<Card> leftBattlefieldThisTurn = Lists.newArrayList();
@@ -1485,7 +1487,14 @@ public class Game {
             result = Lists.newArrayList();
             countersAddedThisTurn.put(cType, putter, result);
         }
-        result.add(Pair.of(CardCopyService.getLKICopy(card), value));
+        final Pair<Card, Integer> added = Pair.of(CardCopyService.getLKICopy(card), value);
+        result.add(added);
+        List<Pair<Card, Integer>> own = countersAddedByCard.get(cType, card.getId());
+        if (own == null) {
+            own = Lists.newArrayList();
+            countersAddedByCard.put(cType, card.getId(), own);
+        }
+        own.add(added);
     }
 
     public int getCounterAddedThisTurn(CounterType cType, String validPlayer, String validCard, Card source, Player sourceController, CardTraitBase ctb) {
@@ -1522,7 +1531,8 @@ public class Game {
             types = Sets.newHashSet(cType);
         }
         for (CounterType type : types) {
-            for (List<Pair<Card, Integer>> l : countersAddedThisTurn.row(type).values()) {
+            final List<Pair<Card, Integer>> l = countersAddedByCard.get(type, card.getId());
+            if (l != null) {
                 for (Pair<Card, Integer> p : l) {
                     if (p.getKey().equalsWithGameTimestamp(card)) {
                         result = forge.util.BigNum.add(result, p.getValue());
@@ -1535,6 +1545,7 @@ public class Game {
 
     public void clearCountersThisTurn() {
         countersAddedThisTurn.clear();
+        countersAddedByCard.clear();
         countersRemovedThisTurn.clear();
     }
 

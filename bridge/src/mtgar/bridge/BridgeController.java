@@ -2779,6 +2779,11 @@ public class BridgeController extends PlayerControllerHuman {
      * Mana abilities (tap a land for mana) are listed so the player can float mana.
      */
     private List<Playable> playableAbilities() {
+        boolean first = Game.beginThought();   // fb-0331: asked after each of 500 triggers with 700 tokens out; only does anything on big boards
+        try { return playableAbilities0(); } finally { if (first) Game.endThought(); }
+    }
+
+    private List<Playable> playableAbilities0() {
         Game game = getGame();
         Set<Card> cards = new LinkedHashSet<>();
         cards.addAll(player.getCardsIn(List.of(ZoneType.Hand, ZoneType.Graveyard, ZoneType.Flashback)));

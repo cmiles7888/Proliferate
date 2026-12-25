@@ -10,7 +10,7 @@ import com.google.gson.JsonObject;
 final class NightBugTests {
     private NightBugTests() {}
 
-    static final String[][] TESTS = { { "nightAtreus", "always" }, { "nightGathering", "always" }, { "nightSquirrels", "named" }, { "nightRulebreaker", "always" },
+    static final String[][] TESTS = { { "nightAtreus", "always" }, { "nightGathering", "always" }, { "nightSquirrels", "named" }, { "nightCoat", "always" }, { "nightRulebreaker", "always" },
         { "nightBorrowed", "always" }, { "nightGhyrson", "always" }, { "nightOptimizeTwice", "always" },
         { "nightMabel", "named" }, { "nightTroi", "named" }, { "nightEnduring", "always" }, { "nightCatsWipe", "always" }, { "nightRiteCounter", "always" }, { "nightMainStop", "always" } };
 
@@ -19,6 +19,7 @@ final class NightBugTests {
             case "nightAtreus" -> atreus();
             case "nightGathering" -> gathering();
             case "nightSquirrels" -> squirrels();
+            case "nightCoat" -> coat();
             case "nightRulebreaker" -> rulebreaker();
             case "nightBorrowed" -> borrowed();
             case "nightGhyrson" -> ghyrson();
@@ -105,8 +106,63 @@ final class NightBugTests {
             return BoardsQaTests.concede();
         });
         you.smartStops = true;
+        BigBoardTests.Prof prof = System.getenv("BB_PROF") == null ? null : new BigBoardTests.Prof();
+        if (prof != null) prof.start();
         BoardsQaTests.play(BigNumberTests.board(new String[] { "p2library=" + BoardsQaTests.many("Mountain", 20), "p3library=" + BoardsQaTests.many("Swamp", 20), "p0life=40", "p1life=40", "p2life=40", "p3life=40", "p1battlefield=Island", "p2battlefield=Mountain", "p3battlefield=Swamp", "p0battlefield=The Unbeatable Squirrel Girl;" + extra + ";" + BoardsQaTests.many("Forest", 40) }), 90,
                 new BoardsQaTests.S("You", you), new BoardsQaTests.S("Ann", null), new BoardsQaTests.S("Ben", null), new BoardsQaTests.S("Cat", null));
+        if (prof != null) prof.done();
+    }
+
+    /** fb-0331: Coat of Arms gives each creature the right number (a changeling and a creature of its own kind too), and 80 Squirrels with Cathars' Crusade stay playable. */
+    static void coat() throws Exception {
+        List<String> seen = new ArrayList<>();
+        BoardsQaTests.Bot look = new BoardsQaTests.Bot(d -> {
+            if (!BoardsQaTests.is(d, "priority")) return null;
+            for (String who : new String[] { "You", "Ann" }) for (var e : BoardsQaTests.player(d.getAsJsonObject("state"), who).getAsJsonArray("battlefield")) {
+                JsonObject c = e.getAsJsonObject();
+                if (c.has("power") && !c.get("power").isJsonNull()) seen.add(ScriptPolicy.str(c, "name").replace(" Token", "") + " " + c.get("power").getAsString() + "/" + c.get("toughness").getAsString());
+            }
+            return BoardsQaTests.concede();
+        });
+        BoardsQaTests.play(BigNumberTests.board("p0life=20", "p1life=20", "p0battlefield=Forest;Coat of Arms;Grizzly Bears;Raging Goblin;Woodland Changeling;" + BoardsQaTests.many("T:g_1_1_squirrel", 3),
+                "p1battlefield=Island;Grizzly Bears;Ornithopter;" + BoardsQaTests.many("T:g_1_1_squirrel", 2)), 60, new BoardsQaTests.S("You", look), new BoardsQaTests.S("Ann", null));
+        java.util.Collections.sort(seen);
+        LiveTests.check(seen.equals(List.of("Grizzly Bears 4/4", "Grizzly Bears 4/4", "Ornithopter 1/3", "Raging Goblin 2/2", "Squirrel 6/6", "Squirrel 6/6", "Squirrel 6/6", "Squirrel 6/6", "Squirrel 6/6", "Woodland Changeling 11/11")), "Coat of Arms: " + seen);
+
+        int[] n = { 0 };
+        long[] last = { 0 }, took = { -1 };
+        int[] have = { 0 };
+        BoardsQaTests.Bot you = new BoardsQaTests.Bot(d -> {
+            if (!BoardsQaTests.is(d, "priority") || !BoardsQaTests.stackEmpty(d)) return null;
+            if (n[0] == 4) { took[0] = System.currentTimeMillis() - last[0]; have[0] = BoardsQaTests.count(d.getAsJsonObject("state"), "You", "battlefield", "Squirrel"); return BoardsQaTests.concede(); }
+            int o = BoardsQaTests.opt(d, "Squirrel Girl");
+            if (o < 0) return BoardsQaTests.concede();
+            n[0]++;
+            last[0] = System.currentTimeMillis();
+            return BoardsQaTests.pick(d, o);
+        });
+        you.smartStops = true;
+        BoardsQaTests.play(BigNumberTests.board("p0life=40", "p1life=40", "p1battlefield=Island", "p0battlefield=The Unbeatable Squirrel Girl;Parallel Lives;Coat of Arms;Cathars' Crusade;" + BoardsQaTests.many("Forest", 40)), 60,
+                new BoardsQaTests.S("You", you), new BoardsQaTests.S("Ann", null));
+        System.out.println("  the fourth activation, 54 new Squirrels: " + took[0] + " ms, " + have[0] + " Squirrels");
+        LiveTests.check(have[0] == 80 && took[0] < 9_000, "played in time: " + took[0] + " ms, " + have[0] + " Squirrels");
+
+        for (String more : new String[] { "", ";Hardened Scales" }) {   // a pile gets its counters, and one that adds counters is still asked
+            java.util.Set<String> sizes = new java.util.TreeSet<>();
+            boolean[] cast = { false };
+            BoardsQaTests.Bot bear = new BoardsQaTests.Bot(d -> {
+                if (!BoardsQaTests.is(d, "priority") || !BoardsQaTests.stackEmpty(d)) return null;
+                int o = cast[0] ? -1 : BoardsQaTests.opt(d, "Grizzly Bears");
+                if (o >= 0) { cast[0] = true; return BoardsQaTests.pick(d, o); }
+                if (!cast[0]) return null;
+                for (var e : BoardsQaTests.player(d.getAsJsonObject("state"), "You").getAsJsonArray("battlefield"))
+                    if (ScriptPolicy.str(e.getAsJsonObject(), "name").startsWith("Squirrel")) sizes.add(e.getAsJsonObject().get("power").getAsString() + "/" + e.getAsJsonObject().get("toughness").getAsString());
+                return BoardsQaTests.concede();
+            });
+            BoardsQaTests.play(BigNumberTests.board("p0life=20", "p1life=20", "p1battlefield=Island", "p0hand=Grizzly Bears", "p0battlefield=Cathars' Crusade" + more + ";" + BoardsQaTests.many("Forest", 4) + ";" + BoardsQaTests.many("T:g_1_1_squirrel", 30)), 60,
+                    new BoardsQaTests.S("You", bear), new BoardsQaTests.S("Ann", null));
+            LiveTests.check(sizes.toString().equals(more.isEmpty() ? "[2/2]" : "[3/3]"), "30 Squirrels, a creature enters" + more + ": " + sizes);
+        }
     }
 
     /** fb-0330: Maular lets creatures of mana value 7 or more and any basic land in, whatever their colour. */

@@ -576,3 +576,8 @@ run don't have the script patches, so those tests put the patched script in plac
   `getAttackConstraints`), `combat/AttackConstraints.java` (new copy, lazy "others"), `combat/CombatUtil.java`,
   `replacement/ReplacementHandler.java`: no walk over every attacker for every attacker. Tests: `bigBoardQuick` (300 against the AI, time and
   behaviour), `bigBoardTurns` (named; BB_* in the environment, prints times and a profile).
+- **Hundreds of triggers on a token board (0.3.6, fb-0331, The Unbeatable Squirrel Girl).** `forge-game/.../staticability/StaticAbilityContinuous.java`
+  (`affectedBonus`): Coat of Arms counts once for creatures with the same types. `GameEntityCounterTable.java` (`nobodyReplacesCounters`): a pile
+  of counters asks once whether any card replaces them. `Game.java` (`countersAddedByCard`): this turn's counters by card id.
+  `forge-core/.../card/CardType.java` (new copy, `hasCreatureType`): the card's own types are looked at first.
+  `forge-ai/.../ComputerUtilAbility.java` (`getSpellAbilities`): one thought. Tests: `nightCoat`; `nightSquirrels` (named; SQ_N, SQ_CARDS, BB_PROF).
