@@ -14,7 +14,9 @@ computer (`Documents\Proliferate`, and `%LOCALAPPDATA%\Proliferate` for the wind
 | App updates | `github.com`, `api.github.com`, GitHub's download servers | a check about once a day, a download only when you choose | nothing but the request (version check) |
 | Card updates | `api.github.com`, `raw.githubusercontent.com` (Forge's public repository) | a background check, an install when you choose (or if you turned on automatic card installs) | nothing but the requests |
 | Play with friends | your friends' computers on your home network, the relay set in Online rooms, or (with "Let friends join over the internet") your friends' computers over the internet | only while you host or join a room (the Join page also asks your home network for open games) | the game, room code, player names you typed, the decks used, and your Proliferate version (so both sides can tell when one needs an update) |
-| Friends list and open tables | the relay set in Online rooms | while Play with friends is open; and from the start of the app once somebody is in your friends list, so they see that you are there. An empty list connects to nothing | your friend code, the name you typed, your friends' and blocked people's codes, whether you are in a game, and your table if you open it to anyone. The relay stores none of it |
+| Friends list and open tables | the relay set in Online rooms | while Play with friends is open; and from the start of the app once somebody is in your friends list, so they see that you are there. An empty list connects to nothing | your friend code, the name you typed, your friends' and blocked people's codes, whether you are in a game, and your table if you open it to anyone. Whoever looks for a game sees that table with your name. The relay keeps this only while you are connected |
+| Look for players on Discord | the relay, which writes one message into a channel of the Proliferate Discord | only when you press it, for 5, 10 or 20 minutes | your player name, the format, strength and free seats of your table, and a link to ask for a seat. Everybody in that channel can read it; the message is taken away when the search ends |
+| Talk on Discord | your browser opens a voice room on Discord | only when you click | what Discord receives from any visit |
 | Links you click (Scryfall, EDHREC, Commander Spellbook, Ko-fi) | your browser opens the site | only when you click | what the site receives from any visit |
 
 **Online rooms and the relay.** Game messages through a relay are not end-to-end encrypted: whoever runs the relay
@@ -22,6 +24,14 @@ could read what passes through it, including the deck lists sent in the lobby, t
 view of the game (never your files). `wss://` keeps them private on the way, but not from the relay itself. The relay
 is the one that comes with Proliferate or the one typed in Play with friends > Online rooms: only type in a relay you
 trust. Home-network games stay between your computers.
+
+The relay that comes with Proliferate writes no log and stores no messages, names or decks. For each open room it stores the room's code, a
+random key, times and the amount of traffic, until the room closes (a closed code is remembered for half an hour, or 12 hours if the room ran over its traffic
+limit). For each search for players on Discord it stores the host's public number, the time and the number of the message until the message is gone, and for an hour (or until the next search)
+scrambled numbers that stand for the person and the internet address, so nobody can flood the channel. The internet addresses of
+connected people are in its memory for its limits, a day at most, and are not stored. It runs on Cloudflare, which handles the connections and
+keeps its own statistics (https://www.cloudflare.com/privacypolicy/). A friend who joins in a web browser loads the page from the relay
+and the card pictures from Scryfall.
 
 **Let friends join over the internet (UPnP).** When you switch it on, Proliferate asks your own router (on your home
 network) for your public internet address and to forward one port to your PC while the room is open; nothing else

@@ -98,6 +98,11 @@ question and an answer per friend, the host's "P"). Twenty messages count as one
 | Traffic, page files | free | free |
 | At the limit | the relay answers with errors until 00:00 UTC (7 pm in New York in winter); no bill | goes on, billed; a spending limit can be set |
 
+**One person can use up the free day.** Every message that comes in is billed, also one the relay throws away. Measured on this PC (Dec 25, 2026): one address
+sent 40,000 messages in 6 seconds as a friend, and 1.7 million in 20 seconds as a host. Since 0.3.6 such an address is cut and stays out for ten minutes, but
+2 million messages are the whole free day. Against somebody who means it: the $5 plan, and a rate limiting rule for the relay's address in Cloudflare's dashboard.
+When the day is used up `/health?rooms` says 503 and the apps say that the online rooms are too busy.
+
 The price page puts the 20-to-1 rule in a note for both plans but its examples are all for the paid one. If it did not hold on Free, 100,000 would be only 2.5 hours
 a day: look at the first real day in the dashboard. <https://developers.cloudflare.com/durable-objects/platform/pricing/>,
 <https://developers.cloudflare.com/durable-objects/platform/limits/>, <https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/>,

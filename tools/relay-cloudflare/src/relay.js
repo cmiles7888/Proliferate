@@ -21,7 +21,7 @@ const ROOM_LIFE = 12 * HOUR, IDLE = 30 * MIN, HOST_GONE = 2 * MIN, SILENT = 2 * 
 const ROOM_MSGS_PER_MIN = 20_000, HOST_PAUSE = 5;          // a room over this goes on, but its host is read one message every 5 ms
 const GUEST_RATE = 60 / 1000, GUEST_BURST = 300;           // a friend over 60 messages a second is read more slowly; nothing is lost ...
 const SLOWED_MAX = 900, WAITING_BYTES = MB;                // ... until this much waits: that is a flood, and it is cut
-const HOST_WAITING_BYTES = 4 * MB;
+const HOST_WAITING_BYTES = 4 * MB, HOST_WAITING = 20_000;   // (tiny ones count too: every message is billed, whatever is in it)
 const BEHIND = MB, BEHIND_ALL = 40 * MB;                   // who has this much not yet taken is cut; so is the worst one when all together have too much (we have 128 MB)
 const SWEEP = 30_000, QUIET = 25_000;
 const CALM = 5 * MIN;                                      // with friends' lines only (friends.js) a look every five minutes is enough: each one is a request
@@ -110,7 +110,8 @@ export class Relay extends DurableObject {
 
   async fetch(request) {
     const now = Date.now(), ip = request.headers.get('x-relay-ip'), path = new URL(request.url).pathname;
-    if (this.blocked.get(ip) > now) return refuse(429, 'slow down');
+    if (path === '/health') return new Response('ok\n');   // (?rooms: worker.js)
+    if (this.blocked.get(ip) > now || this.blocked.get((path === '/host' ? 'host' : path.startsWith('/g/') ? 'guest' : '') + ip) > now) return refuse(429, 'slow down');
     if (!rate(this.news, ip, MAX_NEW_PER_MIN, MIN, now)) return refuse(429, 'slow down');
     if (path.startsWith('/talk/')) return this.talk(path.slice(6).toUpperCase(), Number(request.headers.get('x-relay-tables')) || 0, ip, now);
     if (path.startsWith('/t/')) return this.table(path.slice(3, 19).toUpperCase(), path.slice(20), Number(request.headers.get('x-relay-tables')) || 0, ip, now);
@@ -229,8 +230,9 @@ export class Relay extends DurableObject {
     // over the pace: it waits its turn here (Relay.java stops reading for a moment; here messages can't be left unread)
     c.waiting.push(t);
     c.waitingBytes += size(t);
-    const flood = c.kind === 'guest' ? c.waiting.length > SLOWED_MAX || c.waitingBytes > WAITING_BYTES : c.waitingBytes > HOST_WAITING_BYTES;
-    if (flood) { c.waiting = []; return c.kind === 'guest' ? this.end(c, 1008, 'too many messages') : this.end(c, 1013, 'too many messages'); }
+    const flood = c.kind === 'guest' ? c.waiting.length > SLOWED_MAX || c.waitingBytes > WAITING_BYTES : c.waiting.length > HOST_WAITING || c.waitingBytes > HOST_WAITING_BYTES;
+    // no game sends like that: that address waits (as a guest or as a host: a household is one address), or one person who comes again and again uses up everybody's requests of the day within a minute
+    if (flood) { this.blocked.set(c.kind + c.ip, c.seen + UNKNOWN_MS); c.waiting = []; return c.kind === 'guest' ? this.end(c, 1008, 'too many messages') : this.end(c, 1013, 'too many messages'); }
     if (!c.timer) c.timer = setTimeout(() => this.drain(c), 50);
   }
 

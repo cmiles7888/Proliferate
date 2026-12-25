@@ -54,7 +54,9 @@ export default async function ({ eq, page }) {
     const why = [await l.whyNoRoom(url, 'K7QP4M', ok), await l.whyNoRoom(url, 'K7QP4M', dead), await l.whyNoRoom('wss://r.example/g/K7QP4M', 'K7QP4M', dead), await l.whyNoRoom('wss://r.example/g/K7QP4M', 'K7QP4M', ok)];
     eq('wrong code / the PC is off / no internet: three different reasons', [/no open room with the code K7QP4M/.test(why[0]), /host's PC doesn't answer/.test(why[1]), /Check your internet/.test(why[2]), why[3] === why[0]], [true, true, true, true]);
     eq('each says what to do', why.map(w => /\b(ask|check)\b/i.test(w)), [true, true, true, true]);
-    eq('asked at the host, asked at the relay', asked, ['http://x/app/version.json', 'https://r.example/health']);
+    eq('asked at the host, asked at the relay', asked, ['http://x/app/version.json', 'https://r.example/health?rooms']);
+    const there = 'wss://r.example/g/K7QP4M', full = await l.whyNoRoom(there, 'K7QP4M', async () => ({ ok: false, status: 503 })), maybe = await l.whyNoRoom(there, 'K7QP4M', async (u, o) => { if (o.mode === 'cors') throw new TypeError('no'); return { ok: false, type: 'opaque' }; });
+    eq('the rooms are full: never "no such room"', [/too busy/.test(full), /no open room/.test(full), /no open room.*too busy/.test(maybe)], [true, false, true]);
 
     l.muted.set('Gus', true); l.muted.set('Olga', true); l.muted.set('Olga', false);
     eq('muted: one person, by name', [l.muted.has('Gus'), l.muted.has('Olga'), l.muted.list()], [true, false, ['Gus']]);
