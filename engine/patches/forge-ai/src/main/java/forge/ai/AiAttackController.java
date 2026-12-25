@@ -1222,6 +1222,86 @@ public class AiAttackController {
         refreshCombatants(defendingOpponent);
     }
 
+    /**
+     * Proliferate (smarter AI): with three players or more the constructor picks the opponent with the strongest board. When this
+     * attack kills somebody else, and not that one, it goes there instead: a player out of the game never attacks back.
+     */
+    private void chooseKill(final Combat combat) {
+        if (nextTurn || !ai.getController().isAI() || ai.getOpponents().size() < 2 || canKill(combat)) {
+            return;
+        }
+        final Player before = defendingOpponent;
+        Player kill = null;
+        int most = 0;
+        for (final Player opp : ai.getOpponents()) {
+            AITimeoutTracker.check();
+            if (opp == before || !combat.getDefenders().contains(opp)) {
+                continue;
+            }
+            defendingOpponent = opp;
+            refreshCombatants(opp);
+            if (canKill(combat)) {
+                final int threat = ComputerUtil.evaluateBoardPosition(ai, opp);
+                if (kill == null || threat > most) {
+                    kill = opp;
+                    most = threat;
+                }
+            }
+        }
+        defendingOpponent = kill != null ? kill : before;
+        refreshCombatants(defendingOpponent);
+    }
+
+    private boolean canKill(final Combat combat) {
+        return !attackers.isEmpty() && combat.getDefenders().contains(defendingOpponent) && defendingOpponent.canLoseLife() && doAssault();
+    }
+
+    /**
+     * Proliferate (smarter AI): the creatures an attack that kills one of several opponents can do without, when the others could
+     * kill the AI, or nearly, on their way back. The attack stays deadly even with its strongest creature stopped.
+     */
+    private List<Card> spareInKill() {
+        final List<Card> spare = new ArrayList<>();
+        if (nextTurn || !ai.getController().isAI() || ai.getOpponents().size() < 2 || attackers.size() < 3 || attackers.size() > 40
+                || ai.cantLoseForZeroOrLessLife()) {
+            return spare;
+        }
+        int swingBack = 0;
+        for (final Player opp : ai.getOpponents()) {
+            if (opp == defendingOpponent) {
+                continue;
+            }
+            for (final Card c : opp.getCreaturesInPlay()) {
+                if (c.getNetCombatDamage() > 0 && ComputerUtilCombat.canAttackNextTurn(c, ai)) {
+                    swingBack += c.getNetCombatDamage();
+                }
+            }
+        }
+        if (swingBack * 3 < ai.getLife() * 2) {
+            return spare;
+        }
+        final List<Card> all = new ArrayList<>(attackers);
+        final List<Card> weakest = new ArrayList<>(attackers);
+        CardLists.sortByPowerAsc(weakest);
+        final Card strongest = weakest.remove(weakest.size() - 1);
+        for (final Card c : weakest) {
+            AITimeoutTracker.check();
+            if (c.hasKeyword(Keyword.VIGILANCE)) {
+                continue;
+            }
+            attackers = new ArrayList<>(all);
+            attackers.removeAll(spare);
+            attackers.remove(c);
+            attackers.remove(strongest);
+            if (attackers.isEmpty() || !doAssault()) {
+                break;   // the ones after it are stronger still
+            }
+            spare.add(c);
+        }
+        attackers = all;
+        return spare;
+    }
+
     /** Damage the current attackers are likely to do to the current opponent: each untapped blocker stops the strongest it can. */
     private double likelyDamage() {
         final List<Card> sorted = new ArrayList<>(attackers);
@@ -1429,7 +1509,7 @@ public class AiAttackController {
             }
         }
 
-        if (SmartAi.on(ai, SmartAi.TARGET) && defendingOpponent.canLoseLife() && ai.getGame().getRules().hasCommander()) {
+        if ((SmartAi.on(ai, SmartAi.TARGET) || SmartAi.on(ai, SmartAi.FINISH)) && defendingOpponent.canLoseLife() && ai.getGame().getRules().hasCommander()) {
             // 21 damage from one commander is lethal as well
             for (Card c : Iterables.concat(unblockedAttackers, trampleDmg.keySet())) {
                 if (c.isCommander()) {
@@ -1574,6 +1654,8 @@ public class AiAttackController {
             // not when the creatures left at home are offered to the next opponent (cleared): that attack is about him alone
             if (cleared == null && SmartAi.on(ai, SmartAi.TARGET)) {
                 chooseTargetByAttack(combat);
+            } else if (cleared == null && SmartAi.on(ai, SmartAi.FINISH)) {
+                chooseKill(combat);
             }
 
             // TODO ideally requirements and attackMax are calculated first. so AI knows which attackers can't contribute
@@ -1758,6 +1840,9 @@ public class AiAttackController {
                     System.out.println("Assault");
                 List<Card> ordered = new ArrayList<>(attackersLeft);
                 CardLists.sortByPowerDesc(ordered);
+                if (SmartAi.on(ai, SmartAi.FINISH)) {
+                    ordered.removeAll(spareInKill());
+                }
                 for (Card attacker : ordered) {
                     if (attackMax != null && combat.getAttackers().size() >= attackMax)
                         return aiAggression;

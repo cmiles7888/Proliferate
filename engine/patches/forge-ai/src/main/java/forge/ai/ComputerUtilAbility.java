@@ -795,6 +795,12 @@ public class ComputerUtilAbility {
 
             p += SmartPlan.priority(ai, sa); // Proliferate (smarter AI)
 
+            // Proliferate (smarter AI): what costs only mana and can be done again and again (Lulu's proliferate) comes after the
+            // spells: what they leave over is enough for it
+            if (forge.ai.simulation.FlatMonteCarloPicker.isManaSink(ai, sa)) {
+                p -= 9;
+            }
+
             // try to use mana ritual before casting spells to maximize potential mana
             if ("ManaRitual".equals(sa.getParam("AILogic"))) {
                 p += 9;

@@ -13,9 +13,6 @@ export function deckItems(files) {
 }
 /** A remembered deck is gone: its seat plays a random precon. */
 export const goneLine = (title, seat = 'this seat') => `${title} is not here any more, so ${seat} plays a random precon.`;
-/** The cards of a precon Forge's AI never casts (AI:RemoveDeck:All), or '' for none. */
-export const skipsLine = (who, list) => !Array.isArray(list) || !list.length ? ''
-  : `${who}'s AI never casts ${list.length === 1 ? 'this card' : `these ${list.length} cards`} of the precon: ${list.join(', ')}. Strong AI (slower) may still use ${list.length === 1 ? 'it' : 'them'}.`;
 /** The server's answer for a deck file that is not there (renamed or deleted). */
 export const isGone = f => !!f && /^no such deck file/i.test(String(f.error || ''));
 

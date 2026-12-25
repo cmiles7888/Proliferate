@@ -81,7 +81,7 @@ final class AiChoiceTests {
     private AiChoiceTests() {}
 
     static final String[][] TESTS = {
-        { "aiVoteOwn", "always" }, { "aiSaveItself", "always" }, { "aiWipeAnyRival", "always" }, { "aiExileWipeAhead", "always" }, { "aiAttackWhom", "always" }, { "aiSpreadSetting", "always" }, { "aiCounterWhat", "always" }, { "aiPactAndHaste", "always" }, { "aiBlink", "always" }, { "aiOverload", "always" }, { "aiFetchTaxSteal", "always" }, { "aiBlinkMore", "always" }, { "aiRampFirst", "always" }, { "aiTapAttacker", "always" }, { "aiComboFirst", "always" }, { "aiOpeningHands", "always" }, { "aiKeepsAttackTax", "always" }, { "aiReanimatorStart", "named" }, { "aiBlockEverywhere", "always" }, { "aiBlockTogether", "always" }, { "aiBlockTrade40", "always" }, { "aiMustPickRival", "always" }, { "aiKeepOne", "always" },
+        { "aiVoteOwn", "always" }, { "aiSaveItself", "always" }, { "aiFinish", "always" }, { "aiUpkeepMana", "always" }, { "aiLantern", "always" }, { "aiTokenForCard", "always" }, { "aiSlobad", "always" }, { "aiCopyAfterMonarch", "always" }, { "aiWipeAnyRival", "always" }, { "aiExileWipeAhead", "always" }, { "aiAttackWhom", "always" }, { "aiSpreadSetting", "always" }, { "aiCounterWhat", "always" }, { "aiPactAndHaste", "always" }, { "aiBlink", "always" }, { "aiOverload", "always" }, { "aiFetchTaxSteal", "always" }, { "aiBlinkMore", "always" }, { "aiRampFirst", "always" }, { "aiTapAttacker", "always" }, { "aiComboFirst", "always" }, { "aiOpeningHands", "always" }, { "aiKeepsAttackTax", "always" }, { "aiReanimatorStart", "named" }, { "aiBlockEverywhere", "always" }, { "aiBlockTogether", "always" }, { "aiBlockTrade40", "always" }, { "aiMustPickRival", "always" }, { "aiKeepOne", "always" },
         { "aiKeepOneTeam", "always" },
         { "aiWipeAtX", "always" },
         { "aiIndestructible", "always" },
@@ -121,6 +121,12 @@ final class AiChoiceTests {
             case "aiReanimatorStart" -> reanimatorStart();
             case "aiBlockTogether" -> blockTogether();
             case "aiSaveItself" -> saveItself();
+            case "aiFinish" -> finish();
+            case "aiUpkeepMana" -> upkeepMana();
+            case "aiLantern" -> lantern();
+            case "aiTokenForCard" -> tokenForCard();
+            case "aiSlobad" -> slobad();
+            case "aiCopyAfterMonarch" -> copyAfterMonarch();
             case "aiBlockTrade40" -> {   // off in the app too
                 forge.ai.SmartAi.test = (p, piece) -> true;
                 try { blockTrade40(); } finally { forge.ai.SmartAi.test = null; }
@@ -291,7 +297,7 @@ final class AiChoiceTests {
     }
 
     /** Attacks with everything on turn 1. */
-    private static Function<JsonObject, JsonObject> attackAll() {
+    static Function<JsonObject, JsonObject> attackAll() {
         return d -> {
             if (!is(d, "attack") || turn(d) != 1) return null;
             int n = d.has("options") ? d.getAsJsonArray("options").size() : 0;
@@ -331,14 +337,15 @@ final class AiChoiceTests {
     private static final String WRATH = "p1hand=Wrath of God", PLAINS = "p1battlefield=" + many("Plains", 4);
     private static String maws(int n) { return many("Colossal Dreadmaw", n); }
 
-    /** 0.3.4: "the AI never casts these cards" doesn't name cards it plays now (Flicker, a spell; Conjurer's Closet, a trigger; Vampiric Tutor). */
+    /** 0.3.4: the list of cards the AI never casts (our own reports; no page shows it since 0.3.6) doesn't name cards it plays now (Flicker, a spell; Conjurer's Closet, a trigger; Vampiric Tutor; 0.3.6 Beast Within, lands, counterspells). */
     private static void skipsNote() {
         forge.deck.Deck d = new forge.deck.Deck("skips");
-        for (String n : List.of("Flicker", "Displace", "Conjurer's Closet", "Vampiric Tutor", "Beast Within", "Toxic Deluge", "Sol Ring"))
+        for (String n : List.of("Flicker", "Displace", "Conjurer's Closet", "Vampiric Tutor", "Beast Within", "Toxic Deluge", "Goblin Bombardment", "Swan Song", "Cabal Coffers",
+                "Final Fortune", "Demonic Consultation", "Sol Ring", "Doomsday", "Demonic Pact"))
             d.getMain().add(forge.model.FModel.getMagicDb().getCommonCards().getCard(n));
         String got = TesterServer.aiSkips(d).toString();
         System.out.println("  never cast: " + got);
-        LiveTests.check(got.equals("[\"Beast Within\",\"Toxic Deluge\"]"), "only what it really never casts: " + got);
+        LiveTests.check(got.equals("[\"Demonic Pact\",\"Doomsday\"]"), "only what it really never casts: " + got);
     }
 
     /** Whom an AI attacks: what the attack does there counts, not only who has the biggest board. */
@@ -440,7 +447,7 @@ final class AiChoiceTests {
         f.check(goesFourth(openFourth(true)), "Spread around: the open Fourth is attacked");
         f.check(!goesFourth(openFourth(false)), "without it: nobody else is attacked because the strongest can block");
         f.check(goesFourth(dyingFourth(true)), "Spread around: Fourth is finished off");
-        f.check(!goesFourth(dyingFourth(false)), "without it: the one with the most on the table is attacked, as before");
+        f.check(goesFourth(dyingFourth(false)), "without it too: a kill comes before the one with the most on the table");
         java.nio.file.Path decks = java.nio.file.Files.createTempDirectory("ai-spread").resolve("my-decks");
         java.nio.file.Files.createDirectories(decks);
         java.nio.file.Files.copy(LiveTests.bridge.resolve("../my-decks/example-mutant-menace.txt"), decks.resolve("example.txt"));
@@ -456,7 +463,7 @@ final class AiChoiceTests {
     }
 
     /** Casts the card once, at the creature of that name. */
-    private static Function<JsonObject, JsonObject> castAt(String card, String at) {
+    static Function<JsonObject, JsonObject> castAt(String card, String at) {
         Function<JsonObject, JsonObject> once = castOnce(card);
         return d -> is(d, "target") && opt(d, at) >= 0 ? pick(d, opt(d, at)) : once.apply(d);
     }
@@ -704,6 +711,83 @@ final class AiChoiceTests {
     }
 
     /** From RageOfAbyss's work on the AI (Dec 24, 2026): what it does when its life is at stake. */
+    /** Whole games of Dec 25, 2026: the AI sent 33 deadly damage past a rival with 13 life, at the one with the best board. */
+    private static void finish() throws Exception {
+        Findings f = new Findings();
+        final String giants = "p1battlefield=" + many("Hill Giant", 3), wall = "battlefield=" + maws(3);
+        Seat a = board(4, 3, null, giants, "p0" + wall, "p2" + wall, "p3life=8", "p3battlefield=Wastes");
+        f.check(a.has("ATTACK Opponent -> Fourth"), "Fourth has 8 life and no creatures: finished off");
+        Seat b = board(4, 3, null, giants + ";Grizzly Bears", "p0" + wall, "p2" + wall, "p3life=6", "p3battlefield=Runeclaw Bear");
+        f.check(b.has("ATTACK Opponent -> Fourth"), "one blocker can't save Fourth at 6 life");
+        // it needs three of its six, and You could hit back for 18 at 14 life
+        Seat c = board(4, 3, null, "p1life=14", "p1battlefield=" + many("Hill Giant", 6), "p0" + wall, "p2battlefield=Wastes", "p3life=5", "p3battlefield=Wastes");
+        int sent;
+        synchronized (c.log) { sent = c.log.stream().filter(l -> l.startsWith("ATTACK Opponent -> Fourth")).mapToInt(l -> l.split("Hill Giant", -1).length - 1).findFirst().orElse(0); }
+        f.check(sent >= 2 && sent <= 4, "some stay home when You could hit back hard: " + sent + " of 6 sent");
+        f.done();
+    }
+
+    /** Lulu, Stern Guardian used all its mana in every upkeep, with a hand full of spells. */
+    private static void upkeepMana() throws Exception {
+        Findings f = new Findings();
+        Seat a = board(2, 3, null, "activephase=END_OF_TURN", "p0life=90", "p1hand=Colossal Dreadmaw", "p1battlefield=" + many("Tropical Island", 6) + ";Lulu, Stern Guardian|Counters:P1P1=2" + ";Grizzly Bears|Counters:P1P1=2".repeat(5));
+        f.check(!a.cast("Opponent", "Colossal Dreadmaw").isEmpty(), "six lands: the Dreadmaw is cast");
+        f.check(a.cast("Opponent", "Lulu").stream().noneMatch(l -> l.contains("UPKEEP of Opponent") || l.contains("DRAW of Opponent")), "no proliferating in its own upkeep: " + a.cast("Opponent", "Lulu"));
+        f.done();
+    }
+
+    /** Soul-Guide Lantern was thrown away on a graveyard with next to nothing in it. */
+    private static void lantern() throws Exception {
+        Findings f = new Findings();
+        final String own = "p1battlefield=Soul-Guide Lantern", bolts = "p0graveyard=Lightning Bolt;Grizzly Bears";
+        Seat few = board(2, 5, null, own, bolts, "p1library=" + many("Grizzly Bears", 12));
+        f.check(few.on("Opponent", "Soul-Guide Lantern") == 1, "two cards in your graveyard: it keeps the Lantern");
+        Seat many = board(2, 3, null, own, "p0graveyard=" + many("Grizzly Bears", 7));
+        f.check(many.on("Opponent", "Soul-Guide Lantern") == 0, "seven creatures: exiled");
+        Seat raise = board(2, 2, castAt("Reanimate", "Serra Angel"), own, "p0hand=Reanimate", "p0battlefield=Swamp", "p0graveyard=Serra Angel");
+        f.check(raise.cast("Opponent", "Soul-Guide Lantern").stream().anyMatch(l -> l.contains("turn 1 ")), "Reanimate on your Serra Angel is answered");
+        f.done();
+    }
+
+    /** Slobad, Goblin Tinkerer: twelve artifacts were sacrificed in one turn to make the same creature indestructible. */
+    private static void slobad() throws Exception {
+        Findings f = new Findings();
+        final String side = "p1battlefield=Slobad, Goblin Tinkerer;Metalwork Colossus;Sol Ring;Mind Stone;Mycosynth Wellspring;Servo Schematic;Rakdos Signet;Nihil Spellbomb";
+        Seat calm = board(2, 2, attackAll(), side, "p1life=5", "p0battlefield=Silklash Spider;Silklash Spider;Prossh, Skyraider of Kher");
+        f.check(calm.cast("Opponent", "Slobad").size() <= 1, "an attack: at most one artifact is given up " + calm.cast("Opponent", "Slobad"));
+        Seat hit = board(2, 2, castOnce("Shatter"), side, "p0hand=Shatter", "p0battlefield=Mountain;Mountain");
+        f.check(hit.cast("Opponent", "Slobad").size() <= 1, "at most one for an artifact that would be destroyed " + hit.cast("Opponent", "Slobad"));
+        f.check(hit.on("Opponent", "Metalwork Colossus") == 1, "the Colossus lives");
+        f.done();
+    }
+
+    /** Wilhelt's "you may sacrifice a Zombie. If you do, draw a card" was declined in every end step. */
+    private static void tokenForCard() throws Exception {
+        Findings f = new Findings();
+        Seat a = board(2, 3, null, "p0battlefield=Colossal Dreadmaw;Colossal Dreadmaw", "p1battlefield=Wilhelt, the Rotcleaver;T:b_2_2_zombie;T:b_2_2_zombie");
+        int hand = BoardsQaTests.player(a.seen, "Opponent").get("handSize").getAsInt();
+        f.check(hand == 1, "a Zombie token is given up for a card (" + hand + " cards in hand)");
+        Seat b = board(2, 3, null, "p0battlefield=Colossal Dreadmaw;Colossal Dreadmaw", "p1battlefield=Wilhelt, the Rotcleaver;Lord of the Accursed;Diregraf Captain");
+        f.check(b.on("Opponent", "Lord of the Accursed") == 1 && b.on("Opponent", "Diregraf Captain") == 1 && b.on("Opponent", "Wilhelt, the Rotcleaver") == 1, "real cards are kept");
+        f.done();
+    }
+
+    /** Strong AI looked ahead no more once somebody had lost the monarchy: the game couldn't be copied. */
+    private static void copyAfterMonarch() throws Exception {
+        String[] said = { "not asked" };
+        ask = g -> {
+            Player a = g.getPlayers().get(0), b = g.getPlayers().get(1);
+            g.getAction().becomeMonarch(a, "CN2");
+            g.getAction().becomeMonarch(b, "CN2");
+            try {
+                Game copy = new forge.ai.simulation.GameCopier(g).makeCopy();
+                said[0] = "copied, monarch " + copy.getMonarch();
+            } catch (RuntimeException e) { said[0] = String.valueOf(e.getMessage()); }
+        };
+        try { board(2, 2, null, "p0battlefield=Wastes"); } finally { ask = null; }
+        LiveTests.check(said[0].equals("copied, monarch Opponent"), "the game can be copied after the monarchy went to somebody else: " + said[0]);
+    }
+
     private static void saveItself() throws Exception {
         Findings f = new Findings();
         final String isles = "p1battlefield=Island;Island", bolt = "Lightning Bolt";
