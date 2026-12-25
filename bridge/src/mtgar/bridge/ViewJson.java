@@ -65,6 +65,9 @@ public final class ViewJson {
         v.addProperty("you", viewer.getName());
         if (game.getMaingame() != null) v.addProperty("subgame", game.getId());   // 0.3.3 (SG-1): only in a subgame: which one
         v.addProperty("turn", game.getPhaseHandler().getTurn());
+        int round = 0;   // fb-0339: "turn" counts everybody's; the round is how often the table has gone around (extra turns apart)
+        for (Player p : game.getRegisteredPlayers()) round = Math.max(round, p.getTurn() - p.getExtraTurnsPlayed());
+        if (round > 0) v.addProperty("round", round);
         Object phase = game.getPhaseHandler().getPhase();   // null before the first turn
         v.addProperty("phase", phase == null ? null : phase.toString());
         Player active = game.getPhaseHandler().getPlayerTurn();

@@ -1856,9 +1856,9 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const active = s.activePlayer, mine = active === ctx.me;
     $('.tw-turn-who').textContent = !active ? 'Game starting…' : mine && !ctx.watching ? (s.extraTurn ? 'Your extra turn' : 'Your turn') : `${active}'s ${s.extraTurn ? 'extra ' : ''}turn`;   // R18 watch: "Your AI's turn"
     // fb-0224: an extra turn, and one that waits (whose it is): on the top bar as long as it is so, and said once when it comes
-    const xt = extraTurnWords(s, ctx.watching ? null : ctx.me);
-    $('.tw-turn-num').innerHTML = s.turn ? `Turn ${s.turn}${xt.now ? `<b class="tw-xturn tw-xnow"> \u00b7 ${xt.now}</b>` : ''}${xt.next ? `<b class="tw-xturn tw-xnext"><i> \u00b7 </i>${esc(xt.next)}</b>` : ''}` : '';
-    $('.tw-turn').title = [xt.now && 'This is an extra turn', xt.said].filter(Boolean).join('. ');
+    const xt = extraTurnWords(s, ctx.watching ? null : ctx.me), rd = roundWords(s);
+    $('.tw-turn-num').innerHTML = s.turn ? `${rd ? `<span class="tw-round">${rd.text} \u00b7 </span>` : ''}Turn ${s.turn}${xt.now ? `<b class="tw-xturn tw-xnow"> \u00b7 ${xt.now}</b>` : ''}${xt.next ? `<b class="tw-xturn tw-xnext"><i> \u00b7 </i>${esc(xt.next)}</b>` : ''}` : '';
+    $('.tw-turn').title = [xt.now && 'This is an extra turn', xt.said, rd && rd.title.replace(/\.$/, '')].filter(Boolean).join('. ');
     if (!look.at) { if (xt.said && xt.said !== extraSaid) toast(`${xt.said}.`); extraSaid = xt.said; }
     const av = $('.tw-turn-av'); { const w = active ? (mine ? 'You' : active) : ''; if (av._who !== w) { av._who = w; av.innerHTML = w && (mine ? esc(initials(w)) : faceOf(w)); } } av.classList.toggle('tw-me-av', mine);
     root.classList.toggle('tw-myturn', mine);
