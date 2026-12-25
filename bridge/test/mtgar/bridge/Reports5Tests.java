@@ -18,6 +18,7 @@ final class Reports5Tests {
 
     static final String[][] TESTS = {
         {"treasureStops", "always"}, {"treasureQuiet", "always"}, {"scepterLoop", "always"}, {"floatingFirst", "always"}, {"ninjutsuPod", "always"},
+        {"jarQuiet", "always"}, {"jarStops", "always"},
     };
 
     static void run(String name) throws Exception {
@@ -27,6 +28,8 @@ final class Reports5Tests {
             case "scepterLoop" -> scepterLoop();
             case "floatingFirst" -> floatingFirst();
             case "ninjutsuPod" -> ninjutsuPod();
+            case "jarQuiet" -> jarQuiet();
+            case "jarStops" -> jarStops();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
     }
@@ -96,6 +99,49 @@ final class Reports5Tests {
             Seat you = theirTurn("quiet: " + w[0], false, "-", w[4], w[2], w[3], "p0battlefield=" + w[1],
                     "p1battlefield=Craw Wurm;Grizzly Bears;Swamp;Swamp;Swamp;Forest", "p1hand=" + w[2].split(">")[0]);
             if (!you.asks.isEmpty()) bad.add(w[0] + ": " + you.asks);
+        }
+        LiveTests.check(bad.isEmpty(), String.join(" || ", bad));
+    }
+
+    // ------------------------------------------------------------------ fb-0306
+
+    private static Seat jar(String title, String mine, String cast) throws Exception {
+        return theirTurn(title, false, "-", "{'autoEndTurn':true}", cast, "", "p0battlefield=" + mine,
+                "p1battlefield=Craw Wurm;Swamp;Swamp;Swamp;Swamp;Mountain;Mountain;Plains", "p1hand=" + cast.split(">")[0]);
+    }
+
+    /** fb-0306: no stop for a Welding Jar (or a River Boa) that can't save what their removal is aimed at, nor in the last end step. */
+    static void jarQuiet() throws Exception {
+        String[][] rows = {   // title, your battlefield, what they cast
+            { "Consuming Corruption at Jhoira (the player's board)", "Jhoira, Weatherlight Captain;Welding Jar", "Consuming Corruption>Jhoira" },
+            { "Murder at Jhoira, Sol Ring there too", "Jhoira, Weatherlight Captain;Welding Jar;Sol Ring|Tapped", "Murder>Jhoira" },
+            { "Swords to Plowshares at an artifact creature", "Ornithopter;Welding Jar", "Swords to Plowshares>Ornithopter" },
+            { "Murder beside River Boa", "Hill Giant;River Boa;Forest", "Murder>Hill Giant" },
+        };
+        List<String> bad = new ArrayList<>();
+        for (String[] w : rows) {
+            Seat you = jar("quiet: " + w[0], w[1], w[2]);
+            if (!you.asks.isEmpty()) bad.add(w[0] + ": " + you.asks);
+            String saved = w[2].split(">")[1];
+            if (BoardsQaTests.count(you.gameOver == null ? you.lastState : you.gameOver.getAsJsonObject("state"), "You", "battlefield", saved) > 0) bad.add(w[0] + ": " + saved + " is still there: not cast?");
+        }
+        LiveTests.check(bad.isEmpty(), String.join(" || ", bad));
+    }
+
+    /** fb-0306: every stop where it can matter stays. */
+    static void jarStops() throws Exception {
+        String[][] rows = {   // title, your battlefield, what they cast, the stop
+            { "Murder at an artifact creature", "Ornithopter;Welding Jar", "Murder>Ornithopter", "targets your Ornithopter" },
+            { "Shatter at Sol Ring", "Sol Ring|Tapped;Welding Jar", "Shatter>Sol Ring", "targets your Sol Ring" },
+            { "a wipe", "Ornithopter;Welding Jar", "Damnation", "affects everyone" },
+            { "Disciple of the Vault gains from the sacrifice", "Disciple of the Vault;Welding Jar", "Murder>Disciple", "targets your Disciple" },
+            { "Murder at River Boa", "River Boa;Forest", "Murder>River Boa", "targets your River Boa" },
+            { "something else to answer with", "Jhoira, Weatherlight Captain;Welding Jar;Mogg Fanatic", "Murder>Jhoira", "targets your Jhoira" },
+        };
+        List<String> bad = new ArrayList<>();
+        for (String[] w : rows) {
+            Seat you = jar(w[0], w[1], w[2]);
+            if (!you.asked("T2", w[3])) bad.add(w[0] + ": no stop " + w[3] + ": " + you.asks);
         }
         LiveTests.check(bad.isEmpty(), String.join(" || ", bad));
     }

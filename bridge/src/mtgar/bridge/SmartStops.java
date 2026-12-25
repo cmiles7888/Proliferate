@@ -352,11 +352,12 @@ public final class SmartStops {
     }
 
     private void chancesSeen(Game game, Player player) {
-        boolean myTurn = game.getPhaseHandler().isPlayerTurn(player);
+        boolean myTurn = game.getPhaseHandler().isPlayerTurn(player), upkeep = game.getPhaseHandler().getPhase() == PhaseType.UPKEEP;
         creaturesSeen.clear();
         for (Card c : player.getCardsIn(forge.game.zone.ZoneType.Battlefield)) {
             if (c.isCreature()) creaturesSeen.add(c.getId());
-            if (!myTurn && !c.isTapped()) untappedSeen.add(c.getId());
+            // (what untaps itself at an end step is asked about in the next upkeep: a stop in that end step isn't it)
+            if (!myTurn && !c.isTapped() && (upkeep || !untapsItself(c))) untappedSeen.add(c.getId());
         }
     }
 
@@ -369,7 +370,9 @@ public final class SmartStops {
      *   - a creature token, or a creature with its own "when this dies", that can be sacrificed to an outlet costing nothing else
      *     (fb-0227: a Pest at each upkeep, and three opponents' turns went by before you could sacrifice one);
      *   - a {T} ability of something that untaps in each other player's untap step (fb-0169: Kiora's Follower with Murkfiend Liege).
-     *     Whatever untaps only in your own turn loses nothing by waiting for the stop before it.
+     *     Whatever untaps only in your own turn loses nothing by waiting for the stop before it;
+     *   - a {T} ability you can pay of something that untaps itself at every end step (fb-0313: Ragost, asked only right before your turn): in the upkeep,
+     *     which leaves the whole turn to gain the life that untaps him.
      * One stop shows everything, so this asks once, and again only when there is another one. Its name, or null.
      */
     private String newChance(Game game, Player player) {
@@ -379,8 +382,11 @@ public final class SmartStops {
             for (Card c : player.getCardsIn(forge.game.zone.ZoneType.Battlefield)) {
                 boolean again = !c.isTapped() && !untappedSeen.contains(c.getId())
                         && forge.game.staticability.StaticAbilityUntapOtherPlayer.untap(c, game.getPhaseHandler().getPlayerTurn());
-                if (fodder.isEmpty() && !again) continue;
+                boolean itself = !again && game.getPhaseHandler().getPhase() == PhaseType.UPKEEP && !c.isTapped() && !untappedSeen.contains(c.getId()) && untapsItself(c);
+                if (fodder.isEmpty() && !again && !itself) continue;
                 for (SpellAbility sa : c.getSpellAbilities()) {
+                    if (itself && sa.isActivatedAbility() && !sa.isManaAbility() && !FIGHT.contains(sa.getApi()) && sa.getPayCosts() != null
+                            && sa.getPayCosts().hasTapCost() && usable(sa, player) && manaFor(sa, player)) return "you can use " + c.getName();
                     if (!sa.isActivatedAbility() || sa.getPayCosts() == null || sa.getPayCosts().getCostParts().size() != 1) continue;
                     forge.game.cost.CostPart cost = sa.getPayCosts().getCostParts().get(0);
                     if (cost instanceof forge.game.cost.CostSacrifice && !cost.payCostFromSource() && !fodder.isEmpty()) {
@@ -398,6 +404,21 @@ public final class SmartStops {
             // only a reason to stop
         }
         return null;
+    }
+
+    /** A trigger of its own untaps it at each end step, not only yours (Ragost, Deft Gastronaut). */
+    private static boolean untapsItself(Card c) {
+        for (forge.game.trigger.Trigger t : c.getTriggers()) {
+            if (t.getMode() != forge.game.trigger.TriggerType.Phase || !"End of Turn".equals(t.getParam("Phase")) || t.hasParam("ValidPlayer")) continue;
+            SpellAbility does = t.ensureAbility();
+            if (does != null && does.getApi() == forge.game.ability.ApiType.Untap && "Self".equals(does.getParam("Defined"))) return true;
+        }
+        return false;
+    }
+
+    private static boolean manaFor(SpellAbility sa, Player player) {
+        return !sa.getPayCosts().hasManaCost() || forge.ai.ComputerUtilMana.canPayManaCost(sa, player, 0, false)
+                || ChainPay.check(ChainPay.board(player), sa, player, null).verdict() == ChainPay.Verdict.YES;
     }
 
     private static boolean usable(SpellAbility sa, Player player) {

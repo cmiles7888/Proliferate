@@ -370,6 +370,28 @@ final class Reliability033Tests {
                 "only Sol Ring was discarded: graveyard " + grave);
     }
 
+    /** fb-0308: the same for Compulsive Research, which targets a player and asks for a land; "Discard 2 cards" still takes two. */
+    static void researchOneLand() throws Exception {
+        for (boolean one : new boolean[] { true, false }) {
+            MechanicsQaTests.Recorder you = seat(null, "{'kind':'priority','pick':'Cast Compulsive Research'}", "{'kind':'target','pick':'You'}",
+                    one ? "{'kind':'confirm','pick':'Discard one land card'}" : "{'kind':'confirm','pick':'Discard 2 cards'}", one ? "{'kind':'select','pick':['Forest']}" : "{'kind':'select','pick':['Shock','Opt']}");
+            MechanicsQaTests.play("research-discard-land.state", false, null, null, you, MechanicsQaTests.rec(), 60);
+            java.util.List<String> grave = null;
+            synchronized (you.received()) {
+                for (JsonObject m : you.received()) {
+                    JsonObject me = LiveTests.playerIn(m, "You");
+                    if (grave == null && m.toString().contains("Resolved: Compulsive Research") && me != null && me.has("graveyard")) {
+                        grave = new java.util.ArrayList<>();
+                        for (JsonElement e : me.getAsJsonArray("graveyard")) grave.add(ScriptPolicy.str(e.getAsJsonObject(), "name"));
+                    }
+                }
+            }
+            if (!saw(you, "unless you discard one land card")) dump("research", you, 10);
+            LiveTests.check(saw(you, "Discard one land card") && saw(you, "Discard 2 cards"), "Compulsive Research asks the way first");
+            LiveTests.check(grave != null && grave.contains("Forest") == one && grave.contains("Shock") == !one && grave.contains("Opt") == !one, (one ? "only the Forest" : "Shock and Opt") + " discarded: graveyard " + grave);
+        }
+    }
+
     static boolean saw(ScriptPolicy p, String text) {
         synchronized (p.received()) { for (JsonObject m : p.received()) if (m.toString().contains(text)) return true; }
         return false;

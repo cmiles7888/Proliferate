@@ -65,6 +65,18 @@ for (const [name, w, h, phone] of [['360x740', 360, 740, true], ['390x844', 390,
   eq(`${name}: his words stay away, hers come`, await p.locator('#chat').textContent(), 'Olga Good luck, have funHana One sec');
   await close();
 };
+/* fb-0322: with a pasted list the page is taller than a laptop's window, and it couldn't be scrolled: "I'm ready" was out of reach (Playwright's own click hides that, so this one turns the wheel). */
+for (const [w, h] of [[1280, 600], [1440, 900], [390, 844]]) cases[`scroll ${w}x${h}`] = async b => {
+  const { p, close } = await joinPage(b, { w, h, phone: w < 500 }), seen = sel => p.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }, sel);
+  await join(p); await p.waitForSelector('#seats .ol-row'); await p.click('#ownDeck');
+  await p.evaluate(() => { document.querySelector('#deckText').value = 'Commander\n1 Lathril, Blade of the Elves\n\nDeck\n' + '1 Llanowar Elves\n'.repeat(99); scrollTo(0, 0); });
+  await p.mouse.move(w / 2, 40);
+  for (let i = 0; i < 12; i++) { await p.mouse.wheel(0, 300); await sleep(30); }
+  await sleep(200); eq(`${w}x${h}: the wheel reaches the end of the page`, await seen('#quick'), true);
+  for (let i = 0; i < 40 && !await seen('#ready'); i++) { await p.mouse.wheel(0, -60); await sleep(30); }
+  eq(`${w}x${h}: the wheel brings "I'm ready" on the screen`, await seen('#ready'), true);
+  await close();
+};
 cases['voice'] = async b => {
   const { p, host, ctx, close } = await joinPage(b, { phone: true, w: 360, h: 740 }), opened = [];
   await ctx.route(/\/talk\/[A-Z0-9]{6}$/, r => { opened.push(r.request().url()); r.fulfill({ body: 'voice', contentType: 'text/plain' }); });

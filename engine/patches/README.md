@@ -528,6 +528,9 @@ run don't have the script patches, so those tests put the patched script in plac
   12 + 2 per blocker of a crowd of identical attackers (`predictBlockersForCombat`; the rest count as unblocked; real blocks are
   untouched). `forge-game/.../combat/CombatUtil.java` (new copy): `mustBlockAnAttacker` looks up an attacker's blockers only when it
   has a lure, same answer. Tests: `swarmTriggers swarmAnswer`; `swarmMeasure` prints times.
+  fb-0321 (0.3.6, Syr Konrad with Mindcrank): the AI's own library and graveyard changing with each trigger is no news either. New copy
+  `forge-game/.../GameActionUtil.java`: `getAlternativeCosts` doesn't look at what a spell gets on the stack (Henzie's blitz, Anhelo's
+  casualty) for a card in a graveyard that nobody lets this player cast. Tests: `konradMindcrank graveyardLook`; `konradGame` measures.
 - `forge-ai/.../PlayerControllerAi.java` (0.3.5): `commanderComesBack` leaves the AI's commander in exile only if the permanent that
   exiled it gives it back ("until ~ leaves the battlefield", Oblivion Ring). Exiled for good by a permanent still in play, or by a
   rival's Valgavoth, Terror Eater when it died, it stayed in exile. Test: `aiCommanderHome`.
@@ -549,6 +552,8 @@ run don't have the script patches, so those tests put the patched script in plac
   triggered surely returns it to the battlefield (Marchesa, the Black Rose with a +1/+1 counter). Test: `aiCommanderHome`.
 - `forge-ai/.../ability/ChooseCardAi.java` (0.3.6, fb-0254): no "choose a creature" when there is none and all that follows is about the
   chosen one, and indestructible alone only for a creature about to be destroyed (Final Showdown). Test: `aiShowdownWaits`.
+- `forge-ai/.../ability/PermanentAi.java` (`nothingToEscape`; 0.3.6, fb-0231): Underworld Breach is kept until something in the
+  graveyard can be cast with it this turn (enough mana left, enough other cards to exile). Test: `LiveTests aiBreachWaits`.
 - `forge-ai/.../ComputerUtilCard.java` (`cantLoseBonus`; 0.3.6, fb-0258): removal takes what keeps its controller from losing (Platinum
   Angel) before creatures with better numbers, and before all else when that player is at 0 life or less. Test: `aiCantLoseFirst`.
 - `forge-game/.../GameRules.java` (0.3.6, new copy; `isFirstMulliganFree`), `mulligan/MulliganService.java` (`isFirstMulliganFree`; fb-0242):

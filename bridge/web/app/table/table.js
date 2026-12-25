@@ -2602,7 +2602,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     if (!b) { b = el('button', 'tw-countb'); e.append(b); }
     const untapped = members.filter(c => !c.tapped).length;
     const sig = n > 1 ? (paying && untapped < n ? `${fmtNum(untapped)}/${fmtNum(n)}` : `×${fmtNum(n)}`) : '−';   // R14 table: ×12,345
-    if (b.textContent !== sig) b.textContent = sig;
+    if (b.textContent !== sig) b.innerHTML = sig[0] === '×' ? `<i>×</i>${sig.slice(1)}` : sig;   // (numbers only; the × goes where strips are thin, fb-0303)
     b.title = n > 1 ? (paying ? `${untapped} of ${n} untapped` : n > SPREAD_MAX ? `${n} identical: too many to spread out` : `${n} identical: click to spread them out`) : 'Stack them again';
     b.setAttribute('aria-label', n > 1 ? `${n} identical ${members[0].name || 'cards'}${n > SPREAD_MAX ? '' : ': spread them out'}` : 'Stack them again');
     b.classList.toggle('tw-countb-open', n <= 1);
@@ -2931,6 +2931,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       root.style.setProperty('--toast-top', toastTop);
       root.style.setProperty('--toast-left', toastLeft);
     }
+    const slim = (r, strip) => { const on = !small && strip < 26; if (r.classList.contains('tw-slim') !== on) r.classList.toggle('tw-slim', on); };   // fb-0303: little of each card in sight
     for (const [r, total, count, avail] of jobs) {
       const gap = 6;
       // 2026-12-18 (QA: crowded opponents' rows spilled past their panel, over the next player's commander box): on a
@@ -2952,6 +2953,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
             r.style.height = cwS < base ? Math.round(base * CH + 8) + 'px' : '';
             r._ov = v; r.style.setProperty('--ov', v);
           }
+          slim(r, cwS + g - parseFloat(v));
         } else if (r._cwK) { r.style.setProperty('--cw', base + 'px'); r.style.height = ''; }
         if (r.classList.contains('tw-tight') !== tight) r.classList.toggle('tw-tight', tight);
         r._cwK = key;
@@ -2964,6 +2966,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       if (pmin) r.classList.toggle('tw-p2-rscroll', over > 0 && over + gap > vmax);
       if (r._ov !== v) { r._ov = v; r.style.setProperty('--ov', v); }   // R14 table perf: write only what changed
       r.classList.toggle('tw-squeezed', over > 0);
+      slim(r, over > 0 && r._cw ? r._cw + gap - parseFloat(v) : Infinity);
     }
     // R23 table2: on a phone, a board whose cards are hard to read offers its overview (the magnifier chip, table.css)
     if (small) for (const f of [myF, ...oppFs]) {
@@ -3511,14 +3514,14 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
         stackEls.set(it.id, w);
       }
       const cardE = it.spell && src.id != null ? cards.get(Object.assign({}, src)) : (w._copy && w._copyName === src.name ? w._copy : (w._copy = cards.copy(src), w._copyName = src.name, w._copy));
-      const sig = [it.text, it.controller, i === 0, ctx.settings.stops.yieldTo.includes(src.name), ctx.isOut()].join('|');
+      const sig = [it.text, it.controller, i === 0, ctx.settings.stops.yieldTo.includes(src.name), ctx.isOut(), !!it.noTargetLeft].join('|');
       if (w._sig !== sig || w.firstChild !== cardE) {
         w._sig = sig;
         w.classList.toggle('tw-top-item', i === 0);
         w.classList.toggle('tw-mine', it.controller === ctx.me);
         w.classList.toggle('tw-ability', !it.spell);         // N20: the source's P/T is not the ability's
         const yielded = ctx.settings.stops.yieldTo.includes(src.name);
-        const txt = el('div', 'tw-sitem-txt', `<b>${esc(it.spell ? (it.controller === ctx.me && !ctx.watching ? 'You' : it.controller) : (it.controller === ctx.me && !ctx.watching ? 'Your' : it.controller + '’s'))}</b>${it.spell ? ' <span class="tw-chip">Spell</span>' : ' <span class="tw-chip">Ability</span>'}<p>${esc(cleanStackText(it.text, src.name).replace(/\s*\[Added once:[^\]]*\]/gi, ''))}</p>`);   // R19 table: every item names its kind (Spell / Ability / Casting); no Forge "[Added once: The Eldest Reborn]" tag
+        const txt = el('div', 'tw-sitem-txt', `<b>${esc(it.spell ? (it.controller === ctx.me && !ctx.watching ? 'You' : it.controller) : (it.controller === ctx.me && !ctx.watching ? 'Your' : it.controller + '’s'))}</b>${it.spell ? ' <span class="tw-chip">Spell</span>' : ' <span class="tw-chip">Ability</span>'}${it.noTargetLeft ? ' <span class="tw-chip tw-chip-warn" title="What it targeted is no longer there, so it does nothing when it would resolve">No target left</span>' : ''}<p>${esc(cleanStackText(it.text, src.name).replace(/\s*\[Added once:[^\]]*\]/gi, ''))}</p>`);   // R19 table: every item names its kind (Spell / Ability / Casting); no Forge "[Added once: The Eldest Reborn]" tag
         if (it.controller !== ctx.me && src.name && !ctx.isOut()) {      // N21: no stop buttons while watching
           // R19 table: one short label (720p cut the card's name to "Always let Austere C…"); the tooltip names the card
           const y = el('button', 'tw-yieldbtn' + (yielded ? ' tw-on' : ''), yielded ? `${icon('check')} Always resolves` : 'Always resolve');
@@ -4485,7 +4488,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       <p class="tw-dim">The table stops only when something matters to you, and then shows everything you could do — even things it is not sure you can afford.</p>
       ${chk('stopWhenTargeted', 'Something targets me or my things')}
       ${chk('stopWhenAttacked', 'I am attacked')}
-      ${chk('stopOnMassEffects', 'An opponent casts something that hits everyone', 'Board wipes, "each player sacrifices"…')}
+      ${chk('stopOnMassEffects', 'An opponent casts something that hits everyone', 'Board wipes, "each player sacrifices"… Only when you hold something you could answer with')}
       ${chk('stopBeforeMyTurn', 'End step of the player before me', 'The usual moment for instant-speed plays')}
       ${chk('stopOnEveryOpponentSpell', 'Every opponent spell', 'Full control: many more stops')}
       ${chk('endTurnInterrupts', '"End turn" still stops if I am targeted or attacked, or for a spell that hits everyone')}

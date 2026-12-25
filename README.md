@@ -129,6 +129,9 @@ java bridge/Launcher.java test      # all Java tests -> "ALL LIVE TESTS PASSED"
 java bridge/Launcher.java live --seat1 ws --port 7777          # game server: you (WebSocket) vs Forge AI
 java bridge/Launcher.java client --url ws://localhost:7777/ --interactive true   # play it in a terminal
 ```
+Some Deck Lab tests are built on a private deck that is not in the repository. Without it they say `SKIP`, and the run ends
+with "NO LIVE TEST FAILED, 9 SKIPPED": nothing is wrong, and the app doesn't need that deck.
+
 Windows double-click versions: `setup.bat`, `test.bat`, `play.bat`, `client.bat`.
 The live protocol is in **`docs/PROTOCOL.md`**.
 

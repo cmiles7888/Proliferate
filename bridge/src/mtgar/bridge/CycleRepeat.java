@@ -28,6 +28,7 @@ import forge.game.player.Player;
  *    with at least one of your own activated abilities in it, or a spell cast from the very same card each round (Sprout
  *    Swarm bought back; three Lightning Bolts are three cards and no combo), and something resolving in each round. A
  *    repeating question with neither is LoopRepeat's (not offered here).
+ *    The order lands are tapped or untapped in within a round doesn't matter (fb-0325, see sameRound).
  * 3. Offer. When the next question is the first of the cycle, it carries "cycleOffer" ({source, steps, rounds, cap,
  *    answer, summary}). The reply {"choose":[answer], "cycle":{"n":N}} starts it (the player types N); {"cycle":{"decline":
  *    true}} stops offering until the step ends.
@@ -346,10 +347,7 @@ final class CycleRepeat {
         int n = steps.size();
         for (int len = 1; len <= MAX_LEN && ROUNDS * len <= n; len++) {
             boolean same = true;
-            for (int i = n - (ROUNDS - 1) * len; i < n && same; i++) {
-                Step a = steps.get(i), b = steps.get(i - len);
-                if (!a.q.equals(b.q) || !a.a.equals(b.a)) same = false;
-            }
+            for (int r = 0; r < ROUNDS - 1 && same; r++) same = sameRound(n - (r + 1) * len, n - (r + 2) * len, len);
             if (!same) continue;
             boolean act = false;
             for (int i = n - len; i < n; i++) if (steps.get(i).act || recast(i, len)) act = true;
@@ -363,6 +361,35 @@ final class CycleRepeat {
             if (resolved) return len;
         }
         return 0;
+    }
+
+    /**
+     * Are the `len` answers from here and from there the same round? fb-0325 (Lilysplash Mentor and Peregrine Drake, five lands tapped by
+     * hand in every round): the same lands tapped in another order, or untapped in another order, are the same round to a person. The
+     * repeat plays the last round again, in the order it was really played.
+     */
+    private boolean sameRound(int from, int to, int len) {
+        boolean same = true;
+        for (int i = 0; i < len && same; i++) same = steps.get(from + i).q.equals(steps.get(to + i).q) && steps.get(from + i).a.equals(steps.get(to + i).a);
+        return same || played(from, len).equals(played(to, len));
+    }
+
+    /** These answers with each run of mana taps (and the colour chosen for each) in one fixed order, and the cards of a selection too. */
+    private List<String> played(int from, int len) {
+        List<String> out = new ArrayList<>(), taps = new ArrayList<>();
+        for (int i = from; i < from + len; i++) {
+            Step s = steps.get(i);
+            String one = s.q + "\n" + (s.q.startsWith("select|") && s.split == null && s.labels.size() > 1 ? s.labels.stream().sorted().toList().toString() : s.a);
+            if (s.q.startsWith("priority|") && s.raw.size() == 1 && s.raw.get(0).startsWith("Tap for mana")) { taps.add(one); continue; }
+            if (!taps.isEmpty() && s.q.startsWith("choose|") && s.q.contains("Mana to Produce")) { taps.set(taps.size() - 1, taps.get(taps.size() - 1) + "\n" + one); continue; }
+            java.util.Collections.sort(taps);
+            out.addAll(taps);
+            taps.clear();
+            out.add(one);
+        }
+        java.util.Collections.sort(taps);
+        out.addAll(taps);
+        return out;
     }
 
     /** fb-0131, fb-0138 (Sprout Swarm with buyback, all convoked, was never offered): this answer casts the card it cast in the rounds before, so it came back. */
@@ -380,12 +407,7 @@ final class CycleRepeat {
     private int roundsSoFar() {
         int n = steps.size(), r = 1;
         while ((r + 1) * cycleLen <= n) {
-            boolean same = true;
-            for (int i = n - (r + 1) * cycleLen; i < n - r * cycleLen && same; i++) {
-                Step a = steps.get(i), b = steps.get(i + cycleLen);
-                if (!a.q.equals(b.q) || !a.a.equals(b.a)) same = false;
-            }
-            if (!same) break;
+            if (!sameRound(n - (r + 1) * cycleLen, n - r * cycleLen, cycleLen)) break;
             r++;
         }
         return r;

@@ -579,6 +579,7 @@ public class Decider {
             // on offer elsewhere in its round; with the offer on this very question, it says so
             boolean offer = q.has("loopOffer") || q.has("cycleOffer");
             if (q.has("cycleOffer") || !offer && cycle.offered()) return;   // a combo's offer comes with each question of its round: you have seen it many times
+            if (kind.equals("order") && !offer) return;   // fb-0321: the order of your triggers ends no loop, and the table often answers it for you
             loopKey = key;
             String line = "";
             for (String l : prompt.split("\n")) if (!l.isBlank()) line = l.trim();   // the question itself is the last line
@@ -1305,6 +1306,9 @@ public class Decider {
         undoBarriers(event);   // Round 10: what makes an undo unfair from here on (UndoSupport)
         if (event instanceof GameEventTurnBegan tb && tb.turnOwner() != null && tb.turnOwner().getId() == player.getId()) {
             turnsTaken++;
+        }
+        if (event instanceof GameEventTurnPhase tp && tp.phase() == forge.game.phase.PhaseType.COMBAT_DECLARE_BLOCKERS && game != null && watch == null && !hasConceded()) {
+            try { String why = NoBlock.why(game, player); if (why != null) note("notice", why); } catch (RuntimeException e) { /* only a hint */ }   // fb-0324
         }
         // Simple updates (just "event" + state + log) and detailed ones for animations (see ViewJson.eventDetails).
         JsonObject details = ViewJson.eventDetails(game, event, player.getView());

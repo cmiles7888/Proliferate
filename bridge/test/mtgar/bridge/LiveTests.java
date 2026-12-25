@@ -15,7 +15,8 @@ import com.google.gson.JsonParser;
 /**
  * Plays real Forge games through the bridge and checks what the client saw.
  * Usage: LiveTests <bridgeDir> [testName ...]      (run with cwd = engine/forge/forge-gui)
- * Prints PASS/FAIL per test; exit code 0 only if all pass.
+ * Prints PASS/FAIL per test, or SKIP when the private deck it is built on isn't there; exit code 0 only if none fails.
+ * "ALL LIVE TESTS PASSED" is printed only when none was skipped either.
  */
 public class LiveTests {
     static Path bridge;
@@ -23,6 +24,7 @@ public class LiveTests {
     /** The console as it was at the start: a deck test with "quiet" switches System.out off, and results must be seen all the same. */
     static final java.io.PrintStream OUT = System.out;
     static final List<String> failed = java.util.Collections.synchronizedList(new ArrayList<>());
+    static final List<String> skipped = java.util.Collections.synchronizedList(new ArrayList<>());
 
     public static void main(String[] args) throws Exception {
         bridge = Path.of(args[0]);
@@ -143,6 +145,7 @@ public class LiveTests {
         run("wipeNoNag", only, Reliability033Tests::wipeNoNag);
         run("heroicEndTurn", only, Reliability033Tests::heroicEndTurn);
         run("thirstOneArtifact", only, Reliability033Tests::thirstOneArtifact);
+        run("researchOneLand", only, Reliability033Tests::researchOneLand);   // fb-0308
         run("shortCostSays", only, Reliability033Tests::shortCostSays);
         run("deckImportFixes", only, Reliability033Tests::deckImportFixes);
         run("decksImportNotes", only, Decks033Tests::importNotes);
@@ -160,6 +163,15 @@ public class LiveTests {
         run("decksOldGames", only, Decks033Tests::oldGames);
         run("missingSetFile", only, PlayerReportTests::missingSetFile);   // reports after 0.3.3 (PlayerReportTests)
         run("sacOutletOffered", only, PlayerReportTests::sacOutletOffered);
+        run("sephirothFourDeaths", only, PlayerReportTests::sephirothFourDeaths);
+        run("sephirothPod", only, PlayerReportTests::sephirothPod);
+        run("aiCommanderDestroyed", only, PlayerReportTests::aiCommanderDestroyed);
+        run("enduringComesBack", only, PlayerReportTests::enduringComesBack);
+        run("ajaniLaterDeath", only, PlayerReportTests::ajaniLaterDeath);
+        run("privateDeckMissing", only, PlayerReportTests::privateDeckMissing);   // fb-0317
+        run("noBlockSaid", only, PlayerReportTests::noBlockSaid);   // fb-0324
+        run("creaturesPayCounter", only, PlayerReportTests::creaturesPayCounter);   // fb-0320
+        run("enduringInCombat", only, PlayerReportTests::enduringInCombat);   // fb-0310
         run("discardBelowZero", only, PlayerReportTests::discardBelowZero);
         run("sameTriggers", only, PlayerReportTests::sameTriggers);
         if (!only.isEmpty()) run("sameTriggersBig", only, PlayerReportTests::sameTriggersBig);   // the player's 390, a measurement: only when named
@@ -168,9 +180,13 @@ public class LiveTests {
         run("sproutSwarm", only, RepeatsTests::sproutSwarm);   // fb-0131, fb-0138
         run("statueRepeat", only, RepeatsTests::statueRepeat);   // fb-0196
         run("drakeRepeat", only, RepeatsTests::drakeRepeat);   // fb-0196
+        run("mentorRepeat", only, RepeatsTests::mentorRepeat);   // fb-0325
         run("repeatReminder", only, RepeatsTests::repeatReminder);   // fb-0197
         run("squirrelTriggers", only, RepeatsTests::squirrelTriggers);   // fb-0183
         run("swarmTriggers", only, RepeatsTests::swarmTriggers);   // fb-0203, fb-0206
+        run("konradMindcrank", only, RepeatsTests::konradMindcrank);   // fb-0321
+        run("graveyardLook", only, RepeatsTests::graveyardLook);   // fb-0321
+        if (only.contains("konradGame")) run("konradGame", only, RepeatsTests::konradGame);   // fb-0321: a measurement
         run("plainBoard", only, RepeatsTests::plainBoard);   // fb-0263
         run("swarmAnswer", only, RepeatsTests::swarmAnswer);
         if (!only.isEmpty()) run("squirrelMeasure", only, RepeatsTests::squirrelMeasure);   // fb-0183, measurements: only when named
@@ -204,6 +220,7 @@ public class LiveTests {
         run("sameOwnTaxBelow", only, SameAnswerTests::sameOwnTaxBelow);
         run("firebendNotice", only, PlayerReportTests::firebendNotice);
         run("stackKeywords", only, PlayerReportTests::stackKeywords);
+        run("goneTarget", only, PlayerReportTests::goneTarget);
         run("legendWhichToken", only, TableWishesTests::legendWhichToken);   // clarity on the table (TableWishesTests)
         run("clansAllThree", only, TableWishesTests::clansAllThree);
         run("ygraPileFields", only, TableWishesTests::ygraPileFields);
@@ -506,11 +523,13 @@ public class LiveTests {
         for (String[] t : TokenBatchTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> TokenBatchTests.run(t[0]));   // 0.3.3: many tokens at once (GitHub issue 6)
         for (String[] t : Reports4Tests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> Reports4Tests.run(t[0]));   // 0.3.3: player reports fb-0078, fb-0079
         for (String[] t : LabPicksTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> LabPicksTests.run(t[0]));   // 0.3.4: player reports fb-0182, fb-0124, fb-0106
+        for (String[] t : LabTribalTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> LabTribalTests.run(t[0]));   // 0.3.6: player report fb-0269
         for (String[] t : OwnStealTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> OwnStealTests.run(t[0]));   // 0.3.3: Simic Manipulator with only your own creatures
         for (String[] t : StopsSacrificeTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsSacrificeTests.run(t[0]));
         for (String[] t : StopsSelfCountTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsSelfCountTests.run(t[0]));
         for (String[] t : StopsSpreeTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsSpreeTests.run(t[0]));
         for (String[] t : StopsUntargetedTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsUntargetedTests.run(t[0]));
+        for (String[] t : Reports036Tests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> Reports036Tests.run(t[0]));
         for (String[] t : HuntStopsTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntStopsTests.run(t[0]));
         for (String[] t : LethalDoubtTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> LethalDoubtTests.run(t[0]));
         for (String[] t : HuntCombatTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntCombatTests.run(t[0]));
@@ -518,6 +537,7 @@ public class LiveTests {
         run("aiCommanderHome", only, AiCommanderHomeTests::aiCommanderHome);
         run("aiShowdownWaits", only, AiReports036Tests::showdownWaits);   // fb-0254
         run("aiCantLoseFirst", only, AiReports036Tests::cantLoseFirst);   // fb-0258
+        run("aiBreachWaits", only, AiReports036Tests::breachWaits);   // fb-0231
         run("mulliganFreeFirst", only, FreeMulliganTests::freeFirst);   // fb-0242
         for (String[] t : AiChoiceTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiChoiceTests.run(t[0]));
         for (String[] t : AiPlanTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiPlanTests.run(t[0]));
@@ -659,12 +679,30 @@ public class LiveTests {
         run("boardNames", only, BoardNames::boardNames);   // 0.3.3: a misspelt card in a test board fails the test
         run("soakFixPreviewRefresh", only, SoakFixTests::previewRefresh);   // 0.3.1: "Auto-pay will tap" re-planned after a free hand tap
         if (!failed.isEmpty()) OUT.println("FAILED TESTS: " + String.join(" ", failed));   // read by .github/workflows/mac.yml
-        OUT.println(System.getenv("LIVETESTS_LIST") != null ? "LIST ONLY, NOTHING WAS TESTED" : failures == 0 ? "ALL LIVE TESTS PASSED" : failures + " LIVE TEST(S) FAILED");
+        if (!skipped.isEmpty()) OUT.println("SKIPPED TESTS (they need a deck that is not in the repository): " + String.join(" ", skipped));
+        OUT.println(System.getenv("LIVETESTS_LIST") != null ? "LIST ONLY, NOTHING WAS TESTED" : failures > 0 ? failures + " LIVE TEST(S) FAILED"
+                : skipped.isEmpty() ? "ALL LIVE TESTS PASSED" : "NO LIVE TEST FAILED, " + skipped.size() + " SKIPPED");
         suiteDone = true;
         System.exit(failures == 0 ? 0 : 1);
     }
 
     interface Test { void run() throws Exception; }
+
+    /** fb-0317: the deck this test is built on is somebody's own and not in the repository, so the test can't run here. */
+    static final class NeedsPrivateDeck extends RuntimeException {
+        final String file;
+        NeedsPrivateDeck(String file) {
+            super("needs " + file + ", a private deck that is not in the repository. The app doesn't need it.");
+            this.file = file;
+        }
+    }
+
+    /** A deck of my-decks/ that is left out of the repository on purpose: without it the test is skipped, not failed. */
+    static java.io.File privateDeck(String name) {
+        java.io.File f = bridge.resolve("..").resolve("my-decks").resolve(name).toFile();
+        if (!f.isFile()) throw new NeedsPrivateDeck("my-decks/" + name);
+        return f;
+    }
 
     /** Another program a test waits for: stopped after this time, so that a stuck one fails its test and not the whole run. */
     static Process atMost(int seconds, Process p) {
@@ -706,6 +744,13 @@ public class LiveTests {
             AssertionError board = BoardNames.wrong();
             if (board != null && error != null) board = new AssertionError(board.getMessage() + "; the test itself: " + error, error);
             if (board != null) throw board;
+            if (error instanceof NeedsPrivateDeck need) {
+                // GitHub's own runs (mac.yml) count these tests themselves, by a FAIL line with these words
+                if (System.getenv("GITHUB_ACTIONS") != null) throw new AssertionError(need.file + " exists", need);
+                skipped.add(name);
+                OUT.println("SKIP " + name + ": " + need.getMessage());
+                return;
+            }
             if (error != null) throw error;
             OUT.println("PASS " + name + " (" + (System.currentTimeMillis() - start) / 1000.0 + " s)");
         } catch (Throwable e) {

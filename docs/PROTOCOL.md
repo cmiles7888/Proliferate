@@ -189,6 +189,8 @@ Three decision kinds take a different answer:
   (Ghostly Prison). A goaded creature has no option to attack its goader while another player can be attacked by
   any number of creatures (Forge's rule), so a client's "all at X" must send it to one of its `mustBest` defenders instead. Identical tokens are separate
   options (one per token): choosing N of them attacks with exactly N (the same holds for `block`).
+  `"cantAttack":[{"id":122,"name":"Llanowar Elves","defender":"Bob","by":"Bob's Blazing Archon"}]` (0.3.6, absent when empty): creatures
+  that can't attack somebody because of another card's rule, and that card (also a spell of an earlier turn that has left the table).
 - `block`: options like `Runeclaw Bear (You, #133) blocks Hill Giant (Opponent, #147)` with `card` and `attacker` details.
   0.3.3: `hitBlocker` and `hitAttacker`, each `[assigned, shown, sure]` as in `hits` and only when it isn't simply the creature's power:
   what the attacker's full combat damage comes to when dealt to this blocker, and the blocker's when dealt to this attacker (doublers,
@@ -361,6 +363,7 @@ Options that are buttons carry `"button":"ok"` or `"button":"cancel"`.
   spell on the stack carries `"stackId"` too. Instead of a `None` row such a question has a `"Cancel"` option with
   `"button":"cancel"`, and Forge's `[FINISH TARGETING]` is `"Done choosing targets"` with `"button":"ok"`.
   `state.stack` items also list what they target on the stack: `"targetStack":[stack ids]`.
+  A target that changed zones is another object and is left out of `targetCards`; `"noTargetLeft":true` when none is left (0.3.6).
 - **Card numbers in a game with friends (0.3.6, `Ids.java`):** with more than one person in the game every card number a seat is
   sent (`id`, `targetCards`, `attackingId`, `attachedTo`, `card` / `source` of an update, `#n` in a label...) is a random stand-in
   of its own, not the engine's; another seat has another number for the same card. It stays the same while that player could follow
@@ -597,7 +600,7 @@ Any reply may carry `"smartStops":{...}`. With `"enabled":true` the fixed phase 
 "does this matter to me?" stops (`bridge/src/mtgar/bridge/SmartStops.java`); off by default.
 Fields (all optional): `enabled`, `myStops` / `theirStops` (extra PhaseType names), `stopWhenTargeted`,
 `stopWhenAttacked`, `stopOnMassEffects`, `stopBeforeMyTurn` (end step of the player before you,
-and an opponent's upkeep or end step with a new free action: a token to sacrifice, a `{T}` ability that untaps in every turn),
+and an opponent's upkeep or end step with a new free action: a token to sacrifice, a `{T}` ability that untaps in every turn, also by its own trigger at each end step),
 `stopOnEveryOpponentSpell`, `endTurnInterrupts`, `oppPace` (Round 8: `fast`/`normal`/`relaxed`/`off` or a number, see
 below), `aiPaceMs` (older clients: 0 turns opponent pacing off, anything else = Normal),
 one-shot flags `hold` (stop at your next priority, even for your own spell), `endTurn` (pass until your

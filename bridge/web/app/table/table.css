@@ -315,6 +315,12 @@
    look is unchanged; badges that sit on top (sword, xN, -) keep their own clicks. Desktop rows (no wrapping there). */
 .tw-table:not(.tw-m) .tw-row.tw-squeezed > .tw-card { pointer-events: none; }
 .tw-table:not(.tw-m) .tw-row.tw-squeezed > .tw-card > .tw-countb { pointer-events: auto; }
+/* fb-0303 (a pile of attacking Tribbles looked like one): cards that overlap hide the middle of the one before, and its ×N with it.
+   There the number is small and starts at the left edge, the strip that stays in sight. */
+.tw-table:not(.tw-m) .tw-row.tw-squeezed > .tw-card:not(:last-child) > .tw-countb { left: -2px; translate: none; min-width: 0; padding: 0 .2em; border-width: 1px; line-height: calc(1.65em - 2px); font-size: clamp(10.5px, calc(var(--cw, 80px) * .16), 14px); letter-spacing: -.02em; }
+.tw-countb i { font-style: normal; }
+.tw-table:not(.tw-m) .tw-row.tw-squeezed.tw-slim > .tw-card:not(:last-child) > .tw-countb { font-size: 10.5px; padding: 0 1px; border-width: 0; line-height: 1.65em; letter-spacing: -.07em; }
+.tw-table:not(.tw-m) .tw-row.tw-squeezed.tw-slim > .tw-card:not(:last-child) > .tw-countb i { display: none; }
 .tw-table:not(.tw-m) .tw-row.tw-squeezed > .tw-card::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 100%; pointer-events: auto; }
 .tw-table:not(.tw-m) .tw-row.tw-squeezed > .tw-card:not(:last-child)::before { width: calc(100% + 6px - var(--ov, 0px)); }
 .tw-table:not(.tw-m) .tw-oppfield .tw-row.tw-squeezed > .tw-card:not(:last-child)::before { width: calc(100% + 4px - var(--ov, 0px)); }
