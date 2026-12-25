@@ -1,0 +1,241 @@
+// The Deck Builder in a hidden Chrome against the app's own server with its real cards (not the made-up server of fake.mjs).
+// Start a quiet test server first (own --port and data folder, with the scryfall files in it), then:
+//   PORT=18961 node bridge/test/web/browser/builder.browser.mjs [case ...]      exit code 0 = every case passed. Not part of run.mjs.
+// No shop is ever opened: /api/app/open-* is answered here.  Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
+import { createRequire } from 'node:module'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url)), from = process.env.PLAYWRIGHT || path.resolve(here, '../../../../site/package.json');
+const { chromium } = createRequire(from)('playwright'), PORT = process.env.PORT || 18961, APP = `http://127.0.0.1:${PORT}/app/`, only = process.argv.slice(2);
+const cases = {}, OWNED = ['Sol Ring', 'Arcane Signet', 'Swords to Plowshares', 'Goblin Glasswright'];
+let bad = 0, good = 0;
+const chrome = await chromium.launch({ channel: process.env.CHANNEL || 'chrome', headless: true, args: ['--mute-audio'] });
+async function open({ w = 1920, h = 1080, phone = false, cards = false } = {}) {
+  const c = await chrome.newContext(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36' } : { viewport: { width: w, height: h } });
+  await c.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://127.0.0.1:${PORT}` });
+  const t = { stores: [], errs: [], asked: [] };
+  await c.route('**/api/app/open-*', r => { t.stores.push(r.request().postDataJSON()); r.fulfill({ json: { ok: true } }); });
+  if (!cards) await c.route('**/api/collection', r => r.fulfill({ json: { ok: true, owned: 0, names: 0 } }));
+  await c.addInitScript(() => { try { localStorage.setItem('app.tourSeen', '1'); localStorage.setItem('app.walkthrough', '{"off":true}'); } catch { /* not yet */ } });
+  const p = t.p = await c.newPage();
+  p.setDefaultTimeout(15000);
+  p.on('pageerror', e => t.errs.push(String(e.stack || e).slice(0, 300)));
+  p.on('request', r => { if (/\/api\/builder\//.test(r.url())) t.asked.push([r.url().replace(/.*builder\//, ''), r.postDataJSON?.() || null]); });
+  t.peek = (f, a) => p.evaluate(`(async()=>{const m=await import('/app/views/builder.js');return (${f})(m.peek,${JSON.stringify(a ?? null)})})()`);
+  t.text = q => p.$eval(q, e => e.textContent.replace(/\s+/g, ' ').trim());
+  t.count = q => p.$$eval(q, l => l.length);
+  t.home = async (hash = 'builder') => { await p.goto(APP + '#/' + hash); await p.waitForSelector('.dbk .ct:not(.ghostt), .dbk .dir:not(.ghostd), .dbk #cols .r', { timeout: 60000 }); };
+  t.pick = async name => { await p.click('[data-a=door][data-v=know]'); await p.fill('#q', name); await p.waitForFunction(n => document.querySelector('.dbk .ct:not(.ghostt)')?.dataset.c === n, name); await p.click('.dbk .ct >> nth=0'); await p.waitForSelector('.dir:not(.ghostd)'); };
+  t.build = async () => { await p.click(phone ? '#dbdock [data-a=build]' : '.how [data-a=build]'); await p.waitForSelector('#cols .r', { timeout: 60000 }); };
+  t.sum = () => t.peek('p => ({ n: Object.values(p.now().m).reduce((a, b) => a + b, 0) + p.now().cmd.length, m: p.now().m, cur: p.S.cur, vers: p.S.vers.length, step: p.S.step, say: p.S.say })');
+  t.end = () => c.close();
+  return t;
+}
+const is = (name, got, want = true) => { if (JSON.stringify(got) === JSON.stringify(want)) { good++; return; } bad++; console.log(`  FAIL ${name}\n     got:  ${JSON.stringify(got).slice(0, 400)}\n     want: ${JSON.stringify(want).slice(0, 400)}`); };
+
+cases.beginner = async () => {   // nobody's cards, a few clicks, a deck; everything still there after a reload and in a new window
+  const t = await open(), { p } = t;
+  await t.home();
+  is('no card is called yours', await t.count('.dbk .o-yours, .dbk .o-deck'), 0);
+  await p.click('[data-a=kind][data-v=lifegain]');
+  await p.waitForFunction(() => /^[\d,]+ commanders fit/.test(document.querySelector('.rh h2')?.textContent) && !/^3,/.test(document.querySelector('.rh h2').textContent));
+  await p.click('.dbk .ct >> nth=0'); await p.waitForSelector('.dir:not(.ghostd)');
+  is('the wish is the first way to play', await t.text('.dir .tag'), 'You asked for it');
+  await p.click('[data-a=src][data-v="0"]');
+  is('only my cards without cards explains itself', await t.text('#dbdlg h2'), 'Add your cards first');
+  await p.keyboard.press('Escape');
+  await t.build();
+  const s = await t.sum();
+  is('100 cards', s.n, 100);
+  is('nothing is called yours in the deck', await t.count('.dbk .o-yours, .dbk .o-deck'), 0);
+  is('one gold button', await p.$$eval('.dbk .btn.primary', l => l.map(e => e.textContent.trim())), ['Play it']);
+  await p.reload(); await p.waitForSelector('#cols .r', { timeout: 60000 });
+  is('the deck is there after a reload', (await t.sum()).m, s.m);
+  await p.goto('about:blank'); await p.goto(APP + '#/home'); await p.click('.nav [data-route=builder]'); await p.waitForSelector('#cols .r');
+  is('and after coming back from another screen', (await t.sum()).m, s.m);
+  is('no errors', t.errs, []); await t.end();
+};
+cases.back = async () => {   // Back goes one step back and forward again; the menu leads to the start; nothing is lost
+  const t = await open(), { p } = t, step = () => t.peek('p => p.S.step');
+  await t.home(); await t.pick('Talrand, Sky Summoner'); await t.build();
+  const m = (await t.sum()).m;
+  await p.goBack(); await p.waitForSelector('.how'); is('Back: step 2', await step(), 2);
+  await p.goBack(); await p.waitForSelector('.s1g'); is('Back: step 1', await step(), 1);
+  is('the name is still typed', await p.inputValue('#q'), 'Talrand, Sky Summoner');
+  await p.goForward(); await p.goForward(); await p.waitForSelector('#cols .r'); is('forward again', (await t.sum()).m, m);
+  await p.keyboard.press('Alt+ArrowLeft'); await p.waitForSelector('.how'); is('Alt+Left: step 2', await step(), 2);
+  await t.build(); is('Build with the same wishes shows the same deck', [(await t.sum()).m, (await t.sum()).vers], [m, 1]);
+  await p.click('.nav [data-route=builder]'); await p.waitForSelector('.s1g'); is('the menu leads to the start', await step(), 1);
+  await p.click('.steps [data-v="3"]'); await p.waitForSelector('#cols .r');
+  await p.click('[data-a=restart]'); await p.waitForSelector('.s1g'); is('Start over clears', await t.peek('p => [p.S.cmd, p.S.vers.length]'), [null, 0]);
+  await p.click('[data-a=bringback]'); await p.waitForSelector('#cols .r'); is('Bring it back', (await t.sum()).m, m);
+  is('no errors', t.errs, []); await t.end();
+};
+cases.hundred = async () => {   // Advanced adds up to exactly 100, or nothing is built
+  const t = await open(), { p } = t;
+  await t.home(); await t.pick('Krenko, Mob Boss');
+  await p.click('.ftb'); await p.waitForFunction(() => document.querySelector('#sum strong'));
+  const all = async () => +(await t.text('#sum strong')).split(' ')[0];
+  is('100 at the start', await all(), 100);
+  await t.peek('p => { p.S.must = []; }');
+  for (let i = 0; i < 70 && await all() === 100; i++) for (const id of ['ramp', 'draw', 'removal', 'protection', 'wipes', 'lands']) await p.evaluate(v => document.querySelector(`[data-a=plus][data-v=${v}]:not(:disabled)`)?.click(), id);
+  is('more than 100 is possible', await all() > 100);
+  is('and then nothing is built', await p.$eval('.how [data-a=build]', b => b.disabled));
+  await p.click('#sum [data-a=balance]'); is('balanced to 100', await all(), 100);
+  is('the fun part keeps a dozen', await t.peek('p => p.nums().fun >= 12'));
+  const want = await t.peek('p => p.nums().n');
+  await t.build(); is('100 cards', (await t.sum()).n, 100);
+  const got = await t.peek(`p => { const s = {}, v = p.now(); for (const n in v.m) { const q = v.info[n].pile; s[q] = (s[q] || 0) + v.m[n]; } return Object.fromEntries(['lands', 'ramp', 'draw', 'removal', 'wipes', 'protection'].map(k => [k, s[k] || 0])); }`);
+  is('the deck has those numbers, or says so', JSON.stringify(got) === JSON.stringify(want) || await t.peek('p => p.now().changed.some(x => /number/.test(x))'));
+  is('no errors', t.errs, []); await t.end();
+};
+cases.swap = async () => {   // keep, swap, undo, add with something going out, a sent-away card stays away
+  const t = await open(), { p } = t;
+  await t.home(); await t.pick('Meren of Clan Nel Toth'); await t.build();
+  const a = (await t.sum()).m;
+  await p.click('#cols .sw >> nth=2');
+  const out = await t.peek('p => p.S.pin');
+  await p.click('#side [data-a=swap]'); await p.waitForSelector('#side [data-a=swapto]');
+  is('up to three to choose from', await t.count('#side [data-a=swapto]') <= 3);
+  const inn = await p.$eval('#side [data-a=swapto]', e => e.dataset.v);
+  await p.click('#side [data-a=swapto] >> nth=0');
+  let b = await t.sum(); is('one out, one in', [b.n, !!b.m[out], b.m[inn]], [100, false, 1]);
+  is('it is said', b.say.startsWith(`Out: ${out}. In: ${inn.split(' // ')[0]}.`));
+  await p.click('[data-a=undo]'); is('undo', (await t.sum()).m, a);
+  await p.click('#cols .sw >> nth=2'); await p.click('#side [data-a=swap]'); await p.waitForSelector('#side [data-a=swapto]'); await p.click('#side [data-a=swapto] >> nth=0');
+  await p.click('#cols .sw >> nth=5'); const kept = await t.peek('p => p.S.pin'); await p.click('#side [data-a=keep]');
+  await p.click('[data-a=another]'); await p.waitForSelector('.pairs');
+  await p.click('[data-a=cmpyes]'); b = await t.sum();
+  is('another version: 100, the kept card stays, the swapped one stays away', [b.n, b.vers, b.m[kept], !!b.m[out]], [100, 2, 1, false]);
+  await p.click('[data-a=ver][data-v="0"]'); is('version 1 is still there', (await t.sum()).cur, 0);
+  const n = (await t.sum()).m, add = n['Vandalblast'] ? 'Shivan Dragon' : 'Craterhoof Behemoth';
+  await p.fill('#find', add); await p.waitForSelector('#tal-find [data-pick]'); await p.keyboard.press('Enter');
+  await p.waitForSelector('#side [data-a=addfor]');
+  is('every suggestion says why', await p.$$eval('#side [data-a=addfor] small', l => l.every(e => e.textContent.length > 5)));
+  await p.click('#side [data-a=addfor] >> nth=0'); b = await t.sum(); is('added', [b.n, b.m[add]], [100, 1]);
+  is('no errors', t.errs, []); await t.end();
+};
+cases.changes = async () => {   // Advanced on a finished deck changes only what is needed; Keep version 1 leaves all as it was
+  const t = await open(), { p } = t;
+  await t.home(); await t.pick('Lathril, Blade of the Elves'); await t.build();
+  const a = (await t.sum()).m;
+  await p.click('.hd [data-v=adv]'); is('nothing changed yet: nothing to show', await p.$eval('[data-a=rebuild]', b => b.disabled));
+  await p.click('[data-a=plus][data-v=draw]'); await p.click('[data-a=plus][data-v=draw]'); await p.click('[data-a=rebuild]'); await p.waitForSelector('.pairs');
+  is('two more card draw: two cards change', await t.text('.ch0 h2'), 'Version 2: 2 cards changed');
+  await p.goBack(); await p.waitForSelector('#cols .r'); is('Back leaves the comparison', [(await t.sum()).m, (await t.sum()).step], [a, 3]);
+  await p.click('.hd [data-v=adv]'); await p.click('[data-a=rebuild]'); await p.waitForSelector('.pairs'); await p.click('[data-a=cmpno]'); is('Keep version 1', (await t.sum()).m, a);
+  await p.click('[data-a=rebuild]'); await p.waitForSelector('.pairs'); await p.click('[data-a=cmpyes]'); is('Use version 2', [(await t.sum()).n, (await t.sum()).vers], [100, 2]);
+  is('no errors', t.errs, []); await t.end();
+};
+cases.shop = async () => {   // the shopping list in the words of the stores; the store pages open in the player's own browser
+  const t = await open(), { p } = t;
+  await t.home(); await t.pick('Yuma, Proud Protector'); await t.build();
+  await p.click('[data-a=dlg][data-v=shop]');
+  const n = await t.count('#dbdlg [data-shop]:checked');
+  await p.click('#dbdlg [data-a=store][data-v=tcg]'); await p.waitForFunction(() => /opens/.test(document.querySelector('#shsay').textContent));
+  const l = decodeURIComponent(t.stores[0].url.split('&c=')[1]).split('||');
+  is('every ticked card once', l.length, n);
+  is("TCGplayer's own name for Yuma", l.includes('1 Yuma, Proud Protector (Borderless)'));
+  await p.click('#dbdlg [data-a=store][data-v=ck]'); await p.waitForFunction(() => /Kingdom opens/.test(document.querySelector('#shsay').textContent));
+  is('Card Kingdom gets the same cards', [t.stores[1].store, t.stores[1].c.split('||').length], ['cardkingdom', n]);
+  await p.click('#dbdlg [data-a=shopall][data-v="0"]'); is('nothing ticked: no store', await p.$eval('#dbdlg [data-v=tcg]', b => b.disabled));
+  await p.click('#dbdlg [data-shop] >> nth=0'); const [d] = await Promise.all([p.waitForEvent('download'), p.click('#dbdlg [data-a=saveshop]')]); is('a file', /shopping list\.txt$/.test(d.suggestedFilename()));
+  await p.keyboard.press('Escape');
+  await p.click('#cols a.ln >> nth=0'); await p.waitForTimeout(300);
+  is('a line opens its card', /^https:\/\/www\.tcgplayer\.com\/product\/\d+$/.test(t.stores[2]?.url || ''));
+  await p.waitForTimeout(800); await p.dblclick('#cols a.ln >> nth=1'); await p.waitForTimeout(300); is('a double click opens it once', t.stores.length, 4);
+  is('no errors', t.errs, []); await t.end();
+};
+cases.save = async () => {   // saved, read again: the same 100 cards, and the picture that was chosen
+  const t = await open(), { p } = t;
+  await t.home(); await t.pick('Heliod, Sun-Crowned'); await t.build();
+  await p.fill('#dname', 'Browser check ' + Date.now().toString(36)); await p.keyboard.press('Enter');
+  await p.click('#cols .sw >> nth=4'); const n = await t.peek('p => p.S.pin');
+  await p.click('#side [data-a=print]'); await p.waitForSelector('dialog[open]'); await p.waitForTimeout(1500);
+  await p.click('.pr-dlg .pr-c >> nth=1'); await p.waitForSelector('.pr-dlg', { state: 'detached' });
+  const chosen = await t.peek('(p, n) => p.S.prints[n] || null', n);
+  is('a version was chosen', !!chosen);
+  await p.click('.hd [data-a=save]'); await p.waitForFunction(() => /Saved/.test(document.querySelector('.hd [data-a=save]').textContent));
+  const file = await t.peek('p => p.S.file'), text = await p.evaluate(async f => (await (await fetch('/api/deckfile?name=' + encodeURIComponent(f))).json()).text, file);
+  is('the file is what is shown', text.trim(), (await t.peek('p => p.theText()')).trim());
+  if (chosen) is('with the chosen version', text.includes(`1 ${n} (${String(chosen.set).toUpperCase()}) ${chosen.number}`));
+  const c = await p.evaluate(async x => (await fetch('/api/check', { method: 'POST', body: JSON.stringify({ text: x, format: 'commander', commanders: [], name: 'x' }) })).json(), text);
+  is('legal, by the app itself', [c.ok, c.lines.filter(l => l.count).reduce((s, l) => s + l.count, 0)], [true, 100]);
+  await p.click('.hd [data-a=play]'); await p.waitForFunction(() => location.hash.startsWith('#/play')); is('Play has the deck', await p.evaluate(() => JSON.parse(localStorage.getItem('stackwise.lobby')).file), file);
+  is('no errors', t.errs, []); await t.end();
+};
+cases.two = async () => {   // two commanders, a Background
+  const t = await open(), { p } = t;
+  await t.home(); await t.pick('Tymna the Weaver'); await p.click('[data-a=open][data-v=pair]'); await p.fill('#pq', 'thrasios'); await p.click('.pairg .ct >> nth=0');
+  await p.waitForSelector('.dir:not(.ghostd)'); await t.build();
+  is('both lead, 100 cards', [await t.peek('p => p.now().cmd'), (await t.sum()).n], [['Tymna the Weaver', 'Thrasios, Triton Hero'], 100]);
+  is('the list names both', (await t.peek('p => p.theText()')).startsWith('// Commander\n1 Tymna the Weaver\n1 Thrasios, Triton Hero\n\n'));
+  await p.click('.steps [data-v="1"]'); await t.pick('Wilson, Refined Grizzly'); await p.waitForSelector('[data-k=pairb]'); is('a Background', (await t.text('[data-k=pairb]')).trim(), 'Add a Background');
+  await p.click('[data-a=open][data-v=pair]'); await p.click('.pairg .ct >> nth=1'); await p.waitForSelector('.dir:not(.ghostd)'); await t.build(); is('100 with a Background', [(await t.sum()).n, await t.peek('p => p.now().cmd.length')], [100, 2]);
+  await p.click('.steps [data-v="1"]'); await t.pick('Krenko, Mob Boss'); is('Krenko leads alone', await t.count('[data-k=pairb]'), 0);
+  is('no errors', t.errs, []); await t.end();
+};
+cases.owned = async () => {   // "Yours" only for what My Collection holds (the server's data must hold OWNED, see the self test)
+  const t = await open({ cards: true }), { p } = t;
+  await t.home();
+  if (!await t.peek('p => p.isReady()') || !(await p.evaluate(async () => (await (await fetch('/api/collection')).json()).owned))) { console.log('  (skipped: My Collection is empty here)'); await t.end(); return; }
+  await t.pick('Krenko, Mob Boss'); await t.build();
+  const names = new Set((await p.evaluate(async () => { const o = []; for (let i = 0; ; i += 500) { const r = await (await fetch(`/api/collection/cards?offset=${i}&limit=500`)).json(); o.push(...r.cards.map(c => c.name)); if (!r.cards.length || i + 500 >= r.names) return o; } })).map(n => n.split(' // ')[0]));
+  const said = await t.peek(`p => Object.keys(p.now().m).filter(n => p.ownOf(p.card(n)).k === 'yours')`), got = await t.peek(`p => Object.keys(p.now().m).filter(n => p.ownOf(p.card(n)).k === 'get')`);
+  is('every "Yours" is in My Collection', said.filter(n => !names.has(n.split(' // ')[0])), []);
+  is('nothing owned is on the shopping list', got.filter(n => names.has(n.split(' // ')[0])), []);
+  is('some are', said.length > 5);
+  await p.click('[data-v="own:yours"]'); is('a click shows only those', await p.$$eval('#cols .r', l => l.length), await t.peek(`p => Object.keys(p.now().m).filter(n => { const o = p.ownOf(p.card(n)); return o.k === 'yours' || o.k === 'basic' && o.free > 0; }).length`));
+  is('no errors', t.errs, []); await t.end();
+};
+cases.keys = async () => {   // everything without a mouse
+  const t = await open(), { p } = t;
+  await t.home();
+  await p.focus('#kq'); await p.keyboard.type('vampires'); await p.keyboard.press('Enter'); is('a word and Enter', await t.peek('p => p.S.kinds'), ['t:Vampire']);
+  await p.click('[data-a=door][data-v=know]'); await p.keyboard.type('edgar mark'); await p.waitForFunction(() => /Edgar/.test(document.querySelector('.dbk .ct:not(.ghostt)')?.dataset.c || '')); await p.waitForTimeout(250); await p.keyboard.press('Enter');
+  await p.waitForSelector('.dir:not(.ghostd)'); is('Enter takes the first', await t.peek('p => p.S.cmd'), 'Edgar Markov');
+  await p.focus('.how [data-a=build]'); await p.keyboard.press('Enter'); await p.waitForSelector('#cols .r');
+  await p.focus('#cols [data-row][tabindex="0"]'); const a = await p.evaluate(() => document.activeElement.dataset.row); await p.keyboard.press('ArrowDown'); const b = await p.evaluate(() => document.activeElement.dataset.row); is('arrows walk the list', a !== b && !!b);
+  await p.keyboard.press('Tab'); is('Tab: its own button', await p.evaluate(() => [document.activeElement.className, document.activeElement.dataset.v]), ['sw', b]);
+  await p.keyboard.press('Enter'); is('held at the side', await t.peek('p => p.S.pin'), b);
+  await p.keyboard.press('Escape'); is('Esc lets go', await t.peek('p => p.S.pin'), null);
+  await p.click('[data-a=more]'); await p.keyboard.press('ArrowDown'); is('the menu', await p.evaluate(() => /Pull list/.test(document.activeElement.textContent))); await p.keyboard.press('Escape'); is('closed', await t.count('.menu'), 0);
+  is('no errors', t.errs, []); await t.end();
+};
+cases.trouble = async () => {   // a server that fails: plain words, nothing lost, and it goes on
+  const t = await open(), { p } = t; let off = false;
+  await p.context().route('**/api/builder/{build,adjust,swap,cuts,compare}', r => off ? r.abort() : r.fallback());
+  await t.home(); await t.pick('Prosper, Tome-Bound'); await p.waitForTimeout(1500); await p.click('[data-a=br][data-v="3"]'); off = true; await p.waitForTimeout(400);
+  await p.click('.how [data-a=build]'); await p.waitForSelector('.go .sayb'); is('it says something', (await t.text('.go .sayb')).length > 15);
+  is('the button is back', await p.$eval('.how [data-a=build]', b => !b.disabled));
+  off = false; await t.build(); is('then it works', (await t.sum()).n, 100);
+  off = true; await p.click('[data-a=another]'); await p.waitForFunction(() => document.querySelector('.say').textContent.length > 20 && !/Ready/.test(document.querySelector('.say').textContent)); is('the deck stays', (await t.sum()).n, 100);
+  await t.end();
+};
+cases.phone = async () => {
+  const t = await open({ phone: true }), { p } = t, side = () => p.evaluate(() => document.getElementById('main').scrollWidth - document.getElementById('main').clientWidth);
+  await t.home(); is('no sideways scrolling', await side(), 0);
+  await p.click('#dbdock [data-a=toresults]'); await p.waitForTimeout(700); await p.click('.dbk .ct >> nth=1'); await p.waitForSelector('.dir:not(.ghostd)'); is('step 2 fits', await side(), 0);
+  await t.build(); is('the deck fits', [await side(), (await t.sum()).n], [0, 100]);
+  await p.click('#cols .sw >> nth=3'); await p.click('#dbdlg [data-a=swap]'); await p.waitForSelector('#dbdlg [data-a=swapto]'); await p.click('#dbdlg [data-a=swapto] >> nth=0'); await p.waitForSelector('#dbdlg', { state: 'detached' }); is('swapped', [await t.count('#dbdlg'), (await t.sum()).n], [0, 100]);
+  await p.goBack(); await p.waitForSelector('.how'); is('Back', await t.peek('p => p.S.step'), 2);
+  is('no errors', t.errs, []); await t.end();
+};
+cases.one = async () => {   // picture, price and link of a line are the same printing
+  const t = await open(), { p } = t;
+  await t.home(); await t.pick('Atraxa, Praetors\' Voice'); await t.build(); await p.waitForTimeout(2500);
+  const l = await t.peek(`async p => { const o = []; for (const n in p.now().m) { const c = p.card(n), e = document.querySelector('#cols [data-row="' + CSS.escape(n) + '"]'); o.push([n, c.ps, c.pn, c.pid, e ? e.href : '']); } return o; }`);
+  if (!l.some(x => x[1])) { console.log('  (skipped: this copy of the prices is from before 0.3.6)'); await t.end(); return; }
+  is('every line links to the priced printing', l.filter(x => x[3] && x[4] !== 'https://www.tcgplayer.com/product/' + x[3]).map(x => x[0]), []);
+  await p.click('[data-a=show][data-v=pics]'); await p.waitForTimeout(2500);
+  is('and the picture asked for is that one', await p.$$eval('#cols .cd', e => e.filter(x => !/\|\w+\|/.test(x.dataset.p)).length), 0);
+  await t.end();
+};
+
+for (const [n, f] of Object.entries(cases)) {
+  if (only.length && !only.includes(n)) continue;
+  const g = good, b = bad, t0 = Date.now();
+  try { await f(); } catch (e) { bad++; console.log(`  FAIL ${n} stopped: ${String(e && e.stack || e).slice(0, 600)}`); }
+  console.log(`${n.padEnd(10)} ${good - g} passed, ${bad - b} failed (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+}
+await chrome.close();
+console.log(bad ? `${bad} FAILED` : `ALL ${good} PASSED`);
+process.exitCode = bad ? 1 : 0;

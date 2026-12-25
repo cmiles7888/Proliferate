@@ -741,3 +741,6 @@ dialog.dbk.modal .m-body, dialog.dbk.modal .m-body:focus-visible { outline: 0; b
   .dbk .doors.tabs { gap: 0; justify-content: space-between; }
   .dbk .doors.tabs button { padding-left: 0; padding-right: 0; letter-spacing: -.01em; }
 }
+.dbk .at .mk { margin-right: 5px; }
+@media (max-width: 760px) { dialog.modal.dbk.w { width: 100%; max-width: 100%; } .dbk .db1 .seg button { padding-left: 4px; padding-right: 4px; } }
+@media (max-width: 760px) { .dbk .doors.tabs { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; } .dbk .doors.tabs button { flex: 0 1 auto; font-size: 14px; } }
