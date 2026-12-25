@@ -48,7 +48,7 @@ const COLOR_WORD = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green', C:
 
 /** R15 table-prompts: Esc answers only buttons that mean "cancel / no" (Forge's proliferate "Mine" or a coin's "Tails" is a
  *  cancel-slot button too, and a reflex Esc must never press those). */
-const CANCEL_WORDS = /^(cancel|no|decline|don['’]?t\b|do not\b|skip|not now|never ?mind|close|back|keep the current)\b/i;   // R15 table-prompts2: + a retarget's "Keep the current target: …"
+const CANCEL_WORDS = /^(cancel|no|decline|don['’]?t\b|do not\b|skip|not now|never ?mind|close|back|find nothing|take only|keep the current)\b/i;   // R15 table-prompts2: + a retarget's "Keep the current target: …"
 const isCancelLike = o => { const l = String(o.label || '').trim(); return /^cancel$/i.test(l) || (o.button === 'cancel' && !/^auto/i.test(l) && CANCEL_WORDS.test(l)); };
 const MANA_WORDS = { WHITE: 'W', BLUE: 'U', BLACK: 'B', RED: 'R', GREEN: 'G', COLORLESS: 'C', COLOURLESS: 'C' };
 
@@ -94,6 +94,7 @@ function titleFor(d) {
   if (d.chapter) return 'Which chapter do you start on?';   // 0.3.3: read ahead (util.js tidyDecision)
   if (isExert(d)) return exertWord(d) === 'enlist' ? 'Enlist with any attackers?' : 'Exert any attackers?';
   if (isCompanionAsk(d)) return 'Choose your companion';
+  if (d.searchStop) return String(d.prompt).split('?')[0] + '?';
   if (d.kind === 'libraryBottom' && d.options.filter(o => !o.button).length === 1 && (d.min || 0) === 0) return /scry/i.test(p) || /top or bottom/i.test(p) ? 'Scry 1' : 'Top or bottom?';
   if (/who would you like to start|who goes first|play first/i.test(p)) return 'Who goes first?';
   if (/play or draw/i.test(p)) return 'Play or draw?';   // R15 live-practice: the coin toss (no longer a card offer)
@@ -1076,6 +1077,12 @@ export function createDialogs(ctx) {
         : single && sel[0].rep.card ? `${isLegendRule(d) ? 'Keep' : 'OK'}: ${shortName(nameOf(sel[0].rep))}`
         : single ? 'OK'
         : `OK (${n}${d.max > 1 && d.max < 99 ? '/' + d.max : ''})`;
+      if (d.search) {   // 0.3.6: a search may stop early, in so many words and never as the gold button
+        const fewer = n > 0 && n < d.max && n < items.length && d.max < 99;
+        ok.hidden = !n && hasCancel(d);   // ("Find nothing" is there already)
+        ok.classList.toggle('tw-primary', n > 0 && !fewer);
+        if (!n) ok.textContent = 'Find nothing'; else if (fewer) ok.textContent = `Take only ${n === 1 ? 'this one' : `these ${n}`}`;
+      }
       if (few) { const w = allOrNothing(d, units.flatMap(u => u.members.slice(0, count.get(u.key)))).warn; few.innerHTML = w ? `${icon('warn')} ${esc(w)}` : ''; few.hidden = !w; }
       if (guideN) guideN.textContent = `${n} of ${d.max} chosen`;
       for (const b of forgeOk) b.classList.toggle('tw-primary', n === 0 && !targetList);   // R15 table-prompts
@@ -1147,7 +1154,7 @@ export function createDialogs(ctx) {
     if (units.length > 24 || d.nameACard || find) {
       const box = el('input', 'tw-optfilter');
       box.type = 'search'; box.autocomplete = 'off'; box.spellcheck = false;
-      box.placeholder = (ctx.touchText || String)(d.nameACard ? `Type any card name (${Number(d.searchable) > 0 ? Number(d.searchable).toLocaleString('en-US') + ' names' : 'any card'}), then Enter` : isCards ? 'Filter by card name…' : 'Type to filter…');   // R31 (m10)
+      box.placeholder = (ctx.touchText || String)(d.nameACard ? `Type any card name (${Number(d.searchable) > 0 ? Number(d.searchable).toLocaleString('en-US') + ' names' : 'any card'}), then Enter` : isCards ? 'Find a card: a name, or a type like Goblin' : 'Type to filter…');   // R31 (m10)
       box.setAttribute('aria-label', 'Filter the choices');
       box.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin:0 0 8px;padding:6px 10px;border-radius:6px;border:1px solid rgba(226,195,138,.35);background:rgba(0,0,0,.25);color:inherit;font:inherit';
       if (find) list.before(cardFinder(units.map(u => ({ el: u.el, card: u.rep.card, name: nameOf(u.rep) })), box));
