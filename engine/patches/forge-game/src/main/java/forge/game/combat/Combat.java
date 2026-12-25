@@ -73,6 +73,77 @@ public class Combat {
     // List holds creatures who have dealt 1st strike damage to disallow them deal damage on regular basis (unless they have double-strike KW)
     private final Supplier<CardCollection> combatantsThatDealtFirstStrikeDamage = Suppliers.memoize(CardCollection::new);
 
+    // Proliferate (fb-0331): where each attacker was found last, so that with 1,000 attackers "who blocks this one?" doesn't walk through all
+    // of them. Every hit is checked against the real lists, so nothing has to keep it up to date (and an undo doesn't have to restore it:
+    // an anonymous class is left alone by it).
+    private abstract static class Finder {
+        abstract AttackingBand find(Card c, Multimap<GameEntity, AttackingBand> bands);
+    }
+
+    private static final int MANY_BANDS = 24;
+
+    private final Finder finder = new Finder() {
+        private Map<Card, Object[]> places;
+
+        @Override
+        AttackingBand find(final Card c, final Multimap<GameEntity, AttackingBand> bands) {
+            final Object[] at = places == null ? null : places.get(c);
+            final AttackingBand band = at == null ? null : there(c, at, bands);
+            if (band != null) {
+                return band;
+            }
+            // not where it was: look for it, and when hardly any place is known yet, note them all on the way
+            final boolean all = places == null || places.size() < bands.size() / 2;
+            final Map<Card, Object[]> notes = all ? new IdentityHashMap<>() : places;
+            AttackingBand found = null;
+            for (final GameEntity defender : bands.keySet()) {
+                int i = 0;
+                for (final AttackingBand ab : bands.get(defender)) {
+                    if (all) {
+                        for (final Card a : ab.getAttackers()) {
+                            notes.put(a, new Object[] { defender, i });
+                        }
+                    }
+                    if (found == null && ab.contains(c)) {
+                        found = ab;
+                        notes.put(c, new Object[] { defender, i });
+                        if (!all) {
+                            return found;
+                        }
+                    }
+                    i++;
+                }
+            }
+            if (all) {
+                places = notes;
+            }
+            return found;
+        }
+
+        private AttackingBand there(final Card c, final Object[] at, final Multimap<GameEntity, AttackingBand> bands) {
+            final Collection<AttackingBand> of = bands.get((GameEntity) at[0]);
+            final int i = (Integer) at[1];
+            if (!(of instanceof List<AttackingBand> list) || i >= list.size()) {
+                return null;
+            }
+            final AttackingBand band = list.get(i);
+            return band.contains(c) ? band : null;
+        }
+    };
+
+    private AttackingBand attackingBandOf(final Card c) {
+        final Multimap<GameEntity, AttackingBand> bands = attackedByBands.get();
+        if (bands.size() >= MANY_BANDS) {
+            return finder.find(c, bands);
+        }
+        for (final AttackingBand ab : bands.values()) {
+            if (ab.contains(c)) {
+                return ab;
+            }
+        }
+        return null;
+    }
+
     public Combat(final Player attacker) {
         playerWhoAttacks = attacker;
         legacyOrderCombatants = playerWhoAttacks.getGame().getRules().hasOrderCombatants();
@@ -144,7 +215,8 @@ public class Combat {
      * existing combat assignments are not affected.
      */
     public final void refreshAttackConstraints() {
-        attackConstraints = new AttackConstraints(this);
+        // fb-0331: a combat the AI only imagines builds them when they are asked for, which is hardly ever (1,000 attackers: 1,000 of each)
+        attackConstraints = playerWhoAttacks.getGame().isBigThought() ? null : new AttackConstraints(this);
     }
 
     @Override
@@ -212,7 +284,7 @@ public class Combat {
 
     public final AttackConstraints getAttackConstraints() {
         if (attackConstraints == null) { // a copied combat builds them when first needed
-            refreshAttackConstraints();
+            attackConstraints = new AttackConstraints(this);
         }
         return attackConstraints;
     }
@@ -348,10 +420,9 @@ public class Combat {
         if (c == null) {
             return null;
         }
-        for (AttackingBand ab : attackedByBands.get().values()) {
-            if (ab.contains(c)) {
-                return ab;
-            }
+        final AttackingBand here = attackingBandOf(c);
+        if (here != null) {
+            return here;
         }
         CombatLki lki = lkiCache.get().get(c).getCombatLKI();
         return lki == null || !lki.isAttacker ? null : lki.getFirstBand();
@@ -383,12 +454,7 @@ public class Combat {
      * Checks if a card is currently attacking, returns false if the card is not currently attacking, even if its LKI was.
      */
     public final boolean isAttacking(Card card) {
-        for (AttackingBand ab : attackedByBands.get().values()) {
-            if (ab.contains(card)) {
-                return true;
-            }
-        }
-        return false;
+        return attackingBandOf(card) != null;
     }
 
     public final CardCollection getAttackers() {

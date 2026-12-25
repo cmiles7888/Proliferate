@@ -703,9 +703,101 @@ public class Game {
         }
     }
 
+    // ---- Proliferate (fb-0331: 1,000 Squirrels): every question of the AI about an attack or a block ("what stops it?", "what changes its
+    // damage?") looks through all cards in play for the few with an ability that says so. While the AI thinks (nothing changes in the
+    // game then), a big board is looked through once and the cards without any such ability are left out. Only for the callers that ask
+    // for ZoneType.STATIC_ABILITIES_SOURCE_ZONES itself: they read static abilities and replacement effects and nothing else.
+    private static final ThreadLocal<Map<Game, Thought>> THOUGHT = new ThreadLocal<>();
+    private static final int BIG_BOARD = 80;
+
+    /** What is known of a game in one thought; sources == null: a small board, where everything is asked as always. */
+    private static final class Thought {
+        private CardCollection sources, replacing;
+        private final Map<String, Object> answers = new HashMap<>();
+    }
+
+    /** The AI starts thinking on this thread. @return whether it wasn't already: then call {@link #endThought} in the end. */
+    public static boolean beginThought() {
+        if (THOUGHT.get() != null) {
+            return false;
+        }
+        THOUGHT.set(new IdentityHashMap<>(4));
+        return true;
+    }
+
+    public static void endThought() {
+        THOUGHT.remove();
+    }
+
+    private Thought thought() {
+        final Map<Game, Thought> thought = THOUGHT.get();
+        if (thought == null) {
+            return null;
+        }
+        Thought known = thought.get(this);
+        if (known == null) {
+            final CardCollectionView all = getCardsIn((Iterable<ZoneType>) EnumSet.copyOf(ZoneType.STATIC_ABILITIES_SOURCE_ZONES));
+            known = new Thought();
+            if (getPlayers().getCardsIn(ZoneType.Battlefield).size() >= BIG_BOARD) {
+                known.sources = new CardCollection();
+                for (final Card c : all) {
+                    if (!c.getStaticAbilities().isEmpty() || !c.getReplacementEffects().isEmpty()) {
+                        known.sources.add(c);
+                    }
+                }
+                final CardCollection replacing = new CardCollection();
+                forEachCardInGame(c -> {
+                    if (!c.getReplacementEffects().isEmpty()) {
+                        replacing.add(c);
+                    }
+                    return true;
+                });
+                known.replacing = replacing;
+            }
+            thought.put(this, known);
+        }
+        return known.sources == null ? null : known;
+    }
+
+    /** The AI thinks, about a board so big that alike cards are worth looking at only once. */
+    public boolean isBigThought() {
+        return thought() != null;
+    }
+
+    /** {@link #forEachCardInGame}, for a caller that only wants the cards with a replacement effect of their own. */
+    public void forEachReplacingCard(final Visitor<Card> visitor) {
+        final Thought thought = thought();
+        if (thought == null) {
+            forEachCardInGame(visitor);
+        } else {
+            visitor.visitAll(thought.replacing);
+        }
+    }
+
+    /** An answer that stays the same during one thought about a big board; otherwise it is simply asked. */
+    @SuppressWarnings("unchecked")
+    public <T> T inThought(final String question, final java.util.function.Supplier<T> ask) {
+        final Thought thought = thought();
+        if (thought == null) {
+            return ask.get();
+        }
+        Object known = thought.answers.get(question);
+        if (known == null) {
+            known = ask.get();
+            thought.answers.put(question, known);
+        }
+        return (T) known;
+    }
+
     public CardCollectionView getCardsIn(final Iterable<ZoneType> zones) {
         if (zones == null) {
             return CardCollection.EMPTY;
+        }
+        if (zones == ZoneType.STATIC_ABILITIES_SOURCE_ZONES) {
+            final Thought thought = thought();
+            if (thought != null) {
+                return thought.sources;
+            }
         }
 
         final PlayerCollection players = getPlayers();

@@ -566,3 +566,13 @@ run don't have the script patches, so those tests put the patched script in plac
   Insurrection is cast, before combat, when the power of all creatures decides something. Test: `nightBorrowed`.
 - `forge-ai/.../AiAttackController.java` (`isDamageEngine`; 0.3.6, fb-0298): a creature that pays off the damage of the AI's other sources
   (Ghyrson Starn, Kelermorph) doesn't attack into a blocker that kills it, unless the attack wins. Test: `nightGhyrson`.
+- **Big token boards (0.3.6, fb-0331).** From 80 cards on the battlefield the AI thinks about kinds of creatures, not about each one; smaller
+  boards take the old path. The aim is the same answer as before, without asking the same question again for each token.
+  `forge-game/.../Game.java` (`beginThought`, `endThought`, `isBigThought`, `inThought`, `forEachReplacingCard`): while one decision is being
+  made nothing on the table changes, so an answer may be remembered for that decision and that thread; only cards with static or replacement
+  abilities are asked for them. `forge-ai/.../Alike.java` (new, ours): what makes two creatures the same for a fight (`answer`, `some`, `many`).
+  `AiBlockController`, `AiAttackController`, `AiController`, `ComputerUtil`, `ComputerUtilCard`, `ComputerUtilCombat`, `ability/PumpAiBase.java`
+  (new copy), `ability/ChangeZoneAi.java`, `ability/PumpAllAi.java`: ask once per kind. `forge-game/.../combat/Combat.java` (`Finder`, lazy
+  `getAttackConstraints`), `combat/AttackConstraints.java` (new copy, lazy "others"), `combat/CombatUtil.java`,
+  `replacement/ReplacementHandler.java`: no walk over every attacker for every attacker. Tests: `bigBoardQuick` (300 against the AI, time and
+  behaviour), `bigBoardTurns` (named; BB_* in the environment, prints times and a profile).

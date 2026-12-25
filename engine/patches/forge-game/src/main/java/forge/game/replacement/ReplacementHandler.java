@@ -115,8 +115,8 @@ public class ReplacementHandler {
 
         final List<ReplacementEffect> possibleReplacers = Lists.newArrayList();
 
-        // Round up Static replacement effects
-        game.forEachCardInGame(crd -> {
+        // Round up Static replacement effects (fb-0331: while the AI thinks about a big board, only the cards that have any)
+        final forge.util.Visitor<Card> collect = crd -> {
             Card c = preList == null ? crd : preList.get(crd);
 
             // only when not prelist
@@ -176,7 +176,12 @@ public class ReplacementHandler {
                 }
             }
             return true;
-        }, affectedCard != null && affectedCard.isInZone(ZoneType.Sideboard));
+        };
+        if (preList == null && event != ReplacementType.Moved) {
+            game.forEachReplacingCard(collect);
+        } else {
+            game.forEachCardInGame(collect, affectedCard != null && affectedCard.isInZone(ZoneType.Sideboard));
+        }
 
         if (affectedLKI != null) {
             // need to set the Host Card there so it is not connected to LKI anymore?

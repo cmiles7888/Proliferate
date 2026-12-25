@@ -17,11 +17,12 @@ import com.google.gson.JsonObject;
 final class BigBoardTests {
     private BigBoardTests() {}
 
-    static final String[][] TESTS = { { "bigBoardTurns", "named" } };
+    static final String[][] TESTS = { { "bigBoardTurns", "named" }, { "bigBoardQuick", "always" } };
 
     static void run(String name) throws Exception {
         switch (name) {
             case "bigBoardTurns" -> turns();
+            case "bigBoardQuick" -> quick();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
     }
@@ -29,12 +30,16 @@ final class BigBoardTests {
     static String env(String k, String def) { return System.getenv().getOrDefault(k, def); }
     static int num(String k, int def) { return Integer.parseInt(env(k, "" + def)); }
 
+    private static final String LIFE = env("BB_LIFE", "5000");
+
     /** What was measured: the AI's thinking in ms by "turn step", and the longest single wait. */
     static final class Times {
         final Map<String, Long> by = new java.util.LinkedHashMap<>();
         long longest, total;
         String where = "";
         int attackers;
+        final Map<String, Integer> sent = new java.util.LinkedHashMap<>();   // by turn: the most creatures seen attacking
+        String lives = "";
         boolean over;
     }
 
@@ -60,6 +65,12 @@ final class BigBoardTests {
                     if (ms > t.longest) { t.longest = ms; t.where = at[0] + " -> " + step + " " + ScriptPolicy.str(msg, "type") + "/" + ScriptPolicy.str(msg, "kind"); }
                 }
                 at[0] = step;
+                if (s != null) {
+                    if (s.has("combat")) t.sent.merge(step.replaceAll(" [A-Z_0-9]+$", ""), s.getAsJsonArray("combat").size(), Math::max);
+                    StringBuilder b = new StringBuilder();
+                    for (var e : s.getAsJsonArray("players")) b.append(e.getAsJsonObject().get("life").getAsInt()).append(' ');
+                    t.lives = b.toString().trim();
+                }
                 JsonObject r = super.onMessage(msg);
                 since[0] = System.currentTimeMillis();
                 return r;
@@ -67,7 +78,7 @@ final class BigBoardTests {
         };
         you.smartStops = true;
         you.measureEvery = 1_000_000;
-        List<String> sc = new ArrayList<>(List.of("p2library=" + BoardsQaTests.many("Mountain", 20), "p3library=" + BoardsQaTests.many("Swamp", 20), "p0life=5000", "p1life=5000", "p2life=5000", "p3life=5000", "activeplayer=p1",
+        List<String> sc = new ArrayList<>(List.of("p2library=" + BoardsQaTests.many("Mountain", 20), "p3library=" + BoardsQaTests.many("Swamp", 20), "p0life=" + LIFE, "p1life=" + LIFE, "p2life=" + LIFE, "p3life=" + LIFE, "activeplayer=p1",
                 "p0battlefield=" + join(myCards, mine, token), "p1battlefield=" + join(aiCards, ai, token), "p2battlefield=Mountain", "p3battlefield=Swamp"));
         if (!hand.isEmpty()) sc.add("p1hand=" + hand);
         sc.removeIf(l -> Integer.parseInt(l.replaceAll("^(?:activeplayer=)?p(\\d).*", "$1")) >= players);
@@ -98,7 +109,28 @@ final class BigBoardTests {
         StringBuilder b = new StringBuilder();
         t.by.forEach((k, v) -> { if (v >= 100) b.append(k).append('=').append(v).append("  "); });
         System.out.println("  TIMES total " + t.total + " longest " + t.longest + " (" + t.where + ") attackers " + t.attackers + (t.over ? " TIMED OUT" : "") + " | " + b);
+        System.out.println("  SENT " + t.sent + ", life at the end " + t.lives);
         LiveTests.check(!t.over, "not over time");
+    }
+
+    /** fb-0331: 300 tokens on your side, then on the AI's: two AI turns and yours. It took 47 s and more than 100 s; about 5 s each now. */
+    static void quick() throws Exception {
+        String ai = "Swamp;Swamp;Mountain;Mountain;Plains;Plains;Forest;Forest;Serra Angel;Grizzly Bears;Hill Giant;Giant Spider;Craw Wurm", hand = "Murder;Lightning Bolt;Giant Growth;Grizzly Bears;Pacifism";
+        // a decision that fails inside the AI is only written to the error stream, and looks fast
+        java.io.PrintStream real = System.err;
+        java.io.ByteArrayOutputStream said = new java.io.ByteArrayOutputStream();
+        System.setErr(new java.io.PrintStream(said, true));
+        try { quickBoards(ai, hand); } finally { System.setErr(real); }
+        List<String> failed = said.toString().lines().filter(l -> l.contains("Exception")).limit(3).toList();
+        LiveTests.check(failed.isEmpty(), "no AI decision failed: " + failed);
+    }
+
+    private static void quickBoards(String ai, String hand) throws Exception {
+        for (int side = 0; side < 2; side++) {
+            Times t = measure(side == 0 ? 300 : 0, side == 0 ? 0 : 300, "g_1_1_squirrel", side == 0 ? "Forest" : "Forest;Serra Angel;Hill Giant;Giant Spider", ai, hand, 2, false, 2, 60);
+            System.out.println("  300 tokens, " + (side == 0 ? "yours" : "the AI's") + ": " + t.total + " ms, longest step " + t.longest + " ms");
+            LiveTests.check(!t.over && t.total < 25_000, "played in time: " + t.total + " ms");
+        }
     }
 
     /** A sampler: which engine methods the game thread is in, every 5 ms. */
@@ -122,7 +154,7 @@ final class BigBoardTests {
                     StringBuilder way = new StringBuilder();
                     int steps = 0;
                     for (StackTraceElement e : st) {
-                        if (steps < 9 && e.getClassName().startsWith("forge.") && !e.getClassName().contains("FCollection") && !e.getMethodName().contains("lambda") && !e.getMethodName().equals("getCardsIn")) {
+                        if (steps < 9 && (e.getClassName().startsWith("forge.") || e.getClassName().startsWith("mtgar.")) && !e.getClassName().contains("FCollection") && !e.getMethodName().contains("lambda") && !e.getMethodName().equals("getCardsIn")) {
                             way.append(' ').append(e.getClassName().replaceAll("^.*\\.", "")).append('.').append(e.getMethodName());
                             steps++;
                         }
