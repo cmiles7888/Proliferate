@@ -4,7 +4,7 @@
 
 import { isPhone } from './phonenote.js';
 import { createPulse } from './pulse.js';
-import { canUnpack, readPacked } from './packed.js';
+import { canUnpack, harmless, readPacked } from './packed.js';
 
 export const QUICK_CHAT = ['Good game', 'One sec', 'Your turn', 'Good luck, have fun', 'Nice play!', 'Be right back'];
 export const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
@@ -101,7 +101,7 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', p
     };
     const take = text => {
       if (my !== ws || pulse.heard(text)) return;
-      let m; try { m = JSON.parse(text); } catch { return; }
+      let m; try { m = harmless(JSON.parse(text)); } catch { return; }
       switch (m.type) {
         case 'lobby': {
           // R15 live-friends (M3): a host with another protocol can't play with us: say so plainly, no reconnects
