@@ -365,7 +365,7 @@ cases.small = async () => {   // 0.3.6 leftovers: the picture beside the list, a
   const g = await open({ w: 1366, h: 700 });
   await g.home(); await g.pick('Yuma, Proud Protector'); await g.p.click('[data-a=br][data-v="3"]'); await g.p.click('[data-a=fine], [data-a=open][data-v=fine]'); await g.p.click('[data-a=gc][data-v="0"]');
   is('without Game Changers: what that means', /mostly counts as Bracket 2/.test(await g.text('.lims')));
-  if (WHERE) await g.p.screenshot({ path: `${WHERE}/builder-gc-1366.png` });
+  if (WHERE) { await g.p.waitForTimeout(700); await g.p.evaluate(() => document.querySelector('.lims').scrollIntoView({ block: 'center' })); await g.p.screenshot({ path: `${WHERE}/builder-gc-1366.png` }); }
   await g.p.click('[data-a=gc][data-v="1"]'); is('with them: what they are', /official list/.test(await g.text('.lims'))); is('no errors', g.errs, []); await g.end();
   const m = await open({ phone: true }), { p } = m;
   await m.home(); await m.pick('Yuma, Proud Protector'); await m.build(); await p.evaluate(() => 0);
