@@ -37,12 +37,10 @@ final class SmartReturns {
             // ---- permanents that ask a price of their own player
             case "Soulgorger Orgg" -> unless(ai.getLife() <= 6);
             case "Flesh Reaver" -> unless(ai.getLife() >= 20);
-            case "Plague Reaver" -> unless(ai.getCreaturesInPlay().isEmpty());
             case "Mistbreath Elder" -> unless(!ai.getCreaturesInPlay().isEmpty() && ai.getLandsInPlay().size() >= 4);
             case "Desecration Elemental" -> unless(ai.getCreaturesInPlay().size() >= 2 && ai.getCardsIn(ZoneType.Hand).size() <= 3);
             case "Phyrexian Soulgorger" -> unless(CardLists.count(ai.getCreaturesInPlay(), c -> SmartMoments.value(c) < 145) >= 2);
             case "Contamination" -> unless(CardLists.count(ai.getCreaturesInPlay(), c -> SmartMoments.value(c) < 160) >= 3 && 3 * CardLists.count(ai.getLandsInPlay(), l -> l.getType().hasSubtype("Swamp")) >= 2 * ai.getLandsInPlay().size());
-            case "Standstill" -> unless(ai.getCardsIn(ZoneType.Hand).size() <= 2 && ai.getOpponents().stream().allMatch(p -> SmartMoments.worth(p.getCreaturesInPlay()) + 100 < SmartMoments.worth(ai.getCreaturesInPlay())));
             case "Jinxed Choker" -> unless(ai.getOpponents().stream().allMatch(p -> p.getLife() < ai.getLife()));
             case "Jinxed Ring" -> unless(cheap(ai) != null);
             case "Volcano Hellion" -> unless(SmartMoments.rivals(ai).anyMatch(c -> SmartMoments.value(c) >= 200 && c.getLethalDamage() + 10 <= ai.getLife()));

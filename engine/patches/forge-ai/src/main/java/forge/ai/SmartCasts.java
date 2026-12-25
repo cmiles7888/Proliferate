@@ -754,7 +754,6 @@ public final class SmartCasts {
             Quirion Ranger
             Sacrifice
             Summoner's Pact
-            Rain of Filth
             Burnt Offering
             Autumn's Veil
             Ghostway
@@ -792,7 +791,6 @@ public final class SmartCasts {
             Mistbreath Elder
             Hatred
             Role Reversal
-            Plague Reaver
             Contamination
             Energy Tap
             Metamorphosis
@@ -800,7 +798,6 @@ public final class SmartCasts {
             Biorhythm
             Glasses of Urza
             Destined Confrontation
-            Standstill
             Skyscribing
             Savage Summoning
             Wrath of the Skies
