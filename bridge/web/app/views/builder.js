@@ -35,9 +35,10 @@ const STORE = 'stackwise.builder';   // mirrored to the server's prefs.json like
 const K = new Map();
 const FACTS = ['n', 'm', 'v', 'y', 'ci', 'c', 'p', 'pid', 'pile', 'why', 'gc', 'mk', 'at', 'away', 'have', 'free', 'set', 'number', 'finish', 'pair', 'from', 'ps', 'pn', 'bare', 'lv', 'lw'];
 let keepTimer = 0;
-const persist = () => { clearTimeout(keepTimer); keepTimer = setTimeout(persistNow, 400); };
+// 0.3.7: a change is stored within 0.25 s. Every drawing (an answer of the server) began the wait again, and Quit came first
+const persist = () => { if (!keepTimer) keepTimer = setTimeout(persistNow, 250); };
 function persistNow() {
-  clearTimeout(keepTimer);
+  clearTimeout(keepTimer); keepTimer = 0;
   const names = new Set([S.cmd, S.second, ...S.must, ...S.never, ...S.keep].filter(Boolean));
   for (const v of S.cmp ? [...S.vers, S.cmp.b] : S.vers) { v.cmd.forEach(n => names.add(n)); for (const n in v.m) names.add(n); }
   const slim = v => ({ ...v, info: Object.fromEntries(Object.entries(v.info).map(([n, x]) => [n, { pile: x.pile, why: x.why }])), stale: true });

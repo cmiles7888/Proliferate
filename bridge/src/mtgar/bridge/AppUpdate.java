@@ -708,7 +708,7 @@ final class AppUpdate {
         message = "Restarting to update to " + v + "...";
         Thread q = new Thread(() -> {
             try {
-                Thread.sleep(800);   // let the answer reach the page
+                AppServer.waitForSaves();   // 0.3.7; also lets the answer reach the page (1 s at least)
                 quit.run();
             } catch (Throwable e) {
                 // exiting anyway

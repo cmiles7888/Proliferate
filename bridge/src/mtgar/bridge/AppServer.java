@@ -160,6 +160,7 @@ public final class AppServer {
             ending = true;
             Thread q = new Thread(() -> {
                 try {
+                    waitForSaves();
                     closeRoom("The host restarted Proliferate.");
                     stop("Proliferate is restarting.");
                 } finally {
@@ -177,6 +178,7 @@ public final class AppServer {
             ending = !Platform.ANDROID;
             Thread q = new Thread(() -> {
                 try {
+                    waitForSaves();
                     // R22 p2p: close an open room first (friends are told, the friends' port, Wi-Fi discovery and a router
                     // forward end). On Android Quit only closes the window and the process lives on, so it must not stay open.
                     closeRoom("The host closed Proliferate.");
@@ -313,6 +315,37 @@ public final class AppServer {
      * in that time opened a window on it that then showed the browser's own error page: TesterServer.handle turns the launcher away.
      */
     static volatile boolean ending;
+    /** 0.3.7: requests that can write a player's things (decks, collection, settings, records) and have not ended yet. */
+    static final java.util.concurrent.atomic.AtomicInteger saving = new java.util.concurrent.atomic.AtomicInteger();
+    private static volatile long lastSave;
+    /** How long an open page may take to hand over its last change: 0.4 s in the Deck Lab, 0.25 s in the Deck Builder, then 0.1 s in prefsync.js. */
+    static final long LAST_CHANGE_MS = 1000, SAVES_MS = 12_000;
+
+    static boolean saves(String method, String path) {
+        return !"GET".equals(method) && (path.equals("/api/prefs") || path.startsWith("/api/deck/") || path.startsWith("/api/collection/")
+                || path.startsWith("/api/records"));
+    }
+    /** Counted when it comes in: a change to My Collection can wait behind the Deck Lab's analysis (TesterServer.SLOW). serve() counts it off. */
+    static void arrived(HttpCall ex) { if (saves(ex.getRequestMethod(), ex.getRequestURI().getPath())) saving.incrementAndGet(); }
+    static void saveEnded() { lastSave = System.nanoTime(); saving.decrementAndGet(); }
+
+    /**
+     * 0.3.7: before the server ends (Quit, a restart, an update, no window left). It ended at once: what the open page had not sent
+     * yet was lost, and so was a save under way. Waits for both, never longer than SAVES_MS.
+     */
+    static void waitForSaves() {
+        long from = System.nanoTime();
+        try {
+            while (true) {
+                long now = System.nanoTime(), ms = (now - from) / 1_000_000;
+                if (ms >= SAVES_MS) { System.err.println("App server: a save is still not done, ending anyway."); return; }
+                if (ms >= LAST_CHANGE_MS && saving.get() <= 0 && (lastSave == 0 || now - lastSave > 200_000_000L)) return;
+                Thread.sleep(20);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
     /** How often a window has loaded the app (the launcher waits for its own: ProliferateMain.showRunning). */
     static final java.util.concurrent.atomic.AtomicInteger pageLoads = new java.util.concurrent.atomic.AtomicInteger();
 
@@ -2069,6 +2102,17 @@ public final class AppServer {
         static final java.util.regex.Pattern KEY_OK =
                 java.util.regex.Pattern.compile("(app|play|stackwise|tw|updates)\\.[A-Za-z0-9_.\\-]{1,100}");
         final Path file;
+        /** 0.3.7: page -> key -> the number of the request that last said something about it (prefsync.js: page, n). */
+        private final java.util.LinkedHashMap<String, java.util.Map<String, Long>> said = new java.util.LinkedHashMap<>() {
+            @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, java.util.Map<String, Long>> e) { return size() > 16; }
+        };
+
+        /** False when this page has already said something newer about the key: requests can come in another order than they were sent. */
+        private boolean newest(JsonObject req, String key) {
+            if (!req.has("page") || !req.has("n")) return true;
+            long n = req.get("n").getAsLong();
+            return said.computeIfAbsent(req.get("page").getAsString(), p -> new java.util.HashMap<>()).merge(key, n, Math::max) == n;
+        }
 
         Prefs(Path file) { this.file = file.toAbsolutePath().normalize(); }
 
@@ -2103,12 +2147,12 @@ public final class AppServer {
                     JsonElement v = e.getValue();
                     if (!keyOk(e.getKey()) || v == null || !v.isJsonPrimitive() || !v.getAsJsonPrimitive().isString()
                             || v.getAsString().length() > MAX_VALUE) { skipped++; continue; }
-                    if (!v.equals(keys.get(e.getKey()))) { keys.add(e.getKey(), v); changed++; }
+                    if (newest(req, e.getKey()) && !v.equals(keys.get(e.getKey()))) { keys.add(e.getKey(), v); changed++; }
                 }
             }
             if (req.has("remove") && req.get("remove").isJsonArray()) {
                 for (JsonElement k : req.getAsJsonArray("remove")) {
-                    if (k.isJsonPrimitive() && keys.has(k.getAsString())) { keys.remove(k.getAsString()); changed++; }
+                    if (k.isJsonPrimitive() && keyOk(k.getAsString()) && newest(req, k.getAsString()) && keys.has(k.getAsString())) { keys.remove(k.getAsString()); changed++; }
                 }
             }
             if (keys.size() > MAX_KEYS) return error("too many prefs keys");
