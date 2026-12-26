@@ -448,6 +448,8 @@ export function createPhone(ctx, { root, signal }) {
   // render hook: the banner / idle classes follow the corner's own changes as well
   { let raf = 0; const mo = new MutationObserver(() => { if (!raf && on()) raf = requestAnimationFrame(() => { raf = 0; classes(); }); });
     mo.observe(acts, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'disabled'] }); signal.addEventListener('abort', () => { mo.disconnect(); cancelAnimationFrame(raf); }); }
+  // why a hand card can't be played, over the card: moved in, so that all of it (236 px at most, phone.css) is on the screen
+  root.addEventListener('pointerover', ev => { const c = on() && ev.target.closest?.('.tw-hand > .tw-card'); if (!c) return; const r = c.getBoundingClientRect(), x = r.left + r.width / 2; c.style.setProperty('--why-x', Math.max(122, Math.min(innerWidth - 122, x)) - x + 'px'); }, { signal });
   root.addEventListener('scroll', () => { if (folds.size) placeFolds(); }, { capture: true, passive: true, signal });
   // R30 (B3): Pause / Play changes the strip (the step comes back beside the paused pill): the chips are placed again
   { let was = root.classList.contains('tw-paused'), raf = 0;

@@ -627,6 +627,7 @@
 .tw-table.tw-p2.tw-m-land { --p2-hand: clamp(84px, calc(var(--l-h) * .31), 128px); --p2-corner: clamp(232px, 27vw, 260px); }
 .tw-table.tw-p2 .tw-hand > .tw-card { margin-left: calc(-1 * var(--ov, 0px)); }
 .tw-table.tw-p2 .tw-hand > .tw-card:first-child { margin-left: 0; }
+.tw-table.tw-p2 .tw-hand > .tw-card[data-why]::after { box-sizing: border-box; width: max-content; max-width: 236px; white-space: normal; text-align: center; translate: calc(-50% + var(--why-x, 0px)) 0; }   /* phone.js */
 .tw-table.tw-p2.tw-m-land:not(.tw-p2-ask) .tw-bottom > .tw-hand { margin-right: calc(var(--p2-act-w, 150px) + 10px); }
 .tw-table.tw-p2.tw-m-land:not(.tw-p2-ask) .tw-bottom:has(> .tw-playzone:not([hidden])) > .tw-hand { margin-right: 0; }
 .tw-table.tw-p2.tw-m-land:not(.tw-p2-ask) .tw-bottom:has(> .tw-playzone:not([hidden])) > .tw-playzone { margin-right: calc(var(--p2-act-w, 150px) + 10px); }

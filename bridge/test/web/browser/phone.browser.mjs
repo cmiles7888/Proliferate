@@ -1,5 +1,5 @@
 // The table on a phone's browser: holding a card, tapping, the rows upright, turning the phone. No Java.  Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
-//   node bridge/test/web/browser/phone.browser.mjs [hold tap rows turn smooth]      WEB=<another copy's bridge/web> runs it on that copy
+//   node bridge/test/web/browser/phone.browser.mjs [hold tap rows turn smooth why]      WEB=<another copy's bridge/web> runs it on that copy
 // Owner, in a game from an Android phone's browser: "If I hold a card down to see what it looks like, it flashes for a second and
 // then goes away." Android sends a contextmenu ~0.5 s into a hold, to whatever is under the finger by then: hold() does the same.
 import fs from 'node:fs'; import path from 'node:path';
@@ -144,6 +144,17 @@ if (want('turn')) for (const f of ['qa6-board4', 'target']) {
   }
   const x = await o.at('.tw-pin .tw-x'); if (x) await o.tap(x.x, x.y); await sleep(300);
   const m = await overlap(o.p); eq(`${f}: upright again: the rows are as before`, [m.worst <= 6, m.wide <= 0], [true, true]);
+  await o.close();
+}
+// 0.3.6: why a card can't be played, over the first and the last card of the hand: the whole label is on the screen (it was cut off)
+if (want('why')) for (const [w, h] of [[390, 844], [360, 640], [844, 390]]) {
+  const o = await open('qa6-board4', w, h), n = await o.p.locator('.tw-hand > .tw-card').count();
+  for (const i of [0, n - 1]) {
+    const c = o.p.locator('.tw-hand > .tw-card').nth(i); const at = await c.boundingBox(); await o.tap(at.x + 12, at.y + at.height * .7); await sleep(300);
+    await c.evaluate(e => { e.dataset.why = 'Not enough mana (needs 6 more; no untapped source for white)'; });
+    const [l, r] = await c.evaluate(e => { const b = e.getBoundingClientRect(), s = getComputedStyle(e, '::after'), half = parseFloat(s.width) / 2, tr = s.translate.startsWith('calc') ? s.translate.slice(0, s.translate.indexOf(')') + 1) : s.translate.split(' ')[0], x = b.left + b.width / 2 + half + (/%/.test(tr) ? parseFloat(tr.match(/(-?[\d.]+)%/)[1]) / 50 * half + parseFloat(tr.match(/([+-] ?[\d.]+(?:e-?\d+)?)px/)?.[1].replace(' ', '') || 0) : parseFloat(tr)); return [Math.round(x - half), Math.round(x + half)]; });
+    eq(`${w}x${h}: why card ${i + 1} of ${n} can't be played: all of it on the screen (${l} to ${r})`, [n > 1, l >= 0, r <= w], [true, true, true]);
+  }
   await o.close();
 }
 if (want('smooth')) for (const f of ['attack', 'bigboard', 'target']) {   // one question: how often the style of the whole table is worked out anew (0.3.5: about 20 times)
