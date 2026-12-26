@@ -82,6 +82,7 @@ final class InstallTests {
         m.put("storeLogPath", InstallTests::storeLogPath);
         m.put("settingsNoticeOnlyOnFailedWrite", InstallTests::settingsNoticeOnlyOnFailedWrite);
         m.put("quitWaitsForTheLastSave", InstallTests::quitWaitsForTheLastSave);
+        m.put("lateSaveIsNoPageBack", InstallTests::lateSaveIsNoPageBack);
         m.put("quitEndsAlthoughSomethingHangs", InstallTests::quitEndsAlthoughSomethingHangs);
         m.put("olderSettingNeverWins", InstallTests::olderSettingNeverWins);
         m.put("macBrowserNative", InstallTests::macBrowserNative);
@@ -1338,6 +1339,80 @@ final class InstallTests {
         }
         ProliferateMain.deleteTree(dir);
     }
+    /**
+     * 0.3.7: a closing window says "closed" and hands over its last save at the same moment. The save handled second counted as "the page is
+     * back": the program went on without a window for 150 s, with a game open for 15 minutes. Each case is a server of its own.
+     */
+    static void lateSaveIsNoPageBack() throws Exception {
+        String save = "{\"set\":{\"stackwise.builder\":\"last step\"}}";
+        List<String> cases = List.of("closed", "deck", "reopened", "second window", "game");
+        List<Process> ps = new ArrayList<>();
+        List<Path> dirs = new ArrayList<>();
+        try {
+            for (String c : cases) {
+                Path dir = Files.createTempDirectory("prolif-late");
+                dirs.add(dir);
+                ps.add(new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx120m", "-cp", System.getProperty("java.class.path"),
+                        NoWindow.class.getName(), c, dir.toString()).redirectErrorStream(true).redirectOutput(dir.resolve("log.txt").toFile()).start());
+            }
+            int[] port = new int[cases.size()];
+            for (int i = 0; i < port.length; i++) {
+                for (int n = 0; n < 300 && !Files.exists(dirs.get(i).resolve("port")); n++) Thread.sleep(100);
+                port[i] = Integer.parseInt(Files.readString(dirs.get(i).resolve("port")));
+                look(port[i]);   // the window asks how the server is
+                send(port[i], "/api/app/closed", "");
+                if (i == 1) send(port[i], "/api/deck/save", "{\"name\":\"Late\",\"text\":\"1 Sol Ring\",\"format\":\"constructed\"}");
+                else send(port[i], "/api/prefs", save);
+            }
+            long from = System.nanoTime();
+            for (int s = 0; s < 30; s++) {
+                if (s == 3) look(port[2]);   // opened again
+                if (s % 5 == 4) look(port[3]);   // the other window goes on asking
+                Thread.sleep(1000);
+            }
+            String said = "";
+            for (int i = 0; i < port.length; i++) said += cases.get(i) + (ps.get(i).isAlive() ? " runs, " : " ended, ");
+            check(said.equals("closed ended, deck ended, reopened runs, second window runs, game runs, "), "30 s after a window closed and its last save came in: " + said);
+            check(Files.readString(dirs.get(0).resolve("prefs.json")).contains("last step") && Files.exists(dirs.get(1).resolve("decks").resolve("Late.txt")), "the late save is on the disk");
+            boolean gone = ps.get(4).waitFor(50, java.util.concurrent.TimeUnit.SECONDS);
+            check(gone && System.nanoTime() - from > 55_000_000_000L, "a game left open (a friend at the table) keeps its minute, then the program ends: " + (gone ? "ended" : "still runs"));
+        } finally {
+            for (Process p : ps) { p.destroyForcibly(); p.waitFor(); }
+            for (Path d : dirs) ProliferateMain.deleteTree(d);
+        }
+    }
+    private static void look(int port) throws Exception { try (InputStream in = URI.create("http://127.0.0.1:" + port + "/api/status").toURL().openStream()) { in.readAllBytes(); } }
+    /** A server that ends without a window, as the packaged app starts it; "game" = a game with a friend is on. */
+    public static final class NoWindow {
+        public static void main(String[] a) throws Exception {
+            Path dir = Path.of(a[1]), decks = Files.createDirectories(dir.resolve("decks")), web = Files.createDirectories(dir.resolve("web"));
+            TesterServer t = new TesterServer(decks.toFile(), Files.createDirectories(dir.resolve("results")).toFile(), web.resolve("tester.html").toFile());
+            int port;
+            try (java.net.ServerSocket free = new java.net.ServerSocket(0)) { port = free.getLocalPort(); }
+            t.enableApp(port + 1);
+            if (a[0].equals("game")) {
+                var f = TesterServer.class.getDeclaredField("app");
+                f.setAccessible(true);
+                Object app = f.get(t);
+                Class<?> c = Class.forName("mtgar.bridge.AppServer$GameSession");
+                var make = c.getDeclaredConstructor(AppServer.class, List.class, List.class, forge.game.GameType.class, long.class, boolean.class, int.class, List.class);
+                make.setAccessible(true);
+                Object g = make.newInstance(app, List.of("You", "Friend"), List.of(new forge.deck.Deck("A"), new forge.deck.Deck("B")), null, 1L, false, 0, java.util.Arrays.asList("", "token"));
+                Thread runner = new Thread(() -> { try { Thread.sleep(600_000); } catch (InterruptedException e) { /* over */ } });
+                runner.setDaemon(true);
+                runner.start();
+                for (Object[] v : new Object[][] {{"runner", runner}, {"status", "playing"}}) { var x = c.getDeclaredField((String) v[0]); x.setAccessible(true); x.set(g, v[1]); }
+                var game = AppServer.class.getDeclaredField("game");
+                game.setAccessible(true);
+                game.set(app, g);
+            }
+            t.start(port);
+            t.startIdleExit(150);
+            Files.writeString(dir.resolve("port.new"), String.valueOf(port));
+            Files.move(dir.resolve("port.new"), dir.resolve("port"));
+        }
+    }
+
     /** 0.3.7: a save that never ends, and a disk that hangs while a deck is renamed: the process is gone after 12 s at the latest. */
     static void quitEndsAlthoughSomethingHangs() throws Exception {
         for (String what : List.of("save", "disk")) {

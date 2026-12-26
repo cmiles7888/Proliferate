@@ -532,7 +532,8 @@ public final class TesterServer {
             return;
         }
         synchronized (exitLock) {
-            if (!AppServer.ending && path.startsWith("/api/")) { lastPageCall = System.currentTimeMillis(); pageClosed = false; }
+            // 0.3.7: a closing window hands over its last save next to its "closed"; handled second, it is stored, but no page came back
+            if (!AppServer.ending && path.startsWith("/api/")) { lastPageCall = System.currentTimeMillis(); if (!AppServer.saves(ex.getRequestMethod(), path)) pageClosed = false; }
         }
         if (AppServer.ending && (path.equals("/api/status") || path.equals("/app/"))) {   // fb-0246
             send(ex, 503, "text/plain", "closing".getBytes());
