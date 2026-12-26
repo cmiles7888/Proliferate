@@ -1,6 +1,6 @@
 # Privacy
 
-Proliferate has **no account, no analytics, no ads and no tracking**. Your decks, results and settings stay on your
+Proliferate has **no account, no ads and no tracking**, and the app sends no usage statistics. The relay for online rooms counts how much it is used, as totals for each day and never per person (see "Daily totals" below). Your decks, results and settings stay on your
 computer (`Documents\Proliferate`, and `%LOCALAPPDATA%\Proliferate` for the window profile and update files).
 
 ## When it uses the network
@@ -25,13 +25,13 @@ view of the game (never your files). `wss://` keeps them private on the way, but
 is the one that comes with Proliferate or the one typed in Play with friends > Online rooms: only type in a relay you
 trust. Home-network games stay between your computers.
 
-The relay that comes with Proliferate writes no log and stores no messages, names or decks. For each open room it stores the room's code, a
-random key, times and the amount of traffic, until the room closes (a closed code is remembered for half an hour, or 12 hours if the room ran over its traffic
+The relay that comes with Proliferate writes no log and stores no messages, names or decks. For each open room it stores the room's code, a random key, times, the amount of traffic and a few numbers for the daily totals (the most friends at once, how many of them in a web browser, when the first one came and the last one was there, and lost connections), until the room closes (a closed code is remembered for half an hour, or 12 hours if the room ran over its traffic
 limit). For each search for players on Discord it stores the host's public number, the time and the number of the message until the message is gone, and for an hour (or until the next search)
-scrambled numbers that stand for the person and the internet address, so nobody can flood the channel. The internet addresses of
-connected people are in its memory for its limits, a day at most, and are not stored. It runs on Cloudflare, which handles the connections and
+scrambled numbers that stand for the person and the internet address, so nobody can flood the channel. The internet addresses of connected people are in its memory for its limits and so that nobody is counted twice, a day at most, and are not stored. It runs on Cloudflare, which handles the connections and
 keeps its own statistics (https://www.cloudflare.com/privacypolicy/). A friend who joins in a web browser loads the page from the relay
 and the card pictures from Scryfall.
+
+**Daily totals.** To see whether Play with friends is used and works, the relay that comes with Proliferate adds up numbers for each day and keeps them for about 90 days: how many rooms were opened and how many of them a friend joined; how many people were in a room at most; how many friends came in a web browser and how many in the app; roughly how long friends stayed together; how rooms ended; how often a connection was lost and came back or did not, and how often the relay itself started again; how many tries to open or join a room were refused, and why; how often the voice room link was pressed and all voice rooms were taken; how many searches for players on Discord there were and how many seats were asked for through them. These are only totals. They hold no names, friend codes, room codes, decks, internet addresses or anything else about a person, and no times of single events. The app sends nothing extra for this. We also count how many people are in the voice rooms of the Proliferate Discord every few minutes, as a number without names.
 
 **Let friends join over the internet (UPnP).** When you switch it on, Proliferate asks your own router (on your home
 network) for your public internet address and to forward one port to your PC while the room is open; nothing else
