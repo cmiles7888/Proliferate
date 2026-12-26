@@ -400,16 +400,26 @@ async function boot(alive) {
   }
 }
 const hadKey = () => JSON.stringify([hasCards && sum.owned, mineReq()]);
+let cardsComing = false;   // My Collection can't be read yet (the first seconds after a start): that never counts as "no cards"
 /** What My Collection holds now. Without it the builder works as for somebody who has no cards. */
 async function collection() {
-  const before = hasCards && sum ? sum.owned : 0;
+  const before = hasCards && sum ? sum.owned : 0, gone = stop.signal;
   try {
-    const c = await get('/api/collection');
+    let c = await get('/api/collection');
+    while (c && c.ok === false && /still loading/i.test(c.error || '')) {
+      if (gone.aborted) return;
+      if (!cardsComing) { cardsComing = true; draw(); }
+      await sleep(1000);
+      if (gone.aborted) return;
+      c = await get('/api/collection').catch(() => c);   // one missed answer doesn't end the wait
+    }
     if (c && c.ok !== false) { sum = c; hasCards = c.owned > 0; }
     const d = hasCards ? await get('/api/collection/decks') : null;
     ownDecks = d && d.ok !== false ? (d.decks || []).filter(x => !x.locked) : [];
-  } catch { /* an older server, or it is just loading */ }
-  if (!hasCards && S.src === '0') S.src = 'any';
+  } catch { /* an older server */ }
+  if (gone.aborted) return;
+  cardsComing = false;
+  if (sum && !hasCards && S.src === '0') S.src = 'any';
   if ((hasCards ? sum.owned : 0) !== before) { BUILT.clear(); CNT.clear(); G.key = ''; }
 }
 let gotNames = false;
@@ -507,7 +517,7 @@ function step1() {
   const picked = `<section class="q" data-k="picked"><h3><span class="qn">1</span>What sounds fun?</h3><div class="chs">${S.kinds.length ? S.kinds.map(k => chip(k)).join('') : BEST12.slice(0, 8).map(k => chip(k)).join('')}<button type="button" class="ch more" ${act('open', 'kinds')}>All ${nk} kinds ${ic('chev')}</button><button type="button" class="ch more" ${act('open', 'types')} ${types.length ? '' : 'disabled'}>All creature types ${ic('chev')}</button></div></section>`;
   const know = `<section class="q" data-k="know"><h3>Who is it?</h3><div class="srch big">${ic('search')}<input id="q" type="search" placeholder="Atarka, Gonti ... or vampires" value="${esc(S.q)}" aria-label="Name of your commander" autocomplete="off" spellcheck="false"></div><p class="hint">A name, a part of it, or a word like "vampires".</p></section>`;
   const mine = `<section class="q" data-k="mine"><h3>From my cards</h3>${hasCards ? `<p class="hint">The closest deck in every color comes first. The green number says how many cards of the finished deck are yours.</p><label class="tick"><input type="checkbox" id="own" ${S.own ? 'checked' : ''} ${G.fit || S.own ? '' : 'disabled'}><span>${!G.got ? 'Only commanders I own' : !G.mine ? 'You own no commander yet' : !G.fit ? 'You own none of these' : G.fit < G.mine ? `Only the ${G.fit === 1 ? 'one' : G.fit} of these I own` : G.mine === 1 ? 'Only the one commander I own' : `Only the ${G.mine} commanders I own`}</span></label>${decksBox()}`
-    : `<p class="hint">You have no cards in My Collection yet. Add them there and this list shows what you can build with them. Until then you can pick any commander.</p><a class="btn sm" href="#/collection">${ic('collection')} Add my cards</a>`}</section>`;
+    : cardsComing ? '<p class="hint">Reading My Collection. It takes a few seconds after a start.</p>' : `<p class="hint">You have no cards in My Collection yet. Add them there and this list shows what you can build with them. Until then you can pick any commander.</p><a class="btn sm" href="#/collection">${ic('collection')} Add my cards</a>`}</section>`;
   const n = G.total, wait = !ready, said = !G.got ? S.door === 'mine' && hasCards ? 'Looking through your cards' : 'Commanders' : S.door === 'mine' && hasCards && !S.own && n > 1 ? 'Your closest decks' : n && G.near ? `Nobody called "${esc(S.q.trim())}". Did you mean one of these?` : n ? `<b>${n.toLocaleString('en-US')}</b> commander${n === 1 ? ' fits' : 's fit'}` : 'Nobody found';
   const few = S.level && G.got && n && G.atLevel != null && G.atLevel < n ? `${G.atLevel ? `Only ${G.atLevel} ${G.atLevel === 1 ? 'is' : 'are'}` : 'Nobody is'} exactly "${LEVEL[S.level][0].toLowerCase()}". One step easier or harder ${G.atLevel ? 'come after' : 'are here'}.` : '';
   const note = few ? few : !G.exact && n ? `None is only ${S.cols.map(x => COLOUR[x].toLowerCase()).join(' and ')}; these have it with other colors.` : '';
@@ -957,7 +967,7 @@ function chooseCmd(n) {
     if (S.vers.length) S.last = Object.fromEntries(KEPT.map(k => [k, S[k]]));   // the deck of the commander before: one click brings it back
     const ci = card(n).ci || '';
     newDeck();
-    if (S.srcBy !== 'me') S.src = S.door === 'mine' && hasCards ? '0' : 'any';   // came from "From my cards": then those cards
+    if (S.srcBy !== 'me') S.src = S.door === 'mine' && (hasCards || cardsComing) ? '0' : 'any';   // came from "From my cards": then those cards
     S.cmd = n; S.second = null;
     S.must = S.must.filter(x => [...(card(x).ci || '')].every(y => ci.includes(y)) && x !== n);
     lastAutos = null;
@@ -1122,7 +1132,7 @@ const A = {
   cmd: chooseCmd, toresults: () => $('#res').scrollIntoView({ block: 'start', behavior: 'smooth' }),
   second: v => { S.second = v || null; S.open = ''; S.dir = null; lastAutos = null; S.must = S.must.filter(x => x !== v); W.key = ''; draw(); ways(); },
   dir: v => { S.dir = v; S.open = ''; afterWish(); }, otherdir: v => { const w = (W.ways || []).find(d => d.id === v); S.dir = w ? dirKey(w) : v + '||'; S.open = ''; afterWish(); },
-  src: v => { if (v === '0' && !hasCards) { noCards(); return; } S.src = v; S.srcBy = 'me'; afterWish(); }, tocollection: () => { closeDlg(); location.hash = '#/collection'; },
+  src: v => { if (v === '0' && !hasCards && !cardsComing) { noCards(); return; } S.src = v; S.srcBy = 'me'; afterWish(); }, tocollection: () => { closeDlg(); location.hash = '#/collection'; },
   br: v => { S.br = +v; afterWish(); }, fine: () => { S.fine = !S.fine; draw(); if (S.fine) $('.ft').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); },
   minus: v => count(v, -1), plus: v => count(v, 1), auto: v => { const o = { ...slotsNow() }; delete o[v]; setSlots(o); S.note = ''; draw(); prepare(); },
   balance: () => { const x = nums(); setSlots(balanced(x.auto, slotsNow(), x.low, x.lead)); const y = nums(); S.note = y.ok ? `Balanced: ${SLOTS.map(([id, t]) => `${y.n[id]} ${t.toLowerCase()}`).join(', ')}, and ${y.fun} for the fun part.` : ''; S.noteFun = y.fun; draw(); prepare(); },

@@ -284,6 +284,30 @@ cases.owned = async () => {   // "Yours" only for what My Collection holds (the 
   await p.click('[data-v="own:yours"]'); is('a click shows only those', await p.$$eval('#cols .r', l => l.length), await t.peek(`p => Object.keys(p.now().m).filter(n => { const o = p.ownOf(p.card(n)); return o.k === 'yours' || o.k === 'basic' && o.free > 0; }).length`));
   is('no errors', t.errs, []); await t.end();
 };
+cases.loading = async () => {   // opened right after a start: "still loading" from My Collection is never "no cards" (it said 0 yours, everything to buy, for the whole visit)
+  const t = await open({ cards: true }), { p } = t; let no = 0, empty = false;
+  await p.context().route('**/api/collection', async r => no-- > 0 ? r.fulfill({ json: { ok: false, error: 'the card database is still loading; try again in a few seconds' } }) : empty ? r.fulfill({ json: { ok: true, owned: 0, names: 0 } }) : r.fallback());
+  await t.home();
+  if (!(await p.evaluate(async () => (await (await fetch('/api/collection')).json()).owned))) { console.log('  (skipped: My Collection is empty here)'); await t.end(); return; }
+  const yours = () => p.waitForFunction(() => /[1-9]\d* (of 100 )?yours/i.test(document.querySelector('.dbk').innerText.replace(/\s+/g, ' ')), null, { timeout: 25000 }).then(() => true, () => false);
+  const again = async n => { await p.waitForTimeout(700); await p.goto('about:blank'); no = n; await p.goto(APP + '#/builder'); await p.waitForSelector('.dbk .steps'); };
+  await t.pick('Krenko, Mob Boss'); await p.click('[data-a=src][data-v="0"]'); is('step 2: yours are counted', await yours());
+  await again(4); await p.waitForTimeout(2500);
+  is('step 2, still loading: "Only my cards" stays', [await t.peek('p => p.S.src'), await p.getAttribute('[data-a=src][data-v="0"]', 'aria-pressed')], ['0', 'true']);
+  await p.click('[data-a=src][data-v=any]'); await p.click('[data-a=src][data-v="0"]'); is('and can be chosen: nobody says "Add your cards first"', await t.count('#dbdlg[open] h2'), 0);
+  is('then yours are counted, without leaving the page', [await yours(), await t.peek('p => p.S.src'), no < 0], [true, '0', true]);
+  await t.build(); is('step 3: yours', await yours());
+  await again(4); is('step 3, opened while loading: yours', [await yours(), await t.peek('p => Object.keys(p.now().m).some(n => p.ownOf(p.card(n)).k === "yours")')], [true, true]);
+  await p.click('.steps [data-v="1"]'); await p.click('[data-a=door][data-v=mine]'); await again(4);
+  is('step 1, From my cards, still loading: says so', [/Reading My Collection/.test(await t.text('[data-k=mine]')), /no cards in My Collection/.test(await t.text('[data-k=mine]'))], [true, false]);
+  is('then the list from my cards', await p.waitForSelector('#own', { timeout: 25000 }).then(() => true, () => false));
+  await p.click('#own ~ span').catch(() => {}); await p.goto(APP + '#/home'); await p.waitForTimeout(500);
+  no = 3; await p.click('.nav [data-route=builder]'); await p.waitForTimeout(1200); await p.click('.nav [data-route=home]'); await p.waitForTimeout(1500); const left = no; await p.waitForTimeout(2500); is('nobody asks on after the page is left', no, left);
+  empty = true; await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('stackwise.builder')); s.s.step = 2; s.s.src = '0'; s.s.srcBy = 'me'; localStorage.setItem('stackwise.builder', JSON.stringify(s)); });
+  await again(2); await p.waitForFunction(() => document.querySelector('[data-a=src][data-v=any]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 25000 }).catch(() => {});
+  is('somebody who really has no cards: any card', await t.peek('p => p.S.src'), 'any');
+  is('no errors', t.errs, []); await t.end();
+};
 cases.cold = async () => {   // what a first visit stumbled on (Dec 25, 2026)
   const t = await open({ w: 1366, h: 768 }), { p } = t, first = async q => { await p.fill('#q', q); await p.waitForTimeout(700); return p.evaluate(() => document.querySelector('.dbk .ct:not(.ghostt)')?.dataset.c || document.querySelector('.rh h2').textContent); };
   await t.home();
