@@ -86,10 +86,10 @@ export default async ({ eq, page, root }) => {
         t.ask({ kind: 'priority', prompt: 'You have priority', options: [{ id: 7, label: 'Pass', button: 'pass' }] }); t.key(); const n = t.sent.length;
         block(t); t.ctx.decisionAt = now; for (let i = 0; i < 4; i++) { now += every; t.key(); }
         eq(`Space every ${every} ms does not pass the blocks, and says why`, [n, t.sent.length, /block nothing/.test(t.toasts[0] || '')], [1, 1, true]);
-        now += 1600; t.key(); eq('... after a pause it does', [t.sent.length, t.last()?.choose], [2, []]); now += 5000;
+        now += 1600; t.key(); eq('... after a pause it does', [t.sent.length, t.last()?.choose], [2, []]); now += 5000; t.ctx.decision = {};   // (else the page draws once more after the browser's stand-in is gone)
       }
       const t = table(); t.ctx.state.players[0].life = 40; now += 100; t.key(); block(t); t.ctx.decisionAt = now; now += 1100; t.button.click();
-      eq('a click on No blocks as before', t.last()?.choose, []);
+      eq('a click on No blocks as before', t.last()?.choose, []); t.ctx.decision = {};
     } finally { performance.now = clock; }
     // the key help and the setting say it
     const { TABLE_KEYS_HTML } = await page('common/howto.js'), says = /"could" or "may pay life" needs a click/;

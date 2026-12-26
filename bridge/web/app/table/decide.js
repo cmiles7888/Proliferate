@@ -3,7 +3,7 @@
 
 import { damageToYou, mateMayBlock, bandsOf } from './combatmath.js';
 import { splitOf, sendTo, attackRules, tooMany, trimAttack, goadRoom, sendRest, limitSaid, setSplit, splitEven, canAttack, aimLabel, whoGoes } from './split.js';
-import { el, esc, icon, manaPips, shortLabel, priceHtml, isCreature, isLand, isType, promptKey, taxWords, extraWords, cleanForge, readableTypes, joinGeneric, applySavedOrder, aboutCards, movesCard, gainLifeFirst, orderSaid, offerVerb, commanderHomeText, PHASES } from './util.js';
+import { el, esc, icon, planetMana, stationHow, manaPips, shortLabel, priceHtml, isCreature, isLand, isType, promptKey, taxWords, extraWords, cleanForge, readableTypes, joinGeneric, applySavedOrder, aboutCards, movesCard, gainLifeFirst, orderSaid, offerVerb, commanderHomeText, PHASES } from './util.js';
 import { grantWords, cancelWords, whyCant, cardWhy, targetText, askSingle, keepButton, stepTargets, someTargeted, autoLimit, cantPay, autoCosts, handPay } from './casting.js';
 
 /** Round 6: server-sent prompts and reasons are shown with a capital first letter (only the first letter changes,
@@ -984,7 +984,9 @@ export function createDecider(ctx) {
     switch (d.kind) {
       case 'priority': {
         // fb-0151: Krark-Clan Ironworks, Ashnod's Altar ("outlet"): sacrificing is a move of its own, not only a way to pay
-        const real = handMana(d) ? opts : opts.filter(o => !o.mana || o.outlet);
+        const real = handMana(d) ? opts : opts.filter(o => !o.mana || o.outlet || planetMana(o, ctx.findCard(id)));
+        const how = !real.length && (ctx.player(ctx.me)?.battlefield || []).some(c => c.id === id) && stationHow(ctx.findCard(id));
+        if (how) { ctx.toast(how); return; }
         // R15 live-practice: unless Auto-pay is "Let me pick each time" (the name in the table settings, fb-0204), clicking a land or a Treasure at priority did nothing at all
         if (!real.length && opts.some(o => o.mana)) { ctx.toast('Mana is tapped for you when you pay. To tap this by hand, press Hold (H) first, or set Auto-pay to "Let me pick each time" in the table settings (S).'); return; }
         // R17 mana: the land you just tapped for mana (its mana still floating), clicked again, untaps: Forge's undo of that tap

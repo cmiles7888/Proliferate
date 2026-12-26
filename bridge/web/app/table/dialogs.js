@@ -107,6 +107,7 @@ function titleFor(d) {
   // what Yes does first
   { const m = d.kind === 'confirm' && /\bdo you want to (draw|mill) (a card|\d+ cards?)\b/i.exec(p); if (m) return `${capFirst(m[1].toLowerCase())} ${m[2]}?`; }
   if (d.kind === 'convoke') return null;
+  if (d.station) return 'Station';   // fb-0379
   // 0.3.3 (hunt): crewing a Vehicle was just called "Select"
   if (/^\s*tap creatures with total power \d+ or more/i.test(p)) {
     const c = d.source || {}, t = `${(c.keywords || []).join(' ')} ${c.text || c.oracleText || ''}`;

@@ -471,6 +471,22 @@ export const cleanForge = t => readableTypes(youGrammar(stripTags(t)))
   .replace(/\s{2,}/g, ' ').trim()
   .replace(/(\S)\s+[-\u2013\u2014]$/, '$1');   // 0.3.3 (hunt): "All Shall Smolder in My Wake -" once its tag is gone
 
+/** fb-0379: a planet's or spacecraft's charge counters: {have, need, gives} for its next station level (need 0: all reached), or null. */
+export function stationOf(c) {
+  const levels = [...String(c?.text || c?.oracleText || '').matchAll(/^\s*STATION (\d+)\+[ \t]*\n?([^\n]*)/gm)];
+  if (!levels.length) return null;
+  const have = Object.entries(c.counters || {}).reduce((n, [k, v]) => /^charge$/i.test(k) ? n + Number(v) : n, 0), next = levels.find(l => Number(l[1]) > have);
+  return { have, need: next ? Number(next[1]) : 0, gives: next ? next[2].trim() : '' };
+}
+
+/** fb-0379: may this mana option be clicked although mana is tapped for you? A planet's own "{G}, {T}: Add {G} for each creature": else a click on it only offered to station it again. */
+export const planetMana = (o, c) => !!stationOf(c) && /: *\{[^T}]+\}[^:]*\{T\}: *Add\b/.test(o.label || '');
+/** Why nothing happens when a station card that needs more counters is clicked, '' for any other card. */
+export function stationHow(c) {
+  const st = stationOf(c);
+  return st?.need ? `${c.name} has ${st.have} of ${st.need} charge counters. To add more, click it in your own main phase and tap another creature.` : '';
+}
+
 /**
  * 0.3.3: a question put in the player's words as it arrives (its option ids and everything the answer needs stay as sent):
  *  - read ahead: Forge asks "How many counters?"; it means the chapter to start on;
@@ -484,6 +500,9 @@ export function tidyDecision(d) {
     d.prompt = `${src.name ? src.name + ': ' : ''}Which chapter do you start on?`; d.chapter = true;
   }
   if ((d.kind === 'select' || d.kind === 'choose') && d.min > 0 && d.min === d.max) d.prompt = d.prompt.replace(new RegExp(`\\bup to ${d.max}\\b`), String(d.max));
+  // fb-0379: "Select another creature to tap" said nothing about how many counters there are and what they are for
+  const st = d.kind === 'select' && /^\s*Station \(/.test(d.abilityText || '') && stationOf(src);
+  if (st) Object.assign(d, { station: true, abilityText: '', prompt: `${src.name}\nTap another creature: its power is added as charge counters. ${st.need ? `${st.have} of ${st.need} so far${st.gives ? `, for: ${st.gives}` : ''}` : `It has ${st.have} already, enough for everything it does`}` });
   if (/\bcounters? type|\btypes? of counters?/i.test(d.prompt)) for (const o of d.options || []) if (!o.button && !o.card && typeof o.label === 'string') o.label = counterName(o.label);
   return d;
 }
