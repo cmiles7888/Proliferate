@@ -269,6 +269,23 @@ export default async ({ eq, page, root }) => {
     eq('order: OK waits until the rest reads the same', clicks({ lifeOrder: 'lethal', lifeOrderYou: true }), [[true, false], [[1, 0]]]);
     eq('order: otherwise one number is enough', clicks({}), [[true, false], [[1, 0]]]);
     eq('order: no "always use this order" when it could kill', [has(order({ lifeOrder: 'lethal' }, ARENA, GAIN) && orderAll[1], 'Always use'), has(order({}, ARENA, GAIN) && orderAll[1], 'Always use')], [[false], [true]]);
+    { // fb-0398: replacement effects: Forge wants only the first one (min 1), but every one applies: the box and Auto are there, and a kept order is used
+      const text = { 'Hardened Scales': 'that many plus one +1/+1 counters are put on it instead.', 'Branching Evolution': 'twice that many +1/+1 counters are put on that creature instead.' };
+      const q = (min, kind = 'replacement', prompt = 'Reorder replacement effects (first = Apply first)', names = Object.keys(text)) => ({ type: 'decision', kind: 'order', seq: ++seq, min, max: 2, ordered: true, prompt,
+        options: names.map((n, id) => ({ id, label: `${n} - ${text[n]}`, effect: text[n], ...(kind ? { itemKind: kind } : {}), card: { id: 70 + n.length, name: n } })) });
+      const left = d => has(table().ask(d)[1], 'Always use this order for these effects', 'Auto');
+      eq('order of effects: the box and Auto with min 1 of 2', left(q(1)), [true, true]); eq('order of effects: ... and with min 2', left(q(2)), [true, true]);
+      eq('a real "any number of them": no box, no Auto', [left(q(1, '', 'Put any number of them back in any order')), left(q(0, '', 'Exert attackers?'))], [[false, false], [false, false]]);
+      const t = table(), d = q(1), box = createDialogs(t.ctx), modal = t.ctx.root.at['.tw-modal'], out = []; t.ctx.choose = ids => out.push(ids); box.open(d);
+      modal.at['.tw-dlg-body'].kids.find(k => k.cls.has('tw-olist')).kids[1].onclick(); modal.at['.tw-dlg-right'].kids.find(k => /^OK/.test(k.textContent)).onclick();
+      eq('order of effects: one number, and both are sent', out, [[1, 0]]);
+      const kept = table(), { saveOrder } = await page('table/util.js'), said = d => { const n = kept.sent.length; kept.ctx.decision = d; const did = kept.decide.autoAnswer(d); return [!!did, kept.sent.slice(n).map(m => m.choose)]; };
+      eq('order of effects: not answered before you said so', said(q(1)), [false, []]);
+      saveOrder(kept.ctx.settings, d, [1, 0]);
+      eq('order of effects: the kept order answers the next one, listed the other way too', [said(q(1)), said(q(1, 'replacement', 'Select order for replacement effects (first = Apply first)', Object.keys(text).reverse()))], [[true, [[1, 0]]], [true, [[0, 1]]]]);
+      kept.ctx.settings.rememberedOrders = {};   // Settings: "Forget"
+      eq('order of effects: forgotten, so asked again', said(q(1)), [false, []]);
+    }
     { // Tab: the rows, then OK, and only then Reset, which clears everything
       const { okAfterRows } = await page('table/dialogs.js'), n = (name, ...c) => ({ name, classList: { contains: x => c.includes(x) } }), names = l => (okAfterRows ? okAfterRows(l) : l).map(x => x.name).join(' ');
       eq('order: Tab reaches OK before Reset', [names([n('1', 'tw-oitem'), n('2', 'tw-oitem'), n('Reset'), n('Auto'), n('OK', 'tw-primary'), n('View')]), names([n('Reset'), n('OK', 'tw-primary')])], ['1 2 OK Reset Auto View', 'Reset OK']);

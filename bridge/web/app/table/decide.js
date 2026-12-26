@@ -3,7 +3,7 @@
 
 import { damageToYou, mateMayBlock, bandsOf } from './combatmath.js';
 import { splitOf, sendTo, attackRules, tooMany, trimAttack, goadRoom, sendRest, limitSaid, setSplit, splitEven, canAttack, aimLabel, whoGoes } from './split.js';
-import { el, esc, icon, planetMana, stationHow, manaPips, shortLabel, priceHtml, isCreature, isLand, isType, promptKey, taxWords, extraWords, cleanForge, readableTypes, joinGeneric, applySavedOrder, aboutCards, movesCard, gainLifeFirst, orderSaid, offerVerb, commanderHomeText, PHASES } from './util.js';
+import { el, esc, icon, planetMana, stationHow, manaPips, shortLabel, priceHtml, isCreature, isLand, isType, promptKey, taxWords, extraWords, cleanForge, readableTypes, joinGeneric, applySavedOrder, isEffectOrder, ordersAll, aboutCards, movesCard, gainLifeFirst, orderSaid, offerVerb, commanderHomeText, PHASES } from './util.js';
 import { grantWords, cancelWords, whyCant, cardWhy, targetText, askSingle, keepButton, stepTargets, someTargeted, autoLimit, cantPay, autoCosts, handPay } from './casting.js';
 
 /** Round 6: server-sent prompts and reasons are shown with a capital first letter (only the first letter changes,
@@ -532,7 +532,7 @@ export function createDecider(ctx) {
         return true;
       }
     }
-    if (d.kind === 'order' && d.min === d.options.length) {
+    if (d.kind === 'order' && (d.min === d.options.length || ordersAll(d))) {
       // QA4 A2: a saved order matches the same source cards / trigger kinds in any count, not just the exact group
       // 0.3.3: never when the wrong order could kill you right now (server "lifeOrder":"lethal"): that one is asked
       const ids = d.lifeOrder === 'lethal' ? null : applySavedOrder(s, d);
@@ -540,7 +540,7 @@ export function createDecider(ctx) {
       // QA3 N3 / N6: orders that cannot change anything are answered at once (setting "Auto-order identical triggers")
       // 0.3.3 (audit: two Hero of Bladeholds ordered tokens/cry/tokens/cry, not lethal): "my triggers without choices" is a
       // new setting, off by default (autoOrderMine; the old autoOrderNoChoice, stored as on for everyone, is not read any more)
-      const why = (s.autoOrderTriggers ? orderDoesNotMatter(d) : null) || (s.autoOrderMine ? noChoiceOrder(d) : null);
+      const why = isEffectOrder(d) ? null : (s.autoOrderTriggers ? orderDoesNotMatter(d) : null) || (s.autoOrderMine ? noChoiceOrder(d) : null);
       if (why) {
         ctx.metrics.autoAnswered++; keepEndTurn();
         choose(gainLifeFirst(d.options.filter(o => !o.button)), false);

@@ -2,7 +2,7 @@
 // One consistent frame: title, prompt, cards or options, a footer with the buttons. Ordering works by
 // click-sequence and by dragging. Cards inside dialogs can be hovered and right-clicked like table cards.
 
-import { el, esc, icon, shortLabel, isLand, cleanForge, saveOrder, offerVerb, manaPips, richText, promptKey, appDialogOpen, questionHasTab, aboutCards } from './util.js';
+import { el, esc, icon, shortLabel, isLand, cleanForge, saveOrder, isEffectOrder, ordersAll, offerVerb, manaPips, richText, promptKey, appDialogOpen, questionHasTab, aboutCards } from './util.js';
 import { goalOf, okWaits, costWords, assistOf, cantPay, autoCosts, handPay } from './casting.js';
 import { capFirst, noRemember, rememberKey, unlessSkippable } from './decide.js';   // R15 table-prompts2: noRemember; R15 table-polish: unlessSkippable
 
@@ -1391,11 +1391,11 @@ export function createDialogs(ctx) {
     // "which of these, in order" (the rest stay where they are) versus "put all of these in order"
     // 0.3.3 (audit: Glorybringer always exerted): an "order" question that may take fewer than all (exert, enlist: min 0)
     // is a pick-some question too, with a None button and no Auto
-    const pickSome = d.kind === 'libraryBottom' || (!all && (d.kind !== 'order' || d.min < n));
+    const pickSome = d.kind === 'libraryBottom' || (!all && !ordersAll(d) && (d.kind !== 'order' || d.min < n));   // (fb-0398: ordersAll)
     const seq = [];
     let firstIs = ((/\(first\s*=\s*([^)]+)\)/i.exec(d.prompt || '') || [])[1] || '').trim().replace(/^./, c => c.toLowerCase());   // "(first = Resolve first)"
     if (!firstIs && /first one resolves first/i.test(d.prompt || '')) firstIs = 'resolves first';   // R15 table-prompts: "Order your simultaneous triggers (the first one resolves first)"
-    const isRepl = items.some(o => o.itemKind === 'replacement') || /replacement effect/i.test(d.prompt || '');
+    const isRepl = isEffectOrder(d);
     const isTrig = !isRepl && (items.some(o => o.itemKind === 'trigger') || /simultaneous|trigger|abilit/i.test(d.prompt || ''));
     const rows = isRepl || isTrig || items.some(o => o.effect) || items.some(o => !o.card);
     const nameOf = o => o.card?.name || cleanLabel(shortLabel(o.label)).split(/:\s/)[0] || 'Item';
@@ -1418,7 +1418,7 @@ export function createDialogs(ctx) {
     const head = which ? (exertWord(d) === 'enlist' ? '<b>Click the attackers that enlist</b> <span class="tw-dim">— then you tap a creature for each</span>' : '<b>Click the attackers to exert</b> <span class="tw-dim">— an exerted creature stays tapped in your next untap step</span>')
       : d.kind === 'libraryTop' ? '<b>Click the cards from the top down</b> <span class="tw-dim">— 1 = the top card of your library</span>'
       : d.kind === 'libraryBottom' ? '<b>Numbered cards go to the bottom</b> <span class="tw-dim">— in that order; the rest stay on top</span>'
-      : isRepl ? '<b>Click them in the order they apply</b> <span class="tw-dim">— 1 applies first; each one after it applies to the result</span>'
+      : isRepl ? '<b>Click them in the order they apply</b> <span class="tw-dim">— 1 applies first; each one after it applies to the result. Your order holds for everything this changes right now</span>'
       : isTrig ? '<b>Click them in the order they resolve</b> <span class="tw-dim">— 1 resolves first</span>'
       : pickSome ? `<b>Click the ones you want, in order</b> <span class="tw-dim">— 1 = ${esc(firstIs || 'first')}</span>`
       : `<b>Click them in order</b> <span class="tw-dim">— 1 = ${esc(firstIs || 'first')}</span>`;

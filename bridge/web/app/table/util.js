@@ -508,6 +508,10 @@ export function tidyDecision(d) {
 }
 
 // ---------------------------------------------------------------- QA4 A2: saved trigger orders that generalise
+/** An order of replacement effects (Hardened Scales, Branching Evolution). */
+export const isEffectOrder = d => d.kind === 'order' && (d.options.some(o => o.itemKind === 'replacement') || /replacement effect/i.test(d.prompt || ''));
+/** Everything in the question gets a place. fb-0398: Forge lets you name only the first replacement effect (min 1), but all of them apply. */
+export const ordersAll = d => { const n = d.options.filter(o => !o.button).length; return d.kind === 'order' && n > 0 && d.max === n && (d.min === n || isEffectOrder(d)); };
 /** One trigger row -> its source name and its text without ids, numbers or Forge tags. */
 export function triggerParts(o) {
   const lab = cleanForge(o.label || '');
