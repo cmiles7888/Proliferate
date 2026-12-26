@@ -7,10 +7,12 @@ between Forge and a web table. Website: [proliferatemtg.com](https://proliferate
 
 **Proliferate is a free, unofficial fan project. It is not approved or endorsed by Wizards of the Coast.
 Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.**
-It is free: no ads, no paid features, no account. Optional tips (Ko-fi) never unlock anything.
+It is free: no ads, no paid features, no account. Supporting it is optional and never unlocks anything.
 
-![Home screen](docs/edhrec-pitch/1-home.png)
-![The game table](docs/edhrec-pitch/5-game-table.png)
+![The game table](docs/pictures/game.jpg)
+![Play with friends from one link](docs/pictures/friends.jpg)
+![A finished deck in the Deck Builder](docs/pictures/deck-builder.jpg)
+![My Collection](docs/pictures/collection.jpg)
 
 ## Download and run
 
@@ -21,7 +23,7 @@ updates itself.
 
 **Windows without the Store (portable ZIP):**
 
-1. Download `Proliferate-<version>-windows.zip` from the **Releases** page (about 110 MB; 210 MB unpacked).
+1. Download `Proliferate-<version>-windows.zip` from the **Releases** page (about 120 MB; 210 MB unpacked).
 2. Right-click the zip > **Extract All...** into a plain folder of its own, such as `C:\Proliferate` (not
    `C:\Program Files`: the app updates itself in place and cannot do that in a read-only folder). Windows cannot start it from
    a folder whose name has a semicolon (`;`), or letters your Windows language does not use (inside some user folders).
