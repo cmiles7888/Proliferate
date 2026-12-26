@@ -71,7 +71,9 @@ public final class AppServer {
     volatile Runnable stopTests = () -> { };
 
     private void endTests() {
+        stoppingTest = true;
         try { stopTests.run(); } catch (Throwable e) { System.err.println("stopping the test: " + e); }
+        stoppingTest = false;
     }
 
     static final String WS_HOST = "127.0.0.1";
@@ -158,6 +160,7 @@ public final class AppServer {
             out.addProperty("restarting", true);
             json(ex, out);
             ending = true;
+            Runnable ended = endBy(ProliferateMain.RESTART_EXIT);
             Thread q = new Thread(() -> {
                 try {
                     waitForSaves();
@@ -167,6 +170,7 @@ public final class AppServer {
                     endTests();
                     System.out.println("App server: restart requested, exiting with " + ProliferateMain.RESTART_EXIT + ".");
                     Platform.exit(ProliferateMain.RESTART_EXIT);
+                    ended.run();
                 }
             }, "app-restart");
             q.start();
@@ -176,6 +180,7 @@ public final class AppServer {
             out.addProperty("quitting", true);
             json(ex, out);
             ending = !Platform.ANDROID;
+            Runnable ended = endBy(0);
             Thread q = new Thread(() -> {
                 try {
                     waitForSaves();
@@ -187,6 +192,7 @@ public final class AppServer {
                     endTests();
                     System.out.println("App server: quit requested, exiting.");
                     Platform.exit(0);   // R21 android: System.exit on the desktop; the phone closes its window instead
+                    ended.run();
                 }
             }, "app-quit");
             q.start();
@@ -319,7 +325,28 @@ public final class AppServer {
     static final java.util.concurrent.atomic.AtomicInteger saving = new java.util.concurrent.atomic.AtomicInteger();
     private static volatile long lastSave;
     /** How long an open page may take to hand over its last change: 0.4 s in the Deck Lab, 0.25 s in the Deck Builder, then 0.1 s in prefsync.js. */
-    static final long LAST_CHANGE_MS = 1000, SAVES_MS = 12_000;
+    static final long LAST_CHANGE_MS = 1000, SAVES_MS = 8_000, END_MS = 12_000;
+
+    private static volatile boolean stoppingTest;
+
+    /**
+     * 0.3.7: the server has ended END_MS from now, whatever hangs. A deck being renamed or deleted on a disk that no longer answers
+     * keeps the lock stop() needs: Quit then waited for ever, and the files stayed in use. Only a stopped deck test may take
+     * its own time for its report (TesterServer.EXIT_WAIT_MS). Run what comes back once it has ended (a host that lives on).
+     */
+    static Runnable endBy(int code) {
+        Thread t = new Thread(() -> {
+            try {
+                Thread.sleep(END_MS);
+                for (long ms = 0; stoppingTest && ms < TesterServer.EXIT_WAIT_MS; ms += 100) Thread.sleep(100);
+            } catch (InterruptedException e) { return; }
+            System.err.println("App server: something still hangs, ending anyway.");
+            Platform.halt(code);
+        }, "app-end");
+        t.setDaemon(true);
+        t.start();
+        return t::interrupt;
+    }
 
     static boolean saves(String method, String path) {
         return !"GET".equals(method) && (path.equals("/api/prefs") || path.startsWith("/api/deck/") || path.startsWith("/api/collection/")

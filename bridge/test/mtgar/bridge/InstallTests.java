@@ -82,6 +82,7 @@ final class InstallTests {
         m.put("storeLogPath", InstallTests::storeLogPath);
         m.put("settingsNoticeOnlyOnFailedWrite", InstallTests::settingsNoticeOnlyOnFailedWrite);
         m.put("quitWaitsForTheLastSave", InstallTests::quitWaitsForTheLastSave);
+        m.put("quitEndsAlthoughSomethingHangs", InstallTests::quitEndsAlthoughSomethingHangs);
         m.put("olderSettingNeverWins", InstallTests::olderSettingNeverWins);
         m.put("macBrowserNative", InstallTests::macBrowserNative);
         m.put("oldCardUpdateAfterUnzip", InstallTests::oldCardUpdateAfterUnzip);
@@ -1336,6 +1337,47 @@ final class InstallTests {
             AppServer.ending = false;
         }
         ProliferateMain.deleteTree(dir);
+    }
+    /** 0.3.7: a save that never ends, and a disk that hangs while a deck is renamed: the process is gone after 12 s at the latest. */
+    static void quitEndsAlthoughSomethingHangs() throws Exception {
+        for (String what : List.of("save", "disk")) {
+            Path dir = Files.createTempDirectory("prolif-hang"), log = dir.resolve("log.txt");
+            Process p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx200m", "-cp", System.getProperty("java.class.path"),
+                    Hangs.class.getName(), what, dir.toString()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+            long from = System.nanoTime();
+            boolean gone = p.waitFor(25, java.util.concurrent.TimeUnit.SECONDS);
+            long ms = (System.nanoTime() - from) / 1_000_000;
+            if (!gone) p.destroyForcibly().waitFor();
+            String said = Files.readString(log);
+            check(gone && p.exitValue() == 0 && said.contains("quit asked") && ms < 15_000, what + ": ended after " + ms + " ms with the start of Java: " + said);
+            System.out.println("  " + what + ": ended after " + ms + " ms");
+            ProliferateMain.deleteTree(dir);
+        }
+    }
+    /** The app's server in its own process, with something that hangs, asked to quit. */
+    public static final class Hangs {
+        public static void main(String[] a) throws Exception {
+            Path dir = Path.of(a[1]), decks = Files.createDirectories(dir.resolve("decks")), web = Files.createDirectories(dir.resolve("web"));
+            TesterServer t = new TesterServer(decks.toFile(), Files.createDirectories(dir.resolve("results")).toFile(), web.resolve("tester.html").toFile());
+            int port;
+            try (java.net.ServerSocket free = new java.net.ServerSocket(0)) { port = free.getLocalPort(); }
+            t.enableApp(port + 1);
+            t.start(port);
+            if (a[0].equals("save")) {   // half a save, and then nothing more
+                var out = new java.net.Socket("127.0.0.1", port).getOutputStream();
+                out.write(("POST /api/deck/save HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nContent-Length: 500\r\n\r\n{").getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            } else {   // the lock renameDeck and deleteDeck hold while they work on the file
+                var f = TesterServer.class.getDeclaredField("app");
+                f.setAccessible(true);
+                Object app = f.get(t);
+                Thread disk = new Thread(() -> { synchronized (app) { while (true) try { Thread.sleep(60_000); } catch (InterruptedException e) { /* a hanging disk hears nothing */ } } });
+                disk.start();
+            }
+            Thread.sleep(500);
+            send(port, "/api/app/quit", "{}");
+            System.out.println("quit asked");
+        }
     }
     private static void send(int port, String path, String body) throws Exception {
         java.net.http.HttpClient.newHttpClient().send(java.net.http.HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))

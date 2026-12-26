@@ -352,6 +352,7 @@ public final class TesterServer {
                 }
                 System.out.println("No app window for " + idle + " s" + (playing ? " (a game was left waiting)" : "")
                         + ": the server is exiting.");
+                AppServer.endBy(0);
                 AppServer.waitForSaves();
                 if (app != null) app.closeRoom("The host closed Proliferate.");   // 0.3.6: friends only saw "Reconnecting"
                 System.exit(0);
