@@ -7,6 +7,7 @@ import { enoughMemory, tellCrash } from './fake.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), from = process.env.PLAYWRIGHT || path.resolve(here, '../../../../site/package.json');
 const { chromium } = createRequire(from)('playwright'), PORT = process.env.PORT || 18961, APP = `http://127.0.0.1:${PORT}/app/`, only = process.argv.slice(2);
 const cases = {}, OWNED = ['Sol Ring', 'Arcane Signet', 'Swords to Plowshares', 'Goblin Glasswright'];
+const sleep2 = ms => new Promise(r => setTimeout(r, ms));
 let bad = 0, good = 0;
 await enoughMemory();
 const chrome = await chromium.launch({ channel: process.env.CHANNEL || 'chrome', headless: true, args: ['--mute-audio'] });
@@ -54,6 +55,25 @@ cases.beginner = async () => {   // nobody's cards, a few clicks, a deck; everyt
   is('the deck is there after a reload', (await t.sum()).m, s.m);
   await p.goto('about:blank'); await p.goto(APP + '#/home'); await p.click('.nav [data-route=builder]'); await p.waitForSelector('#cols .r');
   is('and after coming back from another screen', (await t.sum()).m, s.m);
+  is('no errors', t.errs, []); await t.end();
+};
+cases.pictures = async () => {   // Scryfall says "too many" first: the pictures come by themselves, nobody has to click; the faces of the types need no question
+  const t = await open(), { p } = t, asked = [], H = { 'access-control-allow-origin': '*' };
+  let refuse = 1, gone = '';
+  await p.context().route(/api\.scryfall\.com/, r => { const b = r.request().postDataJSON(); asked.push(b);
+    if (refuse-- > 0) return r.fulfill({ status: 429, json: {} });   // (without the headers a page may read, as it often comes)
+    const c = i => { const n = i.name || 'No ' + i.collector_number, u = `https://cards.scryfall.io/test/${encodeURIComponent(n)}.jpg`; return { name: n, set: i.set, collector_number: i.collector_number, lang: 'en', image_uris: { normal: u, art_crop: u } }; };
+    return r.fulfill({ headers: H, json: b ? { data: b.identifiers.map(c) } : c({ name: new URL(r.request().url()).searchParams.get('exact') }) }); });
+  await p.context().route(/cards\.scryfall\.io/, r => gone && r.request().url().includes(gone) ? r.fulfill({ status: 404, body: '' }) : r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>' }));
+  const all = q => p.waitForFunction(q => { const l = [...document.querySelectorAll(q)]; return l.length > 5 && l.every(e => e.querySelector('img')?.naturalWidth); }, q, { timeout: 9000 }).then(() => true, () => false);
+  await t.home();
+  is('the commanders after a refusal, without a click', [await all('.dbk .ct:not(.ghostt) .cd'), asked.length <= 3], [true, true]);
+  await sleep2(1500); const n = asked.length, face = await t.peek('async () => (await import("/app/common/faceart.js")).faceArt("Ghalta, Primal Hunger")');
+  gone = 'front/' + (await t.peek('async () => { const f = await import("/app/common/faceart.js"), o = await (await fetch("/api/builder/options", { headers: { "X-Proliferate": "1" } })).json(); return f.faceArt(o.typeGroups[1].face); }')).split('front/')[1];
+  is('a face has its address', /^https:\/\/cards\.scryfall\.io\/art_crop\/front\//.test(face), true);
+  await p.click('.dbk [data-a=open][data-v=types]'); await p.click('.kg.tg >> nth=1');
+  is('all types: every picture, the one whose address is dead too', await all('.allt [data-art]'), true);
+  is('only that one was looked up', asked.slice(n).map(b => b ? b.identifiers.length : 1).reduce((a, b) => a + b, 0), 1);
   is('no errors', t.errs, []); await t.end();
 };
 cases.levels = async () => {   // how easy: five steps, said on the pictures and beside the chosen commander in the same words
