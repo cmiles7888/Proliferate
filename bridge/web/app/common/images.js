@@ -3,17 +3,20 @@
 //   1. the local Forge/NeoForge cache (/pic?set=&name=&art=) on this server only, tried once per card;
 //   2. Scryfall's API for that exact printing (set + collector number), used only when the printing is English;
 //   3. Scryfall's default printing for the exact name (always English).
-// Scryfall calls are throttled to at most 8 a second. Every answer, a working URL or "none", is cached (memory +
-// sessionStorage), so nothing that failed is asked again this session. Card images are never altered or cropped;
+// Everything goes through one queue (common/scryqueue.js: Scryfall's limits, what is on the screen first, a pause for all after a refusal).
+// Cards that are wanted at the same moment are asked for together, up to 75 in one question. Every answer, a working URL or "none", is
+// cached, so nothing that isn't there is asked again this session. Card images are never altered or cropped;
 // deck banners use Scryfall's own art_crop image of the card.
 // While an image loads (or if none exists) a styled text frame shows the card name.
 import { url as apiUrl } from './api.js';
 import { peekCard, lookupCard } from './cards.js';
 import { scrySet, foreignPicked, tokenNames } from './printfacts.js';
+import { ask, nudge } from './scryqueue.js';
 
 const SS_KEY = 'stackwise.img.v2';
 const cache = new Map();          // key -> url | 'none'
-const waiting = new Map();        // key -> Promise<url|null>
+const doubted = new Map();        // key -> url that didn't load: kept on disk until there is a new answer (perhaps only the connection was gone)
+const waiting = new Map();        // key -> {p: Promise<url|null>, t: {prio}}
 // R9c: kept between launches (localStorage; it was sessionStorage, so every start looked every picture up again and
 // the Home deck tiles took seconds). 'none' answers are not kept across launches: a picture may exist next time.
 try { for (const [k, v] of JSON.parse(localStorage.getItem(SS_KEY) || sessionStorage.getItem(SS_KEY) || '[]')) if (v !== 'none') cache.set(k, v); } catch { /* none */ }
@@ -24,30 +27,72 @@ function persist() {
   if (saveTimer) return;
   saveTimer = setTimeout(() => {
     saveTimer = 0;
-    const keep = [...cache].filter(([, v]) => v !== 'none' && /^https:/.test(v)).slice(-2000);
+    const keep = [...doubted, ...cache].filter(([, v]) => v !== 'none' && /^https:/.test(v)).slice(-2000);
     try { localStorage.setItem(SS_KEY, JSON.stringify(keep)); } catch { try { sessionStorage.setItem(SS_KEY, JSON.stringify(keep)); } catch { /* full */ } }
   }, 1500);
 }
 
 let picDead = 0, picOk = 0;       // stop asking /pic if it never answers (old server or no local cache)
 
-// ------------------------------------------------------------------ Scryfall throttle (<= 8/s)
-let nextSlot = 0;
-function scryfallSlot() {
-  const now = performance.now();
-  const at = Math.max(now, nextSlot);
-  nextSlot = at + 125;
-  return new Promise(res => setTimeout(res, at - now));
+// ------------------------------------------------------------------ Scryfall
+const AT_ONCE = 75, GATHER = 30;
+/** One question, one try (the "Change printing" window). t = {transient}: set when there was no answer, not "not found". */
+export async function scryJson(path, t) {
+  const r = await ask({ path, once: true, prio: () => 3 });
+  if (t && r.transient) t.transient = true;
+  return r.json || null;
+}
+/** One question that stays in the queue until it is answered. t = {prio, transient}. */
+async function scryGet(path, t) {
+  const r = await ask({ path, prio: () => t.prio });
+  if (r.transient) t.transient = true;
+  return r.json || null;
 }
 
-// t = {transient}: set when the answer was no answer (network error, Scryfall busy 429 or failing 5xx), not "not found"
-export async function scryJson(path, t) {
-  await scryfallSlot();
-  try {
-    const r = await fetch('https://api.scryfall.com' + path, { headers: { Accept: 'application/json' } });
-    if (!r.ok) { if (t && (r.status === 429 || r.status >= 500)) t.transient = true; return null; }
-    return await r.json();
-  } catch { if (t) t.transient = true; return null; }
+/* Cards wanted by set and number, or by name: everything that waits goes out in one question, the most urgent first. */
+const wishes = [];
+let gather = 0, gatherFrom = 0;
+const pathOf = w => w.set ? `/cards/${encodeURIComponent(w.set)}/${encodeURIComponent(w.number)}` : `/cards/named?exact=${encodeURIComponent(w.name)}`;
+const plain = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const isIt = (d, w) => w.set ? d.set === w.set && String(d.collector_number) === w.number
+  : plain(d.name) === plain(w.name) || (d.card_faces || []).some(f => plain(f.name) === plain(w.name)) || plain(d.name.split(' // ')[0]) === plain(w.name.split(' // ')[0]);
+function wish(w, t) {
+  return new Promise(done => {
+    wishes.push({ ...w, t, done });
+    const now = Date.now();
+    if (!gather) gatherFrom = now;
+    clearTimeout(gather);
+    gather = setTimeout(sendWishes, Math.max(0, Math.min(GATHER, gatherFrom + 4 * GATHER - now)));   // (the last of a page come a moment after the first)
+  });
+}
+let asking = 0;   // questions that have not taken their cards yet
+async function sendWishes() {
+  gather = 0;
+  if (!wishes.length || asking * AT_ONCE >= wishes.length) return;
+  let part = [], took = false;
+  asking++;
+  const top = l => l.reduce((n, w) => Math.max(n, w.t.prio), -9);
+  const r = await ask({
+    prio: () => top([...part, ...wishes]),
+    slow: () => { const l = [...part, ...wishes]; return !(l.length === 1 && l[0].set); },
+    make: () => {
+      if (!took) { took = true; asking--; }
+      wishes.unshift(...part);   // a second try takes the most urgent of now
+      part = wishes.map((w, i) => [w, i]).sort((a, b) => b[0].t.prio - a[0].t.prio || a[1] - b[1]).slice(0, AT_ONCE).map(x => x[0]);
+      for (const w of part) wishes.splice(wishes.indexOf(w), 1);
+      sendWishes();
+      if (!part.length) return null;
+      if (part.length === 1) return { path: pathOf(part[0]) };
+      const ids = new Map(part.map(w => [pathOf(w), w.set ? { set: w.set, collector_number: w.number } : { name: w.name }]));
+      return { path: '/cards/collection', body: { identifiers: [...ids.values()] } };
+    },
+  });
+  if (part.length === 1 || r.transient) { for (const w of part) { if (r.transient) w.t.transient = true; w.done(r.json || null); } return; }
+  for (const w of part) {
+    const hit = r.json && (r.json.data || []).find(d => isIt(d, w));
+    // a name it doesn't know in a list, or a list it didn't want: that card alone, as before
+    if (hit || r.json && w.set) w.done(hit || null); else scryGet(pathOf(w), w.t).then(w.done);
+  }
 }
 
 function imageOf(j, name, version) {
@@ -61,7 +106,7 @@ function imageOf(j, name, version) {
 // #36: the server answers 204 No Content for a card it has no local picture of (a 404 used to put an error in the
 // console for every miss). fetch() sees the status: 204 (or any non-image answer) is a miss, 200 is a hit (and the
 // browser keeps the bytes, max-age=86400, so the <img> that follows loads from its cache).
-async function probeLocal(src) {
+async function askLocal(src) {
   try {
     const r = await fetch(src);
     if (r.status !== 200) return false;
@@ -70,6 +115,19 @@ async function probeLocal(src) {
     const b = await r.blob();
     return b.size > 0;
   } catch { return false; }
+}
+
+// Six tries tell whether this PC has pictures at all: the others wait for them, so that a hundred cards don't ask a hundred times for nothing
+let scouts = 0, scoutBack = [];
+async function probeLocal(src) {
+  while (!picOk && picDead < 6 && picDead + scouts >= 6) await new Promise(r => scoutBack.push(r));
+  if (picDead >= 6 && !picOk) return false;
+  scouts++;
+  const ok = await askLocal(src);
+  scouts--;
+  if (ok) { picOk++; picDead = 0; } else picDead++;
+  const l = scoutBack; scoutBack = []; l.forEach(f => f());
+  return ok;
 }
 
 // Round 8: a token made from a token script ("tokenSet"/"imageKey" from the server, no set/collectorNumber) is never
@@ -109,11 +167,10 @@ async function resolveToken(c, version, t) {
   const name = tokenName(c.name);
   if (version === 'normal' && c.imageKey && (picDead < 6 || picOk)) {   // Forge's own token picture, by its image key
     const u = apiUrl(`/pic?token=${encodeURIComponent(c.imageKey)}`);
-    if (await probeLocal(u)) { picOk++; picDead = 0; return u; }
-    picDead++;
+    if (await probeLocal(u)) return u;
   }
   if (c.tokenSet && c.tokenNumber) {   // Scryfall's token printing ("t" + set), only if it really is this token
-    const j = await scryJson(`/cards/t${encodeURIComponent(String(c.tokenSet).toLowerCase())}/${encodeURIComponent(c.tokenNumber)}`, t);
+    const j = await scryGet(`/cards/t${encodeURIComponent(String(c.tokenSet).toLowerCase())}/${encodeURIComponent(c.tokenNumber)}`, t);
     if (tokenMatches(j, c)) { const u = imageOf(j, name, version); if (u) return u; }
   }
   const [pw, th] = tokenPT(c);
@@ -121,7 +178,7 @@ async function resolveToken(c, version, t) {
   let q = `t:token ${names.length > 1 ? `(${names.join(' or ')})` : names[0]} c=${(c.colors && c.colors.length ? c.colors.join('') : 'c').toLowerCase()}`;
   if (pw != null && /^\d+$/.test(String(pw))) q += ` pow=${pw}`;
   if (th != null && /^\d+$/.test(String(th))) q += ` tou=${th}`;
-  const res = await scryJson(`/cards/search?include_extras=true&q=${encodeURIComponent(q)}`, t);
+  const res = await scryGet(`/cards/search?include_extras=true&q=${encodeURIComponent(q)}`, t);
   for (const j of (res && res.data) || []) if (tokenMatches(j, c)) { const u = imageOf(j, name, version); if (u) return u; }
   return null;
 }
@@ -158,91 +215,33 @@ async function resolveExact(c, version, t) {
   // 1. the local image cache (full card images only), one origin, one try
   if (version === 'normal' && c.set && (picDead < 6 || picOk)) {
     const u = apiUrl(`/pic?set=${encodeURIComponent(c.set)}&name=${encodeURIComponent(c.name)}&art=${c.art || ''}`);
-    if (await probeLocal(u)) { picOk++; picDead = 0; return u; }
-    picDead++;
+    if (await probeLocal(u)) return u;
   }
   // 2. this exact printing, if it is English
   if (c.set && c.collectorNumber) {
-    const j = await scryJson(`/cards/${encodeURIComponent(scrySet(c.set))}/${encodeURIComponent(c.collectorNumber)}`, t);
+    const j = await wish({ set: scrySet(c.set), number: String(c.collectorNumber) }, t);
     if (j && ((j.lang || 'en') === 'en' || foreignPicked(c.set, c.collectorNumber))) { const u = imageOf(j, c.name, version); if (u) return u; }
   }
   if (c.token) return null;
   // 3. Scryfall's default printing for the name (English)
-  const u = imageOf(await scryJson(`/cards/named?exact=${encodeURIComponent(c.name)}`, t), c.name, version);
+  const u = imageOf(await wish({ name: c.name }, t), c.name, version);
   if (u || t.transient) return u;
   // 4. a card Scryfall calls by another name ("Eleven, the Mage" is "Cecily, Haunted Mage" there): the game knows the set and number
   //    of the printing with this name on it, and that is the same card
   const own = await lookupCard(c.name).catch(() => null);
   if (!own || !own.set || !own.collectorNumber || own.set === c.set && String(own.collectorNumber) === String(c.collectorNumber)) return null;
-  const j = await scryJson(`/cards/${encodeURIComponent(scrySet(own.set))}/${encodeURIComponent(own.collectorNumber)}`, t);
+  const j = await wish({ set: scrySet(own.set), number: String(own.collectorNumber) }, t);
   return j && (j.lang || 'en') === 'en' ? imageOf(j, c.name, version) : null;
-}
-
-// 2026-12-18: a lookup that got no answer (network error, Scryfall busy or failing) is tried again a little later, a few
-// times; only a real "not found" is remembered as 'none' (any failure used to leave the card without art all session)
-const RETRY_MS = [2000, 6000, 15000];
-async function resolveRetry(c, version) {
-  for (let i = 0; ; i++) {
-    const t = { transient: false };
-    const u = await resolve(c, version, t);
-    if (u || !t.transient || i >= RETRY_MS.length) return { u, transient: !u && t.transient };
-    await new Promise(r => setTimeout(r, RETRY_MS[i]));
-  }
 }
 
 const keyOf = (c, version) => c.scriptToken ? `${version}|tok2|${c.name}|${c.imageKey}|${c.tokenSet}|${c.tokenNumber}|${c.colors.join('')}|${c.tokenPT || ''}`
   : `${version}|${c.name}|${c.set}|${c.collectorNumber}|${c.art}`;
 
 /**
- * 0.3.6 (Deck Builder): the pictures of a whole deck at once. One question to Scryfall holds up to 75 cards; one by one, a
- * hundred cards took over twelve seconds. The same places in the same order as imageUrl(); what isn't found goes there.
+ * 0.3.6 (Deck Builder): the pictures of a whole deck or page at once, before anything that waits (prio 2; less = not on the screen yet).
  * each(card, url | null) is called as soon as a picture is known.
  */
-export async function imageUrls(list, each = () => {}, version = 'normal') {
-  const jobs = [];
-  for (const card of list) {
-    const c = printing(card), key = keyOf(c, version);
-    if (c.scriptToken || c.token || cache.has(key) || waiting.has(key) || jobs.some(j => j.key === key)) continue;
-    let done;
-    waiting.set(key, new Promise(r => { done = r; }));
-    jobs.push({ c, key, card, done });
-  }
-  const said = Promise.all(list.map(card => {
-    const c = printing(card), key = keyOf(c, version), job = jobs.find(j => j.key === key);
-    return (job ? waiting.get(key) : imageUrl(card, version)).then(u => u || !job || job.offline ? u : imageUrl(card, version)).then(u => { each(card, u || null); return u; });
-  }));
-  const finish = (j, u) => { if (u) { cache.set(j.key, u); persist(); } waiting.delete(j.key); j.done(u || null); };
-  let left = jobs;
-  if (version === 'normal') {   // the pictures on this PC first; six tries tell whether there are any
-    const own = jobs.filter(j => j.c.set);
-    const ask = async j => {
-      if (picDead >= 6 && !picOk) return;
-      const u = apiUrl(`/pic?set=${encodeURIComponent(j.c.set)}&name=${encodeURIComponent(j.c.name)}&art=${j.c.art || ''}`);
-      if (await probeLocal(u)) { picOk++; picDead = 0; finish(j, u); j.found = true; } else picDead++;
-    };
-    await Promise.all(own.slice(0, 6).map(ask));
-    if (picOk) await Promise.all(own.slice(6).map(ask));
-    left = jobs.filter(j => !j.found);
-  }
-  for (let i = 0; i < left.length; i += 75) {
-    const part = left.slice(i, i + 75);
-    await scryfallSlot();
-    let data = null;
-    try {
-      const r = await fetch('https://api.scryfall.com/cards/collection', { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifiers: part.map(({ c }) => c.set && c.collectorNumber ? { set: scrySet(c.set), collector_number: String(c.collectorNumber) } : { name: c.name }) }) });
-      if (r.ok) data = (await r.json()).data || [];
-    } catch { /* offline */ }
-    for (const j of part) {
-      const { c } = j, exact = c.set && c.collectorNumber;
-      const hit = (data || []).find(d => exact ? d.set === scrySet(c.set) && d.collector_number === String(c.collectorNumber)
-        : d.name === c.name || (d.card_faces || []).some(f => f.name === c.name) || d.name.split(' // ')[0] === c.name.split(' // ')[0]);
-      j.offline = !data;
-      finish(j, hit && (!exact || (hit.lang || 'en') === 'en' || foreignPicked(c.set, c.collectorNumber)) ? imageOf(hit, c.name, version) : null);
-    }
-  }
-  return said;
-}
+export const imageUrls = (list, each = () => {}, version = 'normal', prio = 2) => Promise.all(list.map(card => imageUrl(card, version, prio).then(u => { each(card, u || null); return u; })));
 
 /**
  * What Scryfall says about certain printings: list = [{set, number}] -> Map "set|number" -> {pid (TCGplayer), usd, foil, borderless}.
@@ -252,32 +251,39 @@ const facts = new Map();
 export async function printingFacts(list) {
   const key = p => `${scrySet(p.set)}|${p.number}`, out = new Map(), want = [...new Map(list.map(p => [key(p), p])).values()].filter(p => !facts.has(key(p)));
   for (let i = 0; i < want.length; i += 75) {
-    await scryfallSlot();
-    try {
-      const r = await fetch('https://api.scryfall.com/cards/collection', { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifiers: want.slice(i, i + 75).map(p => ({ set: scrySet(p.set), collector_number: String(p.number) })) }) });
-      if (r.ok) for (const c of (await r.json()).data || []) facts.set(`${c.set}|${c.collector_number}`, { pid: c.tcgplayer_id || 0, usd: +c.prices?.usd || null, foil: +(c.prices?.usd_foil || c.prices?.usd_etched) || null, borderless: c.border_color === 'borderless' });
-    } catch { /* offline */ }
+    const r = await ask({ once: true, path: '/cards/collection', body: { identifiers: want.slice(i, i + 75).map(p => ({ set: scrySet(p.set), collector_number: String(p.number) })) } });
+    for (const c of r.json && r.json.data || []) facts.set(`${c.set}|${c.collector_number}`, { pid: c.tcgplayer_id || 0, usd: +c.prices?.usd || null, foil: +(c.prices?.usd_foil || c.prices?.usd_etched) || null, borderless: c.border_color === 'borderless' });
   }
   for (const p of list) if (facts.has(key(p))) out.set(`${p.set}|${p.number}`, facts.get(key(p)));
   return out;
 }
 
-/** Resolve the image URL for a card ({name, set?, collectorNumber?, art?}); null if none. version: normal | art_crop. */
-export function imageUrl(card, version = 'normal') {
+/**
+ * Resolve the image URL for a card ({name, set?, collectorNumber?, art?}); null if there is none. While Scryfall is busy or away it stays open
+ * and answers when the picture is known. version: normal | art_crop; prio: 0 = when there is time, 1 = a tile, 2 = the page that is open.
+ */
+export function imageUrl(card, version = 'normal', prio = 0) {
   // R15 live-owner: a hidden card has no picture (it asked Scryfall for "(hidden)": a 404 in the console)
   if (!card || !card.name || /^\(hidden( card)?\)$/i.test(card.name)) return Promise.resolve(null);
   const c = printing(card);
   const key = keyOf(c, version);
   const known = cache.get(key);
   if (known) return Promise.resolve(known === 'none' ? null : known);
-  if (waiting.has(key)) return waiting.get(key);
-  const p = resolveRetry(c, version).then(({ u, transient }) => { if (u || !transient) { cache.set(key, u || 'none'); persist(); } return u || null; },
-    () => { cache.set(key, 'none'); persist(); return null; });
-  waiting.set(key, p);
-  p.finally(() => waiting.delete(key));
+  const w = waiting.get(key);
+  if (w) { if (prio > w.t.prio) { w.t.prio = prio; nudge(); } return w.p; }
+  const t = { prio, transient: false };
+  const p = resolve(c, version, t).then(u => { if (u || !t.transient) { doubted.delete(key); cache.set(key, u || 'none'); persist(); } return u || null; },
+    () => { cache.set(key, 'none'); persist(); return null; }).finally(() => waiting.delete(key));
+  waiting.set(key, { p, t });
   return p;
 }
+
+/** The address of this card's picture didn't load: it is looked up again next time. */
+export function forget(card, version = 'normal') {
+  const c = printing(card), key = keyOf(c, version);
+  if (/^https:/.test(cache.get(key) || '')) { doubted.set(key, cache.get(key)); cache.delete(key); }
+}
+export const LOAD_AGAIN = [3000, 15000, 60000];   // a picture that didn't load: again after so long
 
 /** The picture of exactly this printing, in whatever language it has, or null: never another printing's (the "Change printing" window). */
 export async function exactUrl({ name, set, collectorNumber, art }) {
@@ -306,16 +312,21 @@ export function cardImage(card, opts = {}) {
   box.appendChild(frame);
   box.setAttribute('role', 'img');
   box.setAttribute('aria-label', card.name);
-  imageUrl(card, opts.version || 'normal').then(src => {
-    const ph = frame.querySelector('.art-ph');
-    if (!src) { ph.classList.remove('skeleton'); ph.style.background = 'rgba(255,255,255,.04)'; return; }
+  const version = opts.version || 'normal', ph = frame.querySelector('.art-ph');
+  const calm = () => { ph.classList.remove('skeleton'); ph.style.background = 'rgba(255,255,255,.04)'; };
+  const slow = setTimeout(calm, 20000);   // no connection: it doesn't shimmer for ever; the picture still comes when there is one
+  const show = n => imageUrl(card, version, 1).then(src => {
+    clearTimeout(slow);
+    if (!src) return calm();
     const img = document.createElement('img');
     img.alt = card.name;
     img.decoding = 'async';
     img.onload = () => { img.classList.add('loaded'); box.classList.add('has-img'); };
+    img.onerror = () => { img.remove(); calm(); if (n < LOAD_AGAIN.length) setTimeout(() => { if (!box.isConnected) return; forget(card, version); show(n + 1); }, LOAD_AGAIN[n]); };
     img.src = src;
     box.appendChild(img);
   });
+  show(0);
   return box;
 }
 

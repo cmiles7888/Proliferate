@@ -1,7 +1,9 @@
 // Proliferate: the Deck Builder. Three steps: pick a commander, make it yours, your deck. The server builds (docs/APP-API.md "Deck Builder"). Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import { get, post, api } from '../common/api.js';
 import { esc, icon, errorNotice, deckTitle } from '../common/ui.js';
-import { imageUrls, printingFacts } from '../common/images.js';
+import { imageUrls, printingFacts, forget, LOAD_AGAIN } from '../common/images.js';
+import { faceArt } from '../common/faceart.js';
+import { gameMounted, gameState } from '../common/game.js';
 import { openPrintings } from '../common/printings.js';
 import { saveDeckFlow } from '../common/decksave.js';
 import { loadLobby, saveLobby } from '../common/store.js';
@@ -237,21 +239,49 @@ function wantFacts(names) {
 const picKey = (n, art) => { const p = shown(n); return (art ? 'art|' : '') + n + '|' + (p && !art ? p.set + '|' + p.number : ''); };
 const pic = (n, eager = false) => { const c = card(n), k = picKey(n), u = PIC.get(k); return `<span class="cd ${(own1(n) ? own1(n).borderless : c.bare) ? 'bare ' : ''}${(c.c || '').length > 1 ? 'M' : c.c || (isLand(c) ? 'L' : 'C')}" data-p="${esc(k)}"><span class="cdt"><b>${esc(front(n))}</b><i>${esc(c.y)}</i>${c.why ? `<em>${esc(c.why)}</em>` : ''}</span>${u ? `<img alt="${esc(front(n))}" src="${esc(u)}" ${eager ? '' : 'loading="lazy"'} decoding="async" draggable="false">` : ''}</span>`; };
 const art = n => { const u = PIC.get(picKey(n, true)); return u ? `<img alt="" src="${esc(u)}" decoding="async" draggable="false">` : ''; };
-function wantPics(names, version = 'normal') {
+const LATER = 9e15, dead = new Map();   // pictures whose address didn't load: key -> how often
+function wantPics(names, version = 'normal', prio = 2) {   // prio: 2 = on the screen, 0 = for later
   const isArt = version !== 'normal', l = [];
-  for (const n of new Set(names)) { const k = picKey(n, isArt); if (PIC.has(k) || asked.get(k) > Date.now()) continue; asked.set(k, Date.now() + 20000); const p = shown(n); l.push({ k, name: n, ...(p && !isArt ? { set: p.set, collectorNumber: p.number } : {}) }); }
+  for (const n of new Set(names)) {
+    const k = picKey(n, isArt);
+    if (PIC.has(k)) continue;
+    const u = isArt && !dead.has(k) && faceArt(n);   // the faces of the kinds, types and groups: the app knows their addresses
+    if (u) { put(k, n, u, true); continue; }
+    if (asked.get(k) > Date.now() && !(prio && asked.get(k) === LATER)) continue;   // (one that waits becomes more urgent when it is on the screen)
+    asked.set(k, prio ? Infinity : LATER);
+    const p = shown(n); l.push({ k, name: n, ...(p && !isArt ? { set: p.set, collectorNumber: p.number } : {}) });
+  }
   if (!l.length) return;
-  imageUrls(l, (c, u) => {
-    if (!u) return;
-    PIC.set(c.k, u);
-    if (isArt) document.querySelectorAll(`.dbk [data-art="${CSS.escape(c.name)}"]`).forEach(e => { if (!e.firstChild) e.innerHTML = art(c.name); });
-    else document.querySelectorAll(`.dbk .cd[data-p="${CSS.escape(c.k)}"]`).forEach(e => { if (!e.querySelector('img')) e.insertAdjacentHTML('beforeend', `<img class="in" alt="${esc(front(c.name))}" src="${esc(u)}" decoding="async" draggable="false">`); });
-  }, version).catch(() => { /* offline: the drawn cards stay */ });
+  imageUrls(l, (c, u) => { if (u) put(c.k, c.name, u, isArt); else asked.set(c.k, Date.now() + 20000); }, version, prio).catch(() => { /* the drawn cards stay */ });
+}
+/** The picture of a card is known: into every place that shows it. */
+function put(k, name, u, isArt) {
+  if (PIC.get(k) === u) return;
+  PIC.set(k, u);
+  if (isArt) document.querySelectorAll(`.dbk [data-art="${CSS.escape(name)}"]`).forEach(e => { if (!e.firstChild) e.innerHTML = art(name); });
+  else document.querySelectorAll(`.dbk .cd[data-p="${CSS.escape(k)}"]`).forEach(e => { if (!e.querySelector('img')) e.insertAdjacentHTML('beforeend', `<img class="in" alt="${esc(front(name))}" src="${esc(u)}" decoding="async" draggable="false">`); });
+}
+/** An address that doesn't load (moved, or no connection): the quiet stand-in comes back, and the card is looked up again a little later. */
+function lost(img) {
+  const e = img.closest('.dbk [data-art], .dbk .cd'); if (!e) return;
+  const isArt = e.dataset.art != null, k = isArt ? 'art|' + e.dataset.art + '|' : e.dataset.p, name = isArt ? e.dataset.art : k.split('|')[0], bad = img.getAttribute('src');
+  img.remove();
+  if (PIC.get(k) !== bad) { const u = PIC.get(k); if (u) { PIC.delete(k); put(k, name, u, isArt); } return; }
+  PIC.delete(k);
+  const n = dead.get(k) || 0; dead.set(k, n + 1);
+  if (n > LOAD_AGAIN.length) { asked.set(k, Date.now() + 60000); return; }
+  asked.set(k, Date.now() + 120000);
+  setTimeout(() => {
+    asked.delete(k);
+    if (picKey(name, isArt) !== k) return;   // another printing by now
+    const p = shown(name); forget({ name, ...(p && !isArt ? { set: p.set, collectorNumber: p.number } : {}) }, isArt ? 'art_crop' : 'normal');
+    wantPics([name], isArt ? 'art_crop' : 'normal');
+  }, isArt && !n && faceArt(name) ? 0 : LOAD_AGAIN[Math.min(n, LOAD_AGAIN.length - 1)]);
 }
 
 /** Done when the pictures of these cards are loaded and can be shown in the same moment (or can't be had). */
-async function picsReady(names) {
-  wantPics(names);
+async function picsReady(names, prio = 0) {
+  wantPics(names, 'normal', prio);
   await Promise.all(names.map(async n => {
     const k = picKey(n);
     for (let i = 0; i < 40 && !PIC.has(k); i++) await sleep(25);
@@ -266,6 +296,27 @@ async function ahead(q) {
   await sleep(500);
   if (S.step !== 1 || k !== JSON.stringify({ ...listReq(), page: S.page + 1, size: G.per })) { seen.delete(k); return; }
   try { const r = await ask('commanders', q); if (r.commanders) { r.commanders.forEach(learn); picsReady(r.commanders.map(c => c.name)); } } catch { /* later */ }
+}
+/** While the Deck Builder is open and nothing happens: the pictures of the groups of types and kinds, the first ones first, two at a time. Not on a phone, not beside a game. */
+let facesAhead = false;
+async function loadFaces(alive) {
+  const may = () => !phone() && !document.documentElement.classList.contains('android') && !navigator.connection?.saveData && !(navigator.webdriver && !window.warmBuilderNow);
+  if (facesAhead || !may()) return;
+  facesAhead = true;
+  const kindsOf = g => Object.values(KIND).filter(k => k.g === g).map(k => FACE[k.id]), typeFaces = g => typesOf(g.id, types, t => t.n + (BESTT.includes(t.id) ? 1e4 : 0), 8).big.map(t => t.face);
+  const l = [...new Set([...tgroups.map(g => g.face), ...tgroups.slice(0, 2).flatMap(typeFaces), ...kindsOf(GROUPS[0]), ...tgroups.slice(2).flatMap(typeFaces), ...GROUPS.slice(1).flatMap(kindsOf)])].map(n => n && !dead.has('art|' + n + '|') && faceArt(n)).filter(Boolean);
+  const one = async () => {
+    while (l.length) {
+      if (!alive() || !may()) { facesAhead = false; return; }
+      if (document.hidden || gameMounted() || [...document.images].some(i => !i.complete && i.loading !== 'lazy')) { await sleep(500); continue; }
+      const i = new Image(); i.fetchPriority = 'low';
+      await new Promise(r => { i.onload = i.onerror = r; i.src = l.shift(); setTimeout(r, 8000); });
+      await sleep(60);
+    }
+  };
+  await sleep(1500);
+  if ((await gameState().catch(() => ({ kind: 'running' }))).kind === 'running') { facesAhead = false; return; }
+  one(); one();
 }
 /** While the app stands idle on another page (shell.js): the first page's commanders and their pictures, so that the Deck Builder opens finished. */
 export async function warm() {
@@ -320,6 +371,7 @@ export async function render(el, params) {
   Object.assign(S, { open: '', hover: null, cmp: S.step === 3 && st && st.cmp ? S.cmp : null, say: '', busy: '', add: null });
   mark(S.step);
   wire(on);
+  on(view, 'error', e => { if (e.target.nodeName === 'IMG') lost(e.target); }, { capture: true });
   on(window, 'insights-changed', () => { if (insightsOn()) getPrices(true); else draw(); });
   if (!Object.keys(KIND).length) view.innerHTML = '<div class="dbwait dim"><span class="spinner"></span> Opening the Deck Builder…</div>'; else draw();
   soldNames();
@@ -337,6 +389,7 @@ async function boot(alive) {
     if (!alive()) return;
     G.key = '';
     draw();
+    loadFaces(alive);
     if (coming || !prices) getPrices();
     if (S.step === 2) { ways(); prepare(); }
     if (now() && (now().stale || now().had !== hadKey())) { now().had = hadKey(); refresh(now()); }
@@ -420,7 +473,7 @@ async function loadGrid() {
   if (r.commanders) {
     if (!r.commanders.length && r.total && S.page) { S.page = Math.max(0, r.pages - 1); G.key = ''; loadGrid(); return; }
     r.commanders.forEach(learn);
-    if (!enterFor) { await Promise.race([picsReady(r.commanders.map(c => c.name)), sleep(G.items.length ? 300 : 900)]); if (me !== gseq) return; }
+    if (!enterFor) { await Promise.race([picsReady(r.commanders.map(c => c.name), 2), sleep(G.items.length ? 300 : 900)]); if (me !== gseq) return; }
     Object.assign(G, { items: r.commanders, total: r.total, near: !!r.near, exact: r.exact, next: r.next, mine: r.mine || 0, fit: r.mineFit ?? r.mine ?? 0, levels: r.levels || null, atLevel: r.atLevel, at: S.page, pages: r.pages, got: true, shown: key });
     if (enterFor && enterFor === S.q && S.step === 1 && S.door === 'know') { enterFor = ''; if (G.items[0]) { chooseCmd(G.items[0].name); return; } }
     if (S.door === 'mine' && hasCards) exactNumbers(me);

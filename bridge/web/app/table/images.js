@@ -1,16 +1,16 @@
 // Card image loading for the table. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 // Order (QA #36): /pic on ONE local origin (tried once per card), then Scryfall's API by set + collector
 // number (used only when that printing is English), then Scryfall's default English printing by exact name.
-// Scryfall calls are throttled to at most 8 per second. Every answer (working url or "none") is cached
+// Scryfall is asked through the pages' one queue (common/scryqueue.js: its limits, a pause for all after a refusal). Every answer (working url or "none") is cached
 // for the session, in memory and in sessionStorage, so a reload asks nothing twice. The image itself is
 // never altered or cropped.
 
 import { scrySet, foreignPicked, tokenNames } from '../common/printfacts.js';
+import { ask } from '../common/scryqueue.js';
 
 const SS_KEY = 'tw.img.v2';
 const cache = new Map();          // card key -> url | 'none'
 const waiting = new Map();        // card key -> Promise<url|null>
-let scryNext = 0;                 // earliest time the next Scryfall request may start
 let picBase = '/pic';
 let picDead = 0;                  // consecutive /pic failures with no success at all: stop asking a dead origin
 let picOk = 0;
@@ -54,13 +54,6 @@ const keyOf = c => isKeyed(c) ? `key|${c.imageKey}` : isScriptToken(c)
   ? `tok2|${c.name}|${c.imageKey || ''}|${c.tokenSet || ''}|${c.tokenNumber || ''}|${(c.colors || []).join('')}|${c.tokenPT || ''}`
   : `${c.name}|${c.set || ''}|${c.collectorNumber || ''}|${c.art || ''}`;
 
-function waitTurn() {
-  const now = performance.now();
-  const at = Math.max(now, scryNext);
-  scryNext = at + 125;                                       // <= 8 per second
-  return new Promise(r => setTimeout(r, at - now));
-}
-
 function probe(url) {
   return new Promise(resolve => {
     const img = new Image();
@@ -73,12 +66,9 @@ function probe(url) {
 
 // t = {transient}: set when the answer was no answer (network error, Scryfall busy 429 or failing 5xx), not "not found"
 async function scryJson(path, t) {
-  await waitTurn();
-  try {
-    const r = await fetch('https://api.scryfall.com' + path, { headers: { Accept: 'application/json' } });
-    if (!r.ok) { if (t && (r.status === 429 || r.status >= 500)) t.transient = true; return null; }
-    return await r.json();
-  } catch { if (t) t.transient = true; return null; }
+  const r = await ask({ path, prio: () => 1 });   // it stays in the queue until it is answered
+  if (r.transient && t) t.transient = true;
+  return r.json || null;
 }
 const imageOf = (j, name) => {
   if (!j) return null;
@@ -198,18 +188,6 @@ async function resolveExact(c, t) {
   return imageOf(j, c.name);
 }
 
-// 2026-12-18: a lookup that got no answer (network error, Scryfall busy or failing) is tried again a little later, a few
-// times; only a real "not found" is remembered as 'none' (any failure used to leave the card without art all session)
-const RETRY_MS = [2000, 6000, 15000];
-async function resolveRetry(card) {
-  for (let i = 0; ; i++) {
-    const t = { transient: false };
-    const url = await resolve(card, t);
-    if (url || !t.transient || i >= RETRY_MS.length) return { url, transient: !url && t.transient };
-    await new Promise(r => setTimeout(r, RETRY_MS[i]));
-  }
-}
-
 const printed = c => ({ ...c, name: c.picName, picName: null });
 /** Resolve the best working URL for a card (cached), or null. */
 export function imageUrl(card) {
@@ -222,7 +200,8 @@ export function imageUrl(card) {
   const known = cache.get(key);
   if (known) return Promise.resolve(known === 'none' ? null : known);
   if (waiting.has(key)) return waiting.get(key);
-  const p = resolveRetry(card).then(({ url, transient }) => { if (url || !transient) { cache.set(key, url || 'none'); persist(); } return url || null; }, () => { cache.set(key, 'none'); return null; });
+  const t = { transient: false };   // set when there was no answer: only a real "not found" is remembered
+  const p = resolve(card, t).then(url => { if (url || !t.transient) { cache.set(key, url || 'none'); persist(); } return url || null; }, () => { cache.set(key, 'none'); return null; });
   waiting.set(key, p);
   p.finally(() => waiting.delete(key));
   return p;
