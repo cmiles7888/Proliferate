@@ -125,9 +125,9 @@ final class BuilderApi {
         // prices and popularity: fetched here too (once a day), or somebody who never opened the Deck Lab would have none. Only with the switch on
         ScryfallBulk.refreshIfStale(OptimizerOnline.allowed(q), yes(q, "asked"));
         if (!warm && WARMING.compareAndSet(false, true)) {
-            Thread t = new Thread(() -> { try { BuilderPool.warm(); warm = true; } catch (RuntimeException e) { System.err.println("Deck Builder: " + e); } finally { WARMING.set(false); } }, "deck-builder");
+            Thread t = new Thread(() -> { try { BuilderPool.warm(() -> warm = true); } catch (RuntimeException e) { System.err.println("Deck Builder: " + e); } finally { WARMING.set(false); } }, "deck-builder");
             t.setDaemon(true);
-            t.setPriority(Thread.MIN_PRIORITY);
+            t.setPriority(Thread.NORM_PRIORITY - 1);   // somebody may be waiting for it; a game and the page still come first
             t.start();
         }
         JsonObject o = new JsonObject();
