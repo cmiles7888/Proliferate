@@ -84,16 +84,19 @@ final class CommanderList {
         }
     }
     static final double ENOUGH = 0.3;
-    private static List<Lead> all;
+    private static volatile List<Lead> all;
 
-    static synchronized List<Lead> all() {
+    static List<Lead> all() { List<Lead> l = all; return l != null ? l : readAll(); }
+    private static synchronized List<Lead> readAll() {
         if (all == null) {
-            List<Lead> l = new ArrayList<>();
-            for (BuilderPool.Card c : BuilderPool.cards()) if (!c.land() && DeckFormat.Commander.isLegalCommander(c.rules) && !c.rules.canBeBackground()) l.add(new Lead(c));
+            BuilderPool.readyForLeads();
+            List<BuilderPool.Card> can = BuilderPool.cards().stream().filter(c -> !c.land() && DeckFormat.Commander.isLegalCommander(c.rules) && !c.rules.canBeBackground()).toList();
+            Lead[] l = new Lead[can.size()];
+            BuilderPool.each(l.length, i -> l[i] = new Lead(can.get(i)));
             Map<BuilderPool.Card, Lead> m = new HashMap<>();
             for (Lead x : l) m.put(x.c, x);
             byCard = m;
-            all = List.copyOf(l);
+            all = List.of(l);
         }
         return all;
     }

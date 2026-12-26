@@ -389,8 +389,8 @@ document.addEventListener('click', e => {
 const lateModule = (path, run, n = 0) => import(n ? `${path}?retry=${n}` : path).then(
   m => { try { run(m); } catch (e) { console.warn(e); } },
   e => { console.warn(e); if (n < 4) setTimeout(() => lateModule(path, run, n + 1), 1500 * (n + 1)); });
-// 0.3.6: the Deck Builder reads every Magic card once after a start (15 to 30 seconds). That happens while the app stands idle, so that it
-// opens finished, with the pictures of its first page: 25 seconds after the start, never beside a game; at once when the menu entry is
+// 0.3.6: the Deck Builder reads every Magic card once after a start (about 5 seconds). That happens while the app stands idle, so that it
+// opens finished, with the pictures of its first page: 3 seconds after the start, never beside a game; at once when the menu entry is
 // pointed at or touched. Not by itself on a phone: it keeps its memory for the game.
 let builderWarm = false;
 function warmBuilder() {
@@ -404,7 +404,7 @@ function warmBuilder() {
     if (document.hidden || gameMounted() || (await gameState().catch(() => ({ kind: 'running' }))).kind === 'running') { whenIdle(60000); return; }
     (window.requestIdleCallback || setTimeout)(warmBuilder);
   }, wait);
-})(window.warmBuilderNow || 25000);
+})(window.warmBuilderNow || 3000);
 document.addEventListener('pointerover', e => { if (e.target.closest?.('a[data-route="builder"], a[href^="#/builder"]')) warmBuilder(); }, { passive: true });
 lateModule('./common/tour.js', m => m.initTour());   // R19 tutorial: the first-run tour question + "Take the tour" buttons (common/tour.js)
 lateModule('./common/whatsnew.js', m => m.initWhatsNew());   // 0.3.2: the one-time "What's new" after an update (common/whatsnew.js)

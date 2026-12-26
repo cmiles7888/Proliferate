@@ -131,9 +131,10 @@ final class BuilderTypes {
             o.add("in", in);
             CommanderList.Lead best = null;
             double most = -1;
+            BitSet these = BuilderPool.typed(type);
             for (CommanderList.Lead x : CommanderList.all()) {
+                if (!these.get(x.c.id) || taken.contains(x.c.name)) continue;
                 Set<String> t = x.c.rules.getType().getCreatureTypes();
-                if (!t.contains(type) || taken.contains(x.c.name)) continue;
                 double v = x.fame + (x.wants.tribes.contains(type) ? 0.6 : 0) - 0.12 * (t.size() - 1);
                 if (v > most) { most = v; best = x; }
             }

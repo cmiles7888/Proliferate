@@ -27,7 +27,7 @@ import forge.item.PaperCard;
 import forge.model.FModel;
 
 /**
- * Deck Builder: the table of EVERY card a Commander deck may hold (about 32,000), made once per start (about 2 seconds), plus
+ * Deck Builder: the table of EVERY card a Commander deck may hold (about 32,000), made once per start (about 1 second), plus
  * what the builder asks about cards: is it on plan for a style, does it do what a commander's text asks for, how often do decks
  * of commanders LIKE this one play it. No network.
  *
@@ -130,6 +130,26 @@ final class BuilderPool {
         @Override public String toString() { return name; }
     }
 
+    // ------------------------------------------------------------------ many cards side by side
+
+    /**
+     * The threads the big readings are shared out to: one processor stays free for the page and a game, and they step back for both. Work given
+     * to them never takes a lock (cards(), types(), known(), asks(), CommanderList.all()): what it needs is worked out before. And nobody waits
+     * for them while holding this class's lock, except the very first cards(), when there is nothing else to do yet.
+     */
+    private static final java.util.concurrent.ForkJoinPool WORKERS = new java.util.concurrent.ForkJoinPool(Math.max(1, Runtime.getRuntime().availableProcessors() - 1), pool -> {
+        java.util.concurrent.ForkJoinWorkerThread t = java.util.concurrent.ForkJoinPool.defaultForkJoinWorkerThreadFactory.newThread(pool);
+        t.setName("deck-builder-" + t.getPoolIndex());
+        t.setPriority(Thread.NORM_PRIORITY - 1);
+        return t;
+    }, null, false);
+
+    /** work(0) ... work(n - 1), side by side; back when all are done. */
+    static void each(int n, java.util.function.IntConsumer work) {
+        if (java.util.concurrent.ForkJoinTask.getPool() == WORKERS) IntStream.range(0, n).parallel().forEach(work);
+        else WORKERS.submit(() -> IntStream.range(0, n).parallel().forEach(work)).join();
+    }
+
     // ------------------------------------------------------------------ the table
 
     private static volatile List<Card> cards;
@@ -140,30 +160,32 @@ final class BuilderPool {
     /** Every card a Commander deck may hold; the first call takes about 2 seconds (call it from a background thread at start). */
     static synchronized List<Card> cards() {
         if (cards == null) {
-            OptimizerPool.load();
+            var files = WORKERS.submit(() -> { OptimizerPool.load(); ScryfallBulk.cardsAt(); });   // two files nothing here needs yet
             GameFormat f = FModel.getFormats().get("Commander");
             Date now = new Date();
-            List<PaperCard> in = new ArrayList<>();
+            List<PaperCard> may = new ArrayList<>();
             for (PaperCard p : FModel.getMagicDb().getCommonCards().getUniqueCards()) {
                 CardRules r = p.getRules();
                 if (r == null || r.isCustom() || p.getName().startsWith("A-") && p.getName().length() > 2 && Character.isUpperCase(p.getName().charAt(2))) continue;
                 if (f != null && (f.getBannedCardNames().contains(p.getName()) || !f.getFilterRules().test(p))) continue;
-                if (!forge.StaticData.instance().getCommanderPredicate().test(p) || !onPaper(p, now)) continue;
-                if (NEEDS_MORE.matcher(OptimizerStyles.hay(r)).find()) continue;
-                in.add(p);
+                if (!forge.StaticData.instance().getCommanderPredicate().test(p)) continue;
+                may.add(p);
             }
+            boolean[] fits = new boolean[may.size()];
+            each(fits.length, i -> fits[i] = onPaper(may.get(i), now) && !NEEDS_MORE.matcher(OptimizerStyles.hay(may.get(i).getRules())).find());
+            List<PaperCard> in = new ArrayList<>();
+            for (int i = 0; i < fits.length; i++) if (fits[i]) in.add(may.get(i));
             in.sort(java.util.Comparator.comparing(PaperCard::getName));   // the same order on every PC, so ties fall the same way
-            List<Card> out = new ArrayList<>(in.size());
-            for (PaperCard p : in) {
-                RealCurve.Info i = RealCurve.of(p.getRules());
-                if (i == null) continue;
-                Card c = new Card(out.size(), p, i);
+            files.join();
+            Card[] made = new Card[in.size()];   // no card is without rules here, so its place is its number
+            each(made.length, i -> {
+                Card c = made[i] = new Card(i, in.get(i), RealCurve.of(in.get(i).getRules()));
                 c.usual = OptimizerPool.usual(c.name);
-                out.add(c);
-                BY_NAME.putIfAbsent(key(c.name), c);
-            }
+            });
+            List<Card> out = List.of(made);
+            for (Card c : out) BY_NAME.putIfAbsent(key(c.name), c);
             for (Card c : out) if (c.name.contains(" // ")) BY_NAME.putIfAbsent(key(c.name.substring(0, c.name.indexOf(" // "))), c);
-            cards = List.copyOf(out);
+            cards = out;
         }
         if (popAt != ScryfallBulk.cardsAt()) {   // the popularity list came in (or got newer) since
             popAt = ScryfallBulk.cardsAt();
@@ -178,6 +200,9 @@ final class BuilderPool {
     }
 
     static boolean ready() { return cards != null; }
+
+    /** The cards for reading their text: no look at how popular they are now, so no lock once they are there. */
+    private static List<Card> table() { List<Card> l = cards; return l != null ? l : cards(); }
 
     private static final Pattern NEEDS_MORE = Pattern.compile("(?i)\\battractions?\\b|\\bstickers?\\b|\\{TK\\}|\\bcontraptions?\\b|\\bfrom outside the game\\b(?![^(]*\\))|\\bante\\b|\\bassemble\\b|^[^\\n]*\\b(?:conspiracy|scheme|phenomenon|vanguard|dungeon)\\b");
 
@@ -230,13 +255,23 @@ final class BuilderPool {
 
     /** The cards that match a pattern; worked out once per pattern (a few hundredths of a second), then kept. */
     static BitSet hits(Pattern p) {
-        return once(HITS, p.pattern(), k -> scan(c -> p.matcher(c.hay).find()));
+        return once(HITS, p.pattern(), k -> { java.util.function.Predicate<Card> f = finds(p); return scan(f); });
+    }
+
+    private static volatile String[] small;   // the cards' texts in small letters, only while everything is read after a start
+
+    /** Is this pattern in the card's text? While getting ready a card without the pattern's words is passed over (BuilderSieve). */
+    private static java.util.function.Predicate<Card> finds(Pattern p) {
+        String[] t = small;
+        List<String> words = t == null ? null : BuilderSieve.words(p);
+        return words == null ? c -> p.matcher(c.hay).find() : c -> BuilderSieve.may(words, t[c.id]) && p.matcher(c.hay).find();
     }
 
     private static BitSet scan(java.util.function.Predicate<Card> test) {
-        List<Card> all = cards();
+        List<Card> all = table();
         boolean[] hit = new boolean[all.size()];
-        IntStream.range(0, all.size()).parallel().forEach(i -> hit[i] = test.test(all.get(i)));
+        int parts = java.util.concurrent.ForkJoinTask.getPool() == WORKERS ? 8 : 128;   // few when it is one of many patterns: the others are looked for beside it
+        each(parts, k -> { for (int i = (int) ((long) hit.length * k / parts), to = (int) ((long) hit.length * (k + 1) / parts); i < to; i++) hit[i] = test.test(all.get(i)); });
         BitSet b = new BitSet(all.size());
         for (int i = 0; i < hit.length; i++) if (hit[i]) b.set(i);
         return b;
@@ -248,9 +283,10 @@ final class BuilderPool {
         if (s.id().equals(OptimizerStyles.TRIBAL)) return tribe == null ? new BitSet() : tribe(tribe);
         return once(STYLE, s.id(), k -> {
             OptimizerStyles.Ctx ctx = new OptimizerStyles.Ctx(null, comboPieces, List.of());
-            Pattern also = ALSO.get(k), not = NOT.get(k);
-            return scan(c -> !c.land() && (OptimizerStyles.onPlan(s, ctx, c.info, c.rules, c.hay) || also != null && also.matcher(c.hay).find())
-                    && (not == null || !not.matcher(c.hay).find()));
+            java.util.function.Predicate<Card> also = ALSO.containsKey(k) ? finds(ALSO.get(k)) : c -> false, not = NOT.containsKey(k) ? finds(NOT.get(k)) : c -> false;
+            String[] t = small;
+            List<String> words = t == null || s.card() == null ? null : BuilderSieve.words(s.card());   // without them the text says nothing for this style
+            return scan(c -> !c.land() && (OptimizerStyles.onPlan(s, ctx, c.info, c.rules, words == null || BuilderSieve.may(words, t[c.id]) ? c.hay : "") || also.test(c)) && !not.test(c));
         });
     }
 
@@ -270,16 +306,22 @@ final class BuilderPool {
         if (type.contains(" and ")) { BitSet b = new BitSet(); for (String t : both(type)) b.or(tribe(t)); return b; }
         return once(HITS, "tribe:" + type, k -> {
             Pattern named = names(type);
-            return scan(c -> !c.land() && (c.rules.getType().getCreatureTypes().contains(type) || named.matcher(c.hay).find()
-                    || c.hay.contains("hangeling") || CHOSEN_TYPE.matcher(c.hay).find()));
+            // what "Elf|Elves", "Ogre|Ogres", "Dwarf|Dwarves" have in common: looking for that first is ten times quicker than the pattern
+            String stem = type.endsWith("f") ? type.substring(0, type.length() - 1) : type.endsWith("man") ? type.substring(0, type.length() - 2) : type;
+            BitSet own = types().of(type), any = once(HITS, "tribe:", x -> scan(c -> c.hay.contains("hangeling") || CHOSEN_TYPE.matcher(c.hay).find()));
+            return scan(c -> !c.land() && (own.get(c.id) || any.get(c.id) || c.hay.contains(stem) && named.matcher(c.hay).find()));
         });
     }
 
     /** Only the creatures of the type itself (changelings too). */
     static BitSet tribeCreatures(String type) {
         if (type.contains(" and ")) { BitSet b = new BitSet(); for (String t : both(type)) b.or(tribeCreatures(t)); return b; }
-        return once(HITS, "creatures:" + type, k -> scan(c -> c.rules.getType().isCreature()
-                && (c.rules.getType().getCreatureTypes().contains(type) || c.hay.contains("Changeling"))));
+        return once(HITS, "creatures:" + type, k -> {
+            BitSet b = (BitSet) types().of(type).clone();
+            b.or(once(HITS, "creatures:", x -> scan(c -> c.hay.contains("Changeling"))));
+            b.and(once(HITS, "creatures", x -> scan(c -> c.rules.getType().isCreature())));
+            return b;
+        });
     }
 
     static final Pattern CHOSEN_TYPE = p("(?:creatures?|permanents?)[^.\\n]* of the chosen type|chosen creature type|share(?:s)? a creature type|creature type of your choice");
@@ -420,7 +462,7 @@ final class BuilderPool {
             // "non-Human" and "Doctor's companion" name a type without wanting it
             String cares = o.text.replaceAll("\\b[Nn]on-?[A-Z]\\w+|\\b(?i:doctor's companion)|(?i:whenever an? [a-z]+ deals (?:combat )?damage to you)|(?i:protection from [^.\\n]*)|(?i:partner with [^\\n]*)", "").replaceAll("(?i)creates?[^.]*?tokens?\\b(?: that are [^.]*)?", "create").replaceAll("(?i),? except [^.]*", "")
                     .replaceAll("(?i)\\b(?:it's|it is|that's|is|becomes?|are) an? [^.,]*", "is");
-            for (String type : types()) if (cares.contains(type.endsWith("f") || type.endsWith("man") ? type.substring(0, type.length() - (type.endsWith("f") ? 1 : 2)) : type) && names(type).matcher(cares).find() && !itself(type, commanders)) o.tribes.add(type);
+            for (String type : types().names()) if (cares.contains(type.endsWith("f") || type.endsWith("man") ? type.substring(0, type.length() - (type.endsWith("f") ? 1 : 2)) : type) && names(type).matcher(cares).find() && !itself(type, commanders)) o.tribes.add(type);
             return o;
         });
     }
@@ -446,17 +488,32 @@ final class BuilderPool {
         return shortName.length() > 3 ? t.replaceAll("\\b" + Pattern.quote(shortName) + "\\b", "this creature") : t;
     }
 
-    private static List<String> types;
-    private static synchronized List<String> types() {
-        if (types == null) {
-            Set<String> s = new java.util.TreeSet<>();
-            for (Card c : cards()) for (String t : c.rules.getType().getCreatureTypes()) if (t.length() > 2) s.add(t);
-            types = List.copyOf(s);
+    /** The creature types in the order of their names, and the cards that have each. */
+    private record Types(List<String> names, Set<String> set, Map<String, BitSet> cards) {
+        BitSet of(String type) { return cards.getOrDefault(type, NOBODY); }
+        private static final BitSet NOBODY = new BitSet();
+    }
+    private static volatile Types types;
+    private static Types types() {
+        Types t = types;
+        if (t != null) return t;
+        List<Card> all = table();
+        synchronized (BuilderPool.class) {
+            if (types == null) {
+                Map<String, BitSet> m = new HashMap<>();
+                for (Card c : all) for (String x : c.rules.getType().getCreatureTypes()) m.computeIfAbsent(x, k -> new BitSet(all.size())).set(c.id);
+                Set<String> s = new java.util.TreeSet<>();
+                for (String x : m.keySet()) if (x.length() > 2) s.add(x);
+                types = new Types(List.copyOf(s), Set.copyOf(s), m);
+            }
+            return types;
         }
-        return types;
     }
 
-    static boolean isType(String t) { return t != null && both(t).size() <= 2 && types().containsAll(both(t)); }
+    /** The cards with this type on their type line (all types: a changeling has it too). Not to be changed. */
+    static BitSet typed(String type) { return types().of(type); }
+
+    static boolean isType(String t) { return t != null && both(t).size() <= 2 && types().set().containsAll(both(t)); }
 
     // ------------------------------------------------------------------ commanders like this one
 
@@ -465,50 +522,77 @@ final class BuilderPool {
     private static volatile List<Known> known;
     private static volatile Map<String, Known> byName;
 
-    private static synchronized List<Known> known() {
-        if (known != null) return known;
-        List<Card> all = cards();
-        List<Known> out = new ArrayList<>();
+    private static final Object KNOWN = new Object(), ASKS = new Object();   // one works it out, others wait; never asked for while holding this class's lock
+
+    private static List<Known> known() {
+        List<Known> l = known;
+        if (l != null) return l;
+        synchronized (KNOWN) { if (known == null) known = readKnown(); return known; }
+    }
+
+    private static List<Known> readKnown() {
+        ahead();
         Map<String, List<Map.Entry<PaperCard, Integer>>> m = CardRelationMatrixGenerator.cardPools.get("Commander");
         if (m == null || m.isEmpty()) m = forge.deck.io.CardThemedMatrixIO.loadMatrix("Commander");
         if (m == null) m = Map.of();
         List<Map.Entry<String, List<Map.Entry<PaperCard, Integer>>>> es = new ArrayList<>(m.entrySet());
         es.sort(Map.Entry.comparingByKey());
-        for (Map.Entry<String, List<Map.Entry<PaperCard, Integer>>> e : es) {
+        List<OptimizerStyles.Style> styles = BuilderStyles.ALL.stream().filter(s -> !s.id().equals(OptimizerStyles.GOOD) && !s.id().equals(OptimizerStyles.TRIBAL)).toList();
+        List<BitSet> plans = styles.stream().map(s -> onPlan(s, null, Set.of())).toList();
+        Known[] out = new Known[es.size()];
+        each(out.length, n -> {
+            Map.Entry<String, List<Map.Entry<PaperCard, Integer>>> e = es.get(n);
             Card c = BY_NAME.get(key(e.getKey()));
-            if (c == null) continue;
+            if (c == null) return;
             Map<String, Integer> has = new HashMap<>();
             int top = 1;
             for (Map.Entry<PaperCard, Integer> x : e.getValue()) if (x.getKey() != null) { has.merge(x.getKey().getName(), x.getValue(), Integer::sum); top = Math.max(top, x.getValue()); }
-            Map<String, Double> st = new HashMap<>();
-            for (OptimizerStyles.Style s : BuilderStyles.ALL) {
-                if (s.id().equals(OptimizerStyles.GOOD) || s.id().equals(OptimizerStyles.TRIBAL)) continue;
-                BitSet plan = onPlan(s, null, Set.of());
-                double hit = 0, sum = 0;
-                for (Map.Entry<String, Integer> x : has.entrySet()) {
-                    Card k = BY_NAME.get(key(x.getKey()));
-                    if (k == null || k.land()) continue;
-                    double wt = (double) x.getValue() / top;
-                    sum += wt;
-                    if (plan.get(k.id)) hit += wt;
-                }
-                st.put(s.id(), sum == 0 ? 0 : hit / sum / s.share());
+            int[] ids = new int[has.size()];
+            double[] weigh = new double[ids.length];
+            int many = 0;
+            double sum = 0;
+            for (Map.Entry<String, Integer> x : has.entrySet()) {
+                Card k = BY_NAME.get(key(x.getKey()));
+                if (k == null || k.land()) continue;
+                ids[many] = k.id;
+                sum += weigh[many++] = (double) x.getValue() / top;
             }
-            out.add(new Known(c.name, c.mask, wants(List.of(c.rules)), has, top, st));
-        }
-        known = List.copyOf(out);
-        return known;
+            Map<String, Double> st = new HashMap<>();
+            for (int i = 0; i < styles.size(); i++) {
+                double hit = 0;
+                for (int k = 0; k < many; k++) if (plans.get(i).get(ids[k])) hit += weigh[k];
+                st.put(styles.get(i).id(), sum == 0 ? 0 : hit / sum / styles.get(i).share());
+            }
+            out[n] = new Known(c.name, c.mask, wants(List.of(c.rules)), has, top, st);
+        });
+        return Arrays.stream(out).filter(java.util.Objects::nonNull).toList();
     }
 
+    /** What reading many commanders needs, before it is shared out: the types, every style's cards, every feature's. */
+    private static void ahead() {
+        types();
+        List<Runnable> l = new ArrayList<>();
+        for (OptimizerStyles.Style s : BuilderStyles.ALL) l.add(() -> onPlan(s, null, Set.of()));
+        for (Feature f : FEATURES) l.add(f::hits);
+        each(l.size(), i -> l.get(i).run());
+    }
+
+    /** All that a commander is judged by is there: reading many of them side by side waits for nothing. */
+    static void readyForLeads() { cards(); ahead(); byName(); }
+
     /** Everything a build needs, worked out ahead (the page opened, or the app has time). */
-    static void warm() {
-        cards();
-        asks();
-        for (OptimizerStyles.Style s : BuilderStyles.ALL) onPlan(s, null, Set.of());
-        for (Feature f : FEATURES) f.hits();
-        known();
-        CommanderList.all();
-        BuilderPage.types();
+    static void warm() { warm(() -> { }); }
+
+    /** page = run as soon as all is there that the page shows (the commanders, the types); what only a build needs comes after that. */
+    static void warm(Runnable page) {
+        List<Card> all = cards();
+        if (asks == null || known == null) { String[] t = new String[all.size()]; each(t.length, i -> t[i] = all.get(i).hay.toLowerCase(Locale.ROOT)); small = t; }
+        try {
+            CommanderList.all();
+            BuilderPage.types();
+            page.run();
+            asks();
+        } finally { small = null; }
     }
 
     // ------------------------------------------------------------------ what a card needs around it
@@ -519,11 +603,17 @@ final class BuilderPool {
         final List<Integer> least = new ArrayList<>();
         int[][] wants, gives;     // per card: the things it asks for, the things it is or makes
     }
-    private static Asks asks;
+    private static volatile Asks asks;
 
-    static synchronized Asks asks() {
-        if (asks != null) return asks;
-        List<Card> all = cards();
+    static Asks asks() {
+        Asks a = asks;
+        if (a != null) return a;
+        synchronized (ASKS) { if (asks == null) asks = readAsks(); return asks; }
+    }
+
+    private static Asks readAsks() {
+        List<Card> all = table();
+        types();
         Asks a = new Asks();
         List<BitSet> gives = new ArrayList<>(), wants = new ArrayList<>();
         Object[][] kinds = {
@@ -551,6 +641,7 @@ final class BuilderPool {
             { "walls", 8, "defenders? you control|creatures? (?:you control )?with defender|toughness rather than", "#wall|\\bdefender\\b" },
             { "face-down creatures", 8, "face-down (?:creature|permanent)s? (?:you control|enters)|turned face up", "\\bmorph\\b|\\bmegamorph\\b|\\bmanifests?\\b|\\bdisguise\\b|\\bcloak\\b" },
             { "Shrines", 4, "shrines? you control", "^[^\\n]*\\bshrine\\b" } };
+        each(2 * kinds.length, i -> hits(Pattern.compile((String) kinds[i / 2][2 + i % 2], Pattern.CASE_INSENSITIVE)));
         for (Object[] k : kinds) { a.ids.add((String) k[0]); a.least.add((Integer) k[1]); wants.add(hits(Pattern.compile((String) k[2], Pattern.CASE_INSENSITIVE))); gives.add(hits(Pattern.compile((String) k[3], Pattern.CASE_INSENSITIVE))); }
         // "Aura or Equipment": either will do
         BitSet both = (BitSet) wants.get(0).clone();
@@ -562,18 +653,26 @@ final class BuilderPool {
         // creature types: what a card says about a type you control or cast; making tokens of the type is no demand
         Map<String, BitSet> types = new java.util.TreeMap<>();
         Pattern say = Pattern.compile("\\b([A-Z][a-z]+)(?: creatures?)?(?: you control| spells?\\b| creature cards?| cards? (?:from|in) your| enters| dies| attacks)");
-        for (Card c : all) {
+        List<Set<String>> said = new ArrayList<>(java.util.Collections.nCopies(all.size(), null));
+        each(all.size(), i -> {
+            Card c = all.get(i);
             java.util.regex.Matcher m = say.matcher(c.hay);
             while (m.find()) {
                 String t = m.group(1);
                 if (!isType(t)) t = t.endsWith("ves") ? t.substring(0, t.length() - 3) + "f" : t.endsWith("men") ? t.substring(0, t.length() - 2) + "an" : t.replaceFirst("s$", "");
-                if (isType(t) && !c.name.contains(m.group(1)) && !names(t).matcher(c.hay.replaceAll("(?s)(?<![Cc]reate[^.]{0,80})" + m.group(1), "")).find()) types.computeIfAbsent(t, x -> new BitSet()).set(c.id);
+                if (isType(t) && !c.name.contains(m.group(1)) && !names(t).matcher(c.hay.replaceAll("(?s)" + m.group(1) + "(?<![Cc]reate[^.]{0,80}" + m.group(1) + ")", "")).find()) {   // the word first, then what stands before it: the other way round it looks back at every letter
+                    if (said.get(i) == null) said.set(i, new HashSet<>());
+                    said.get(i).add(t);
+                }
             }
-        }
+        });
+        for (int i = 0; i < said.size(); i++) if (said.get(i) != null) for (String t : said.get(i)) types.computeIfAbsent(t, x -> new BitSet()).set(i);
+        List<String> tribes = List.copyOf(types.keySet());
+        each(tribes.size(), i -> tribe(tribes.get(i)));
         for (Map.Entry<String, BitSet> e : types.entrySet()) { a.ids.add(e.getKey()); a.least.add(7); wants.add(e.getValue()); gives.add(tribe(e.getKey())); }
         a.wants = lists(wants, all.size());
         a.gives = lists(gives, all.size());
-        return asks = a;
+        return a;
     }
 
     private static int[][] lists(List<BitSet> l, int n) {
@@ -606,12 +705,13 @@ final class BuilderPool {
             }
             return Math.min(1, 0.36 * Math.log(1 + 20 * (sum == 0 ? 0 : hit / sum)) / Math.log(2));
         }
+        List<Known> all = known();   // before the lock
         synchronized (BuilderPool.class) {
             if (usual == null) {
                 Map<String, double[]> m = new HashMap<>();
                 for (OptimizerStyles.Style s : BuilderStyles.ALL) {
                     double n = 0, a = 0, q = 0;
-                    for (Known k : known()) { double x = k.styles().getOrDefault(s.id(), 0.0); n++; a += x; q += x * x; }
+                    for (Known k : all) { double x = k.styles().getOrDefault(s.id(), 0.0); n++; a += x; q += x * x; }
                     m.put(s.id(), new double[] { a / n, Math.sqrt(Math.max(1e-6, q / n - a / n * a / n)) });
                 }
                 usual = m;
@@ -633,11 +733,15 @@ final class BuilderPool {
         });
     }
 
-    /** How strongly the known decks of this commander play a style (1 = as much as such a deck should), or -1. */
-    static double plays(String commander, String style) {
+    private static Map<String, Known> byName() {
         Map<String, Known> m = byName;
         if (m == null) { m = new HashMap<>(); for (Known k : known()) m.putIfAbsent(k.name(), k); byName = m; }
-        Known k = m.get(commander);
+        return m;
+    }
+
+    /** How strongly the known decks of this commander play a style (1 = as much as such a deck should), or -1. */
+    static double plays(String commander, String style) {
+        Known k = byName().get(commander);
         return k == null ? -1 : k.styles().getOrDefault(style, 0.0);
     }
 

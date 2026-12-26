@@ -105,7 +105,8 @@ final class OptimizerPool {
     private static volatile String loadError;
 
     /** Loads Forge's Commander deck data and precons once (a few seconds); false if the deck data is missing. */
-    static synchronized boolean load() {
+    static boolean load() { return stats != null || loadNow(); }   // read once, then nobody waits for the lock
+    private static synchronized boolean loadNow() {
         if (stats != null) return true;
         if (loadError != null) return false;
         try {
