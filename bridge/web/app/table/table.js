@@ -1635,7 +1635,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     const passed = (ctx.state.turn || 0) > base.turn, matters = lostN || myD < 0 || notices.length || outs.length || passed && handNow < base.hand;
     if (!matters && !(long && (et || passed))) return;
     const box = $('.tw-away');
-    const turns = passed ? ` <span class="tw-dim">· since turn ${base.turn}</span>` : '';
+    const turns = passed && base.turn ? ` <span class="tw-dim">· since turn ${base.turn}</span>` : '';
     box.innerHTML = `<header><b>What just happened</b>${turns}<button class="tw-x" title="Close" aria-label="Close">${icon('close')}</button></header><ul>${lines.slice(0, 12).join('')}</ul><button class="tw-linkbtn tw-away-more">Open the log${root.classList.contains('tw-touch') ? '' : ' (W)'}</button>`;   // R23 table: no W key on a phone
     box.hidden = false;
     box.dataset.open = '';

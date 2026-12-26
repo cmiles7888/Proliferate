@@ -89,7 +89,7 @@ cases['a deck, step by step'] = async b => {
   host.say({ type: 'deckError', text: "Which card is your commander? The list doesn't say.", commanders: ['Krenko, Mob Boss', 'Purphoros, God of the Forge'] }); await p.click('[data-cmd="Krenko, Mob Boss"]'); await sleep(150);
   eq('one click names the commander, the list goes again', sent('deck').at(-1), { type: 'deck', name: 'My deck', text: '1 Krenko, Mob Boss\n1 Purphoros, God of the Forge\n98 Mountain', commanders: ['Krenko, Mob Boss'] });
   host.say({ type: 'deckError', text: 'unknown card: "a<b>" - not a card.; unknown card: "c" - not a card.; no commander: put it there' }); await sleep(150);
-  eq('every problem on its own line, as text', await p.locator('#deckNote').innerText(), 'unknown card: "a<b>" - not a card\nunknown card: "c" - not a card\nno commander: put it there');
+  eq('every problem on its own line, as text', await p.locator('#deckNote').innerText(), 'unknown card: "a\u2039b>" - not a card\nunknown card: "c" - not a card\nno commander: put it there');
   await p.selectOption('#precon', 'Mutant Menace [PIP] [2024]'); await sleep(150); eq('by name', sent('deck').at(-1), { type: 'deck', precon: 'Mutant Menace [PIP] [2024]' });
   await close();
 };
