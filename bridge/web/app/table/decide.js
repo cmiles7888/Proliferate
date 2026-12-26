@@ -440,6 +440,7 @@ export function createDecider(ctx) {
   const passOption = d => d.options.find(o => o.button === 'pass') || d.options.find(o => o.label === 'Pass');
 
   // ---------------------------------------------------------------- answer-once rules (same as /play)
+  let keptRun = { k: '', n: 0 };   // the same kept answer again and again on the same board: ask
   function autoAnswer(d) {
     const s = ctx.settings;
     // out of the game (or just conceded): questions that still arrive are answered quietly (QA #7)
@@ -515,6 +516,8 @@ export function createDecider(ctx) {
         ?? (who ? undefined : s.remembered[d.kind + ':' + promptKey(d.prompt)]);
       const o = saved && d.options.find(x => x.label === saved);
       if (o && /^(yes|ok)\b/i.test(o.label) && fewSaid(d)) return false;
+      const again = o && [rememberKey(d), d.card?.id ?? d.source?.id, ctx.state?.turn, ctx.state?.phase, (ctx.state?.stack || []).length].join('|');
+      if (again) { keptRun = again === keptRun.k ? { k: again, n: keptRun.n + 1 } : { k: again, n: 1 }; if (keptRun.n > 15) { keptRun.n = 0; return false; } }
       if (o) { ctx.metrics.autoAnswered++; choose(o.id, false); ctx.toast(`Remembered answer: ${o.label}`); return true; }
     }
     // QA3 N7: an opponent's "Looking at cards in X's hand" (reveal:true) needs only an OK: answer it and show the
