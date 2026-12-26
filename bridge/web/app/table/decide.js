@@ -383,6 +383,7 @@ export function createDecider(ctx) {
     // 0.3.3 (table audit: a double-click on "To combat" also answered the attack question 6 ms later with "No attacks";
     // Space twice on "To main 2" ended the turn): the big button ignores a press within 350 ms of a new question
     els.primary.onclick = fn ? () => { if (ctx.decisionAt && performance.now() - ctx.decisionAt < (opts.wait || 350)) return; fn(); } : null;
+    if (opts.wait) els.primary.dataset.pause = '1'; else delete els.primary.dataset.pause;   // table.js pressPrimary: Space needs a pause before it
     els.primary.classList.toggle('tw-ready', !!fn && !opts.quiet);
     els.primary.classList.toggle('tw-danger', !!opts.danger);
   }
