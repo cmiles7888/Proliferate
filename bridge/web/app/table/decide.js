@@ -3,7 +3,7 @@
 
 import { damageToYou, mateMayBlock, bandsOf } from './combatmath.js';
 import { splitOf, sendTo, attackRules, tooMany, trimAttack, goadRoom, sendRest, limitSaid, setSplit, splitEven, canAttack, aimLabel, whoGoes } from './split.js';
-import { el, esc, icon, manaPips, shortLabel, priceHtml, isCreature, isLand, isType, promptKey, taxWords, extraWords, cleanForge, readableTypes, joinGeneric, applySavedOrder, aboutCards, movesCard, gainLifeFirst, orderSaid, offerVerb, commanderHomeText, PHASES } from './util.js';
+import { el, esc, icon, planetMana, stationHow, manaPips, shortLabel, priceHtml, isCreature, isLand, isType, promptKey, taxWords, extraWords, cleanForge, readableTypes, joinGeneric, applySavedOrder, isEffectOrder, ordersAll, aboutCards, movesCard, gainLifeFirst, orderSaid, offerVerb, commanderHomeText, PHASES } from './util.js';
 import { grantWords, cancelWords, whyCant, cardWhy, targetText, askSingle, keepButton, stepTargets, someTargeted, autoLimit, cantPay, autoCosts, handPay } from './casting.js';
 
 /** Round 6: server-sent prompts and reasons are shown with a capital first letter (only the first letter changes,
@@ -383,6 +383,7 @@ export function createDecider(ctx) {
     // 0.3.3 (table audit: a double-click on "To combat" also answered the attack question 6 ms later with "No attacks";
     // Space twice on "To main 2" ended the turn): the big button ignores a press within 350 ms of a new question
     els.primary.onclick = fn ? () => { if (ctx.decisionAt && performance.now() - ctx.decisionAt < (opts.wait || 350)) return; fn(); } : null;
+    if (opts.wait) els.primary.dataset.pause = '1'; else delete els.primary.dataset.pause;   // table.js pressPrimary: Space needs a pause before it
     els.primary.classList.toggle('tw-ready', !!fn && !opts.quiet);
     els.primary.classList.toggle('tw-danger', !!opts.danger);
   }
@@ -439,6 +440,7 @@ export function createDecider(ctx) {
   const passOption = d => d.options.find(o => o.button === 'pass') || d.options.find(o => o.label === 'Pass');
 
   // ---------------------------------------------------------------- answer-once rules (same as /play)
+  let keptRun = { k: '', n: 0 };   // the same kept answer again and again on the same board: ask
   function autoAnswer(d) {
     const s = ctx.settings;
     // out of the game (or just conceded): questions that still arrive are answered quietly (QA #7)
@@ -514,6 +516,8 @@ export function createDecider(ctx) {
         ?? (who ? undefined : s.remembered[d.kind + ':' + promptKey(d.prompt)]);
       const o = saved && d.options.find(x => x.label === saved);
       if (o && /^(yes|ok)\b/i.test(o.label) && fewSaid(d)) return false;
+      const again = o && [rememberKey(d), d.card?.id ?? d.source?.id, ctx.state?.turn, ctx.state?.phase, (ctx.state?.stack || []).length].join('|');
+      if (again) { keptRun = again === keptRun.k ? { k: again, n: keptRun.n + 1 } : { k: again, n: 1 }; if (keptRun.n > 15) { keptRun.n = 0; return false; } }
       if (o) { ctx.metrics.autoAnswered++; choose(o.id, false); ctx.toast(`Remembered answer: ${o.label}`); return true; }
     }
     // QA3 N7: an opponent's "Looking at cards in X's hand" (reveal:true) needs only an OK: answer it and show the
@@ -528,7 +532,7 @@ export function createDecider(ctx) {
         return true;
       }
     }
-    if (d.kind === 'order' && d.min === d.options.length) {
+    if (d.kind === 'order' && (d.min === d.options.length || ordersAll(d))) {
       // QA4 A2: a saved order matches the same source cards / trigger kinds in any count, not just the exact group
       // 0.3.3: never when the wrong order could kill you right now (server "lifeOrder":"lethal"): that one is asked
       const ids = d.lifeOrder === 'lethal' ? null : applySavedOrder(s, d);
@@ -536,7 +540,7 @@ export function createDecider(ctx) {
       // QA3 N3 / N6: orders that cannot change anything are answered at once (setting "Auto-order identical triggers")
       // 0.3.3 (audit: two Hero of Bladeholds ordered tokens/cry/tokens/cry, not lethal): "my triggers without choices" is a
       // new setting, off by default (autoOrderMine; the old autoOrderNoChoice, stored as on for everyone, is not read any more)
-      const why = (s.autoOrderTriggers ? orderDoesNotMatter(d) : null) || (s.autoOrderMine ? noChoiceOrder(d) : null);
+      const why = isEffectOrder(d) ? null : (s.autoOrderTriggers ? orderDoesNotMatter(d) : null) || (s.autoOrderMine ? noChoiceOrder(d) : null);
       if (why) {
         ctx.metrics.autoAnswered++; keepEndTurn();
         choose(gainLifeFirst(d.options.filter(o => !o.button)), false);
@@ -983,7 +987,9 @@ export function createDecider(ctx) {
     switch (d.kind) {
       case 'priority': {
         // fb-0151: Krark-Clan Ironworks, Ashnod's Altar ("outlet"): sacrificing is a move of its own, not only a way to pay
-        const real = handMana(d) ? opts : opts.filter(o => !o.mana || o.outlet);
+        const real = handMana(d) ? opts : opts.filter(o => !o.mana || o.outlet || planetMana(o, ctx.findCard(id)));
+        const how = !real.length && (ctx.player(ctx.me)?.battlefield || []).some(c => c.id === id) && stationHow(ctx.findCard(id));
+        if (how) { ctx.toast(how); return; }
         // R15 live-practice: unless Auto-pay is "Let me pick each time" (the name in the table settings, fb-0204), clicking a land or a Treasure at priority did nothing at all
         if (!real.length && opts.some(o => o.mana)) { ctx.toast('Mana is tapped for you when you pay. To tap this by hand, press Hold (H) first, or set Auto-pay to "Let me pick each time" in the table settings (S).'); return; }
         // R17 mana: the land you just tapped for mana (its mana still floating), clicked again, untaps: Forge's undo of that tap

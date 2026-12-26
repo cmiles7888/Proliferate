@@ -145,6 +145,7 @@ public final class TesterServer {
 
     /** R21 android: one request from a host's own HTTP server: the same routes and slow-route split as start(). */
     public void dispatch(HttpCall ex) {
+        AppServer.arrived(ex);
         if (slow(ex.getRequestURI().getPath())) {
             try {
                 SLOW.execute(() -> serve(ex));
@@ -181,6 +182,7 @@ public final class TesterServer {
         server.setExecutor(pool("tester-http", 48));
         server.createContext("/", jdk -> {
             HttpCall ex = new JdkHttpCall(jdk);   // R21 arch: the routes see an HttpCall (Android serves them over Netty)
+            AppServer.arrived(ex);
             if (slow(ex.getRequestURI().getPath())) {
                 try {
                     SLOW.execute(() -> serve(ex));
@@ -251,6 +253,8 @@ public final class TesterServer {
             } catch (Exception ignored) {
                 ex.close();
             }
+        } finally {
+            if (AppServer.saves(ex.getRequestMethod(), ex.getRequestURI().getPath())) AppServer.saveEnded();
         }
     }
 
@@ -348,6 +352,8 @@ public final class TesterServer {
                 }
                 System.out.println("No app window for " + idle + " s" + (playing ? " (a game was left waiting)" : "")
                         + ": the server is exiting.");
+                AppServer.endBy(0);
+                AppServer.waitForSaves();
                 if (app != null) app.closeRoom("The host closed Proliferate.");   // 0.3.6: friends only saw "Reconnecting"
                 System.exit(0);
             }
@@ -526,7 +532,8 @@ public final class TesterServer {
             return;
         }
         synchronized (exitLock) {
-            if (!AppServer.ending && path.startsWith("/api/")) { lastPageCall = System.currentTimeMillis(); pageClosed = false; }
+            // 0.3.7: a closing window hands over its last save next to its "closed"; handled second, it is stored, but no page came back
+            if (!AppServer.ending && path.startsWith("/api/")) { lastPageCall = System.currentTimeMillis(); if (!AppServer.saves(ex.getRequestMethod(), path)) pageClosed = false; }
         }
         if (AppServer.ending && (path.equals("/api/status") || path.equals("/app/"))) {   // fb-0246
             send(ex, 503, "text/plain", "closing".getBytes());

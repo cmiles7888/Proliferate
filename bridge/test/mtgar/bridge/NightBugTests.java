@@ -13,7 +13,7 @@ final class NightBugTests {
     static final String[][] TESTS = { { "nightAtreus", "always" }, { "nightGathering", "always" }, { "nightSquirrels", "named" }, { "nightCoat", "always" }, { "nightRulebreaker", "always" },
         { "nightBorrowed", "always" }, { "nightGhyrson", "always" }, { "nightOptimizeTwice", "always" },
         { "nightMabel", "named" }, { "nightTroi", "named" }, { "nightEnduring", "always" }, { "nightCatsWipe", "always" }, { "nightRiteCounter", "always" }, { "nightMainStop", "always" }, { "nightSagaMana", "always" },
-        { "nightThief", "always" }, { "nightJaceUsed", "always" }, { "nightJacePaid", "always" } };
+        { "nightThief", "always" }, { "nightJaceUsed", "always" }, { "nightJacePaid", "always" }, { "effectsOrderOnce", "always" } };
 
     static void run(String name) throws Exception {
         switch (name) {
@@ -35,6 +35,7 @@ final class NightBugTests {
             case "nightThief" -> thief();
             case "nightJaceUsed" -> jaceUsed();
             case "nightJacePaid" -> jacePaid();
+            case "effectsOrderOnce" -> effectsOrderOnce();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
     }
@@ -497,5 +498,34 @@ final class NightBugTests {
         }
         LiveTests.check(hits > 0 && others > 0, "the AI attacks Jace on some turns (" + hits + ") and somebody else on others (" + others + ")");
         LiveTests.check(bad.isEmpty(), "pays only for an attack on Jace; not so: " + bad);
+    }
+
+    /** fb-0398: one Ouroboroid trigger, twelve creatures, two (or three) effects that change the counters: the order is asked once and holds for all. */
+    static void effectsOrderOnce() throws Exception {
+        String[][] cases = {   // your effects, the order you give, the size of each Grizzly Bears after one Ouroboroid trigger (one counter before the effects)
+            { "Hardened Scales;Branching Evolution", "Hardened Scales;Branching Evolution", "6/6" },
+            { "Hardened Scales;Branching Evolution", "Branching Evolution;Hardened Scales", "5/5" },
+            { "Hardened Scales;Branching Evolution;Doubling Season", "Branching Evolution;Hardened Scales;Doubling Season", "8/8" } };
+        for (String[] c : cases) {
+            List<String> asked = new ArrayList<>();
+            java.util.Map<String, Integer> sizes = new java.util.TreeMap<>();
+            BoardsQaTests.Bot you = new BoardsQaTests.Bot(d -> {
+                if (BoardsQaTests.is(d, "order")) {
+                    asked.add(ScriptPolicy.str(d, "prompt") + " min " + d.get("min") + " of " + d.getAsJsonArray("options").size());
+                    List<Integer> ids = new ArrayList<>();
+                    for (String n : c[1].split(";")) { int o = BoardsQaTests.opt(d, n); if (o >= 0) ids.add(o); }
+                    return BoardsQaTests.pick(d, ids.stream().mapToInt(Integer::intValue).toArray());
+                }
+                if (!BoardsQaTests.is(d, "priority") || !BoardsQaTests.stackEmpty(d) || asked.isEmpty()) return null;
+                for (var e : BoardsQaTests.player(d.getAsJsonObject("state"), "You").getAsJsonArray("battlefield"))
+                    if (ScriptPolicy.str(e.getAsJsonObject(), "name").equals("Grizzly Bears")) sizes.merge(e.getAsJsonObject().get("power").getAsString() + "/" + e.getAsJsonObject().get("toughness").getAsString(), 1, Integer::sum);
+                return BoardsQaTests.concede();
+            });
+            BoardsQaTests.play(BigNumberTests.board("p0life=20", "p1life=20", "p1battlefield=Island", "p0battlefield=Forest;Ouroboroid;" + c[0] + ";" + BoardsQaTests.many("Grizzly Bears", 12)), 60,
+                    new BoardsQaTests.S("You", you), new BoardsQaTests.S("Ann", null));
+            System.out.println("  " + c[1] + ": asked " + asked.size() + " " + new java.util.LinkedHashSet<>(asked) + ", Bears " + sizes);
+            LiveTests.check(sizes.toString().equals("{" + c[2] + "=12}"), "your order for all twelve: " + sizes);
+            LiveTests.check(asked.size() == 1, "asked once for the whole trigger, not " + asked.size() + " times");
+        }
     }
 }

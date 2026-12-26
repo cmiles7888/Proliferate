@@ -12,7 +12,7 @@
 // A lifted card never plays from a stray touch: a tap anywhere else only puts it back (the tap itself does nothing
 // more, except on another card of your hand, which lifts that one instead).
 
-import { el, esc, icon, manaPips, priceHtml, shortLabel, taxWords, extraWords, manaIn, cleanForge } from './util.js';
+import { el, esc, icon, planetMana, stationHow, manaPips, priceHtml, shortLabel, taxWords, extraWords, manaIn, cleanForge } from './util.js';
 import { grantWords, whyCant, cardWhy, rowWhy, onlyNote } from './casting.js';
 import { cachedUrl, imageUrl, largeUrl } from './images.js';
 
@@ -79,7 +79,7 @@ export function createTouch(ctx, { root, signal }) {
     : e.closest('.tw-stack') ? 'stack' : e.closest('.tw-field, .tw-opp, .tw-myfield') ? 'field' : 'other';
   const optsFor = (d, id) => !d || d.kind !== 'priority' ? [] : d.options.filter(o => o.card && (o.card.id === id || ctx.pileMembers(id).includes(o.card.id)));
   /** The options a lifted card offers (mana abilities only when auto-pay is off, as the desktop click). */
-  const realOpts = (d, id) => { const o = optsFor(d, id); return ctx.decide.handMana(d) ? o : o.filter(x => x.outlet || !x.mana && x.kindOf !== 'mana'); };   // outlet: fb-0151 (decide.js)
+  const realOpts = (d, id) => { const o = optsFor(d, id); return ctx.decide.handMana(d) ? o : o.filter(x => x.outlet || !x.mana && x.kindOf !== 'mana' || planetMana(x, ctx.findCard(id))); };   // outlet: fb-0151 (decide.js)
 
   /**
    * table.js activate(): a tap on a table card. Returns true when the touch model took it (lifted the card, played the
@@ -155,7 +155,7 @@ export function createTouch(ctx, { root, signal }) {
     // why it can't be played now (decide.js data-why on hand / command zone cards, the tray's wrapper), or the server's reason
     const why = lifted.e.dataset.why || lifted.e.closest('.tw-pz-item')?.dataset.why
       || (real.length && real.every(o => o.affordable === false) ? (cardWhy(real) || 'Not enough mana') : '')
-      || (!real.length && ctx.decide.earlyBlock?.(id) || '');   // fb-0324: tapped to block with it, one step too early
+      || (!real.length && (ctx.decide.earlyBlock?.(id) || zone === 'field' && lifted.e.closest('.tw-myfield') && stationHow(c)) || '');   // fb-0324: tapped to block with it, one step too early
     const url = cachedUrl(c);
     if (!url && c.name) imageUrl(c).then(u => { if (u && lifted?.id === id) { fill(); place(); } });
     const text = ctx.inspect?.textFor ? ctx.inspect.textFor(c) : (c.text || '');

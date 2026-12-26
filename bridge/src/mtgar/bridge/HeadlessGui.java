@@ -372,6 +372,7 @@ public final class HeadlessGui implements InvocationHandler {
             case "order": {        // (title, top, remainMin, remainMax, source, dest, card, sideboarding, remember)
                 List result = orderOrPick("order", str(a[0]) + " (first = " + str(a[1]) + ")",
                         (Integer) a[2], (Integer) a[3], (List) a[4], (List) a[5], true, sourceOf(a[6]));
+                controller.orderSent = result;   // fb-0398
                 return new IGuiGame.OrderResult<>(result, false);
             }
             case "confirm": {      // (card, question, defaultIsYes, buttonLabels)

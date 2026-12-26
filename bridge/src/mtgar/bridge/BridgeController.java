@@ -1345,6 +1345,8 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
     /**
      * 0.3.3 (D23: every Siege asked an order between its protector and its counters): an order that changes nothing isn't asked.
      * (A33): and whether more or less is better for you, for the order Auto sends.
+     * fb-0398 (Ouroboroid with Hardened Scales, Branching Evolution and 50 creatures asked 50 times): one answer holds for everything
+     * that happens before you get priority again: every creature of that one trigger, and what is left of the same effects.
      */
     @Override
     public forge.game.replacement.ReplacementEffect chooseSingleReplacementEffect(List<forge.game.replacement.ReplacementEffect> possible) {
@@ -1356,12 +1358,34 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
         }
         decider.orderLessIsBetter = ChoiceWords.lessIsBetter(player);
         decider.orderHarmfulCounters = ChoiceWords.harmfulCounters(getGame(), possible);
+        List<Object> now = List.of(priorities, String.valueOf(getGame().getPhaseHandler().getPhase()), decider.orderLessIsBetter, decider.orderHarmfulCounters);
+        List<String> names = new ArrayList<>();
+        for (forge.game.replacement.ReplacementEffect re : possible) names.add((re.getHostCard() == null ? "" : re.getHostCard().getId()) + "|" + re);
+        if (now.equals(effectsWhen) && effectsOrder.containsAll(names)) {
+            decider.orderLessIsBetter = decider.orderHarmfulCounters = false;
+            for (String n : effectsOrder) if (names.contains(n)) return possible.get(names.indexOf(n));
+        }
+        orderSent = null;
         try {
-            return super.chooseSingleReplacementEffect(possible);
+            forge.game.replacement.ReplacementEffect chosen = super.chooseSingleReplacementEffect(possible);
+            if (orderSent != null && orderSent.size() >= possible.size() - 1) {   // (one left out can only come last)
+                List<String> order = new ArrayList<>();
+                for (Object v : orderSent) for (int i = 0; i < possible.size(); i++) if (possible.get(i).getView() == v) order.add(names.get(i));
+                for (String n : names) if (!order.contains(n)) order.add(n);
+                effectsOrder = order;
+                effectsWhen = now;
+            }
+            return chosen;
         } finally {
+            orderSent = null;
             decider.orderLessIsBetter = decider.orderHarmfulCounters = false;
         }
     }
+
+    private int priorities;   // how often this player had priority (or was passed over): what lies between two of them is one event
+    private List<Object> effectsWhen;   // when the order below was given
+    private List<String> effectsOrder = List.of();   // your last order of replacement effects, first = applies first
+    List<?> orderSent;   // HeadlessGui: the answer to the "order" question just asked
 
     /** 0.3.3 (D24): is this creature a blocker right now (it splits its damage among attackers)? */
     boolean isBlocking(forge.game.card.CardView v) {
@@ -1407,6 +1431,7 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
     public boolean letsPileRun(int swept) { return decider.hasConceded() || !decider.stopsPile(swept); }
 
     private List<SpellAbility> ownPriority() {
+        priorities++;
         Game game = getGame();
         if (decider.hasConceded()) return null;   // out of the game (QA #7): never ask, just pass
         if (decider.stops.enabled()) return smartPriority(game);
