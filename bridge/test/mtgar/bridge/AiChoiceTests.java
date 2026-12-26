@@ -85,6 +85,7 @@ final class AiChoiceTests {
         { "aiKeepOneTeam", "always" },
         { "aiWipeAtX", "always" },
         { "aiIndestructible", "always" },
+        { "aiBlinkEachOther", "always" },
         { "logOtherWords", "always" },
         { "aiGift", "always" },
         { "aiProliferate", "always" },
@@ -106,6 +107,7 @@ final class AiChoiceTests {
             case "aiCounterWhat" -> counterWhat();
             case "aiPactAndHaste" -> pactAndHaste();
             case "aiBlink" -> blink();
+            case "aiBlinkEachOther" -> blinkEachOther();
             case "aiOverload" -> overload();
             case "aiFetchTaxSteal" -> fetchTaxSteal();
             case "aiBlinkMore" -> blinkMore();
@@ -555,6 +557,24 @@ final class AiChoiceTests {
         f.check(e.cast("Opponent", "Ephemerate").isEmpty(), "Ephemerate can't save from Day of Judgment, it is kept: " + e.cast("Opponent", "Ephemerate"));
         Seat g = board(2, 1, castAt("Doom Blade", "Colossal Dreadmaw"), "p1hand=Ephemerate", "p1battlefield=Plains;" + maws(1), "p0hand=Doom Blade", "p0battlefield=Swamp;Swamp");
         f.check(g.on("Opponent", "Colossal Dreadmaw") == 1, "it does save the Dreadmaw from Doom Blade");
+        f.done();
+    }
+
+    /**
+     * fb-0387: creatures that blink something as they enter, two of them together: each was asked what the other gives, without
+     * end, and the StackOverflowError ended the game (Flickerwisp cast next to Restoration Angel; our own deck Phantom Premonition).
+     */
+    private static void blinkEachOther() throws Exception {
+        Findings f = new Findings();
+        String plains = "p1battlefield=" + many("Plains", 5);
+        Seat a = board(2, 3, null, "activeplayer=p1", "p1hand=Flickerwisp", plains + ";Restoration Angel", "p0battlefield=Forest;Hill Giant");
+        f.check(!a.cast("Opponent", "Flickerwisp").isEmpty(), "Flickerwisp next to Restoration Angel is cast, the game goes on: " + a.log);
+        Seat b = board(2, 3, null, "p1hand=Flickerwisp", plains + ";Flickerwisp;Hill Giant", "p0battlefield=Forest;Colossal Dreadmaw");
+        f.check(!b.cast("Opponent", "Flickerwisp").isEmpty(), "a second Flickerwisp, with a Dreadmaw against it: " + b.log);
+        Seat c = board(2, 3, null, "p1hand=Felidar Guardian", plains + ";Restoration Angel;Flickerwisp;Mulldrifter", "p0battlefield=Forest;Hill Giant");
+        f.check(!c.cast("Opponent", "Felidar Guardian").isEmpty() && c.has("-> [Mulldrifter"), "Felidar Guardian next to two others that blink: it takes Mulldrifter, who draws: " + c.log);
+        Seat d = board(2, 3, null, "p1hand=Ephemerate", "p1battlefield=Plains;Restoration Angel;Felidar Guardian;Flickerwisp");
+        f.check(d.seen != null, "Ephemerate with three that only blink each other: " + d.log);
         f.done();
     }
 
