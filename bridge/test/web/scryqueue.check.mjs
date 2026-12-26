@@ -33,6 +33,7 @@ export default async ({ eq, root }) => {
   const no = (status, after) => ({ status, after });
   put('fetch', (u, o = {}) => {
     u = String(u);
+    if (!new Error().stack.includes('scryqueue-')) return Promise.reject(new TypeError('offline'));   // another check's queue, still asking: not one of ours
     if (!u.startsWith('https://api.scryfall.com')) { probes++; return Promise.resolve({ status: 204, headers: { get: () => '' } }); }
     const c = { path: u.slice(24), body: o.body && JSON.parse(o.body), at: now }; calls.push(c);
     const a = answer(c, calls.length);
