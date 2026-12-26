@@ -62,7 +62,8 @@ cases.pictures = async () => {   // Scryfall says "too many" first: the pictures
   let refuse = 1, gone = '';
   await p.context().route(/api\.scryfall\.com/, r => { const b = r.request().postDataJSON(); asked.push(b);
     if (refuse-- > 0) return r.fulfill({ status: 429, json: {} });   // (without the headers a page may read, as it often comes)
-    return b ? r.fulfill({ headers: H, json: { data: b.identifiers.map(i => { const n = i.name || 'No ' + i.collector_number, u = `https://cards.scryfall.io/test/${encodeURIComponent(n)}.jpg`; return { name: n, set: i.set, collector_number: i.collector_number, lang: 'en', image_uris: { normal: u, art_crop: u } }; }) } }) : r.fulfill({ status: 404, headers: H, json: {} }); });
+    const c = i => { const n = i.name || 'No ' + i.collector_number, u = `https://cards.scryfall.io/test/${encodeURIComponent(n)}.jpg`; return { name: n, set: i.set, collector_number: i.collector_number, lang: 'en', image_uris: { normal: u, art_crop: u } }; };
+    return r.fulfill({ headers: H, json: b ? { data: b.identifiers.map(c) } : c({ name: new URL(r.request().url()).searchParams.get('exact') }) }); });
   await p.context().route(/cards\.scryfall\.io/, r => gone && r.request().url().includes(gone) ? r.fulfill({ status: 404, body: '' }) : r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>' }));
   const all = q => p.waitForFunction(q => { const l = [...document.querySelectorAll(q)]; return l.length > 5 && l.every(e => e.querySelector('img')?.naturalWidth); }, q, { timeout: 9000 }).then(() => true, () => false);
   await t.home();
