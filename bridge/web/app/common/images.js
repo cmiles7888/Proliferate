@@ -68,6 +68,7 @@ function wish(w, t) {
 let asking = 0;   // questions that have not taken their cards yet
 async function sendWishes() {
   gather = 0;
+  if (scouts && Date.now() - gatherFrom < 300) { gather = setTimeout(sendWishes, GATHER); return; }   // more are on their way: this PC is just asked for its own pictures
   if (!wishes.length || asking * AT_ONCE >= wishes.length) return;
   let part = [], took = false;
   asking++;
