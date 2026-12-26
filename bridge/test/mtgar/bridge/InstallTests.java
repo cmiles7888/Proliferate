@@ -81,6 +81,9 @@ final class InstallTests {
         m.put("binaryDeckFile", InstallTests::binaryDeckFile);
         m.put("storeLogPath", InstallTests::storeLogPath);
         m.put("settingsNoticeOnlyOnFailedWrite", InstallTests::settingsNoticeOnlyOnFailedWrite);
+        m.put("quitWaitsForTheLastSave", InstallTests::quitWaitsForTheLastSave);
+        m.put("quitEndsAlthoughSomethingHangs", InstallTests::quitEndsAlthoughSomethingHangs);
+        m.put("olderSettingNeverWins", InstallTests::olderSettingNeverWins);
         m.put("macBrowserNative", InstallTests::macBrowserNative);
         m.put("oldCardUpdateAfterUnzip", InstallTests::oldCardUpdateAfterUnzip);
         m.put("oldCardUpdateFileInUse", InstallTests::oldCardUpdateFileInUse);
@@ -1295,6 +1298,104 @@ final class InstallTests {
         ProliferateMain.deleteTree(file);
         String saved = post(s, new java.io.ByteArrayInputStream(good.getBytes(StandardCharsets.UTF_8)));
         check(Files.isRegularFile(file) && notice(Notices.SETTINGS) == null, "the next good save does: " + saved);
+        ProliferateMain.deleteTree(dir);
+    }
+
+    /** 0.3.7: Quit and Restart ended the server at once: what an open page was still sending, or sent a moment later, was lost. */
+    static void quitWaitsForTheLastSave() throws Exception {
+        Path dir = Files.createTempDirectory("prolif-lastsave"), decks = Files.createDirectories(dir.resolve("decks")), web = Files.createDirectories(dir.resolve("web"));
+        TesterServer t = new TesterServer(decks.toFile(), Files.createDirectories(dir.resolve("results")).toFile(), web.resolve("tester.html").toFile());
+        int port;
+        try (java.net.ServerSocket free = new java.net.ServerSocket(0)) { port = free.getLocalPort(); }
+        t.enableApp(port + 1);
+        Path file = dir.resolve("prefs.json");
+        t.start(port);
+        var ended = new java.util.concurrent.CompletableFuture<String>();
+        Platform.setExit(code -> {   // what is on the disk at the moment the process would end
+            try {
+                ended.complete((Files.exists(file) ? Files.readString(file) : "no settings") + " decks: " + String.join(", ", decks.toFile().list()));
+            } catch (IOException e) { ended.complete(e.toString()); }
+        });
+        try (var slow = new java.net.Socket("127.0.0.1", port)) {
+            byte[] body = "{\"name\":\"Under way\",\"text\":\"1 Sol Ring\",\"format\":\"constructed\"}".getBytes(StandardCharsets.UTF_8);
+            var out = slow.getOutputStream();
+            out.write(("POST /api/deck/save HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nContent-Length: " + body.length + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            out.write(body, 0, 10);
+            out.flush();
+            Thread.sleep(300);
+            send(port, "/api/app/quit", "{}");
+            Thread.sleep(500);   // the page: up to 0.4 s and 0.1 s in prefsync.js after the player's last change
+            send(port, "/api/prefs", "{\"set\":{\"stackwise.builder\":\"last step\"}}");
+            Thread.sleep(900);
+            check(!ended.isDone(), "still waiting for the deck that is being saved");
+            out.write(body, 10, body.length - 10);
+            out.flush();
+            String then = ended.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            check(then.contains("last step") && then.contains("Under way.txt"), "the last change and the deck are on the disk: " + then);
+        } finally {
+            Platform.setExit(null);
+            AppServer.ending = false;
+        }
+        ProliferateMain.deleteTree(dir);
+    }
+    /** 0.3.7: a save that never ends, and a disk that hangs while a deck is renamed: the process is gone after 12 s at the latest. */
+    static void quitEndsAlthoughSomethingHangs() throws Exception {
+        for (String what : List.of("save", "disk")) {
+            Path dir = Files.createTempDirectory("prolif-hang"), log = dir.resolve("log.txt");
+            Process p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx200m", "-cp", System.getProperty("java.class.path"),
+                    Hangs.class.getName(), what, dir.toString()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+            long from = System.nanoTime();
+            boolean gone = p.waitFor(25, java.util.concurrent.TimeUnit.SECONDS);
+            long ms = (System.nanoTime() - from) / 1_000_000;
+            if (!gone) p.destroyForcibly().waitFor();
+            String said = Files.readString(log);
+            check(gone && p.exitValue() == 0 && said.contains("quit asked") && ms < 15_000, what + ": ended after " + ms + " ms with the start of Java: " + said);
+            System.out.println("  " + what + ": ended after " + ms + " ms");
+            ProliferateMain.deleteTree(dir);
+        }
+    }
+    /** The app's server in its own process, with something that hangs, asked to quit. */
+    public static final class Hangs {
+        public static void main(String[] a) throws Exception {
+            Path dir = Path.of(a[1]), decks = Files.createDirectories(dir.resolve("decks")), web = Files.createDirectories(dir.resolve("web"));
+            TesterServer t = new TesterServer(decks.toFile(), Files.createDirectories(dir.resolve("results")).toFile(), web.resolve("tester.html").toFile());
+            int port;
+            try (java.net.ServerSocket free = new java.net.ServerSocket(0)) { port = free.getLocalPort(); }
+            t.enableApp(port + 1);
+            t.start(port);
+            if (a[0].equals("save")) {   // half a save, and then nothing more
+                var out = new java.net.Socket("127.0.0.1", port).getOutputStream();
+                out.write(("POST /api/deck/save HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nContent-Length: 500\r\n\r\n{").getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            } else {   // the lock renameDeck and deleteDeck hold while they work on the file
+                var f = TesterServer.class.getDeclaredField("app");
+                f.setAccessible(true);
+                Object app = f.get(t);
+                Thread disk = new Thread(() -> { synchronized (app) { while (true) try { Thread.sleep(60_000); } catch (InterruptedException e) { /* a hanging disk hears nothing */ } } });
+                disk.start();
+            }
+            Thread.sleep(500);
+            send(port, "/api/app/quit", "{}");
+            System.out.println("quit asked");
+        }
+    }
+    private static void send(int port, String path, String body) throws Exception {
+        java.net.http.HttpClient.newHttpClient().send(java.net.http.HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(body)).build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** 0.3.7: a page's saves are handled side by side; the older one coming in last put its deck over the newer one. */
+    static void olderSettingNeverWins() throws Exception {
+        Path dir = Files.createTempDirectory("prolif-order");
+        AppServer.Prefs p = new AppServer.Prefs(dir.resolve("prefs.json"));
+        for (String r : List.of("{'set':{'app.deck':'two'},'remove':['app.gone'],'page':'a','n':2}", "{'set':{'app.deck':'one','app.other':'x','app.gone':'x'},'page':'a','n':1}"))
+            p.update(r.replace('\'', '"').getBytes(StandardCharsets.UTF_8));
+        JsonObject k = p.get().getAsJsonObject("keys");
+        check(k.get("app.deck").getAsString().equals("two") && k.has("app.other") && !k.has("app.gone"), "the newer one stays, the rest of the older one counts: " + k);
+        p.update("{\"set\":{\"app.deck\":\"three\"},\"page\":\"b\",\"n\":1}".getBytes(StandardCharsets.UTF_8));
+        p.update("{\"set\":{\"app.other\":\"y\"}}".getBytes(StandardCharsets.UTF_8));   // 0.3.6's page
+        k = p.get().getAsJsonObject("keys");
+        check(k.get("app.deck").getAsString().equals("three") && k.get("app.other").getAsString().equals("y"), "another page, and one that does not count: " + k);
         ProliferateMain.deleteTree(dir);
     }
 
