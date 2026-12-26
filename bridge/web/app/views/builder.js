@@ -105,7 +105,7 @@ function start(each) {
         const o = await options();
         if (o.styles) { const first = !styles.length; learnStyles(o); if (first) each(); }
         if (o.ready) { ready = true; return; }
-        await sleep(o.loading ? 1000 : 500);
+        await sleep(o.loading ? 300 : 250);
       }
     } finally { starting = null; }
   })();
