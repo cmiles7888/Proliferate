@@ -23,13 +23,13 @@ rm -f build/*.deb build/*.rpm build/*pkg.tar.zst build/proliferate-linux.tar.gz*
 mkdir -p build/classes "$APP/app" "$H/forge-run" "$H/decks-seed"
 
 # 3. compile
-# create java classes, sets online play and updates off in the copied settings
+# create java classes, sets online play on and updates off in the copied settings
 find bridge/src -name '*.java' > build/sources.txt
 javac --release 17 -encoding UTF-8 -cp "$FORGE_JAR" -d build/classes @build/sources.txt
 cp version.txt release.properties build/classes/mtgar/bridge
 P=build/classes/mtgar/bridge/release.properties
-sed -i -E '/^(online|store|publicKey)=/d' "$P"
-printf '\nonline=off\nstore=off\npublicKey=\n' >> "$P"
+sed -i -E '/^(online|flavour|store|publicKey)=/d' "$P"
+printf '\nonline=on\nflavour=public\nstore=off\npublicKey=\n' >> "$P"
 
 # 4. JARs and runtime
 # packs code into bridge.jar, copies Forge, and builds the private java
@@ -56,10 +56,12 @@ cp tools/linux/appimage.desktop "$APP/proliferate.desktop"
 desktop-file-validate "$APP/proliferate.desktop"
 
 TOOL=build/appimagetool-x86_64.AppImage
+TOOL_SHA=46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1
 if [ ! -x "$TOOL" ]; then
 	curl -fL -o "$TOOL" https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage
-	chmod +x "$TOOL"
 fi
+echo "$TOOL_SHA $TOOL" | sha256sum -c - || { echo "appimagetool checksum mismatch"; exit 1; }
+chmod +x "$TOOL"
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" "$APP" build/Proliferate-x86_64.AppImage
 
 tar -C build -czf build/proliferate-linux.tar.gz Proliferate
