@@ -1,10 +1,10 @@
 #!/bin/bash
 # Builds the Mac app: dist/Proliferate.app and dist/Proliferate-<version>-mac.dmg (2026-12-20).
 #
-# One app for every Mac: it carries a Java runtime for Apple silicon (runtime-arm64) and one for Intel (runtime-x64),
-# and its launcher (Contents/MacOS/Proliferate, a small script) picks the right one. Everything else (bridge.jar,
+# One app for every Mac: it carries a universal Swift/WKWebView native host (Contents/MacOS/Proliferate, zero Chrome),
+# plus a Java runtime for Apple silicon (runtime-arm64) and one for Intel (runtime-x64). Everything else (bridge.jar,
 # Forge, the card database, the web pages) is shared. Layout inside Proliferate.app/Contents:
-#   MacOS/Proliferate       launcher script (starts mtgar.bridge.ProliferateMain on the runtime for this Mac)
+#   MacOS/Proliferate       native universal Swift (arm64 + x86_64) AppKit + WKWebView host (starts ProliferateMain)
 #   app/bridge.jar, forge.jar
 #   runtime-arm64/, runtime-x64/   jlink'd Java 17 runtimes (the same modules as the Windows build)
 #   home/web, home/forge-run/res, home/decks-seed   as in the Windows build (tools/package-app.ps1)
@@ -114,8 +114,8 @@ else
   cp "$ROOT/tools/mac/Proliferate.icns" "$C/Resources/Proliferate.icns"
 fi
 
-echo "== 5/6 launcher + Info.plist"
-cp "$ROOT/tools/mac/launcher.sh" "$C/MacOS/Proliferate"
+echo "== 5/6 native Swift WKWebView host + Info.plist"
+bash "$ROOT/tools/mac/build-host.sh" "$C/MacOS/Proliferate"
 chmod 755 "$C/MacOS/Proliferate"
 sed -e "s/@VERSION@/$SHORT_VERSION/g" -e "s/@FULL_VERSION@/$VERSION/g" "$ROOT/tools/mac/Info.plist" > "$C/Info.plist"
 plutil -lint "$C/Info.plist" 2>/dev/null || true
@@ -132,10 +132,10 @@ echo "== 6/6 sign + disk image"
 IDENTITY="${MAC_SIGN_IDENTITY:--}"   # "-" = ad-hoc (no Apple account): valid seal, macOS asks once to allow it
 SIGN_OPTS=(--force --sign "$IDENTITY")
 if [ "$IDENTITY" != "-" ]; then SIGN_OPTS+=(--timestamp --options runtime --entitlements "$ROOT/tools/mac/entitlements.plist"); fi
-# every Mach-O file first (runtimes, and native libraries anywhere in the bundle), then the bundle itself
+# every Mach-O file first (runtimes, native host, and native libraries anywhere in the bundle), then the bundle itself
 while IFS= read -r -d '' f; do
   if file -b "$f" | grep -q 'Mach-O'; then codesign "${SIGN_OPTS[@]}" "$f"; fi
-done < <(find "$C/runtime-arm64" "$C/runtime-x64" -type f -print0 2>/dev/null)
+done < <(find "$C/runtime-arm64" "$C/runtime-x64" "$C/MacOS" -type f -print0 2>/dev/null)
 codesign "${SIGN_OPTS[@]}" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 

@@ -48,7 +48,7 @@ public final class ProliferateMain {
      *  minimised window's timers run about once a minute. 0.3.3: 15 min on a Mac: a Safari tab (no Chrome or Edge) has no
      *  profile lock to show it is still open, and Safari can hold a background tab's timers back for longer than that; a
      *  closed tab still ends the server within seconds (its pagehide signal). */
-    static final int IDLE_EXIT = intEnv("IDLE_EXIT", isMac() ? 900 : 150);
+    static final int IDLE_EXIT = intEnv("IDLE_EXIT", nativeWindow() ? 0 : isMac() ? 900 : 150);
 
     /** PROLIFERATE_name, else the old STACKWISE_name, else null. */
     static String env(String name) {
@@ -65,6 +65,14 @@ public final class ProliferateMain {
 
     /** PROLIFERATE_NO_WINDOW (or the old STACKWISE_NO_WINDOW) set: start the server only, no window (tests). */
     static boolean noWindow() { return env("NO_WINDOW") != null; }
+
+    /** PROLIFERATE_NATIVE_WINDOW set: hosted inside the native macOS Swift WKWebView shell (no external browser). */
+    static boolean nativeWindow() { return env("NATIVE_WINDOW") != null; }
+
+    private static void emitReady(String url) {
+        System.out.println("PROLIFERATE_READY " + url);
+        System.out.flush();
+    }
 
     /** 2026-12-18: the maker's mark, first line of every launch log (see NOTICE.md). */
     static final String MAKER = "Original Proliferate by Smiles - grown from a single seed, one counter at a time.";
@@ -153,6 +161,10 @@ public final class ProliferateMain {
                     || !ownServer(remembered, root) || !sameDecks(remembered, myDecks)) continue;
             boolean elsewhere = opensElsewhere(root, waited);
             releaseStartLock();
+            if (nativeWindow()) {
+                emitReady("http://127.0.0.1:" + remembered + "/app/" + (joinCode == null ? "" : place(remembered)));
+                return;
+            }
             Launcherless.useProfileInUse(root);
             if (elsewhere) { if (waited) Thread.sleep(WAITED_LINGER_MS); }
             else if (!showRunning(remembered, prefs, waited)) launch();
@@ -163,6 +175,10 @@ public final class ProliferateMain {
             if (sameInstall && sameDecks(port, myDecks)) {   // this install is already running: just show it
                 boolean elsewhere = opensElsewhere(root, waited);
                 releaseStartLock();
+                if (nativeWindow()) {
+                    emitReady(url + (joinCode == null ? "" : place(port)));
+                    return;
+                }
                 // waited = the icon was clicked twice while the app started: the first click opens the window
                 if (elsewhere) { if (waited) Thread.sleep(WAITED_LINGER_MS); }
                 else if (!showRunning(port, prefs, waited)) launch();
@@ -241,7 +257,7 @@ public final class ProliferateMain {
         // profileInUse): a window left in the background never ends the server. Chrome on the Mac keeps running with no
         // window open, so there the app runs until Quit (Dock or the app's Quit), like other Mac apps; the launcher then
         // ends that browser process (below).
-        Path windowLock = noWindow() ? null : Launcherless.ownProfileLock();
+        Path windowLock = (noWindow() || nativeWindow()) ? null : Launcherless.ownProfileLock();
         if (windowLock != null) cmd.addAll(List.of("--window-lock", windowLock.toString()));
         cmd.addAll(List.of("--restartable", "true"));   // 2026-12-18: this launcher restarts the server on RESTART_EXIT
         if (env("QUIET") != null) cmd.addAll(List.of("--quiet", "true"));   // R14 release: PROLIFERATE_QUIET=1 (tests): the page plays no sound
@@ -304,7 +320,9 @@ public final class ProliferateMain {
         if (joinCode != null) JoinLink.claim(root, joinCode, STARTED);
         else JoinLink.registerOnce(root);   // a friend's first link opens the app too, not only after Play with friends was opened once
         releaseStartLock();   // 0.3.3: a second click waiting for this start finds the server now
-        if (!noWindow()) {   // env var: tests
+        if (nativeWindow()) {
+            emitReady(joinCode == null ? url : url + place(port));
+        } else if (!noWindow()) {   // env var: tests
             Process window = Launcherless.openAppWindow(joinCode == null ? url : url + place(port), prefs);
             windowProcess = window;
             int serverPort = port;
@@ -357,6 +375,7 @@ public final class ProliferateMain {
             server = serverProcess(cmd, forgeRun, log);
             current.set(server);
             waitUp(server, url, null);
+            if (nativeWindow()) emitReady(url);
             holdRunLock(root);
             releaseStartLock();
             code = server.waitFor();
@@ -992,6 +1011,11 @@ public final class ProliferateMain {
         }
         msg.append("\n\nIf this keeps happening, please report it" + (log != null ? " (with the log file)" : "") + " on the project's GitHub Issues page.");
         System.err.println(msg);
+        if (nativeWindow()) {
+            System.out.println("PROLIFERATE_ERROR " + what.replace("\r", "").replace("\n", "\\n"));
+            System.out.flush();
+            return;
+        }
         // 0.3.3: started by the updater (Updater.launchAndWait) and never came up: end now, so it puts the previous version
         // back and says why. This message kept the launcher alive, and the failed version counted as installed.
         if (!everUp && env(Updater.UPDATING) != null) return;
@@ -1378,12 +1402,9 @@ public final class ProliferateMain {
                     String base = System.getenv(env);
                     if (base != null) browsers.add(base + "/Google/Chrome/Application/chrome.exe");
                 }
-            } else if (isMac()) {   // 2026-12-20 Mac app: a Chromium browser makes the app window (in /Applications or ~/Applications)
-                for (String app : List.of("Google Chrome.app/Contents/MacOS/Google Chrome", "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-                        "Brave Browser.app/Contents/MacOS/Brave Browser", "Chromium.app/Contents/MacOS/Chromium")) {
-                    browsers.add("/Applications/" + app);
-                    browsers.add(System.getProperty("user.home") + "/Applications/" + app);
-                }
+            } else if (isMac()) {
+                // macOS uses the native Swift WKWebView host (tools/mac/app/); if launched standalone without it,
+                // open in the system default browser (Safari) rather than searching for Chrome/Chromium.
             }
             if (testBrowsers != null) {
                 browsers.clear();

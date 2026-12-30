@@ -92,6 +92,7 @@ final class InstallTests {
         m.put("quitEndsAlthoughSomethingHangs", InstallTests::quitEndsAlthoughSomethingHangs);
         m.put("olderSettingNeverWins", InstallTests::olderSettingNeverWins);
         m.put("macBrowserNative", InstallTests::macBrowserNative);
+        m.put("nativeWindowProtocol", InstallTests::nativeWindowProtocol);
         m.put("oldCardUpdateAfterUnzip", InstallTests::oldCardUpdateAfterUnzip);
         m.put("oldCardUpdateFileInUse", InstallTests::oldCardUpdateFileInUse);
         m.put("oldCardUpdateOwnList", InstallTests::oldCardUpdateOwnList);
@@ -153,7 +154,7 @@ final class InstallTests {
                         if (slow != null) { s.stop(0); try { Thread.sleep(Long.parseLong(slow)); } catch (InterruptedException i) { } }
                         System.exit(e.getValue()); }).start(); });
                     s.start();
-                    System.out.println("SERVER UP");
+                    System.out.println("SERVER UP idle=" + o.getOrDefault("--idle-exit-seconds", "") + " lock=" + o.containsKey("--window-lock"));
                 }
                 static String esc(String s) { return s.replace("\\\\", "\\\\\\\\").replace("'", "\\\\u0027").replace("&", "\\\\u0026"); }
             }
@@ -212,7 +213,10 @@ final class InstallTests {
             pb.environment().putAll(Map.of("PROLIFERATE_NO_WINDOW", "1", "PROLIFERATE_DOCS_DIR", docs.toString(), "PROLIFERATE_DATA_DIR", dir.resolve(user).resolve("data").toString(),
                     "PROLIFERATE_PORT", "" + port, "PROLIFERATE_WS_PORT", "" + ws, "PROLIFERATE_START_WAIT", "60", "PROLIFERATE_HEAP_MB", "512"));
             pb.environment().remove("PROLIFERATE_" + Updater.FROM_UPDATER);
-            for (int i = 0; i + 1 < env.length; i += 2) pb.environment().put(env[i], env[i + 1]);
+            for (int i = 0; i + 1 < env.length; i += 2) {
+                if (env[i + 1] == null) pb.environment().remove(env[i]);
+                else pb.environment().put(env[i], env[i + 1]);
+            }
             Process p = pb.start();
             started.add(p);
             return new Click(p, out);
@@ -1682,6 +1686,45 @@ final class InstallTests {
     static void macBrowserNative() {
         check(ProliferateMain.Launcherless.macNative("aarch64", true).equals(List.of("/usr/bin/arch", "-arm64", "-x86_64")), "Apple silicon: the browser's Apple half first");
         check(ProliferateMain.Launcherless.macNative("x86_64", true).isEmpty() && ProliferateMain.Launcherless.macNative("aarch64", false).isEmpty(), "Intel, or no arch: as before");
+    }
+
+    /** Native macOS Swift WKWebView host contract: PROLIFERATE_NATIVE_WINDOW=1 emits READY (and again after restart), disables idle exit & profile lock, and emits ERROR on failure. */
+    static void nativeWindowProtocol() throws Exception {
+        try (Fake f = new Fake("Proliferate")) {
+            Click a = f.click("anna", "PROLIFERATE_NO_WINDOW", null, "PROLIFERATE_NATIVE_WINDOW", "1");
+            String first = f.waitFor(f.port);
+            check(!first.isEmpty(), "server came up under native window mode: " + a.text());
+            String readyLine = "PROLIFERATE_READY http://127.0.0.1:" + f.port + "/app/";
+            for (int i = 0; i < 40 && !a.text().contains(readyLine); i++) Thread.sleep(100);
+            check(a.text().contains(readyLine), "emits PROLIFERATE_READY with URL: " + a.text());
+            String log = Files.readString(f.log("anna"));
+            check(log.contains("idle=0 lock=false"), "native window passes --idle-exit-seconds 0 and no --window-lock: " + log);
+
+            f.get(f.port, "/api/app/restart");
+            String after = "";
+            for (int i = 0; i < 80; i++) {
+                String s = f.get(f.port, "/api/status");
+                if (!s.isEmpty() && !s.equals(first)) { after = s; break; }
+                Thread.sleep(250);
+            }
+            check(!after.isEmpty(), "server restarted cleanly under native window mode");
+            for (int i = 0; i < 40 && countOf(a.text(), readyLine) < 2; i++) Thread.sleep(100);
+            check(countOf(a.text(), readyLine) >= 2, "re-emits PROLIFERATE_READY after restart: " + a.text());
+
+            f.get(f.port, "/api/app/quit");
+            check(a.ends(15) == 0, "quits cleanly on /api/app/quit: " + a.text());
+        }
+        try (Fake f = new Fake("Proliferate")) {
+            Click fail = f.click("anna", "PROLIFERATE_NO_WINDOW", null, "PROLIFERATE_NATIVE_WINDOW", "1", "FAKE_DIES", "1|synthetic boom");
+            check(fail.ends(20) != 0, "startup failure exits non-zero");
+            check(fail.text().contains("PROLIFERATE_ERROR "), "startup failure emits PROLIFERATE_ERROR instead of a Swing dialog: " + fail.text());
+        }
+    }
+
+    private static int countOf(String haystack, String needle) {
+        int n = 0, at = 0;
+        while ((at = haystack.indexOf(needle, at)) >= 0) { n++; at += needle.length(); }
+        return n;
     }
 
     static void storeLogPath() {

@@ -20,6 +20,10 @@
   <key>LSArchitecturePriority</key><array><string>arm64</string><string>x86_64</string></array>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key><true/>
+  </dict>
   <!-- 0.3.6: "Open in Proliferate" on a friend's page (JoinLink.java, ProliferateMain.macDock) -->
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleURLName</key><string>com.proliferatemtg.Proliferate.join</string>

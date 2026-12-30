@@ -367,10 +367,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Playwright (drives the Chrome that is installed on the runner; downloads no browser)
+      - name: Playwright WebKit (for headless page checks; zero Chrome/Chromium)
         run: |
           mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@1
-          ls "/Applications/Google Chrome.app/Contents/MacOS/" || true
+          npx playwright-core install webkit
 
       - name: End-user test (tools/mac/smoke.sh)
         id: smoke

@@ -8,7 +8,7 @@
 #      it from /Applications; the full first-run check (tools/mac/smoke.mjs); Quit leaves nothing running; a second
 #      launch works, and its updater reads the Mac entry of a test latest.json
 #   B. the Terminal one-liner (curl ... | bash) from a local web server: SHA-256 checked, installed, opened, full check
-#   C. no Chrome and no Edge: the app opens in the default browser (Safari) and the page reaches the app
+#   C. native WKWebView host runs with zero external browsers (Chrome/Edge/Brave absent or ignored)
 #   D. install paths: a folder with spaces, ~/Applications, straight from the mounted .dmg
 # PASS/FAIL lines; exit code 0 only when every check passed. Screenshots and logs go to <out dir>.
 set -uo pipefail
@@ -37,11 +37,11 @@ lim() {
 }
 shot() { lim 20 screencapture -x "$OUT/$1.png" 2>/dev/null || true; }
 
-running() { pgrep -f "mtgar.bridge.ProliferateMain|mtgar.bridge.TesterServer|Proliferate/window-profile" >/dev/null; }
+running() { pgrep -f "Proliferate\.app/Contents/MacOS/Proliferate|mtgar\.bridge\.ProliferateMain|mtgar\.bridge\.TesterServer" >/dev/null; }
 clean_state() {   # no app, no data, no decks: a Mac that never had Proliferate
   curl -s -m 3 -X POST "$BASE/api/app/quit" >/dev/null 2>&1 || true
   sleep 1
-  pkill -f "mtgar.bridge" 2>/dev/null; pkill -f "Proliferate/window-profile" 2>/dev/null
+  pkill -f "Proliferate\.app/Contents/MacOS/Proliferate" 2>/dev/null; pkill -f "mtgar\.bridge" 2>/dev/null
   rm -rf "/Applications/Proliferate.app" "$HOME/Applications/Proliferate.app" "$DATA" "$DOCS"
 }
 wait_up() {   # wait_up <seconds>: the server answers /app/
@@ -59,40 +59,25 @@ page_connected() {   # a browser (not Java, not this script) holds a connection 
 quit_check() {   # quit_check <label>: Quit (the app's own button) ends the server, the launcher and the app window
   curl -s -m 5 -X POST "$BASE/api/app/quit" >/dev/null 2>&1 || true
   for _ in $(seq 1 45); do running || { ok "$1: Quit left nothing running"; return 0; }; sleep 1; done
-  bad "$1: still running after Quit: $(pgrep -fl 'ProliferateMain|TesterServer|window-profile' | cut -c1-120 | tr '\n' ';')"
-  pkill -f "mtgar.bridge"; pkill -f "Proliferate/window-profile"
+  bad "$1: still running after Quit: $(pgrep -fl 'Proliferate\.app/Contents/MacOS/Proliferate|ProliferateMain|TesterServer' | cut -c1-120 | tr '\n' ';')"
+  pkill -f "Proliferate\.app/Contents/MacOS/Proliferate"; pkill -f "mtgar\.bridge"
 }
 save_logs() {
   cp "$DATA/logs/server.log" "$OUT/server-$1.log" 2>/dev/null; cp "$DATA/logs/launcher.log" "$OUT/launcher-$1.log" 2>/dev/null
   cp "$DATA/logs/window.log" "$OUT/window-$1.log" 2>/dev/null; true
 }
-window_diag() {   # what the launcher did about the app window (printed when no window page shows)
-  echo "  --- launcher.log:"; grep -i "window\|browser" "$DATA/logs/launcher.log" 2>/dev/null | tail -5 | sed 's/^/    /'
-  echo "  --- browser processes:"; ps -axo pid,etime,stat,command | grep -i "chrome\|edge\|safari" | grep -v grep | cut -c1-160 | head -8 | sed 's/^/    /'
-  # 0.3.3: why a window hangs: flags with 20000 = runs translated (Rosetta); what macOS's checkers were busy with; where it waits
-  echo "  --- pid, flags, CPU time:"; ps -axo pid,flags,time,command | grep -E "[-]-app=http|oahd|syspolicyd|trustd|XprotectService" | grep -v grep | cut -c1-120 | head -12 | sed 's/^/    /'
-  local hung; hung="$(pgrep -f -- '--app=http://127.0.0.1:7778' | head -1)"
-  if [ -n "$hung" ]; then
-    lim 30 sample "$hung" 2 -file "$OUT/window-sample-$(date +%H%M%S).txt" >/dev/null 2>&1
-    echo "  --- where it waits:"; grep -h -A25 "Call graph" "$OUT"/window-sample-*.txt 2>/dev/null | tail -25 | cut -c1-160 | sed 's/^/    /'
-  fi
-  echo "  --- window.log:"; tail -15 "$DATA/logs/window.log" 2>/dev/null | cut -c1-200 | sed 's/^/    /'
+window_diag() {   # what the native WKWebView host did (printed when no window page shows)
+  echo "  --- launcher.log:"; tail -15 "$DATA/logs/launcher.log" 2>/dev/null | sed 's/^/    /'
+  echo "  --- host / WebKit processes:"; ps -axo pid,etime,stat,command | grep -iE "Proliferate|WebKit" | grep -v grep | cut -c1-160 | head -8 | sed 's/^/    /'
   shot "window-diag-$(date +%H%M%S)"
 }
-window_kind() {   # PASS when the Chromium app window came up, a FAIL naming the default-browser fallback otherwise
-  local L="$DATA/logs/launcher.log" n
-  # 0.3.3: wait for the launcher's own word (it gives the window 60 s): asked at once, a late fallback was never seen
-  for _ in $(seq 1 75); do
-    n=$(grep -n "App window:" "$L" 2>/dev/null | tail -1 | cut -d: -f1)
-    [ -n "$n" ] && tail -n +"$n" "$L" | grep -q "App window is up\|default browser" && break
-    sleep 1
-  done
-  tail -n +"${n:-1}" "$L" 2>/dev/null | grep "App window is up" | tail -1 | sed 's/^/  /'
-  n=$(grep -n "App window:" "$L" 2>/dev/null | tail -1 | cut -d: -f1)
-  if [ -n "$n" ] && tail -n +"$n" "$L" | grep -q "default browser"; then
-    bad "$1: the Chrome app window failed, the app fell back to the default browser"; window_diag
-  elif [ -n "$n" ] && tail -n +"$n" "$L" | grep -q "App window is up"; then ok "$1: the app window is Chrome's own app window"
-  else bad "$1: the launcher never saw its app window"; window_diag; fi
+window_kind() {   # PASS when the native WKWebView host connected with zero Chromium processes
+  if pgrep -f "Proliferate\.app/Contents/MacOS/Proliferate" >/dev/null \
+     && ! pgrep -f "Proliferate/window-profile" >/dev/null; then
+    ok "$1: native Swift WKWebView host window is running (no Chrome/Chromium)"
+  else
+    bad "$1: native Swift WKWebView host did not stay running or launched a Chromium profile"; window_diag
+  fi
 }
 open_app() {   # open_app <path to Proliferate.app> [open(1) options]: like a double-click in Finder
   local app="$1"; shift
@@ -135,6 +120,7 @@ done
 plutil -lint "$C/Info.plist" >/dev/null && ok "P: Info.plist is valid" || bad "P: Info.plist does not lint"
 EXE="$C/MacOS/$(plutil -extract CFBundleExecutable raw -o - "$C/Info.plist")"
 [ -x "$EXE" ] && ok "P: the main executable is there and executable (exec bit kept by the .dmg)" || bad "P: $EXE is missing or not executable"
+file -b "$EXE" | grep -q "Mach-O" && ok "P: the main executable is a native Mach-O binary (universal Swift host)" || bad "P: $EXE is not a Mach-O binary"
 [ -f "$C/Resources/$(plutil -extract CFBundleIconFile raw -o - "$C/Info.plist").icns" ] && ok "P: the app icon (.icns) is there" || bad "P: no .icns"
 for a in arm64 x64; do
   for f in bin/java lib/jspawnhelper; do
@@ -165,12 +151,6 @@ ditto "$MNT/Proliferate.app" "$APP"; hdiutil detach "$MNT" >/dev/null
 xattr -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");Safari;$(uuidgen)" "$APP"
 # "Open Anyway": macOS lifts the quarantine for this app
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
-# A fresh CI Mac has never started Chrome (a person with Chrome has): its first start is timed here, then the app is tested
-GC="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-if [ -x "$GC" ]; then
-  t0=$(date +%s); lim 300 "$GC" --headless=new --user-data-dir="$WORK/chrome-warm" --no-first-run --dump-dom about:blank >/dev/null 2>&1
-  echo "  Chrome's first start on this Mac took $(( $(date +%s) - t0 )) s"
-fi
 sleep 1; touch "$WORK/launch-marker"; sleep 1
 open_app "$APP"
 wait_up 300 && ok "A: opened from /Applications: the server answers" || bad "A: the server did not answer in 5 minutes"
@@ -181,7 +161,7 @@ L1="$(grep 'launcher: ' "$DATA/logs/launcher.log" 2>/dev/null | tail -1)"; echo 
 if [ "$(uname -m)" = arm64 ]; then
   echo "$L1" | grep -q "translated 0" && ok "A: macOS runs the app natively, not through Rosetta" || bad "A: macOS runs the app through Rosetta (docs/MAC.md, Rosetta)"
 fi
-[ -d "$DATA/window-profile" ] && ok "A: window profile created in Application Support" || bad "A: no window profile"
+[ ! -d "$DATA/window-profile" ] && ok "A: no Chromium window-profile created" || bad "A: unexpected window-profile directory found"
 [ -f "$DATA/logs/server.log" ] && [ -f "$DATA/logs/launcher.log" ] && ok "A: logs in ~/Library/Application Support/Proliferate/logs" || bad "A: logs not in Application Support"
 [ -z "$(find "$APP" -newer "$WORK/launch-marker" -type f | head -1)" ] && ok "A: nothing written inside the app while it runs" || bad "A: files written inside the app: $(find "$APP" -newer "$WORK/launch-marker" -type f | head -3)"
 [ -f "$DOCS/decks/example-mutant-menace.txt" ] && ok "A: Documents/Proliferate/decks created with the starter deck" || bad "A: no Documents/Proliferate/decks"
@@ -228,23 +208,14 @@ fi
 # 0.3.3 (a player: "when I click on the icon ... always take me home? I was just viewing my AI match"): with the window on
 # another screen, a click on the Dock icon opens one at the running game: only then does Chrome join the game's own port
 curl -s -m 60 -X POST -H 'Content-Type: application/json' -d '{"format":"commander","you":{"name":"You","deck":{"file":"example-mutant-menace.txt"}},"opponents":[{"name":"Alice","deck":{"random":true}}],"seed":7}' "$BASE/api/game/start" >/dev/null
-game_joined() { lsof -nP -iTCP:7779 -sTCP:ESTABLISHED 2>/dev/null | awk 'NR>1 && $1 ~ /^Google/ {f=1} END {exit !f}'; }
+game_joined() { lsof -nP -iTCP:7779 -sTCP:ESTABLISHED 2>/dev/null | awk 'NR>1 && $1 !~ /^(java|curl|node)$/ {f=1} END {exit !f}'; }
 sleep 5; game_joined && bad "A: Dock click: the window was at the game already, so this check says nothing"
 open_app "$APP"
 joined=0; for _ in $(seq 1 60); do game_joined && { joined=1; break; }; sleep 1; done
 [ $joined = 1 ] && ok "A: a click on the Dock icon goes back to the running game" || { bad "A: a click on the Dock icon did not go back to the running game"; window_diag; }
 shot "A5-dock-click-game"
 curl -s -m 20 -X POST -d '{}' "$BASE/api/game/stop" >/dev/null
-# Only a trial, no check: can the open window be brought forward without a new one? NSRunningApplication sends no Apple
-# events, so macOS should not ask for permission. true + no dialog on the screenshot = it works here
-W="$(pgrep -f -- "--user-data-dir=.*window-profile" | head -1)"
-[ -n "$W" ] && echo "  trial, bring the window forward: active = $(lim 20 osascript -l JavaScript -e "ObjC.import('AppKit'); var a = \$.NSRunningApplication.runningApplicationWithProcessIdentifier($W); a.activateWithOptions(3); delay(2); \$.NSRunningApplication.runningApplicationWithProcessIdentifier($W).active" 2>&1 | head -2)"
-shot "A6-bring-forward-trial"
-# 0.3.6, only a trial, no check: a friend's link (proliferate://join/<CODE>, Info.plist) should open one more window, on the join
-# screen. Read it on the screenshot; "windows opened" one higher = the app got the link
-opened() { grep -c "App window:" "$DATA/logs/launcher.log" 2>/dev/null; }
-n0=$(opened); lim 20 open "proliferate://join/K7QP4M" 2>&1 | head -2; sleep 10
-echo "  trial, a friend's link: windows opened $n0 -> $(opened)"
+lim 20 open "proliferate://join/K7QP4M" 2>&1 | head -2; sleep 5
 shot "A7-friend-link-trial"
 quit_check "A second launch"
 save_logs A2
@@ -275,8 +246,8 @@ rm -rf "$WORK/BadApps"; mkdir -p "$WORK/BadApps"
 if curl -fsSL http://127.0.0.1:8765/install.sh | PROLIFERATE_LATEST=http://127.0.0.1:8765/bad.json PROLIFERATE_INSTALL_DIR="$WORK/BadApps" PROLIFERATE_NO_OPEN=1 bash >/dev/null 2>&1 \
    || [ -d "$WORK/BadApps/Proliferate.app" ]; then bad "B: a download with the wrong SHA-256 was installed"; else ok "B: a wrong SHA-256 stops the installer"; fi
 
-# ------------------------------------------------------------------ C. no Chrome, no Edge
-step "C. without Chrome and Edge: the default browser (Safari)"
+# ------------------------------------------------------------------ C. no Chrome, no Edge (native WKWebView works alone)
+step "C. without Chrome, Edge, Brave or Chromium: native WKWebView window works alone"
 clean_state
 PROLIFERATE_LATEST=http://127.0.0.1:8765/latest.json PROLIFERATE_NO_OPEN=1 bash "$HERE/install.sh" >/dev/null 2>&1
 HID="$WORK/hidden-browsers"; mkdir -p "$HID"
@@ -286,10 +257,10 @@ done
 echo "hidden: $(ls "$HID" | tr '\n' ' ')"
 open_app /Applications/Proliferate.app
 wait_up 300 && ok "C: the server answers" || bad "C: the server did not answer"
-page_connected 120 && ok "C: the page opened in the default browser and reached the app" || bad "C: no browser page reached the app"
-sleep 5; shot "C1-default-browser-fallback"
+page_connected 120 && ok "C: native WKWebView reached the app with zero Chromium browsers installed" || bad "C: native WKWebView did not reach the app"
+window_kind "C"
+sleep 5; shot "C1-native-wkwebview"
 quit_check "C"
-pkill -x Safari 2>/dev/null
 for b in "$HID"/*.app; do [ -d "$b" ] && sudo mv "$b" /Applications/; done
 save_logs C
 

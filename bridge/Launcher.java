@@ -50,6 +50,7 @@ public class Launcher {
     static final String MAVEN_URL = "https://archive.apache.org/dist/maven/maven-3/" + MAVEN_VERSION
             + "/binaries/apache-maven-" + MAVEN_VERSION + "-bin.zip";
     static final boolean WINDOWS = System.getProperty("os.name").toLowerCase().contains("win");
+    static final boolean MAC = System.getProperty("os.name").toLowerCase().startsWith("mac");
 
     static Path root, bridge, forge, tools;
 
@@ -697,6 +698,16 @@ public class Launcher {
      * own browser process and the autoplay switch applies (same as ProliferateMain.Launcherless; see there).
      */
     static void openAppWindow(String url, Path prefsFile) {
+        if (MAC) {
+            if (openMacNativeWindow(url)) return;
+            try {
+                new ProcessBuilder("open", url).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+                System.out.println("Opened the app in the default browser: " + url);
+                return;
+            } catch (IOException e) {
+                // fall through
+            }
+        }
         List<String> browsers = new ArrayList<>();
         if (WINDOWS) {
             for (String env : List.of("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")) {
@@ -709,10 +720,8 @@ public class Launcher {
                 if (base == null) continue;
                 browsers.add(base + "/Google/Chrome/Application/chrome.exe");
             }
-        } else {
-            browsers.addAll(List.of("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-                    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-                    "/usr/bin/microsoft-edge", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"));
+        } else if (!MAC) {
+            browsers.addAll(List.of("/usr/bin/microsoft-edge", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"));
         }
         for (String b : browsers) {
             if (!Files.isRegularFile(Path.of(b))) continue;
@@ -741,6 +750,35 @@ public class Launcher {
             // no desktop: fall through
         }
         System.out.println("Open " + url + " in your browser.");
+    }
+
+    /** macOS dev mode: build (if needed) and launch the native Swift WKWebView host (zero Chrome/Chromium). */
+    static boolean openMacNativeWindow(String url) {
+        Path buildScript = tools.resolve("mac/build-host.sh");
+        Path appSources = tools.resolve("mac/app");
+        if (!Files.isRegularFile(buildScript) || !Files.isDirectory(appSources)) return false;
+        Path bin = bridge.resolve("out/ProliferateMac");
+        try {
+            boolean needsBuild = !Files.isExecutable(bin);
+            if (!needsBuild) {
+                long binMtime = Files.getLastModifiedTime(bin).toMillis();
+                try (Stream<Path> s = Files.list(appSources)) {
+                    needsBuild = s.filter(p -> p.toString().endsWith(".swift")).anyMatch(p -> {
+                        try { return Files.getLastModifiedTime(p).toMillis() > binMtime; } catch (IOException e) { return true; }
+                    });
+                }
+            }
+            if (needsBuild) {
+                System.out.println("Building native macOS WKWebView host ...");
+                if (run(List.of("bash", buildScript.toString(), bin.toString(), "--native-only"), root, false) != 0) return false;
+            }
+            new ProcessBuilder(bin.toString(), "--url", url, "--devtools")
+                    .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            System.out.println("Opened the native macOS WKWebView window: " + url);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /**

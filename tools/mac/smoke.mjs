@@ -1,7 +1,7 @@
 // Smoke test of the packaged Mac app (CI: .github/workflows/mac.yml; tools/mac/smoke.sh starts the app first).
-// Needs Node 22 (fetch + WebSocket built in) and, for the page check, playwright-core in $PW_DIR/node_modules.
+// Needs Node 22 (fetch + WebSocket built in) and, for the page check, playwright-core (webkit) in $PW_DIR/node_modules.
 //   1. the server answers and Forge's card database finishes loading
-//   2. headless Chrome opens the app's Home and Deck Lab pages without page errors (screenshots in $OUT_DIR)
+//   2. headless WebKit opens the app's Home and Deck Lab pages without page errors (screenshots in $OUT_DIR)
 //   3. Deck Lab's bracket check of the starter deck
 //   4. a Commander game against 1 AI: join the seat, answer the opening decisions and some turns, then concede
 // Exit code 0 = all passed. Every step prints one PASS/FAIL line.
@@ -41,10 +41,9 @@ async function waitReady() {
 
 async function pageCheck() {
   const dir = process.env.PW_DIR;
-  if (!dir) { report('page: Home + Deck Lab in headless Chrome', false, 'PW_DIR not set'); return; }
-  const { chromium } = await import(pathToFileURL(join(dir, 'node_modules', 'playwright-core', 'index.mjs')).href);
-  const chrome = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  if (!dir) { report('page: Home + Deck Lab in headless WebKit', false, 'PW_DIR not set'); return; }
+  const { webkit } = await import(pathToFileURL(join(dir, 'node_modules', 'playwright-core', 'index.mjs')).href);
+  const browser = await webkit.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const errors = [];

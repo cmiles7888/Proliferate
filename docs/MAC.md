@@ -11,9 +11,11 @@ Started 2026-12-20. One app, `Proliferate.app`, for Apple silicon and Intel Macs
   switches: `online=on`, `flavour=public`, `store=off`);
 - two jlink'd Java 17 runtimes inside the app, `runtime-arm64` and `runtime-x64` (jlink links the Intel one from the
   Intel JDK's jmods, so one Apple silicon runner builds both);
-- `Contents/MacOS/Proliferate` is a small script (`tools/mac/launcher.sh`) that picks the runtime for this Mac and
-  starts `mtgar.bridge.ProliferateMain`; `tools/mac/Info.plist`; the icon is `tools/mac/Proliferate-1024.png`
-  (made from `docs/brand/proliferate-icon-1024.png` on Apple's icon grid);
+- `Contents/MacOS/Proliferate` is a universal native Swift (AppKit + `WKWebView`) binary built by
+  `tools/mac/build-host.sh` from `tools/mac/app/*.swift` (arm64 + x86_64, zero Chrome/Chromium); it picks the
+  matching Java runtime, starts `mtgar.bridge.ProliferateMain` with `PROLIFERATE_NATIVE_WINDOW=1`, shows a native
+  loading screen while Forge loads cards, and hosts the app in macOS's system `WKWebView`; `tools/mac/Info.plist`;
+  the icon is `tools/mac/Proliferate-1024.png` (made from `docs/brand/proliferate-icon-1024.png` on Apple's icon grid);
 - every Mach-O file and then the app are signed: ad-hoc by default (no Apple account), or with a Developer ID (below);
 - a compressed `.dmg` with the app and an Applications shortcut.
 
@@ -31,28 +33,28 @@ Nothing is published by this workflow.
 
 ## What is different on the Mac (code)
 
-- `ProliferateMain`: app window in Chrome, Edge, Brave or Chromium (`/Applications` or `~/Applications`), else Safari
-  or the default browser (`open`). The window profile, logs and a copy of the card data (Forge runs from it, as in the
-  Store build) live in `~/Library/Application Support/Proliferate`: nothing inside `Proliferate.app` is ever written
-  (that would break its seal). Chromium's `SingletonLock` link marks the profile in use. Chrome on the Mac keeps
-  running after its last window closes, so the server is not held by the profile lock: it ends when the page stops
-  asking (the usual 150 s), and the launcher then ends the app window's browser process. The Dock: clicking
-  Proliferate again opens the window again; Quit in the Dock quits the app. "Open the log folder" opens Finder.
-- Server: Finder for "Open folder", the default browser for outside links, no Dock icon of its own;
-  `/api/status` has `"os":"mac"` and the page gets `html.mac` (Mac wording, e.g. Reduced motion follows "your Mac").
+- Native Swift host (`tools/mac/app/`): displays the web app in macOS's built-in `WKWebView` (WebKit, zero
+  Chrome/Edge/Brave/Chromium dependency). Audio autoplay is enabled via `mediaTypesRequiringUserActionForPlayback = []`,
+  file pickers (`NSOpenPanel`), downloads (`NSSavePanel`), secondary report windows, native menus (`⌘C`/`⌘V`/`⌘R`/`⌘Q`),
+  and native macOS notifications (`UNUserNotificationCenter`) are wired directly.
+- Logs and the card data copy live in `~/Library/Application Support/Proliferate`: nothing inside `Proliferate.app` is
+  ever written (that would break its seal). Closing the window or quitting (`⌘Q` / Dock Quit) calls `/api/app/quit` and
+  terminates the Java backend cleanly with no browser profile lock or idle-exit workaround. Clicking the Dock icon brings
+  the existing window to the front (and jumps to `#/game` if a match is running).
+- Server: Finder for "Open folder", the default browser for outside links, no Dock icon of its own
+  (`-Dapple.awt.UIElement=true`); `/api/status` has `"os":"mac"` and the page gets `html.mac`.
 - Updates: the Mac app checks `latest.json` like the zip (signature checked) and, when a newer version exists,
   Settings offers **Get <version>**, which opens `https://proliferatemtg.com/download/`. It does not replace itself
   (an app bundle changed in place fails macOS's checks). `latest.json` itself is unchanged (it still describes the
   Windows zip the Windows updater installs); the Mac only reads its version.
 - Option+1..7 switch screens on Mac keyboards (the key code is used, Option+1 types "¡").
-- A friend's link (`proliferate://join/<CODE>`, 0.3.6): `Info.plist` names the address, macOS hands it to the launcher as an event
-  (`ProliferateMain.macDock`, `Desktop.setOpenURIHandler`), which opens a window on the join screen. **Does not work yet** (tried on GitHub's Mac,
-  Dec 25, 2026: no window opened; perhaps because Java's main bundle is its runtime folder, not the app). So join.html and seek.html
-  copy the link for the app's Join there, in place of opening it.
-  What a real fix needs: macOS sends the address as an Apple event to the program in `Contents/MacOS`. Ours is a shell script that becomes `runtime-*/bin/java`, which macOS does not take for Proliferate.app.
-  So `Contents/MacOS/Proliferate` has to be a real program: jpackage's launcher (starts Java inside its own process; then `setOpenURIHandler` can work as it is), or a few lines of Swift that take the event
-  and start Java with the address as its one argument (`JoinLink.code(args)` reads that already). For both chips (`lipo`), signed again, and tried on a real Mac. About a day; it changes how the app starts, so it needs the whole Mac test. To check once it works: the app running and not running (then Home and the join screen both open), and Safari as the asking browser.
+- A friend's link (`proliferate://join/<CODE>` and `proliferate://table/<CODE>`): `Info.plist` registers the scheme,
+  and because `Contents/MacOS/Proliferate` is now a real native binary, macOS delivers the URL event directly to
+  `AppDelegate.application(_:open:)`, which brings the window forward and navigates straight to `#/online?join=...` or
+  `#/online?table=...`.
 - Decks: `~/Documents/Proliferate` (macOS asks once whether Proliferate may use the Documents folder).
+- Local development on Mac: `tools/mac/run-dev.sh` (or `java bridge/Launcher.java app`) builds and launches the native
+  `WKWebView` host with Web Inspector enabled (`--devtools`).
 
 ## Releasing a Mac build
 
@@ -65,10 +67,9 @@ Nothing is published by this workflow.
 
 ## Rosetta
 
-The main program is a script, and macOS may run a script as an Intel program on Apple silicon. Then a Mac without Rosetta is
-asked to install it, and the first Chrome window is slow. `LSArchitecturePriority` in Info.plist asks for the Apple half, the
-app starts its browser with `arch -arm64 -x86_64`, and `launcher.log` says `translated 0` (native) or `translated 1`
-(Rosetta); `smoke.sh` checks it. If it ever says 1: a tiny compiled launcher for both processors is the sure cure.
+`Contents/MacOS/Proliferate` is a universal Mach-O binary (`arm64` + `x86_64`), so macOS runs it natively on both Apple
+silicon and Intel Macs without Rosetta. `launcher.log` still records `translated 0` (native) or `translated 1` (Rosetta),
+and `smoke.sh` verifies `translated 0` on Apple silicon.
 
 ## Terminal install (tools/mac/install.sh)
 

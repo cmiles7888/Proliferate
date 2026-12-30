@@ -63,7 +63,7 @@ read [the script](tools/mac/install.sh) before running it):
 curl -fsSL https://github.com/cmiles7888/Proliferate/releases/latest/download/install.sh | bash
 ```
 
-The window uses Google Chrome or Microsoft Edge if one is installed (Brave works too), otherwise Safari. Your decks
+The Mac app runs in its own native macOS window (`WKWebView`, no Chrome or external browser required). Your decks
 and results live in `Documents/Proliferate`; app data and logs in `~/Library/Application Support/Proliferate`.
 Settings > App updates tells you when a new version is out (download it the same way; your decks are kept).
 More: [docs/MAC.md](docs/MAC.md).
