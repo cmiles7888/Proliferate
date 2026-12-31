@@ -29,6 +29,9 @@ person who starts the game has the host's seat; a second signed-in browser can m
 | `PROLIFERATE_PASSCODE` | from `web-passcode.txt` | 6+ characters, or `none` (anybody who opens the page may change everything) |
 | `PROLIFERATE_TRUST_PROXY` | `false` | `true` only when nothing but your reverse proxy can reach the port |
 
+Ten wrong passcodes, or ten wrong room codes, and that address waits ten minutes. Behind a reverse proxy set
+`PROLIFERATE_TRUST_PROXY=true`, or all visitors count as one address.
+
 A new passcode signs everybody out. The outside relay is off; an address can be set under Play with friends > Online rooms.
 
 ## Behind a reverse proxy

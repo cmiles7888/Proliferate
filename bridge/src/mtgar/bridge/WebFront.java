@@ -94,7 +94,7 @@ final class WebFront {
     private final byte[] secret;
     private final boolean trustProxy;
     private final java.util.function.BooleanSupplier tableOpen;
-    private final java.util.function.Predicate<String> knowsRoom;
+    private final java.util.function.BiPredicate<String, String> knowsRoom;   // (address, code)
     private final ThreadPoolExecutor workers = TesterServer.pool("web-front", 48);
     private final java.util.concurrent.atomic.AtomicInteger conns = new java.util.concurrent.atomic.AtomicInteger();
     private final Map<String, long[]> misses = new ConcurrentHashMap<>();   // address -> {wrong tries, when the count started}
@@ -102,7 +102,7 @@ final class WebFront {
     private Channel channel;
 
     WebFront(TesterServer server, Path appDir, int wsPort, int friendsPort, String passcode, byte[] secret, boolean trustProxy,
-             java.util.function.BooleanSupplier tableOpen, java.util.function.Predicate<String> knowsRoom) {
+             java.util.function.BooleanSupplier tableOpen, java.util.function.BiPredicate<String, String> knowsRoom) {
         this.server = server;
         this.appDir = appDir;
         this.wsPort = wsPort;
@@ -327,8 +327,8 @@ final class WebFront {
                 if (path.equals("/ws") && in) { drop = true; splice(ctx, req, wsPort, "/"); return; }
                 if (room != null && tableOpen.getAsBoolean()) { drop = true; splice(ctx, req, friendsPort, "/r/" + room); return; }
                 no = path.equals("/ws") ? HttpResponseStatus.UNAUTHORIZED : HttpResponseStatus.NOT_FOUND;
-            } else if (!read && !in) {
-                if (!path.equals("/login")) no = HttpResponseStatus.UNAUTHORIZED;
+            } else if (!in) {   // (a GET can carry a body too)
+                if (!read && !path.equals("/login")) no = HttpResponseStatus.UNAUTHORIZED;
                 else if (HttpUtil.isTransferEncodingChunked(req) || HttpUtil.getContentLength(req, 0L) > 4096) no = HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE;
             }
             if (no == null) { ctx.fireChannelRead(msg); return; }
@@ -481,8 +481,8 @@ final class WebFront {
         } else if (path.equals("/setup")) {
             if (in) go(ex, next(form(ex.uri.getRawQuery()).get("next"))); else file(ex, "server.html");
         } else if (room != null) {
-            // (a wrong code counts at the friends' port as well as here: OnlineHost asks the same question for the socket)
-            if (tableOpen.getAsBoolean() && knowsRoom.test(room)) file(ex, "join.html");
+            // (wrong codes are counted together with the ones the friends' port sees: OnlineHost.knowsRoom)
+            if (tableOpen.getAsBoolean() && knowsRoom.test(ip, room)) file(ex, "join.html");
             else send(ex, 404, "text/html; charset=utf-8", OnlineHost.NO_ROOM.getBytes(StandardCharsets.UTF_8));
         } else if (path.equals("/app") || path.equals("/app/") || path.equals("/app/index.html")) {
             if (!in) { go(ex, "/"); return; }
@@ -621,7 +621,7 @@ final class WebFront {
         int friends = app.friendsPort();
         WebFront w = new WebFront(t, app.appDir(), app.wsPort(), friends, passcode(System.getenv("PROLIFERATE_PASSCODE"), data), secret(data),
                 Boolean.parseBoolean(opt.getOrDefault("web-trust-proxy", "false")), () -> Release.onlineEnabled() && app.online().hosting(),
-                code -> app.online().knowsRoom(code));
+                (ip, code) -> app.online().knowsRoom(ip, code));
         String host = opt.getOrDefault("web-host", "0.0.0.0");
         w.start(host, Integer.parseInt(opt.get("web-port")));
         System.out.println("Proliferate server: http://" + (host.equals("0.0.0.0") ? OnlineHost.lanAddresses().stream().findFirst().orElse("127.0.0.1") : host) + ":" + w.port() + "/"

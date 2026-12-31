@@ -692,10 +692,14 @@ final class OnlineHost {
         return false;
     }
 
-    /** Is this the code of the room that is open? (WebFront) */
-    boolean knowsRoom(String code) {
+    /** Is this the code of the room that is open? (WebFront) A wrong one counts for that address; after ten it waits (wrongCode). */
+    boolean knowsRoom(String ip, String code) {
+        sweepLimits();
         Room r = room;
-        return r != null && r.knows(code);
+        if (r == null || blocked(ip)) return false;
+        if (r.knows(code)) return true;
+        wrongCode(ip);
+        return false;
     }
 
     JsonObject info() {

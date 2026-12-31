@@ -82,7 +82,7 @@ final class WebFrontTests {
         app.prefs = null;
         app.configureOnline(friends, "127.0.0.1", "");
         WebFront w = new WebFront(t, LiveTests.bridge.resolve("web/app"), wsPort, friends, code, WebFront.secret(tmp), true,
-                () -> app.online().hosting(), c -> app.online().knowsRoom(c));
+                () -> app.online().hosting(), (ip, c) -> app.online().knowsRoom(ip, c));
         w.start("127.0.0.1", 0);
         int p = w.port();
         String self = "http://127.0.0.1:" + p;
@@ -101,6 +101,7 @@ final class WebFrontTests {
             check(wrong.headers().firstValue("Set-Cookie").isEmpty() && wrong.headers().firstValue("Location").orElse("").contains("wrong=1"), "a wrong passcode gets no cookie");
             check(ask(p, "POST", "/login", "passcode=" + code, "Origin", "https://evil.example").statusCode() == 403, "no sign-in from another site");
             check(ask(p, "POST", "/login", "x".repeat(5000)).statusCode() == 413, "no big uploads from strangers");
+            check(ask(p, "GET", "/app/common/lobby.js", "x".repeat(5000)).statusCode() == 413, "nor with a request that only reads");
             HttpResponse<String> in = ask(p, "POST", "/login", "passcode=" + code + "&next=%2Fapp%2F%23%2Fonline");
             String set = in.headers().firstValue("Set-Cookie").orElse(""), cookie = set.replaceAll(";.*", "");
             check(set.contains("HttpOnly") && set.contains("SameSite=Lax") && in.headers().firstValue("Location").orElse("").equals("/app/#/online"), "the right one does, and goes on");
@@ -126,6 +127,9 @@ final class WebFrontTests {
             check(socket(p, "/r/" + c, hello, "Origin", self, "X-Forwarded-For", "203.0.113.9").contains("\"type\""), "a friend's socket gets an answer without a passcode");
             check(socket(p, "/r/" + c, hello, "Origin", "https://evil.example").equals("refused"), "not from another site's page");
             check(ask(friends, "GET", "/r/" + c, null).statusCode() == 200 && app.online().hostView().toString().contains("Gus"), "the friend is at the table");
+            for (int i = 0; i < 12; i++) ask(p, "GET", "/r/ZZZZZZ", null, "X-Forwarded-For", "203.0.113.60");
+            check(ask(p, "GET", "/r/" + c, null, "X-Forwarded-For", "203.0.113.60").statusCode() == 404, "after ten wrong room codes that address can't go on guessing");
+            check(ask(p, "GET", "/r/" + c, null, "X-Forwarded-For", "203.0.113.61").statusCode() == 200, "and everybody else still gets in");
             for (int i = 0; i < 12; i++) ask(p, "POST", "/login", "passcode=nope", "X-Forwarded-For", "203.0.113.50");
             check(ask(p, "POST", "/login", "passcode=" + code, "X-Forwarded-For", "203.0.113.50").headers().firstValue("Set-Cookie").isEmpty(), "after ten wrong ones that address waits");
             check(ask(p, "POST", "/login", "passcode=" + code, "X-Forwarded-For", "203.0.113.51").headers().firstValue("Set-Cookie").isPresent(), "and nobody else does");
