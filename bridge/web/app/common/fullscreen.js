@@ -2,10 +2,10 @@
 // table's top bar (table.js). Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 // The whole page goes full screen, never one element, so windows and notices (they sit in <body>) stay visible.
 // Any element with data-fullscreen is such a button. It stays hidden where a page may not do this (Safari on an iPhone)
-// and in the Android app, which hides its bars by itself at the table.
+// and in the app itself: only pages from WebFront have it (html.server = the app, html.served = a friend's join page and table).
 
 const doc = document, page = doc.documentElement;
-const can = !window.ProliferateHost && !!(doc.fullscreenEnabled || doc.webkitFullscreenEnabled);
+const can = !!page.matches?.('.server, .served') && !!(doc.fullscreenEnabled || doc.webkitFullscreenEnabled);
 const isOn = () => !!(doc.fullscreenElement || doc.webkitFullscreenElement);
 const ENTER = 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', EXIT = 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5';
 
