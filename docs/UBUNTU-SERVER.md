@@ -4,11 +4,13 @@ The same app without a window: set up tables, build decks and play from any brow
 
 ```sh
 ./server.sh            # start (the first start downloads Java 17 and builds the rules engine: 5 to 20 minutes)
-./server.sh passcode   # the setup passcode, made up at the first start
+./server.sh passcode   # the setup passcode (1234 until you change it: ./server.sh passcode <new one>, then restart)
 ./server.sh install    # run it as a systemd user service that starts again by itself
 ```
 
 Needs `git`, `curl` and about 4 GB of free memory; no sudo, no display. Open `http://<server>:7790/`.
+
+**Change the passcode before anybody you don't know can reach the server.** 1234 is the first thing anyone would try.
 
 ## Who may do what
 
@@ -22,7 +24,7 @@ person who starts the game has the host's seat; a second signed-in browser can m
 
 ## Passkeys
 
-Sign in with a fingerprint, face or screen lock instead of the passcode: Settings > Passkeys > Add a passkey, once per device.
+Sign in with a fingerprint, face or screen lock instead of the passcode: Settings > Data & support > Passkeys > Add a passkey, once per device.
 Browsers allow this only at an https address with a name (or `localhost`), so not at `http://<ip>:7790/`. A passkey works at the
 name it was made at. The passcode keeps working. Removing a passkey signs out the browsers that used it.
 
@@ -32,7 +34,7 @@ name it was made at. The passcode keeps working. Removing a passkey signs out th
 |---|---|---|
 | `PORT`, `HOST` | `7790`, `0.0.0.0` | the one address on the network |
 | `PROLIFERATE_DATA_DIR` | `~/.proliferate` | decks, results, settings, passcode, passkeys (public halves only) |
-| `PROLIFERATE_PASSCODE` | from `web-passcode.txt` | 6+ characters, or `none` (anybody who opens the page may change everything) |
+| `PROLIFERATE_PASSCODE` | `web-passcode.txt`, at first `1234` | 4+ characters, or `none` (anybody who opens the page may change everything) |
 | `PROLIFERATE_TRUST_PROXY` | `false` | `true` only when nothing but your reverse proxy can reach the port |
 
 Ten wrong passcodes or passkeys, or ten wrong room codes, and that address waits ten minutes. Behind a reverse proxy set
@@ -58,6 +60,29 @@ location / {
 ```
 
 Use https for anything outside your home: over plain http the passcode can be read on the way.
+
+## Files
+
+In the data folder (`~/.proliferate`):
+
+| | |
+|---|---|
+| `my-decks/`, `results/`, `prefs.json` | decks, results, settings |
+| `web-passcode.txt` | the setup passcode |
+| `web-passkeys.json` | the passkeys' names and public keys |
+| `web-secret` | the key sign-in cookies are made with; delete it and restart to sign everybody out |
+
+The last three can be read by their owner only. A backup of the folder is a backup of everything.
+
+## Updating
+
+```sh
+git pull
+./server.sh setup                    # builds the engine again if its patches changed, else done in a moment
+systemctl --user restart proliferate
+```
+
+The restart compiles the bridge and ends a game that is being played. Log: `journalctl --user -u proliferate -f`.
 
 ## How it works
 

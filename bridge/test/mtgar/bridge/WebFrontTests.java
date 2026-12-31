@@ -193,7 +193,14 @@ final class WebFrontTests {
 
         Path tmp = Files.createTempDirectory("proliferate-webfront-test");
         String code = WebFront.passcode(null, tmp);
-        check(code.length() >= 12 && WebFront.passcode(null, tmp).equals(code), "a passcode is made up once and kept");
+        check(code.equals("1234") && WebFront.passcode(null, tmp).equals(code), "the passcode starts as 1234");
+        Path own = Files.createTempDirectory("proliferate-passcode-test"), kept = own.resolve("web-passcode.txt");
+        Files.writeString(kept, "wxyz\n");
+        check(WebFront.passcode(null, own).equals("wxyz"), "one of four characters in the file is kept");
+        Files.writeString(kept, "abc\n");
+        boolean said = false;
+        try { WebFront.passcode(null, own); } catch (java.io.IOException e) { said = true; }
+        check(said && Files.readString(kept).equals("abc\n"), "a shorter one is refused and stays in the file");
         check(WebFront.passcode("none", tmp).isEmpty() && WebFront.passcode("my own one", tmp).equals("my own one"), "none, or one of my own");
         if (!Platform.WINDOWS) check(Files.getPosixFilePermissions(tmp.resolve("web-passcode.txt")).size() == 2, "only the owner can read the passcode file");
 

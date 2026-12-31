@@ -252,7 +252,32 @@ Measured on the box (6 games, 4-player Commander, Mutant Menace vs 3 random prec
 - `tools/env.sh` – puts JDK 17 + Maven on PATH (`source tools/env.sh`)
 
 ## Run it as a server (Ubuntu)
-`./server.sh`, then set up tables and play from any browser: [docs/UBUNTU-SERVER.md](docs/UBUNTU-SERVER.md).
+The same app without a window, for a computer that stays on: set up tables, build decks and play from any browser, phone or
+computer. From the project folder:
+```sh
+./server.sh                    # start; the first time it downloads Java 17 and builds the engine (5 to 20 minutes)
+./server.sh install            # start it with the computer (a systemd user service)
+./server.sh passcode           # show the setup passcode
+./server.sh passcode <new>     # change it, then restart the server
+```
+Needs `git`, `curl` and about 4 GB of free memory; no sudo, no display. Then open `http://<server>:7790/`.
+
+**The setup passcode is `1234` until you change it.** Change it before anybody you don't know can reach the server: whoever has
+it can change decks and settings.
+
+- **Set up a table** with the passcode, once per browser (30 days). Everybody who signs in shares one profile, and there is one
+  game at a time.
+- **Friends need only the link** (`/r/<CODE>`) or the room code: no passcode, nothing to install. The invite shows it as a QR code too.
+- **Passkeys**: sign in with a fingerprint, face or screen lock instead. Add one per device under Settings > Data & support >
+  Passkeys, and remove a lost one there, which signs its browsers out. Browsers allow this only at an https address with a name
+  (or `localhost`). The passcode keeps working.
+- **Full screen**: a button in the menu, in "More" on a phone and at the table, where the browser allows it.
+- **The game goes on** when you close the page; come back to your seat in the same browser.
+- **One port** (7790) carries everything; the app's own ports stay on 127.0.0.1. The outside relay is off.
+- **Limits for strangers**: ten wrong passcodes, passkeys or room codes and that address waits ten minutes; big requests are
+  refused before they are read; pages of other sites can't use your sign-in.
+
+Settings, https behind a reverse proxy, files and updating: [docs/UBUNTU-SERVER.md](docs/UBUNTU-SERVER.md).
 
 ## Setup (Linux box)
 Needs Git and a JDK 17 (for example Temurin). From the project folder:

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Proliferate as a server on Ubuntu/Linux: set up tables and play from any browser. See docs/UBUNTU-SERVER.md.
 #   ./server.sh            start (the first start downloads Java and builds the rules engine: 5 to 20 minutes)
-#   ./server.sh setup      only that first part
+#   ./server.sh setup      only that first part; after an update: builds the engine again if it changed
 #   ./server.sh install    start it with the computer, as a systemd user service
-#   ./server.sh passcode   show the setup passcode
+#   ./server.sh passcode   show the setup passcode; with a new one behind it: change it
 # Settings (environment): PORT (7790), HOST (0.0.0.0), PROLIFERATE_DATA_DIR (~/.proliferate),
-#   PROLIFERATE_PASSCODE (6+ characters, or "none"), PROLIFERATE_TRUST_PROXY=true (only behind your own reverse proxy)
+#   PROLIFERATE_PASSCODE (4+ characters, or "none"), PROLIFERATE_TRUST_PROXY=true (only behind your own reverse proxy)
 set -euo pipefail
 cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 PORT="${PORT:-7790}"; HOST="${HOST:-0.0.0.0}"
@@ -48,9 +48,14 @@ case "${1:-start}" in
   start)
     prepare
     exec java bridge/Launcher.java server --web-port "$PORT" --web-host "$HOST" --web-trust-proxy "${PROLIFERATE_TRUST_PROXY:-false}" ;;
-  setup) prepare; echo "Ready. Start it with ./server.sh" ;;
+  setup) prepare; java bridge/Launcher.java setup; echo "Ready. Start it with ./server.sh" ;;
   passcode)
-    if [ -f "$DATA/web-passcode.txt" ]; then cat "$DATA/web-passcode.txt"; else echo "There is none yet: it is made at the first start."; fi ;;
+    if [ $# -gt 1 ]; then
+      [ "${#2}" -ge 4 ] || { echo "The passcode needs at least 4 characters." >&2; exit 1; }
+      mkdir -p "$DATA"
+      (umask 077; printf '%s\n' "$2" > "$DATA/web-passcode.txt.new"); mv "$DATA/web-passcode.txt.new" "$DATA/web-passcode.txt"
+      echo "Changed. It counts from the next start of the server, and signs out every browser that used the old one or a passkey."
+    elif [ -f "$DATA/web-passcode.txt" ]; then cat "$DATA/web-passcode.txt"; else echo "1234 (the default)"; fi ;;
   install)
     prepare
     unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/proliferate.service"

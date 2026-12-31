@@ -166,28 +166,23 @@ final class WebFront {
 
     // ------------------------------------------------------------------ the passcode and who is signed in
 
+    static final String DEFAULT_PASSCODE = "1234";
+
     /**
-     * The passcode: what was asked for ("none" = no passcode), else the one in the data folder, made up the first time.
-     * Said at the start only when it is new: a log is read by more people than the file.
+     * The passcode: what was asked for ("none" = no passcode), else the one in the data folder, which starts as DEFAULT_PASSCODE.
+     * One that is too short is said, never replaced: somebody chose it.
      */
     static String passcode(String asked, Path dataDir) throws IOException {
         if (asked != null && !asked.isBlank()) {
             if (asked.trim().equalsIgnoreCase("none")) return "";
-            if (asked.trim().length() < 6) throw new IOException("the passcode needs at least 6 characters (or \"none\")");
+            if (asked.trim().length() < 4) throw new IOException("the passcode needs at least 4 characters (or \"none\")");
             return asked.trim();
         }
         Path f = dataDir.resolve("web-passcode.txt");
-        if (Files.isRegularFile(f)) {
-            String s = Files.readString(f).trim();
-            if (s.length() >= 6) return s;
-        }
-        String letters = "abcdefghjkmnpqrstuvwxyz23456789";
-        SecureRandom r = new SecureRandom();
-        StringBuilder b = new StringBuilder();
-        for (int i = 0; i < 12; i++) b.append(i > 0 && i % 4 == 0 ? "-" : "").append(letters.charAt(r.nextInt(letters.length())));
-        writePrivate(f, (b + "\n").getBytes(StandardCharsets.UTF_8));
-        System.out.println("Setup passcode (new): " + b + "   (kept in " + f + ")");
-        return b.toString();
+        if (!Files.isRegularFile(f)) writePrivate(f, (DEFAULT_PASSCODE + "\n").getBytes(StandardCharsets.UTF_8));
+        String s = Files.readString(f).trim();
+        if (s.length() < 4) throw new IOException("the passcode in " + f + " needs at least 4 characters");
+        return s;
     }
 
     /** The key the sign-in cookies are made with: kept, so that a restart signs nobody out. */
@@ -686,6 +681,7 @@ final class WebFront {
         w.start(host, Integer.parseInt(opt.get("web-port")));
         System.out.println("Proliferate server: http://" + (host.equals("0.0.0.0") ? OnlineHost.lanAddresses().stream().findFirst().orElse("127.0.0.1") : host) + ":" + w.port() + "/"
                 + (w.passcode.isEmpty() ? "   (no passcode: whoever opens this address can set up tables and change decks)" : "   (passcode: " + data.resolve("web-passcode.txt") + " or PROLIFERATE_PASSCODE)"));
+        if (w.passcode.equals(DEFAULT_PASSCODE)) System.out.println("The setup passcode is still " + DEFAULT_PASSCODE + ", which everybody can guess. Before others can reach this server: ./server.sh passcode <new one>");
         return w;
     }
 }
