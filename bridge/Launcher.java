@@ -73,13 +73,14 @@ public class Launcher {
             case "tester" -> forgeTool("mtgar.bridge.TesterServer", withFolders(rest,
                     "--page", root.resolve("bridge/web/tester.html").toString()));
             case "app" -> app(rest);
+            case "server" -> server(rest);
             case "test-deck" -> forgeTool("mtgar.bridge.DeckTester", withFolders(rest));
             case "check-my-decks" -> forgeTool("mtgar.bridge.DeckImport",
                     rest.isEmpty() ? List.of(root.resolve("my-decks").toString()) : absolute(rest));
             case "update-cards" -> updateCards(rest);
             default -> {
                 System.out.println("Usage: java bridge/Launcher.java check | setup | build | test | live [flags] | client [flags]"
-                        + " | decks | check-decks [deck names] | tester | app | test-deck [flags] | check-my-decks [files]"
+                        + " | decks | check-decks [deck names] | tester | app | server [--web-port 7790] | test-deck [flags] | check-my-decks [files]"
                         + " | update-cards [--check-only | --rollback | --status]");
                 yield command.equals("help") ? 0 : 2;
             }
@@ -680,6 +681,42 @@ public class Launcher {
             if (up) openAppWindow(url, prefsFile(rest));
         }
         return server.waitFor();
+    }
+
+    /**
+     * The server version (docs/UBUNTU-SERVER.md): the same app with no window, for browsers on other devices. One port on the
+     * network (--web-port, WebFront); decks, results, settings and the passcode in one data folder (PROLIFERATE_DATA_DIR, default
+     * ~/.proliferate), never in the program's folder. Runs until it is stopped; "Restart now" (card updates) starts it again.
+     */
+    static int server(List<String> flags) throws Exception {
+        if (!buildBridge()) return 1;
+        String d = System.getenv("PROLIFERATE_DATA_DIR");
+        Path data = (d == null || d.isBlank() ? Path.of(System.getProperty("user.home"), ".proliferate") : Path.of(d)).toAbsolutePath();
+        List<String> args = new ArrayList<>(flags);
+        java.util.function.BiConsumer<String, String> unless = (k, v) -> { if (!args.contains(k)) args.addAll(List.of(k, v)); };
+        unless.accept("--web-port", "7790");
+        unless.accept("--my-decks", data.resolve("my-decks").toString());
+        unless.accept("--results", data.resolve("results").toString());
+        unless.accept("--online-bind", "127.0.0.1");   // friends come in through the web port
+        unless.accept("--relay", "");                  // no outside service unless somebody asks for it
+        Path decks = Path.of(args.get(args.indexOf("--my-decks") + 1));
+        if (!Files.exists(decks)) {   // the first start: the example deck, so that there is something to play
+            Files.createDirectories(decks);
+            Path example = root.resolve("my-decks/example-mutant-menace.txt");
+            if (Files.isRegularFile(example)) Files.copy(example, decks.resolve(example.getFileName()));
+        }
+        List<String> cmd = javaCommand("mtgar.bridge.TesterServer");
+        cmd.addAll(1, List.of("-Djava.awt.headless=true", "-Dproliferate.data=" + data));
+        cmd.addAll(withFolders(args, "--page", root.resolve("bridge/web/tester.html").toString(), "--app", "true",
+                "--idle-exit-seconds", "0", "--restartable", "true"));
+        Process[] now = new Process[1];
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> { Process p = now[0]; if (p != null) p.destroy(); }));   // (stopped: never leaves the game server behind)
+        int code;
+        do {
+            now[0] = new ProcessBuilder(cmd).directory(forgeCwd().toFile()).inheritIO().start();
+            code = now[0].waitFor();
+        } while (code == 75);   // ProliferateMain.RESTART_EXIT
+        return code;
     }
 
     /** Where the app server mirrors the page's settings: --prefs, else prefs.json next to the decks folder (as TesterServer). */

@@ -145,6 +145,8 @@ export function render(view, params = {}) {
             <button class="btn" id="bugReport">${icon('external', 'sm')} Report a bug</button></div>
           <div class="set-row"><div class="lbl"><b>Reset all settings</b><span>Back to the defaults (your decks are not touched).</span></div>
             <button class="btn" id="resetAll">Reset</button></div>
+          <form class="set-row server-only" method="post" action="/logout"><div class="lbl"><b>Sign out</b><span>This browser asks for the setup passcode again. Decks and settings stay on the server.</span></div>
+            <button class="btn">Sign out</button></form>
           <div id="joinLinks" hidden></div>
         </section>
         <section class="panel" data-m-fold id="s-insights" aria-labelledby="h-insights">

@@ -251,6 +251,9 @@ Measured on the box (6 games, 4-player Commander, Mutant Menace vs 3 random prec
 - `docs/PROTOCOL.md` (live JSON protocol), `docs/PC-SETUP.md` (Windows setup)
 - `tools/env.sh` – puts JDK 17 + Maven on PATH (`source tools/env.sh`)
 
+## Run it as a server (Ubuntu)
+`./server.sh`, then set up tables and play from any browser: [docs/UBUNTU-SERVER.md](docs/UBUNTU-SERVER.md).
+
 ## Setup (Linux box)
 Needs Git and a JDK 17 (for example Temurin). From the project folder:
 ```sh

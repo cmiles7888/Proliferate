@@ -266,6 +266,8 @@ html.phone.landscape .page-head { margin-bottom: 12px; }
 html.phone.landscape .lab .left textarea { height: 60vh; }
 /* R21 android: in the Android app (html.android, common/platform.js) the PC-only items are hidden: the decks live inside
    the app (no file manager to open), and a new APK brings app and card updates (no self-update, no card download). */
+html.server #openFolder, html.server #s-updates, html.server #folder, html.server .ol-pconly { display: none !important; }   /* the server version: these belong to the computer it runs on */
+html:not(.server) .server-only { display: none !important; }
 html.android #openFolder,
 html.android #s-cards, html.android #s-updates,
 html.android #set-updates { display: none !important; }
@@ -818,6 +820,10 @@ html.phone .ol-startrow {
   background: rgba(13, 19, 37, 0.97); border: 1px solid var(--line-strong); box-shadow: 0 -10px 30px -12px rgba(0, 0, 0, .85);
 }
 html.phone .ol-startrow > .spacer { display: none; }
+html.phone .ol-openrow.ol-startrow > .small, html.phone .ol-openrow > #olHostErr:empty { display: none; }
+html.phone .ol-openrow > #olHostErr { flex: 1 1 100%; margin: 0 !important; }   /* what is wrong stands right above the button, never behind it */
+html.phone .ol-openrow.ol-startrow > #olOpen { flex: 1 1 auto; justify-content: center; }
+html.phone .ol-linkfirst > .ol-room { order: -1; }
 html.phone .ol-startrow > #olStart, html.phone .ol-startrow > #olBack { flex: 1 1 auto; }
 html.phone .ol-startrow > #olClose { flex: 0 0 auto; }
 html.phone .ol-startrow { flex-wrap: wrap; }

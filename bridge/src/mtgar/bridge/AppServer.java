@@ -1557,6 +1557,9 @@ public final class AppServer {
 
     int wsPort() { return wsPort; }
 
+    /** The port friends come in at (online()). */
+    int friendsPort() { return onlinePort > 0 ? onlinePort : wsPort + 1; }
+
     private Boolean hasFriends;   // was the friends list used before? (one look at the disk)
 
     /** The friends line opens with the app when there is somebody in the list. Null = nothing of it is in use. */

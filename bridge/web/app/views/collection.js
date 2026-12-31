@@ -1,4 +1,5 @@
 // Proliferate: My Collection. The cards you own on paper: import, search, where each one is, the decks you own. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
+import { onServer } from '../common/platform.js';
 import { get, post, decks as myDecks } from '../common/api.js';
 import { esc, h, icon, pips, toast, dialog, confirmDialog, promptDialog, debounce, deckTitle, isDeckFile, errorNotice } from '../common/ui.js';
 import { cardImage } from '../common/images.js';
@@ -100,7 +101,7 @@ export async function render(view, params = {}) {
           <div class="col-or"><button type="button" class="btn ghost sm" data-paste>Paste a list</button><button type="button" class="btn ghost sm" data-type>Type in cards</button><button type="button" class="btn ghost sm" data-own>I only have a deck</button></div>
           <div class="col-paste"></div>
           ${HOW}
-          <p class="small dim col-free">Free. No account, no limit. Your cards stay on this ${phone() ? 'phone' : 'computer'}.</p>
+          <p class="small dim col-free">Free. No account, no limit. Your cards stay on ${onServer ? 'this server' : `this ${phone() ? 'phone' : 'computer'}`}.</p>
         </div>${picker}
       </section>`;
     wirePicker(view);

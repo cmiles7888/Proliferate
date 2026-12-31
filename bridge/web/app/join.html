@@ -55,6 +55,7 @@
     <div id="tell"></div>
     <div id="err" style="margin-top:12px"></div>
   </section>
+  <p class="small" id="setupLink" style="margin-top:14px" hidden>Want to set up a table yourself? <a href="/setup?next=%2Fapp%2F%23%2Fonline%3Ftab%3Dhost">Open the setup menu</a></p><!-- the server version (WebFront) -->
 </main>
 <div class="table-layer" id="tableLayer" hidden style="position:fixed;inset:0"></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
@@ -67,7 +68,7 @@ const $ = s => document.querySelector(s);
 // 0.3.8: a browser that keeps nothing for a site (all cookies blocked) throws at the first look: then it is only kept while this page is open
 const keeps = get => { try { const s = get(); s.getItem('x'); return s; } catch { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => { m.set(k, String(v)); }, removeItem: k => { m.delete(k); } }; } };
 const localStorage = keeps(() => window.localStorage), sessionStorage = keeps(() => window.sessionStorage);
-phoneNote($('#nameRow'));
+if (!document.documentElement.classList.contains('served')) phoneNote($('#nameRow'));
 $('#tell').innerHTML = tellChoice('Tell me when the host answers or starts the game');
 let asked = false;   // the host is being asked about us: the answer is said when another window is in front
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -84,6 +85,8 @@ async function checkVersion(host) {
   note('#versionNote', 'warn', `Your host has Proliferate ${host}, this page is for ${mine}. You can play. If something looks wrong, ask your host to update Proliferate.`);
 }
 $('#code').textContent = code;
+const served = document.documentElement.classList.contains('served');   // (from the server version, WebFront)
+$('#setupLink').hidden = !served;
 // R22 p2p: on an Android phone's browser, offer the Proliferate app (MainActivity opens Join with this invite filled in);
 // if the app is not installed the browser stays on this page (browser_fallback_url)
 if (atHost && /Android/i.test(navigator.userAgent) && !/Proliferate-Android/.test(navigator.userAgent) && /^[A-Z2-9]{6}$/.test(code)) {

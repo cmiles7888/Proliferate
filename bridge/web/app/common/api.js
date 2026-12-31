@@ -2,6 +2,8 @@
 // Same-origin by default. For development from another port, open the app with ?api=http://127.0.0.1:7778
 // (the tester server sends no CORS headers, so a same-origin proxy is the reliable way to develop).
 
+import { onServer, socketHere } from './platform.js';
+
 const param = new URLSearchParams(location.search).get('api');
 export const API_BASE = (param || '').replace(/\/+$/, '');
 
@@ -48,6 +50,10 @@ async function request(path, opts = {}) {
     const key = path.split('?')[0];
     throw new ApiError(FRIENDLY[key] || `The server doesn't know ${key} (404).`, 'missing', 404);
   }
+  if (res.status === 401 && onServer) {   // signed out meanwhile (30 days, or a new passcode): sign in, and back to this screen
+    location.href = '/setup?next=' + encodeURIComponent('/app/' + location.hash);
+    throw new ApiError('Sign in again to go on.', 'server', 401);
+  }
   if (!res.ok) {
     const text = await res.text().catch(() => '');
     throw new ApiError(`Server error ${res.status}${text ? ': ' + text.slice(0, 200) : ''}`, 'server', res.status);
@@ -58,6 +64,7 @@ async function request(path, opts = {}) {
     try { return JSON.parse(text); } catch { throw new ApiError(`Unexpected reply from ${path}`, 'server', res.status); }
   }
   const json = await res.json();
+  if (json && json.ws) json.ws = socketHere(json.ws);
   for (const f of answered) { try { f(path, json); } catch { /* only listening */ } }
   return json;
 }

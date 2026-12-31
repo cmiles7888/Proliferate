@@ -40,7 +40,7 @@ async function look() {
 
 export function startLeaveGuard() {
   // the phone app's window is not the server's, and a page opened from another device does not end the game by closing
-  if (document.documentElement.classList.contains('android') || !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return;
+  if (document.documentElement.matches('.android, .server') || !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return;
   onAnswer(heard);
   look();
   // a game was opened or left: look again now, and once more when it has really started

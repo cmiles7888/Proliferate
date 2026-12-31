@@ -692,6 +692,12 @@ final class OnlineHost {
         return false;
     }
 
+    /** Is this the code of the room that is open? (WebFront) */
+    boolean knowsRoom(String code) {
+        Room r = room;
+        return r != null && r.knows(code);
+    }
+
     JsonObject info() {
         JsonObject o = new JsonObject();
         o.addProperty("ok", true);
@@ -700,6 +706,7 @@ final class OnlineHost {
         o.addProperty("relayConfigured", cleanRelay(relay) != null);
         o.addProperty("lanPort", lanPort);
         o.addProperty("bind", bind);
+        if (WebFront.on) o.addProperty("served", true);
         JsonArray a = new JsonArray();
         lanAddresses().forEach(a::add);
         o.add("addresses", a);
@@ -829,8 +836,8 @@ final class OnlineHost {
                 if (g.lobby != null) g.lobby.sendJson(simple("deckError", "The host changed the format: pick your deck again."));
             }
         }
-        boolean wantLan = bool(req, "lan", true);
-        boolean wantNet = bool(req, "internet", false);   // R16 upnp: internet friends come in through the same listener
+        boolean wantLan = WebFront.on || bool(req, "lan", true);   // (the server version: friends come in through WebFront, to this same listener)
+        boolean wantNet = !WebFront.on && bool(req, "internet", false);   // R16 upnp: internet friends come in through the same listener
         String relayUrl = cleanRelay(req.has("relay") && !str(req, "relay").isBlank() ? str(req, "relay") : defaultRelay());
         boolean wantOnline = bool(req, "online", relayUrl != null) && relayUrl != null;
         if (open && !wantOnline) return error("Anyone can join needs online rooms, and they are off.");
@@ -1220,7 +1227,7 @@ final class OnlineHost {
 
     /** Answers LAN discovery while this room is open and "Home network" is on (its listener is up); else stops answering. */
     private void updateDiscovery(Room r) {
-        boolean want = room == r && r.lan && r.listener != null;
+        boolean want = !WebFront.on && room == r && r.lan && r.listener != null;
         if (want && r.discovery == null) {
             try {
                 r.discovery = new LanDiscovery.Responder(() -> announce(r));
@@ -1257,7 +1264,7 @@ final class OnlineHost {
     JsonObject discover() {
         Room own = room;
         com.google.gson.JsonArray games = new com.google.gson.JsonArray();
-        for (JsonObject g : LanDiscovery.browse(1200)) {
+        for (JsonObject g : WebFront.on ? new ArrayList<JsonObject>() : LanDiscovery.browse(1200)) {
             if (own != null && own.code.equals(g.get("code").getAsString())) continue;
             JsonObject c = g.deepCopy();
             c.addProperty("compatible", c.get("protocol").getAsInt() == PROTOCOL);
@@ -1771,6 +1778,7 @@ final class OnlineHost {
             lan.addProperty("link", "http://" + list.get(0) + ":" + lanPort + "/r/" + r.code);
         }
         o.add("lan", lan);
+        if (WebFront.on) o.addProperty("served", true);   // the server version: the link is this page's own address + /r/CODE (views/online.js)
         JsonObject on = new JsonObject();
         on.addProperty("enabled", r.online);
         on.addProperty("status", r.online ? r.relayStatus : "off");
@@ -2927,6 +2935,19 @@ final class OnlineHost {
         return a instanceof InetSocketAddress i && i.getAddress() != null ? i.getAddress().getHostAddress() : "?";
     }
 
+    private static final io.netty.util.AttributeKey<String> CLIENT_IP = io.netty.util.AttributeKey.valueOf("proliferate.clientIp");
+
+    /** Who is really there: in the server version every friend comes through WebFront on this computer, which says whose address it is. */
+    private static String clientOf(ChannelHandlerContext ctx) {
+        String ip = ctx.channel().attr(CLIENT_IP).get();
+        return ip != null ? ip : ipOf(ctx);
+    }
+
+    /** The server version's own connections: all from 127.0.0.1, so the limits for one address are not for them. */
+    private static boolean fromFront(ChannelHandlerContext ctx) {
+        return WebFront.on && ctx.channel().remoteAddress() instanceof InetSocketAddress i && i.getAddress() != null && i.getAddress().isLoopbackAddress();
+    }
+
     /** Lets through only "GET /r/<room code>" WebSocket upgrades; plain GETs may load the static table files. */
     private final class GateHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
         final Room r;
@@ -2937,7 +2958,7 @@ final class OnlineHost {
         @Override
         public void channelActive(ChannelHandlerContext ctx) throws Exception {
             String ip = ipOf(ctx);
-            if (!allowConnection(ip) || guestConns.get() >= MAX_GUEST_CONNS || perIp.getOrDefault(ip, 0) >= MAX_CONNS_PER_IP) {
+            if (guestConns.get() >= MAX_GUEST_CONNS || !fromFront(ctx) && (!allowConnection(ip) || perIp.getOrDefault(ip, 0) >= MAX_CONNS_PER_IP)) {
                 ctx.close();
                 return;
             }
@@ -2962,18 +2983,19 @@ final class OnlineHost {
 
         @Override
         protected void channelRead0(ChannelHandlerContext ctx, FullHttpRequest req) throws Exception {
+            if (fromFront(ctx) && req.headers().contains(WebFront.CLIENT)) ctx.channel().attr(CLIENT_IP).set(req.headers().get(WebFront.CLIENT));
             String path = req.uri().replaceAll("[?#].*", "");
             boolean upgrade = "websocket".equalsIgnoreCase(req.headers().get("Upgrade"));
             String code = path.matches("/r/[A-Za-z0-9]{4,12}/?") ? path.replaceAll("^/r/|/$", "") : null;
             boolean codeOk = code != null && room == r && r.knows(code);
             if (upgrade) {
-                if (!allowAttempt(ipOf(ctx)) || socketsPerIp.getOrDefault(ipOf(ctx), 0) >= MAX_SOCKETS_PER_IP) {   // R15 live-friends: the strict limit is for sockets only
+                if (!allowAttempt(clientOf(ctx)) || socketsPerIp.getOrDefault(clientOf(ctx), 0) >= MAX_SOCKETS_PER_IP) {   // R15 live-friends: the strict limit is for sockets only
                     req.release();
                     respond(ctx, HttpResponseStatus.TOO_MANY_REQUESTS, "text/plain; charset=utf-8", "Slow down.".getBytes(StandardCharsets.UTF_8), false);
                     return;
                 }
                 if (!codeOk) {
-                    wrongCode(ipOf(ctx));
+                    wrongCode(clientOf(ctx));
                     req.release();
                     respond(ctx, HttpResponseStatus.NOT_FOUND, "text/plain; charset=utf-8", "No such room.".getBytes(StandardCharsets.UTF_8), false);
                     return;
@@ -2986,7 +3008,7 @@ final class OnlineHost {
                 if (!req.method().name().equals("GET") && !req.method().name().equals("HEAD")) {
                     respond(ctx, HttpResponseStatus.METHOD_NOT_ALLOWED, "text/plain", new byte[0], false);
                 } else if (code != null) {
-                    if (!codeOk) { wrongCode(ipOf(ctx)); respond(ctx, HttpResponseStatus.NOT_FOUND, "text/html; charset=utf-8", NO_ROOM.getBytes(StandardCharsets.UTF_8), false); }
+                    if (!codeOk) { wrongCode(clientOf(ctx)); respond(ctx, HttpResponseStatus.NOT_FOUND, "text/html; charset=utf-8", NO_ROOM.getBytes(StandardCharsets.UTF_8), false); }
                     else serveStatic(ctx, "join.html");
                 } else if (path.startsWith("/app/")) {
                     serveStatic(ctx, path.substring("/app/".length()));
@@ -3050,7 +3072,7 @@ final class OnlineHost {
         public void userEventTriggered(ChannelHandlerContext ctx, Object evt) throws Exception {
             if (evt instanceof WebSocketServerProtocolHandler.HandshakeComplete) {
                 io.netty.channel.Channel ch = ctx.channel();
-                String ip = ipOf(ctx);
+                String ip = clientOf(ctx);
                 session = new Session(new Conn() {
                     @Override public void send(String text) { if (ch.isActive()) { WireSize.noteSize("friend (home network)", text); ch.writeAndFlush(new TextWebSocketFrame(text)); } }   // R15 wire
                     @Override public void close(int code, String reason) {
@@ -3080,7 +3102,7 @@ final class OnlineHost {
         @Override
         public void channelInactive(ChannelHandlerContext ctx) throws Exception {
             if (session != null) {
-                socketsPerIp.computeIfPresent(ipOf(ctx), (k, v) -> v <= 1 ? null : v - 1);
+                socketsPerIp.computeIfPresent(clientOf(ctx), (k, v) -> v <= 1 ? null : v - 1);
                 session.onClose();
             }
             session = null;

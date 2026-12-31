@@ -410,6 +410,7 @@ public class LiveTests {
         run("onlineJunk", only, OnlineJunkTests::junk);
         run("onlineRelayLimits", only, OnlineTests::relayLimits);   // R15 live-friends: relay traffic budget, addresses
         run("lanDiscovery", only, DiscoveryTests::lanDiscovery);    // R22 p2p: "Games on your Wi-Fi" answers only while hosting (DiscoveryTests.java)
+        run("webFront", only, WebFrontTests::webFront);   // the server version's door (WebFrontTests.java)
         run("upnpRouter", only, UpnpTests::router);                   // R16 upnp: router client against a mock router (UpnpTests.java)
         run("upnpListenerLimits", only, UpnpTests::listenerLimits);   // R16 upnp: the friends' port exposed to the internet
         run("upnpEndToEnd", only, UpnpTests::endToEnd);               // R16 upnp: 3-seat game joined by the internet invite

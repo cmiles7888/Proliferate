@@ -1,0 +1,70 @@
+<!doctype html>
+<!-- Proliferate, server version: the first page (docs/UBUNTU-SERVER.md). Served by WebFront at / and /setup to whoever is not signed in.
+     Copyright (C) 2026 Smiles and contributors; see NOTICE.md. GPL-3.0-or-later. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<base href="/app/">
+<title>Proliferate</title>
+<link rel="icon" href="assets/brand/proliferate-bloom-icon-small.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/brand/proliferate-bloom-256.png">
+<link rel="stylesheet" href="app.css">
+<style>
+  html, body { height: auto; min-height: 100%; overflow: auto; }
+  .sv { max-width: 860px; margin: 0 auto; padding: calc(28px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left)); }
+  .sv-head { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
+  .sv-head img { width: 52px; height: 52px; }
+  .sv-head h1 { margin: 0; font-size: 28px; }
+  .sv-head p { margin: 2px 0 0; }
+  .sv-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; }
+  .sv .panel { margin: 0; }
+  .sv h2 { margin: 0 0 6px; }
+  .sv form { display: grid; gap: 12px; margin-top: 14px; }
+  .sv input[type="password"] { background: rgba(2, 4, 12, .62); color: inherit; border: 1px solid rgba(255, 255, 255, .16); border-radius: 10px; padding: 0 14px; }
+  .sv input[type="password"]:focus-visible { outline: 2px solid var(--gold, #f4b860); outline-offset: 1px; }
+  .sv input { width: 100%; box-sizing: border-box; min-height: 48px; font-size: 17px; }   /* 16 px or more: an iPhone zooms into anything smaller */
+  .sv .btn { min-height: 48px; justify-content: center; font-size: 16px; }
+  #room { text-transform: uppercase; letter-spacing: .12em; }
+  .sv footer { margin-top: 22px; }
+</style>
+</head>
+<body>
+<main class="sv">
+  <div class="sv-head"><img src="assets/brand/proliferate-bloom-symbol-color.svg" alt=""><div><h1>Proliferate</h1><p class="dim">Magic with friends, in this browser.</p></div></div>
+  <div class="sv-two">
+    <section class="panel" id="setup" aria-labelledby="h-setup">
+      <h2 id="h-setup">Set up a table</h2>
+      <p class="dim small">Choose the seats and decks, invite friends, or play against the AI.</p>
+      <form method="post" action="/login">
+        <input type="hidden" name="next" id="next" value="/app/">
+        <input type="text" name="username" value="proliferate" autocomplete="username" hidden>
+        <label class="field">Setup passcode<input type="password" name="passcode" id="passcode" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+        <div class="notice bad" id="wrong" role="alert" hidden><div></div></div>
+        <button class="btn primary">Continue</button>
+      </form>
+    </section>
+    <section class="panel" id="join" aria-labelledby="h-join">
+      <h2 id="h-join">Join a table</h2>
+      <p class="dim small" id="joinSays">Type the room code, or open the link you were sent. No passcode needed.</p>
+      <form id="joinForm">
+        <label class="field">Room code<input type="text" id="room" maxlength="12" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="K7QP4M" required pattern="\s*[A-Za-z0-9]{4,12}\s*" title="The letters and numbers of the code"></label>
+        <button class="btn">Join</button>
+      </form>
+    </section>
+  </div>
+  <footer class="dim small">Original Proliferate by Smiles; this is a modified server version. An unofficial fan project, not approved or endorsed by Wizards of the Coast.</footer>
+</main>
+<script>
+  const q = new URLSearchParams(location.search), $ = id => document.getElementById(id);
+  // (after a session ended the app sends its own address along, with the screen it was on)
+  if (q.get('next')) $('next').value = q.get('next');
+  const wrong = q.get('wrong');
+  if (wrong) { $('wrong').hidden = false; $('wrong').firstChild.textContent = wrong === 'wait' ? 'Too many wrong tries. Wait ten minutes, then try again.' : "That isn't the passcode. Try again."; }
+  if (location.pathname === '/setup') $('passcode').focus();
+  $('joinForm').onsubmit = e => { e.preventDefault(); location.href = '/r/' + $('room').value.trim().toUpperCase(); };
+  fetch('/server.json').then(r => r.json()).then(s => { if (!s.table) $('joinSays').textContent = 'No table is open right now. Once somebody has set one up, type its room code here.'; }).catch(() => {});
+</script>
+</body>
+</html>

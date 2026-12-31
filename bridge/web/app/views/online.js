@@ -10,7 +10,7 @@ import { mountGame, unmountGame, gameMounted, gameState, lastWs } from '../commo
 import { QUICK_CHAT, guestTarget, cleanRelay, connectLobby, rememberSeat, seatLine, styleWord, saveRoom, savedSeats, seatInstead, seatToGoBack, refusedForNow, waitForSeat, WAITS, forgetRoom, seatGone, muted, muteButton, talk, takeBack, returned, whoseApp } from '../common/lobby.js';
 import { returnCode } from '../common/backcode.js';
 import { qrSvg } from '../common/qr.js';            // R21 connect: the invite as a QR code (made here, no outside service)
-import { androidApp } from '../common/platform.js';   // R21 connect: "this phone" wording when the phone app hosts
+import { androidApp, onServer } from '../common/platform.js';   // R21 connect: "this phone" wording when the phone app hosts
 import { roomNews, whileAway } from '../common/joinnotes.js';
 import { taker } from '../common/friendnews.js';
 import { awayNote, plainName, tellChoice } from '../common/awaynote.js';
@@ -390,20 +390,23 @@ export async function render(view, params = {}) {
           <div class="row" style="margin-top:14px"><span class="small dim">Who can join</span><div class="seg" role="group" aria-label="Who can join"><button type="button" data-open="0">Friends only</button><button type="button" data-open="1" ${relayOn ? '' : 'disabled'}>Anyone</button></div></div>
           <div class="ol-anyone" id="olAnyone" hidden><p class="small">Your table is on the list of open tables. Whoever looks for a game finds it. You say yes or no to each player. There are only the ready phrases, no free chat.</p>
             <div class="row" id="olBracket"><span class="small dim">What bracket do you want to play?</span>${bracketSeg(0, 'data-hbr')}<span class="small dim" id="olBrSays"></span></div><div class="fr-seek" id="olSeekSet" hidden></div></div>
-          <div class="row" style="margin-top:16px"><button type="button" class="btn primary" id="olOpen"></button><span class="small dim">You can change every seat later too.</span></div>
+          <div class="row ol-openrow" style="margin-top:16px"><button type="button" class="btn primary" id="olOpen"></button><span class="small dim">You can change every seat later too.</span></div>
           <div id="olHostErr" style="margin-top:12px"></div>
           <details class="fr-fold" id="olSetMore"><summary>More options</summary>
-          <label class="ol-check"><input type="checkbox" id="olLan" ${opts.lan !== false ? 'checked' : ''}><span><b>Home network</b> · <span data-guests="2"></span> on the same Wi-Fi or router. They type your address (shown after you open the room).</span></label>
+          <label class="ol-check ol-pconly"><input type="checkbox" id="olLan" ${onServer || opts.lan !== false ? 'checked' : ''}><span><b>Home network</b> · <span data-guests="2"></span> on the same Wi-Fi or router. They type your address (shown after you open the room).</span></label>
           <label class="ol-check"><input type="checkbox" id="olOnline" ${relayOn && !opts.onlineOff ? 'checked' : ''} ${relayOn ? '' : 'disabled'}><span><b>Online</b> · <span data-guests="2"></span> anywhere, with just the room code. ${relayOn ? 'Goes through the relay; no port forwarding.' : '<span class="ol-off">Off: no relay server is set up (see Online rooms below).</span>'}</span></label>
-          <label class="ol-check"><input type="checkbox" id="olNet" ${opts.internet ? 'checked' : ''}><span><b>Let <span data-guests="2"></span> join over the internet</b> · your router lets them in from anywhere with an invite (address and code). Nothing to set up in the router if it allows it.</span></label>
+          <label class="ol-check ol-pconly"><input type="checkbox" id="olNet" ${!onServer && opts.internet ? 'checked' : ''}><span><b>Let <span data-guests="2"></span> join over the internet</b> · your router lets them in from anywhere with an invite (address and code). Nothing to set up in the router if it allows it.</span></label>
           <div class="divider"></div>
           <label class="ol-check"><input type="checkbox" id="olStrict" ${opts.strict ? 'checked' : ''}><span><b>Only format-legal decks</b> · otherwise a deck that breaks the format's rules is allowed and marked.</span></label>
           <label class="ol-check"><input type="checkbox" id="olHouse" ${hostHouse ? 'checked' : ''}><span><b>House rules: Allow banned cards</b> · everyone's own deck may use cards from the banned list (Rule 0). Everybody sees it in the lobby before they ready up. AI seats keep legal decks. Off again for every new room.</span></label><!-- 2026-12-17: only the host sets it; never saved -->
           <div class="row" style="margin-top:12px"><span class="small dim">AI difficulty</span>
             <div class="seg" role="group" aria-label="AI difficulty"><button type="button" data-ai="std">Standard</button><button type="button" data-ai="strong" title="Forge's look-ahead AI: finds better lines, takes longer to act">Strong</button></div></div><!-- R19 screens: same tooltip as Play setup -->
-          <p class="small dim" style="margin-top:14px">Your ${onAndroid() ? 'phone' : DEV} runs the game${info.copies ? ". When a friend plays in the Proliferate app too, the game can go on there without you. If everybody else plays in a browser, keep Proliferate open until it ends. A " : ', so keep Proliferate open until it ends. A '}<span data-guests="1"></span> whose connection drops has ${Math.round((info.graceSeconds || 180) / 60)} minutes to come back before their seat concedes.</p></details>
+          <p class="small dim server-only" style="margin-top:14px">The game runs on the server: it goes on when you close this page, and you can come back to your seat.</p>
+          <p class="small dim ol-pconly" style="margin-top:14px">Your ${onAndroid() ? 'phone' : DEV} runs the game${info.copies ? ". When a friend plays in the Proliferate app too, the game can go on there without you. If everybody else plays in a browser, keep Proliferate open until it ends. A " : ', so keep Proliferate open until it ends. A '}<span data-guests="1"></span> whose connection drops has ${Math.round((info.graceSeconds || 180) / 60)} minutes to come back before their seat concedes.</p></details>
         </section>
       </div>`;
+    // on a phone the one button that goes on is always in reach, at the same place as Start afterwards (mobile.css .ol-startrow)
+    if (onPhone() && onServer) { const r = body.querySelector('.ol-openrow'); r.classList.add('ol-startrow'); r.prepend(body.querySelector('#olHostErr')); body.append(r); }
     const fmtBtns = body.querySelectorAll('[data-fmt]');
     let format = fmt, strong = !!opts.strongAi;
     const paintFmt = () => fmtBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.fmt === format)));
@@ -432,7 +435,7 @@ export async function render(view, params = {}) {
       body.querySelector('#olBracket').hidden = format === 'constructed'; body.querySelector('#olBrSays').textContent = bracketSays(bracketNow());
       const on = body.querySelector('#olOnline'); if (anyone) on.checked = true; on.disabled = anyone || !relayOn;   // (the open list is online)
       body.querySelectorAll('[data-guests]').forEach(e => { e.textContent = guests(anyone)[+e.dataset.guests]; });
-      body.querySelector('#olOpen').innerHTML = anyone || !relayOn ? `${icon('users', 'sm')} Open the table` : `${icon('external', 'sm')} Make a link`;
+      body.querySelector('#olOpen').innerHTML = anyone || !relayOn && !onServer ? `${icon('users', 'sm')} Open the table` : `${icon('external', 'sm')} Make a link`;
     };
     body.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { anyone = b.dataset.open === '1'; paintOpen(); paintSeats(); });
     body.querySelectorAll('[data-hbr]').forEach(b => b.onclick = () => { bracket = +b.dataset.hbr; paintOpen(); });
@@ -546,13 +549,16 @@ export async function render(view, params = {}) {
       </div>`;
     // R29 screens (M11): on a phone Start / Close sit in a bar pinned to the bottom of the screen (mobile.css .ol-startrow)
     if (onPhone()) { body.append(body.querySelector('.ol-startrow'), body.querySelector('#olStartErr')); const m = document.getElementById('main'); if (m) m.scrollTop = 0; }   // the room code first
+    /** Is there a link to send? The server version always has one: its own address. */
+    const linkState = v => v.served ? 'ready' : v.online && v.online.enabled ? v.online.status : 'off';
     /** 0.3.6: the page at the relay where a friend plays in a web browser. */
-    const webLink = v => `${String(v.online.relay).replace(/^ws/, 'http').replace(/\/+$/, '')}/${v.code}`;
+    const webLink = v => v.served ? `${location.origin}/r/${v.code}` : `${String(v.online.relay).replace(/^ws/, 'http').replace(/\/+$/, '')}/${v.code}`;
     let shareWhat = null;   // R29 screens: what "Share invite" sends (phone)
     async function share() {
       if (!shareWhat) return;
       const lines = [`Join my Proliferate game: room ${shareWhat.code}`];
-      if (shareWhat.web) lines.push(`Open this in a web browser, nothing to install: ${shareWhat.web}`, `Have the app? Play with your own decks: Play with friends, code ${shareWhat.code}`);
+      if (shareWhat.web) lines.push(`Open this in a web browser, nothing to install: ${shareWhat.web}`);
+      if (shareWhat.web && !onServer) lines.push(`Have the app? Play with your own decks: Play with friends, code ${shareWhat.code}`);
       if (shareWhat.invite) lines.push(`Same Wi-Fi: ${shareWhat.invite}`);
       if (shareWhat.link) lines.push(`Same Wi-Fi, without the app: ${shareWhat.link}`);
       const text = lines.join('\n');
@@ -613,7 +619,7 @@ export async function render(view, params = {}) {
       if (here.length) return [free ? `${is(here, 'is', 'are')} ready. Start, or wait for one more.` : 'Everybody is ready. Start the game.', 'start'];
       const says = (F.view && F.view.tableSays) || '';
       if (v.open) return [says && says !== 'listed' ? says : 'Waiting for the first player.'];
-      const asked = ((F.view && F.view.friends) || []).filter(p => p.invited === 'sent'), st = v.online && v.online.enabled ? v.online.status : 'off';
+      const asked = ((F.view && F.view.friends) || []).filter(p => p.invited === 'sent'), st = linkState(v);
       if (asked.length && st === 'ready') return [`${is(asked, 'is', 'are')} invited. They join by themselves.`];
       if (st === 'ready') return [`${copied === v.code ? 'Link copied. Send it' : 'Copy this link and send it'} to your friend${free > 1 ? 's' : ''}.`, 'copy'];
       if (st === 'connecting') return ['Making your link…'];
@@ -627,7 +633,7 @@ export async function render(view, params = {}) {
     }
     let otherBy = false;   // "Other ways to join" was opened by us, because the link doesn't work
     function paintStep(v) {
-      const [text, gold] = stepOf(v), st = v.online && v.online.enabled ? v.online.status : 'off', el = body.querySelector('#olStep'), free = v.seats.filter(s => s.kind === 'open').length;
+      const [text, gold] = stepOf(v), st = linkState(v), el = body.querySelector('#olStep'), free = v.seats.filter(s => s.kind === 'open').length;
       if (el.textContent !== text) el.textContent = text;
       const b = body.querySelector('#olStart'), other = body.querySelector('#olOther'), broken = st !== 'ready' && st !== 'connecting';
       b.classList.toggle('primary', gold === 'start');
@@ -646,7 +652,7 @@ export async function render(view, params = {}) {
     }
     /** By itself for a new table (byHand = the button). Where the browser says no, the button is there, and after that the marked link. */
     function copyLink(byHand) {
-      if (!last || !last.online) return;
+      if (!last || !last.online && !last.served) return;
       const code = last.code, no = () => {
         const c = body.querySelector('#olLink code');
         if (!byHand || !c) return;
@@ -748,7 +754,11 @@ export async function render(view, params = {}) {
         };
       }
       const w = [];
-      if (v.lan && v.lan.enabled) {
+      if (v.served) {   // the server version: one address for everybody
+        w.push(`<div class="ol-where">${lanQr(webLink(v))}<div class="ol-copy"><code>${esc(webLink(v))}</code><button type="button" class="btn sm" data-copy="${esc(webLink(v))}">Copy the link</button></div>
+            <p class="small dim">Opens in any web browser. No passcode and nothing to install.</p></div>`);
+        if (v.lan && v.lan.error) w.push(`<div class="notice bad">${icon('warn')}<div>${esc(v.lan.error)}</div></div>`);
+      } else if (v.lan && v.lan.enabled) {
         if (v.lan.error) w.push(`<div class="notice bad">${icon('warn')}<div>${esc(v.lan.error)}</div></div>`);
         else if (v.lan.invite) w.push(`<div class="ol-where"><div class="ol-where-h">${icon('home', 'sm')} Home network</div>
             ${lanQr(v.lan.link)}<div class="ol-copy"><code>${esc(v.lan.invite)}</code><button type="button" class="btn sm" data-copy="${esc(v.lan.invite)}">Copy</button></div>
@@ -775,7 +785,7 @@ export async function render(view, params = {}) {
               <p class="small dim">For friends anywhere, in a web browser. With the app they can also type the code <b>${esc(v.code)}</b> under <b>Play with friends</b>.</p>`
             : `<p class="small ${st === 'error' ? 'ol-bad' : 'dim'}">${st === 'connecting' ? '<span class="spinner"></span> ' : ''}${esc(v.online.error || (st === 'connecting' ? 'Connecting to the relay…' : 'Online is off.'))}</p>`}</div>`);
       }
-      if (v.internet) w.push(internetBlock(v));   // R16 upnp
+      if (v.internet && !v.served) w.push(internetBlock(v));   // R16 upnp
       const where = body.querySelector('#olWhere');
       const html = w.join('');
       if (where.dataset.html !== html) {
@@ -792,6 +802,8 @@ export async function render(view, params = {}) {
         const again = where.querySelector('[data-net-retry]');
         if (again) again.onclick = () => setNet(true);
       }
+      // nobody here yet: on a phone the link to send comes first, then the seats (mobile.css)
+      body.querySelector('.ol-table').classList.toggle('ol-linkfirst', !!v.served && !v.started && v.free > 0 && !v.seats.some(s => s.kind === 'friend'));
       paintRows(body.querySelector('#olList'), v, false);
       body.querySelector('#olCount').textContent = countText(v.seats, false, v.open);
       { // a seat more; for somebody who found every seat taken an AI makes room first, else the table grows
@@ -811,7 +823,7 @@ export async function render(view, params = {}) {
       body.querySelector('#olAiHard').hidden = !!v.started;
       body.querySelector('#olChatBox').hidden = !(v.chat || []).length && !v.seats.some(s => s.kind === 'friend') && !(v.open && v.talk);
       body.querySelector('#olStart').hidden = body.querySelector('#olTell').hidden = !!v.started;
-      shareWhat = { code: v.code, invite: (v.lan && v.lan.invite) || (v.internet && v.internet.invite) || '', link: (v.lan && v.lan.link) || '', web: v.online && v.online.enabled && v.online.status === 'ready' ? webLink(v) : '' };
+      shareWhat = v.served ? { code: v.code, web: webLink(v) } : { code: v.code, invite: (v.lan && v.lan.invite) || (v.internet && v.internet.invite) || '', link: (v.lan && v.lan.link) || '', web: v.online && v.online.enabled && v.online.status === 'ready' ? webLink(v) : '' };
       body.querySelector('#olBack').hidden = !v.started;
       chat.set(v.chat || [], v.quick);
     }

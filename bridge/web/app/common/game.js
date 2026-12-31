@@ -1,5 +1,6 @@
 // Proliferate: start a live game and mount the game table (table/table.js, built separately). Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import { api, get } from './api.js';
+import { socketHere } from './platform.js';
 import { h, icon, esc, toast, confirmDialog } from './ui.js';
 
 const WS_KEY = 'stackwise.lastWs';
@@ -72,7 +73,7 @@ export async function startGame(body, { confirm = true } = {}) {
   return r;
 }
 
-export const lastWs = () => sessionStorage.getItem(WS_KEY) || 'ws://127.0.0.1:7779/';
+export const lastWs = () => sessionStorage.getItem(WS_KEY) || socketHere('ws://127.0.0.1:7779/');
 export const gameMounted = () => !!mounted;
 
 /** Show the table layer for a game socket. Falls back to a friendly panel if table/table.js is missing. */

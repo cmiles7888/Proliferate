@@ -352,7 +352,7 @@ setInterval(pollServer, 5000);
 // R33: tell the PC server the window is closing (not on the phone: its server is the app itself). It ends ~20 s later
 // even with a game left open, so the files are free for an update; a reload calls /api/status again at once and cancels it.
 window.addEventListener('pagehide', e => {
-  if (e.persisted || document.documentElement.classList.contains('android')) return;
+  if (e.persisted || document.documentElement.matches('.android, .server')) return;
   try { navigator.sendBeacon('/api/app/closed', ''); } catch { /* the server may already be gone */ }
 });
 if (!lite) startUpdateNotices();
@@ -367,7 +367,7 @@ get('/api/online/info').then(async i => {
 // or a failure, falls back to the browser's own handling. Not on the phone (its own browser handles links).
 export async function openExternal(url, target = '_blank', features = 'noopener') {
   let ok = false;
-  if (!document.documentElement.classList.contains('android')) {
+  if (!document.documentElement.matches('.android, .server')) {
     try {
       const r = await fetch('/api/app/open-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
       ok = !!(r.ok && (await r.json()).ok);
@@ -378,7 +378,7 @@ export async function openExternal(url, target = '_blank', features = 'noopener'
 // window.open of an outside link (the Ko-fi / GitHub Sponsors buttons, views/home.js openDonate) goes the same way
 const nativeOpen = window.open.bind(window);
 window.open = (url, target, features) => {
-  if (typeof url === 'string' && /^https:\/\//i.test(url) && !document.documentElement.classList.contains('android')) {
+  if (typeof url === 'string' && /^https:\/\//i.test(url) && !document.documentElement.matches('.android, .server')) {
     openExternal(url, target || '_blank', features || 'noopener');
     return null;   // what window.open gives with "noopener" anyway
   }
@@ -386,7 +386,7 @@ window.open = (url, target, features) => {
 };
 document.addEventListener('click', e => {
   if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey || e.altKey) return;
-  if (document.documentElement.classList.contains('android')) return;
+  if (document.documentElement.matches('.android, .server')) return;
   const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
   if (!a || a.hasAttribute('download') || !/^https:\/\//i.test(a.href)) return;
   e.preventDefault();

@@ -79,6 +79,7 @@ public final class TesterServer {
         Thread loader = new Thread(() -> loadForge(appMode), "forge-loader");   // load cards while the page opens
         loader.start();
         t.start(port);
+        if (t.app != null && opt.containsKey("web-port")) WebFront.open(t, t.app, opt);   // the server version: docs/UBUNTU-SERVER.md
         // 2026-12-17 evening: the app window's profile lockfile (ProliferateMain passes it): held while that browser runs
         if (opt.containsKey("window-lock")) t.windowLock = java.nio.file.Path.of(opt.get("window-lock"));
         AppServer.restartable = Boolean.parseBoolean(opt.getOrDefault("restartable", "false"));   // 2026-12-18: "Restart now"
@@ -571,6 +572,7 @@ public final class TesterServer {
             st.addProperty("pageLoads", AppServer.pageLoads.get());
             JsonObject people = app == null ? null : app.friendsNews();
             if (people != null) st.add("people", people);   // 0.3.6: invites and friend requests, said on every page (common/friendnews.js)
+            if (WebFront.on) st.addProperty("server", true);   // the pages are open on other devices than this one
             st.addProperty("restartable", AppServer.restartable);   // 2026-12-18: the launcher can restart the server
             if (Platform.ANDROID) {   // R21 android: what a phone allows
                 JsonObject lim = new JsonObject();
