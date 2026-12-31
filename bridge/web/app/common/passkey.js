@@ -41,10 +41,10 @@ async function confirm(path, more) {
 export const signIn = async next => (await confirm('/passkeys/login', { next })).next;
 
 /** Passkeys only from now on: a passkey has to say so, which shows that it works. This browser is then signed in with it. */
-export const passcodeOff = () => confirm('/passkeys/passcode-off');
-export const passcodeOn = () => ask('/passkeys/passcode-on', {});
+export const pinOff = () => confirm('/passkeys/pin-off');
+export const pinOn = () => ask('/passkeys/pin-on', {});
 
-/** {passkeys, passcodeOff} */
+/** {passkeys, pinOff} */
 export const list = () => ask('/passkeys');
 export const remove = id => ask('/passkeys/remove', { id });
 

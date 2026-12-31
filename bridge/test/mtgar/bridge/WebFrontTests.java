@@ -20,7 +20,7 @@ import io.netty.handler.codec.http.DefaultHttpHeaders;
 
 /**
  * The server version's door (WebFront, docs/UBUNTU-SERVER.md): who is not signed in gets the first page, a room with its code and nothing of
- * the app; the passcode opens the rest; other sites can do nothing; friends' sockets arrive with their own address.
+ * the app; the PIN opens the rest; other sites can do nothing; friends' sockets arrive with their own address.
  * Run: java bridge/Launcher.java test webFront
  */
 final class WebFrontTests {
@@ -110,7 +110,7 @@ final class WebFrontTests {
         String none = "x=1", rp = "mtg.example.org", ip = "203.0.113.70";
         // --- strangers
         check(ask(p, "GET", "/passkeys", null).statusCode() == 401 && ask(p, "GET", "/passkeys/challenge?for=add", null).statusCode() == 401, "a stranger sees no passkeys and can't add one");
-        for (String path : new String[] {"/passkeys/add", "/passkeys/remove", "/passkeys/passcode-off", "/passkeys/passcode-on"}) check(ask(p, "POST", path, "{}").statusCode() == 401, "nor change them: " + path);
+        for (String path : new String[] {"/passkeys/add", "/passkeys/remove", "/passkeys/pin-off", "/passkeys/pin-on"}) check(ask(p, "POST", path, "{}").statusCode() == 401, "nor change them: " + path);
         check(ask(p, "POST", "/passkeys/login", "x".repeat(5000)).statusCode() == 413, "no big uploads from strangers here either");
         // --- adding one: only at a page of this address, unlocked by its owner, with a challenge for this
         String add = challenge(p, "add", cookie);
@@ -165,21 +165,21 @@ final class WebFrontTests {
         // --- passkeys only: turned off with a passkey's answer, never without one
         JsonObject gone = new JsonObject();
         gone.addProperty("id", Passkeys.b64(id));
-        String ip2 = "203.0.113.71", code = "passcode=" + WebFront.passcode(null, data);
-        check(!ok(send(p, "/passkeys/passcode-off", new JsonObject(), cookie, ip2)) && !ok(local(p, "/passkeys/passcode-off", device(pair("EC", 256), id, "webauthn.get", challenge(p, "login", none), here, "localhost", 5, 7), cookie, ip2))
-                && ask(p, "GET", "/api/status", null, "Cookie", cookie).statusCode() == 200, "the passcode can't be turned off without a passkey that works");
+        String ip2 = "203.0.113.71", code = "pin=" + WebFront.pin(null, data);
+        check(!ok(send(p, "/passkeys/pin-off", new JsonObject(), cookie, ip2)) && !ok(local(p, "/passkeys/pin-off", device(pair("EC", 256), id, "webauthn.get", challenge(p, "login", none), here, "localhost", 5, 7), cookie, ip2))
+                && ask(p, "GET", "/api/status", null, "Cookie", cookie).statusCode() == 200, "the PIN can't be turned off without a passkey that works");
         JsonObject yes = device(pair, id, "webauthn.get", challenge(p, "login", none), here, "localhost", 5, 7);
-        check(local(p, "/passkeys/passcode-off", yes, none, ip2).statusCode() == 401, "nor by a stranger");
-        r = local(p, "/passkeys/passcode-off", yes, cookie, ip2);
+        check(local(p, "/passkeys/pin-off", yes, none, ip2).statusCode() == 401, "nor by a stranger");
+        r = local(p, "/passkeys/pin-off", yes, cookie, ip2);
         String only = r.headers().firstValue("Set-Cookie").orElse("").replaceAll(";.*", "");
         check(ok(r) && ask(p, "GET", "/api/status", null, "Cookie", only).statusCode() == 200, "with one it can, and this browser stays signed in: " + r.body());
-        check(ask(p, "GET", "/api/status", null, "Cookie", cookie).statusCode() == 401 && ask(p, "GET", "/api/status", null, "Cookie", mark).statusCode() == 200, "browsers that used the passcode are signed out, the passkey's are not");
+        check(ask(p, "GET", "/api/status", null, "Cookie", cookie).statusCode() == 401 && ask(p, "GET", "/api/status", null, "Cookie", mark).statusCode() == 200, "browsers that used the PIN are signed out, the passkey's are not");
         HttpResponse<String> shut = ask(p, "POST", "/login", code, "X-Forwarded-For", ip2);
-        check(shut.headers().firstValue("Set-Cookie").isEmpty() && shut.headers().firstValue("Location").orElse("").equals(ask(p, "POST", "/login", "passcode=nope", "X-Forwarded-For", ip2).headers().firstValue("Location").orElse("?")), "the passcode opens nothing, and right or wrong looks the same");
-        check(ask(p, "GET", "/server.json", null).body().contains("\"passcodeOff\":true") && new Passkeys(data, WebFront.secret(data)).passcodeOff(), "the first page knows, also after a restart");
-        check(!ok(send(p, "/passkeys/remove", gone, only, ip2)) && ask(p, "GET", "/api/status", null, "Cookie", only).statusCode() == 200, "the last passkey stays while the passcode is off");
-        check(ask(p, "POST", "/passkeys/passcode-on", "{}").statusCode() == 401, "a stranger can't turn it on");
-        check(ok(send(p, "/passkeys/passcode-on", new JsonObject(), only, ip2)) && ask(p, "POST", "/login", code, "X-Forwarded-For", ip2).headers().firstValue("Set-Cookie").isPresent(), "turned on, the passcode works again");
+        check(shut.headers().firstValue("Set-Cookie").isEmpty() && shut.headers().firstValue("Location").orElse("").equals(ask(p, "POST", "/login", "pin=nope", "X-Forwarded-For", ip2).headers().firstValue("Location").orElse("?")), "the PIN opens nothing, and right or wrong looks the same");
+        check(ask(p, "GET", "/server.json", null).body().contains("\"pinOff\":true") && new Passkeys(data, WebFront.secret(data)).pinOff(), "the first page knows, also after a restart");
+        check(!ok(send(p, "/passkeys/remove", gone, only, ip2)) && ask(p, "GET", "/api/status", null, "Cookie", only).statusCode() == 200, "the last passkey stays while the PIN is off");
+        check(ask(p, "POST", "/passkeys/pin-on", "{}").statusCode() == 401, "a stranger can't turn it on");
+        check(ok(send(p, "/passkeys/pin-on", new JsonObject(), only, ip2)) && ask(p, "POST", "/login", code, "X-Forwarded-For", ip2).headers().firstValue("Set-Cookie").isPresent(), "turned on, the PIN works again");
         // --- removing it
         check(ok(send(p, "/passkeys/remove", gone, cookie, ip)), "it can be removed");
         check(ask(p, "GET", "/api/status", null, "Cookie", mark).statusCode() == 401, "which signs its browsers out");
@@ -208,17 +208,17 @@ final class WebFrontTests {
         check(WebFront.sameOrigin(new DefaultHttpHeaders().set("Host", "10.0.0.5:7790").set("Origin", "http://10.0.0.5:7790")), "our own page at a plain address");
 
         Path tmp = Files.createTempDirectory("proliferate-webfront-test");
-        String code = WebFront.passcode(null, tmp);
-        check(code.equals("1234") && WebFront.passcode(null, tmp).equals(code), "the passcode starts as 1234");
-        Path own = Files.createTempDirectory("proliferate-passcode-test"), kept = own.resolve("web-passcode.txt");
+        String code = WebFront.pin(null, tmp);
+        check(code.equals("1234") && WebFront.pin(null, tmp).equals(code), "the PIN starts as 1234");
+        Path own = Files.createTempDirectory("proliferate-pin-test"), kept = own.resolve("web-pin.txt");
         Files.writeString(kept, "wxyz\n");
-        check(WebFront.passcode(null, own).equals("wxyz"), "one of four characters in the file is kept");
+        check(WebFront.pin(null, own).equals("wxyz"), "one of four characters in the file is kept");
         Files.writeString(kept, "abc\n");
         boolean said = false;
-        try { WebFront.passcode(null, own); } catch (java.io.IOException e) { said = true; }
+        try { WebFront.pin(null, own); } catch (java.io.IOException e) { said = true; }
         check(said && Files.readString(kept).equals("abc\n"), "a shorter one is refused and stays in the file");
-        check(WebFront.passcode("none", tmp).isEmpty() && WebFront.passcode("my own one", tmp).equals("my own one"), "none, or one of my own");
-        if (!Platform.WINDOWS) check(Files.getPosixFilePermissions(tmp.resolve("web-passcode.txt")).size() == 2, "only the owner can read the passcode file");
+        check(WebFront.pin("none", tmp).isEmpty() && WebFront.pin("my own one", tmp).equals("my own one"), "none, or one of my own");
+        if (!Platform.WINDOWS) check(Files.getPosixFilePermissions(tmp.resolve("web-pin.txt")).size() == 2, "only the owner can read the PIN file");
 
         int wsPort = OnlineTests.freePort(), friends = OnlineTests.freePort();
         TesterServer t = new TesterServer(tmp.resolve("decks").toFile(), tmp.resolve("results").toFile(), LiveTests.bridge.resolve("web/tester.html").toFile());
@@ -233,24 +233,24 @@ final class WebFrontTests {
         String self = "http://127.0.0.1:" + p;
         try {
             // --- not signed in
-            check(ask(p, "GET", "/", null).body().contains("Setup passcode"), "the first page asks for the passcode");
-            for (String path : new String[] {"/api/decks", "/api/prefs", "/api/status", "/api/online/lobby", "/api//decks"}) check(ask(p, "GET", path, null).statusCode() == 401, "closed without the passcode: " + path);
-            for (String path : new String[] {"/tester", "/results/x", "/app/views/online.js", "/app/table/standalone.html", "/app/common/../views/online.js", "/app/common/%2e%2e/views/online.js"}) check(ask(p, "GET", path, null).statusCode() == 404, "nothing there without the passcode: " + path);
-            check(ask(p, "POST", "/api/deck/delete", "{}").statusCode() == 401, "nothing can be changed without the passcode");
+            check(ask(p, "GET", "/", null).body().contains("Setup PIN"), "the first page asks for the PIN");
+            for (String path : new String[] {"/api/decks", "/api/prefs", "/api/status", "/api/online/lobby", "/api//decks"}) check(ask(p, "GET", path, null).statusCode() == 401, "closed without the PIN: " + path);
+            for (String path : new String[] {"/tester", "/results/x", "/app/views/online.js", "/app/table/standalone.html", "/app/common/../views/online.js", "/app/common/%2e%2e/views/online.js"}) check(ask(p, "GET", path, null).statusCode() == 404, "nothing there without the PIN: " + path);
+            check(ask(p, "POST", "/api/deck/delete", "{}").statusCode() == 401, "nothing can be changed without the PIN");
             check(ask(p, "GET", "/app/", null).statusCode() == 303, "the app itself leads to the first page");
             check(ask(p, "GET", "/app/common/lobby.js", null).statusCode() == 200, "the files of the join page are open");
             check(ask(p, "GET", "/r/ABCDEF", null).statusCode() == 404, "no room, no page");
             check(socket(p, "/ws", null).equals("refused"), "the host's socket is closed");
             // --- signing in
-            HttpResponse<String> wrong = ask(p, "POST", "/login", "passcode=nope&next=%2Fapp%2F");
-            check(wrong.headers().firstValue("Set-Cookie").isEmpty() && wrong.headers().firstValue("Location").orElse("").contains("wrong=1"), "a wrong passcode gets no cookie");
-            check(ask(p, "POST", "/login", "passcode=" + code, "Origin", "https://evil.example").statusCode() == 403, "no sign-in from another site");
+            HttpResponse<String> wrong = ask(p, "POST", "/login", "pin=nope&next=%2Fapp%2F");
+            check(wrong.headers().firstValue("Set-Cookie").isEmpty() && wrong.headers().firstValue("Location").orElse("").contains("wrong=1"), "a wrong PIN gets no cookie");
+            check(ask(p, "POST", "/login", "pin=" + code, "Origin", "https://evil.example").statusCode() == 403, "no sign-in from another site");
             check(ask(p, "POST", "/login", "x".repeat(5000)).statusCode() == 413, "no big uploads from strangers");
             check(ask(p, "GET", "/app/common/lobby.js", "x".repeat(5000)).statusCode() == 413, "nor with a request that only reads");
-            HttpResponse<String> in = ask(p, "POST", "/login", "passcode=" + code + "&next=%2Fapp%2F%23%2Fonline");
+            HttpResponse<String> in = ask(p, "POST", "/login", "pin=" + code + "&next=%2Fapp%2F%23%2Fonline");
             String set = in.headers().firstValue("Set-Cookie").orElse(""), cookie = set.replaceAll(";.*", "");
             check(set.contains("HttpOnly") && set.contains("SameSite=Lax") && in.headers().firstValue("Location").orElse("").equals("/app/#/online"), "the right one does, and goes on");
-            check(ask(p, "POST", "/login", "passcode=" + code, "X-Forwarded-Proto", "https").headers().firstValue("Set-Cookie").orElse("").contains("; Secure"), "behind https the cookie stays there");
+            check(ask(p, "POST", "/login", "pin=" + code, "X-Forwarded-Proto", "https").headers().firstValue("Set-Cookie").orElse("").contains("; Secure"), "behind https the cookie stays there");
             // --- signed in
             JsonObject st = JsonParser.parseString(ask(p, "GET", "/api/status", null, "Cookie", cookie).body()).getAsJsonObject();
             check(st.has("server") && st.get("server").getAsBoolean(), "the pages know that this is the server version");
@@ -270,15 +270,15 @@ final class WebFrontTests {
             check(ask(p, "GET", "/r/" + c, null).body().contains("Join the game"), "the link opens the join page");
             check(ask(p, "GET", "/r/ZZZZZZ", null).statusCode() == 404, "another code doesn't");
             String hello = "{\"type\":\"hello\",\"room\":\"" + c + "\",\"name\":\"Gus\",\"protocol\":" + OnlineHost.PROTOCOL + "}";
-            check(socket(p, "/r/" + c, hello, "Origin", self, "X-Forwarded-For", "203.0.113.9").contains("\"type\""), "a friend's socket gets an answer without a passcode");
+            check(socket(p, "/r/" + c, hello, "Origin", self, "X-Forwarded-For", "203.0.113.9").contains("\"type\""), "a friend's socket gets an answer without a PIN");
             check(socket(p, "/r/" + c, hello, "Origin", "https://evil.example").equals("refused"), "not from another site's page");
             check(ask(friends, "GET", "/r/" + c, null).statusCode() == 200 && app.online().hostView().toString().contains("Gus"), "the friend is at the table");
             for (int i = 0; i < 12; i++) ask(p, "GET", "/r/ZZZZZZ", null, "X-Forwarded-For", "203.0.113.60");
             check(ask(p, "GET", "/r/" + c, null, "X-Forwarded-For", "203.0.113.60").statusCode() == 404, "after ten wrong room codes that address can't go on guessing");
             check(ask(p, "GET", "/r/" + c, null, "X-Forwarded-For", "203.0.113.61").statusCode() == 200, "and everybody else still gets in");
-            for (int i = 0; i < 12; i++) ask(p, "POST", "/login", "passcode=nope", "X-Forwarded-For", "203.0.113.50");
-            check(ask(p, "POST", "/login", "passcode=" + code, "X-Forwarded-For", "203.0.113.50").headers().firstValue("Set-Cookie").isEmpty(), "after ten wrong ones that address waits");
-            check(ask(p, "POST", "/login", "passcode=" + code, "X-Forwarded-For", "203.0.113.51").headers().firstValue("Set-Cookie").isPresent(), "and nobody else does");
+            for (int i = 0; i < 12; i++) ask(p, "POST", "/login", "pin=nope", "X-Forwarded-For", "203.0.113.50");
+            check(ask(p, "POST", "/login", "pin=" + code, "X-Forwarded-For", "203.0.113.50").headers().firstValue("Set-Cookie").isEmpty(), "after ten wrong ones that address waits");
+            check(ask(p, "POST", "/login", "pin=" + code, "X-Forwarded-For", "203.0.113.51").headers().firstValue("Set-Cookie").isPresent(), "and nobody else does");
         } finally {
             app.online().stopHosting("test over");
             w.stop();

@@ -50,7 +50,7 @@ async function request(path, opts = {}) {
     const key = path.split('?')[0];
     throw new ApiError(FRIENDLY[key] || `The server doesn't know ${key} (404).`, 'missing', 404);
   }
-  if (res.status === 401 && onServer) {   // signed out meanwhile (30 days, or a new passcode): sign in, and back to this screen
+  if (res.status === 401 && onServer) {   // signed out meanwhile (30 days, or a new PIN): sign in, and back to this screen
     location.href = '/setup?next=' + encodeURIComponent('/app/' + location.hash);
     throw new ApiError('Sign in again to go on.', 'server', 401);
   }

@@ -756,7 +756,7 @@ export async function render(view, params = {}) {
       const w = [];
       if (v.served) {   // the server version: one address for everybody
         w.push(`<div class="ol-where">${lanQr(webLink(v))}<div class="ol-copy"><code>${esc(webLink(v))}</code><button type="button" class="btn sm" data-copy="${esc(webLink(v))}">Copy the link</button></div>
-            <p class="small dim">Opens in any web browser. No passcode and nothing to install.</p></div>`);
+            <p class="small dim">Opens in any web browser. No PIN and nothing to install.</p></div>`);
         if (v.lan && v.lan.error) w.push(`<div class="notice bad">${icon('warn')}<div>${esc(v.lan.error)}</div></div>`);
       } else if (v.lan && v.lan.enabled) {
         if (v.lan.error) w.push(`<div class="notice bad">${icon('warn')}<div>${esc(v.lan.error)}</div></div>`);

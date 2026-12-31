@@ -14,7 +14,7 @@ import { bindTabs } from '../common/tabs.js';
 import { insightsOn, setInsights } from '../common/insights.js';   // R13 online deck insights
 import { reenable as reenableNudge } from '../common/supportnudge.js';   // R15 screens-settings
 import { onServer } from '../common/platform.js';
-import { mountPasskeys } from './passkeys.js';   // the server version: signing in without the passcode
+import { mountPasskeys } from './passkeys.js';   // the server version: signing in without the PIN
 import { beginnerTipsOn, setBeginnerTips } from '../table/tips.js';   // R15 newcomer
 
 let audioCleanup = null;   // the Sound controls listen for changes made elsewhere (Shift+M, the table)

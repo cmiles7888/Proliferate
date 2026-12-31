@@ -685,7 +685,7 @@ public class Launcher {
 
     /**
      * The server version (docs/UBUNTU-SERVER.md): the same app with no window, for browsers on other devices. One port on the
-     * network (--web-port, WebFront); decks, results, settings and the passcode in one data folder (PROLIFERATE_DATA_DIR, default
+     * network (--web-port, WebFront); decks, results, settings and the PIN in one data folder (PROLIFERATE_DATA_DIR, default
      * ~/.proliferate), never in the program's folder. Runs until it is stopped; "Restart now" (card updates) starts it again.
      */
     static int server(List<String> flags) throws Exception {

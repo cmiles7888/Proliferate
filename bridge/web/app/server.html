@@ -40,7 +40,7 @@
       <form method="post" action="/login">
         <input type="hidden" name="next" id="next" value="/app/">
         <input type="text" name="username" value="proliferate" autocomplete="username" hidden>
-        <label class="field" id="code">Setup passcode<input type="password" name="passcode" id="passcode" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+        <label class="field" id="code">Setup PIN<input type="password" name="pin" id="pin" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
         <div class="notice bad" id="wrong" role="alert" hidden><div></div></div>
         <p class="small" id="codeOff" hidden></p>
         <button class="btn primary" id="go">Continue</button>
@@ -49,7 +49,7 @@
     </section>
     <section class="panel" id="join" aria-labelledby="h-join">
       <h2 id="h-join">Join a table</h2>
-      <p class="dim small" id="joinSays">Type the room code, or open the link you were sent. No passcode needed.</p>
+      <p class="dim small" id="joinSays">Type the room code, or open the link you were sent. No PIN needed.</p>
       <form id="joinForm">
         <label class="field">Room code<input type="text" id="room" maxlength="12" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="K7QP4M" required pattern="\s*[A-Za-z0-9]{4,12}\s*" title="The letters and numbers of the code"></label>
         <button class="btn">Join</button>
@@ -63,8 +63,8 @@
   // (after a session ended the app sends its own address along, with the screen it was on)
   if (q.get('next')) $('next').value = q.get('next');
   const wrong = q.get('wrong');
-  if (wrong) { $('wrong').hidden = false; $('wrong').firstChild.textContent = wrong === 'wait' ? 'Too many wrong tries. Wait ten minutes, then try again.' : "That isn't the passcode. Try again."; }
-  if (location.pathname === '/setup') $('passcode').focus();
+  if (wrong) { $('wrong').hidden = false; $('wrong').firstChild.textContent = wrong === 'wait' ? 'Too many wrong tries. Wait ten minutes, then try again.' : "That isn't the PIN. Try again."; }
+  if (location.pathname === '/setup') $('pin').focus();
   $('joinForm').onsubmit = e => { e.preventDefault(); location.href = '/r/' + $('room').value.trim().toUpperCase(); };
   const server = fetch('/server.json').then(r => r.json());
   server.then(s => { if (!s.table) $('joinSays').textContent = 'No table is open right now. Once somebody has set one up, type its room code here.'; }).catch(() => {});
@@ -72,14 +72,14 @@
 <script type="module">
   import { passkeysWork, prepare, signIn, cancelled } from './common/passkey.js';
   const b = document.getElementById('passkey'), wrong = document.getElementById('wrong'), s = await server;
-  if (s.passcodeOff) {   // passkeys only (Settings > Passkeys)
+  if (s.pinOff) {   // passkeys only (Settings > Passkeys)
     for (const id of ['code', 'go', 'wrong']) document.getElementById(id).hidden = true;
-    document.getElementById('passcode').disabled = true;
+    document.getElementById('pin').disabled = true;
     b.classList.add('primary');
     if (!passkeysWork || !s.passkeys) {
       const p = document.getElementById('codeOff');
       p.hidden = false;
-      p.textContent = 'The passcode is turned off. Open this server at the https address your passkey was made at.';
+      p.textContent = 'The PIN is turned off. Open this server at the https address your passkey was made at.';
     }
   }
   if (passkeysWork && s.passkeys) {

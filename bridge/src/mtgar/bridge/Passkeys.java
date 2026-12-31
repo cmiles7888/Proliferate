@@ -31,7 +31,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 /**
- * Passkeys (WebAuthn) for the server version, beside the passcode: a phone or computer keeps a private key behind its fingerprint, face or
+ * Passkeys (WebAuthn) for the server version, beside the PIN: a phone or computer keeps a private key behind its fingerprint, face or
  * screen lock and signs a challenge with it. Only public keys are stored here (web-passkeys.json in the data folder).
  *
  * A passkey belongs to the host name it was made at, and browsers want https there (or localhost). Who made the device is not asked
@@ -57,7 +57,7 @@ final class Passkeys {
 
     Passkeys(Path dataDir, byte[] secret) throws IOException {
         this.file = dataDir.resolve("web-passkeys.json");
-        this.off = dataDir.resolve("web-passcode-off");
+        this.off = dataDir.resolve("web-pin-off");
         this.secret = secret;
         if (!Files.isRegularFile(file)) return;
         try {
@@ -66,7 +66,7 @@ final class Passkeys {
                 for (String need : new String[] {"id", "key", "rp", "name", "count", "added"}) if (!k.has(need)) throw new IllegalStateException("no " + need);
                 keys.add(k);
             }
-        } catch (RuntimeException e) {   // (the file is kept to look at; a passcode that was turned off stays off: ./server.sh passcode on)
+        } catch (RuntimeException e) {   // (the file is kept to look at; a PIN that was turned off stays off: ./server.sh pin on)
             keys.clear();
             Files.move(file, file.resolveSibling("web-passkeys.bad.json"), StandardCopyOption.REPLACE_EXISTING);
             System.err.println("Web: web-passkeys.json could not be read and is now web-passkeys.bad.json: " + e.getMessage());
@@ -210,7 +210,7 @@ final class Passkeys {
         JsonObject k = find(id);
         if (k == null) throw new Refused("That passkey is gone already.");
         String rp = k.get("rp").getAsString();
-        if (passcodeOff() && keys.stream().noneMatch(o -> o != k && o.get("rp").getAsString().equals(rp))) throw new Refused("This is the last passkey here and the passcode is turned off. Turn the passcode on first.");
+        if (pinOff() && keys.stream().noneMatch(o -> o != k && o.get("rp").getAsString().equals(rp))) throw new Refused("This is the last passkey here and the PIN is turned off. Turn the PIN on first.");
         int at = keys.indexOf(k);
         keys.remove(at);
         try { save(); } catch (IOException e) { keys.add(at, k); throw e; }
@@ -218,19 +218,19 @@ final class Passkeys {
 
     // ------------------------------------------------------------------ passkeys only
 
-    /** The passcode signs nobody in. Asked of the disk each time, so that "./server.sh passcode on" helps at once somebody who lost their passkeys. */
-    boolean passcodeOff() { return Files.exists(off); }
+    /** The PIN signs nobody in. Asked of the disk each time, so that "./server.sh pin on" helps at once somebody who lost their passkeys. */
+    boolean pinOff() { return Files.exists(off); }
 
-    /** Turns the passcode off with an answer of one of the passkeys, which shows that it works before it is the only way in; returns its mark(). */
-    synchronized String passcodeOff(JsonObject body) throws Refused, IOException {
+    /** Turns the PIN off with an answer of one of the passkeys, which shows that it works before it is the only way in; returns its mark(). */
+    synchronized String pinOff(JsonObject body) throws Refused, IOException {
         String mark = login(body);
-        if (!passcodeOff()) WebFront.writePrivate(off, "The setup passcode is turned off: only passkeys sign in. Delete this file to turn it on again.\n".getBytes(StandardCharsets.UTF_8));
+        if (!pinOff()) WebFront.writePrivate(off, "The setup PIN is turned off: only passkeys sign in. Delete this file to turn it on again.\n".getBytes(StandardCharsets.UTF_8));
         return mark;
     }
 
-    synchronized void passcodeOn() throws IOException { Files.deleteIfExists(off); }
+    synchronized void pinOn() throws IOException { Files.deleteIfExists(off); }
 
-    private String otherWay() { return passcodeOff() ? "Use another one." : "Use the passcode."; }
+    private String otherWay() { return pinOff() ? "Use another one." : "Use the PIN."; }
 
     /** Short name of a passkey, for the sign-in cookie: a removed one signs its browsers out. */
     private static String mark(JsonObject k) { return b64(sha256(bytesOf(k.get("id").getAsString()))).substring(0, 16); }

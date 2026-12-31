@@ -70,7 +70,7 @@ import io.netty.util.ReferenceCountUtil;
  * 127.0.0.1 only and believe only this computer. This class listens on the network, on ONE port (so one line in a
  * reverse proxy is enough), decides who may do what, and passes the rest on:
  *
- *   signed in (passcode or passkey, a cookie) the whole app: setting up tables, decks, playing. The game's socket is /ws.
+ *   signed in (PIN or passkey, a cookie) the whole app: setting up tables, decks, playing. The game's socket is /ws.
  *   not signed in                            the first page (/), joining with a room code (/r/CODE and its socket), and the
  *                                            static files those pages need. Nothing under /api/.
  *
@@ -90,7 +90,7 @@ final class WebFront {
     private final TesterServer server;
     private final Path appDir;
     private final int wsPort, friendsPort;
-    private final String passcode;   // "" = everybody may set up tables
+    private final String pin;   // "" = everybody may set up tables
     private final byte[] secret;
     private final Passkeys passkeys;
     private final boolean trustProxy;
@@ -102,13 +102,13 @@ final class WebFront {
     private EventLoopGroup boss, loop;
     private Channel channel;
 
-    WebFront(TesterServer server, Path appDir, int wsPort, int friendsPort, String passcode, byte[] secret, Passkeys passkeys, boolean trustProxy,
+    WebFront(TesterServer server, Path appDir, int wsPort, int friendsPort, String pin, byte[] secret, Passkeys passkeys, boolean trustProxy,
              java.util.function.BooleanSupplier tableOpen, java.util.function.BiPredicate<String, String> knowsRoom) {
         this.server = server;
         this.appDir = appDir;
         this.wsPort = wsPort;
         this.friendsPort = friendsPort;
-        this.passcode = passcode;
+        this.pin = pin;
         this.secret = secret;
         this.passkeys = passkeys;
         this.trustProxy = trustProxy;
@@ -164,24 +164,24 @@ final class WebFront {
         return r -> { Thread t = new Thread(r, name); t.setDaemon(true); return t; };
     }
 
-    // ------------------------------------------------------------------ the passcode and who is signed in
+    // ------------------------------------------------------------------ the PIN and who is signed in
 
-    static final String DEFAULT_PASSCODE = "1234";
+    static final String DEFAULT_PIN = "1234";
 
     /**
-     * The passcode: what was asked for ("none" = no passcode), else the one in the data folder, which starts as DEFAULT_PASSCODE.
+     * The PIN: what was asked for ("none" = no PIN), else the one in the data folder, which starts as DEFAULT_PIN.
      * One that is too short is said, never replaced: somebody chose it.
      */
-    static String passcode(String asked, Path dataDir) throws IOException {
+    static String pin(String asked, Path dataDir) throws IOException {
         if (asked != null && !asked.isBlank()) {
             if (asked.trim().equalsIgnoreCase("none")) return "";
-            if (asked.trim().length() < 4) throw new IOException("the passcode needs at least 4 characters (or \"none\")");
+            if (asked.trim().length() < 4) throw new IOException("the PIN needs at least 4 characters (or \"none\")");
             return asked.trim();
         }
-        Path f = dataDir.resolve("web-passcode.txt");
-        if (!Files.isRegularFile(f)) writePrivate(f, (DEFAULT_PASSCODE + "\n").getBytes(StandardCharsets.UTF_8));
+        Path f = dataDir.resolve("web-pin.txt");
+        if (!Files.isRegularFile(f)) writePrivate(f, (DEFAULT_PIN + "\n").getBytes(StandardCharsets.UTF_8));
         String s = Files.readString(f).trim();
-        if (s.length() < 4) throw new IOException("the passcode in " + f + " needs at least 4 characters");
+        if (s.length() < 4) throw new IOException("the PIN in " + f + " needs at least 4 characters");
         return s;
     }
 
@@ -214,7 +214,7 @@ final class WebFront {
         return MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
     }
 
-    /** "until.signature"; the passcode is part of what is signed, so a new passcode signs everybody out. */
+    /** "until.signature"; the PIN is part of what is signed, so a new PIN signs everybody out. */
     String session(long until) { return session(until, ""); }
 
     /** Signed in with a passkey: "until.passkey.signature" (Passkeys.mark), good for as long as that passkey is known. */
@@ -223,14 +223,14 @@ final class WebFront {
             Mac m = Mac.getInstance("HmacSHA256");
             m.init(new SecretKeySpec(secret, "HmacSHA256"));
             String head = mark.isEmpty() ? "" + until : until + "." + mark;
-            return head + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(m.doFinal((head + "\n" + passcode).getBytes(StandardCharsets.UTF_8)));
+            return head + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(m.doFinal((head + "\n" + pin).getBytes(StandardCharsets.UTF_8)));
         } catch (java.security.GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
     }
 
     boolean signedIn(String cookies) {
-        if (passcode.isEmpty()) return true;
+        if (pin.isEmpty()) return true;
         if (cookies == null) return false;
         for (String part : cookies.split(";")) {
             String p = part.trim();
@@ -239,13 +239,13 @@ final class WebFront {
             try {
                 long until = Long.parseLong(v.substring(0, Math.max(0, v.indexOf('.'))));
                 String mark = v.indexOf('.') == v.lastIndexOf('.') ? "" : v.substring(v.indexOf('.') + 1, v.lastIndexOf('.'));
-                if (until > System.currentTimeMillis() && same(session(until, mark), v) && (mark.isEmpty() ? !passkeys.passcodeOff() : passkeys.knows(mark))) return true;
+                if (until > System.currentTimeMillis() && same(session(until, mark), v) && (mark.isEmpty() ? !passkeys.pinOff() : passkeys.knows(mark))) return true;
             } catch (NumberFormatException e) { /* not ours */ }
         }
         return false;
     }
 
-    /** Ten wrong passcodes from one address: it waits ten minutes. */
+    /** Ten wrong PINs from one address: it waits ten minutes. */
     private boolean mayTry(String ip) {
         long now = System.currentTimeMillis();
         misses.values().removeIf(m -> now - m[1] > 600_000);
@@ -464,9 +464,9 @@ final class WebFront {
         if (path.equals("/login") && post) {
             Map<String, String> form = form(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             String next = next(form.get("next")), back = "/setup?next=" + java.net.URLEncoder.encode(next, StandardCharsets.UTF_8);
-            if (!passcode.isEmpty() && passkeys.passcodeOff()) { go(ex, back); return; }   // (right or wrong isn't said; the page offers the passkey)
+            if (!pin.isEmpty() && passkeys.pinOff()) { go(ex, back); return; }   // (right or wrong isn't said; the page offers the passkey)
             if (!mayTry(ip)) { go(ex, back + "&wrong=wait"); return; }
-            if (!passcode.isEmpty() && !same(passcode, form.getOrDefault("passcode", "").trim())) { missed(ip); go(ex, back + "&wrong=1"); return; }
+            if (!pin.isEmpty() && !same(pin, form.getOrDefault("pin", "").trim())) { missed(ip); go(ex, back + "&wrong=1"); return; }
             misses.remove(ip);
             cookie(ex, session(System.currentTimeMillis() + SESSION_MS), SESSION_MS / 1000, https);
             go(ex, next);
@@ -480,8 +480,8 @@ final class WebFront {
             o.addProperty("server", true);
             o.addProperty("signedIn", in);
             o.addProperty("table", tableOpen.getAsBoolean());
-            o.addProperty("passkeys", !passcode.isEmpty() && passkeys.anyAt(ex.host));
-            o.addProperty("passcodeOff", !passcode.isEmpty() && passkeys.passcodeOff());
+            o.addProperty("passkeys", !pin.isEmpty() && passkeys.anyAt(ex.host));
+            o.addProperty("pinOff", !pin.isEmpty() && passkeys.pinOff());
             send(ex, 200, "application/json", o.toString().getBytes(StandardCharsets.UTF_8));
         } else if (path.equals("/")) {
             if (in) go(ex, "/app/"); else file(ex, "server.html");
@@ -515,26 +515,26 @@ final class WebFront {
     private void passkeys(Call ex, String path, boolean post, boolean in, boolean https, String ip) throws IOException {
         JsonObject o = new JsonObject();
         String purpose = "add".equals(form(ex.uri.getRawQuery()).get("for")) ? "add" : "login";
-        boolean login = path.equals("/passkeys/login") && post, off = path.equals("/passkeys/passcode-off") && post, ask = path.equals("/passkeys/challenge") && !post;
+        boolean login = path.equals("/passkeys/login") && post, off = path.equals("/passkeys/pin-off") && post, ask = path.equals("/passkeys/challenge") && !post;
         int code = 200;
         try {
             if (!in && !login && !(ask && purpose.equals("login"))) { code = 401; throw new Passkeys.Refused("Sign in first."); }
-            if (passcode.isEmpty()) throw new Passkeys.Refused("This server has no passcode, so there is nothing to sign in to.");
+            if (pin.isEmpty()) throw new Passkeys.Refused("This server has no PIN, so there is nothing to sign in to.");
             if (ask) {
                 o.addProperty("challenge", passkeys.challenge(purpose));
             } else if (login || off) {
                 if (!mayTry(ip)) throw new Passkeys.Refused("Too many wrong tries. Wait ten minutes, then try again.");
                 JsonObject b = json(ex);
                 String mark;
-                try { mark = off ? passkeys.passcodeOff(b) : passkeys.login(b); } catch (Passkeys.Refused e) { missed(ip); throw e; }
+                try { mark = off ? passkeys.pinOff(b) : passkeys.login(b); } catch (Passkeys.Refused e) { missed(ip); throw e; }
                 misses.remove(ip);
                 cookie(ex, session(System.currentTimeMillis() + SESSION_MS, mark), SESSION_MS / 1000, https);
                 o.addProperty("next", next(b.has("next") && b.get("next").isJsonPrimitive() ? b.get("next").getAsString() : null));
             } else if (path.equals("/passkeys") && !post) {
                 o.add("passkeys", passkeys.list());
-                o.addProperty("passcodeOff", passkeys.passcodeOff());
-            } else if (path.equals("/passkeys/passcode-on") && post) {
-                passkeys.passcodeOn();
+                o.addProperty("pinOff", passkeys.pinOff());
+            } else if (path.equals("/passkeys/pin-on") && post) {
+                passkeys.pinOn();
             } else if (path.equals("/passkeys/add") && post) {
                 passkeys.add(json(ex), ex.origin);
             } else if (path.equals("/passkeys/remove") && post) {
@@ -679,15 +679,15 @@ final class WebFront {
         Path data = Release.dataDir();
         int friends = app.friendsPort();
         byte[] secret = secret(data);
-        WebFront w = new WebFront(t, app.appDir(), app.wsPort(), friends, passcode(System.getenv("PROLIFERATE_PASSCODE"), data), secret, new Passkeys(data, secret),
+        WebFront w = new WebFront(t, app.appDir(), app.wsPort(), friends, pin(System.getenv("PROLIFERATE_PIN"), data), secret, new Passkeys(data, secret),
                 Boolean.parseBoolean(opt.getOrDefault("web-trust-proxy", "false")), () -> Release.onlineEnabled() && app.online().hosting(),
                 (ip, code) -> app.online().knowsRoom(ip, code));
         String host = opt.getOrDefault("web-host", "0.0.0.0");
         w.start(host, Integer.parseInt(opt.get("web-port")));
         System.out.println("Proliferate server: http://" + (host.equals("0.0.0.0") ? OnlineHost.lanAddresses().stream().findFirst().orElse("127.0.0.1") : host) + ":" + w.port() + "/"
-                + (w.passcode.isEmpty() ? "   (no passcode: whoever opens this address can set up tables and change decks)" : "   (passcode: " + data.resolve("web-passcode.txt") + " or PROLIFERATE_PASSCODE)"));
-        if (!w.passcode.isEmpty() && w.passkeys.passcodeOff()) System.out.println("The setup passcode is turned off: only passkeys sign in. To turn it on: ./server.sh passcode on");
-        else if (w.passcode.equals(DEFAULT_PASSCODE)) System.out.println("The setup passcode is still " + DEFAULT_PASSCODE + ", which everybody can guess. Before others can reach this server: ./server.sh passcode <new one>");
+                + (w.pin.isEmpty() ? "   (no PIN: whoever opens this address can set up tables and change decks)" : "   (PIN: " + data.resolve("web-pin.txt") + " or PROLIFERATE_PIN)"));
+        if (!w.pin.isEmpty() && w.passkeys.pinOff()) System.out.println("The setup PIN is turned off: only passkeys sign in. To turn it on: ./server.sh pin on");
+        else if (w.pin.equals(DEFAULT_PIN)) System.out.println("The setup PIN is still " + DEFAULT_PIN + ", which everybody can guess. Before others can reach this server: ./server.sh pin <new one>");
         return w;
     }
 }
