@@ -21,6 +21,8 @@ updates itself.
 
 **Mac (macOS 11 or later):** see [Download and run (Mac)](#download-and-run-mac-macos-11-or-later) below.
 
+**Ubuntu server (play in any browser):** see [Run it on an Ubuntu server](#run-it-on-an-ubuntu-server) below.
+
 **Windows without the Store (portable ZIP):**
 
 1. Download `Proliferate-<version>-windows.zip` from the **Releases** page (about 120 MB; 210 MB unpacked).
@@ -67,6 +69,55 @@ The window uses Google Chrome or Microsoft Edge if one is installed (Brave works
 and results live in `Documents/Proliferate`; app data and logs in `~/Library/Application Support/Proliferate`.
 Settings > App updates tells you when a new version is out (download it the same way; your decks are kept).
 More: [docs/MAC.md](docs/MAC.md).
+
+## Run it on an Ubuntu server
+
+The same app without a window, on a Linux computer that stays on. Set up tables, build decks and play from any browser, phone
+or computer; friends join with a link. Tried on Ubuntu on a 64-bit Intel/AMD PC. You need about 4 GB of free memory; no display.
+
+**Quick start**
+
+```sh
+sudo apt install git curl
+git clone https://github.com/cmiles7888/Proliferate.git
+cd Proliferate
+./server.sh pin <your PIN>     # choose your own, 4 characters or more; without this line it is 1234
+./server.sh                    # the first start downloads Java 17 and builds the engine: 5 to 20 minutes
+```
+
+1. When it prints `Proliferate server: http://...`, open `http://<server's address>:7790/` in a browser on the same network.
+   (`hostname -I` on the server shows its address. No answer? If its firewall is on: `sudo ufw allow 7790/tcp`.)
+2. Type the PIN under **Set up a table**, choose the seats and decks, and start.
+3. To play with friends, send them the invite link or room code. They need no PIN and install nothing.
+
+To keep it running and start it again by itself, stop it with Ctrl+C and run `./server.sh install` (a systemd user service).
+
+**Everyday commands**
+
+| | |
+|---|---|
+| `./server.sh pin` | show the PIN |
+| `./server.sh pin <new>` | change it, then restart the server |
+| `./server.sh pin on` | turn the PIN on again after it was turned off in Settings |
+| `systemctl --user restart proliferate` | restart the installed service (`status` and `stop` work too) |
+| `git pull && ./server.sh setup` | update, then restart |
+
+**Good to know**
+
+- **Change the PIN from `1234` before anybody you don't know can reach the server.** Whoever has it can change decks and
+  settings. Outside your home, use https: [behind a reverse proxy](docs/UBUNTU-SERVER.md#behind-a-reverse-proxy).
+- A browser stays signed in for 30 days. Everybody who signs in shares one profile, and there is one game at a time.
+- **Passkeys**: sign in with a fingerprint, face or screen lock. Add one per device under Settings > Data & support > Passkeys;
+  removing it signs its browsers out. Browsers allow this only at an https address with a name (or `localhost`).
+- **Passkeys only**: once there is a passkey, "Setup PIN: Turn off" beside it stops the PIN and signs out every browser that
+  used it. Add a passkey on a second device first. Lost them all? `./server.sh pin on`, no restart needed.
+- **Full screen**: a button in the menu, in "More" on a phone and at the table, where the browser allows it.
+- The game goes on when you close the page; come back to your seat in the same browser.
+- One port (7790) carries everything; the app's own ports stay on 127.0.0.1. The outside relay is off.
+- Ten wrong PINs, passkeys or room codes and that address waits ten minutes; big requests from strangers are refused before
+  they are read; pages of other sites can't use your sign-in.
+
+All settings, https, files and updating: [docs/UBUNTU-SERVER.md](docs/UBUNTU-SERVER.md).
 
 ## Features
 
@@ -250,36 +301,6 @@ Measured on the box (6 games, 4-player Commander, Mutant Menace vs 3 random prec
   `TesterServer` + `bridge/web/tester.html` (the /tester page), `tester.bat`, `my-decks/`, `results/` (gitignored)
 - `docs/PROTOCOL.md` (live JSON protocol), `docs/PC-SETUP.md` (Windows setup)
 - `tools/env.sh` – puts JDK 17 + Maven on PATH (`source tools/env.sh`)
-
-## Run it as a server (Ubuntu)
-The same app without a window, for a computer that stays on: set up tables, build decks and play from any browser, phone or
-computer. From the project folder:
-```sh
-./server.sh                    # start; the first time it downloads Java 17 and builds the engine (5 to 20 minutes)
-./server.sh install            # start it with the computer (a systemd user service)
-./server.sh pin                # show the setup PIN
-./server.sh pin <new>          # change it, then restart the server
-```
-Needs `git`, `curl` and about 4 GB of free memory; no sudo, no display. Then open `http://<server>:7790/`.
-
-**The setup PIN is `1234` until you change it.** Change it before anybody you don't know can reach the server: whoever has
-it can change decks and settings.
-
-- **Set up a table** with the PIN, once per browser (30 days). Everybody who signs in shares one profile, and there is one
-  game at a time.
-- **Friends need only the link** (`/r/<CODE>`) or the room code: no PIN, nothing to install. The invite shows it as a QR code too.
-- **Passkeys**: sign in with a fingerprint, face or screen lock instead. Add one per device under Settings > Data & support >
-  Passkeys, and remove a lost one there, which signs its browsers out. Browsers allow this only at an https address with a name
-  (or `localhost`).
-- **Passkeys only**: once there is a passkey, "Setup PIN: Turn off" beside it stops the PIN and signs out every browser that
-  used it. Add a passkey on a second device first. Lost them all? `./server.sh pin on` on the server, no restart needed.
-- **Full screen**: a button in the menu, in "More" on a phone and at the table, where the browser allows it.
-- **The game goes on** when you close the page; come back to your seat in the same browser.
-- **One port** (7790) carries everything; the app's own ports stay on 127.0.0.1. The outside relay is off.
-- **Limits for strangers**: ten wrong PINs, passkeys or room codes and that address waits ten minutes; big requests are
-  refused before they are read; pages of other sites can't use your sign-in.
-
-Settings, https behind a reverse proxy, files and updating: [docs/UBUNTU-SERVER.md](docs/UBUNTU-SERVER.md).
 
 ## Setup (Linux box)
 Needs Git and a JDK 17 (for example Temurin). From the project folder:
