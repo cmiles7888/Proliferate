@@ -49,7 +49,7 @@ final class Passkeys {
     private static final int PRESENT = 0x01, VERIFIED = 0x04, HAS_KEY = 0x40;   // touched, unlocked by its owner, a new key is included
     private static final String ODD = "The browser sent something unexpected. Try again.";
 
-    private final Path file;
+    private final Path file, off;
     private final byte[] secret;
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Long> used = new ConcurrentHashMap<>();   // challenges that worked, until they end: each works once
@@ -57,6 +57,7 @@ final class Passkeys {
 
     Passkeys(Path dataDir, byte[] secret) throws IOException {
         this.file = dataDir.resolve("web-passkeys.json");
+        this.off = dataDir.resolve("web-passcode-off");
         this.secret = secret;
         if (!Files.isRegularFile(file)) return;
         try {
@@ -65,7 +66,7 @@ final class Passkeys {
                 for (String need : new String[] {"id", "key", "rp", "name", "count", "added"}) if (!k.has(need)) throw new IllegalStateException("no " + need);
                 keys.add(k);
             }
-        } catch (RuntimeException e) {   // (the passcode still works; the file is kept to look at)
+        } catch (RuntimeException e) {   // (the file is kept to look at; a passcode that was turned off stays off: ./server.sh passcode on)
             keys.clear();
             Files.move(file, file.resolveSibling("web-passkeys.bad.json"), StandardCopyOption.REPLACE_EXISTING);
             System.err.println("Web: web-passkeys.json could not be read and is now web-passkeys.bad.json: " + e.getMessage());
@@ -184,7 +185,7 @@ final class Passkeys {
     /** Checks a signature made with one of the passkeys; the answer is its mark(). */
     synchronized String login(JsonObject body) throws Refused, IOException {
         JsonObject k = find(str(body, "id"));
-        if (k == null) throw new Refused("That passkey isn't known here, or was removed. Use the passcode.");
+        if (k == null) throw new Refused("That passkey isn't known here, or was removed. " + otherWay());
         Said s = said(body, "webauthn.get", "login", k.get("rp").getAsString());
         PublicKey key = key(bytes(k.get("key").getAsString()));
         boolean ok = false;
@@ -197,7 +198,7 @@ final class Passkeys {
         } catch (GeneralSecurityException e) { /* not a signature */ }
         if (!ok) throw new Refused("That passkey could not be checked. Try again.");
         long count = count(s.data), was = k.get("count").getAsLong();
-        if ((count > 0 || was > 0) && count <= was) throw new Refused("That passkey may have been copied, so it was refused. Use the passcode.");   // (synced ones always say 0)
+        if ((count > 0 || was > 0) && count <= was) throw new Refused("That passkey may have been copied, so it was refused. " + otherWay());   // (synced ones always say 0)
         spend(s.challenge, s.until);
         k.addProperty("count", count);
         k.addProperty("used", System.currentTimeMillis());
@@ -208,10 +209,28 @@ final class Passkeys {
     synchronized void remove(String id) throws Refused, IOException {
         JsonObject k = find(id);
         if (k == null) throw new Refused("That passkey is gone already.");
+        String rp = k.get("rp").getAsString();
+        if (passcodeOff() && keys.stream().noneMatch(o -> o != k && o.get("rp").getAsString().equals(rp))) throw new Refused("This is the last passkey here and the passcode is turned off. Turn the passcode on first.");
         int at = keys.indexOf(k);
         keys.remove(at);
         try { save(); } catch (IOException e) { keys.add(at, k); throw e; }
     }
+
+    // ------------------------------------------------------------------ passkeys only
+
+    /** The passcode signs nobody in. Asked of the disk each time, so that "./server.sh passcode on" helps at once somebody who lost their passkeys. */
+    boolean passcodeOff() { return Files.exists(off); }
+
+    /** Turns the passcode off with an answer of one of the passkeys, which shows that it works before it is the only way in; returns its mark(). */
+    synchronized String passcodeOff(JsonObject body) throws Refused, IOException {
+        String mark = login(body);
+        if (!passcodeOff()) WebFront.writePrivate(off, "The setup passcode is turned off: only passkeys sign in. Delete this file to turn it on again.\n".getBytes(StandardCharsets.UTF_8));
+        return mark;
+    }
+
+    synchronized void passcodeOn() throws IOException { Files.deleteIfExists(off); }
+
+    private String otherWay() { return passcodeOff() ? "Use another one." : "Use the passcode."; }
 
     /** Short name of a passkey, for the sign-in cookie: a removed one signs its browsers out. */
     private static String mark(JsonObject k) { return b64(sha256(bytesOf(k.get("id").getAsString()))).substring(0, 16); }

@@ -239,7 +239,7 @@ final class WebFront {
             try {
                 long until = Long.parseLong(v.substring(0, Math.max(0, v.indexOf('.'))));
                 String mark = v.indexOf('.') == v.lastIndexOf('.') ? "" : v.substring(v.indexOf('.') + 1, v.lastIndexOf('.'));
-                if (until > System.currentTimeMillis() && same(session(until, mark), v) && (mark.isEmpty() || passkeys.knows(mark))) return true;
+                if (until > System.currentTimeMillis() && same(session(until, mark), v) && (mark.isEmpty() ? !passkeys.passcodeOff() : passkeys.knows(mark))) return true;
             } catch (NumberFormatException e) { /* not ours */ }
         }
         return false;
@@ -464,6 +464,7 @@ final class WebFront {
         if (path.equals("/login") && post) {
             Map<String, String> form = form(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             String next = next(form.get("next")), back = "/setup?next=" + java.net.URLEncoder.encode(next, StandardCharsets.UTF_8);
+            if (!passcode.isEmpty() && passkeys.passcodeOff()) { go(ex, back); return; }   // (right or wrong isn't said; the page offers the passkey)
             if (!mayTry(ip)) { go(ex, back + "&wrong=wait"); return; }
             if (!passcode.isEmpty() && !same(passcode, form.getOrDefault("passcode", "").trim())) { missed(ip); go(ex, back + "&wrong=1"); return; }
             misses.remove(ip);
@@ -480,6 +481,7 @@ final class WebFront {
             o.addProperty("signedIn", in);
             o.addProperty("table", tableOpen.getAsBoolean());
             o.addProperty("passkeys", !passcode.isEmpty() && passkeys.anyAt(ex.host));
+            o.addProperty("passcodeOff", !passcode.isEmpty() && passkeys.passcodeOff());
             send(ex, 200, "application/json", o.toString().getBytes(StandardCharsets.UTF_8));
         } else if (path.equals("/")) {
             if (in) go(ex, "/app/"); else file(ex, "server.html");
@@ -513,23 +515,26 @@ final class WebFront {
     private void passkeys(Call ex, String path, boolean post, boolean in, boolean https, String ip) throws IOException {
         JsonObject o = new JsonObject();
         String purpose = "add".equals(form(ex.uri.getRawQuery()).get("for")) ? "add" : "login";
-        boolean login = path.equals("/passkeys/login") && post, ask = path.equals("/passkeys/challenge") && !post;
+        boolean login = path.equals("/passkeys/login") && post, off = path.equals("/passkeys/passcode-off") && post, ask = path.equals("/passkeys/challenge") && !post;
         int code = 200;
         try {
             if (!in && !login && !(ask && purpose.equals("login"))) { code = 401; throw new Passkeys.Refused("Sign in first."); }
             if (passcode.isEmpty()) throw new Passkeys.Refused("This server has no passcode, so there is nothing to sign in to.");
             if (ask) {
                 o.addProperty("challenge", passkeys.challenge(purpose));
-            } else if (login) {
+            } else if (login || off) {
                 if (!mayTry(ip)) throw new Passkeys.Refused("Too many wrong tries. Wait ten minutes, then try again.");
                 JsonObject b = json(ex);
                 String mark;
-                try { mark = passkeys.login(b); } catch (Passkeys.Refused e) { missed(ip); throw e; }
+                try { mark = off ? passkeys.passcodeOff(b) : passkeys.login(b); } catch (Passkeys.Refused e) { missed(ip); throw e; }
                 misses.remove(ip);
                 cookie(ex, session(System.currentTimeMillis() + SESSION_MS, mark), SESSION_MS / 1000, https);
                 o.addProperty("next", next(b.has("next") && b.get("next").isJsonPrimitive() ? b.get("next").getAsString() : null));
             } else if (path.equals("/passkeys") && !post) {
                 o.add("passkeys", passkeys.list());
+                o.addProperty("passcodeOff", passkeys.passcodeOff());
+            } else if (path.equals("/passkeys/passcode-on") && post) {
+                passkeys.passcodeOn();
             } else if (path.equals("/passkeys/add") && post) {
                 passkeys.add(json(ex), ex.origin);
             } else if (path.equals("/passkeys/remove") && post) {
@@ -681,7 +686,8 @@ final class WebFront {
         w.start(host, Integer.parseInt(opt.get("web-port")));
         System.out.println("Proliferate server: http://" + (host.equals("0.0.0.0") ? OnlineHost.lanAddresses().stream().findFirst().orElse("127.0.0.1") : host) + ":" + w.port() + "/"
                 + (w.passcode.isEmpty() ? "   (no passcode: whoever opens this address can set up tables and change decks)" : "   (passcode: " + data.resolve("web-passcode.txt") + " or PROLIFERATE_PASSCODE)"));
-        if (w.passcode.equals(DEFAULT_PASSCODE)) System.out.println("The setup passcode is still " + DEFAULT_PASSCODE + ", which everybody can guess. Before others can reach this server: ./server.sh passcode <new one>");
+        if (!w.passcode.isEmpty() && w.passkeys.passcodeOff()) System.out.println("The setup passcode is turned off: only passkeys sign in. To turn it on: ./server.sh passcode on");
+        else if (w.passcode.equals(DEFAULT_PASSCODE)) System.out.println("The setup passcode is still " + DEFAULT_PASSCODE + ", which everybody can guess. Before others can reach this server: ./server.sh passcode <new one>");
         return w;
     }
 }

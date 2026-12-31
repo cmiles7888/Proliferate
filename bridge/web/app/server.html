@@ -40,9 +40,10 @@
       <form method="post" action="/login">
         <input type="hidden" name="next" id="next" value="/app/">
         <input type="text" name="username" value="proliferate" autocomplete="username" hidden>
-        <label class="field">Setup passcode<input type="password" name="passcode" id="passcode" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+        <label class="field" id="code">Setup passcode<input type="password" name="passcode" id="passcode" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
         <div class="notice bad" id="wrong" role="alert" hidden><div></div></div>
-        <button class="btn primary">Continue</button>
+        <p class="small" id="codeOff" hidden></p>
+        <button class="btn primary" id="go">Continue</button>
         <button type="button" class="btn" id="passkey" hidden>Sign in with a passkey</button>
       </form>
     </section>
@@ -70,8 +71,18 @@
 </script>
 <script type="module">
   import { passkeysWork, prepare, signIn, cancelled } from './common/passkey.js';
-  const b = document.getElementById('passkey'), wrong = document.getElementById('wrong');
-  if (passkeysWork && (await server).passkeys) {
+  const b = document.getElementById('passkey'), wrong = document.getElementById('wrong'), s = await server;
+  if (s.passcodeOff) {   // passkeys only (Settings > Passkeys)
+    for (const id of ['code', 'go', 'wrong']) document.getElementById(id).hidden = true;
+    document.getElementById('passcode').disabled = true;
+    b.classList.add('primary');
+    if (!passkeysWork || !s.passkeys) {
+      const p = document.getElementById('codeOff');
+      p.hidden = false;
+      p.textContent = 'The passcode is turned off. Open this server at the https address your passkey was made at.';
+    }
+  }
+  if (passkeysWork && s.passkeys) {
     b.hidden = false;
     prepare('login').catch(() => {});
     b.onclick = async () => {

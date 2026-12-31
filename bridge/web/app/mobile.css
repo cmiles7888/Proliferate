@@ -570,6 +570,7 @@ html.touch .section-title > a.small { padding-block: 10px; }
 /* Settings: a long label beside one button (Your card scripts, Forget remembered answers, Install / Undo updates) was
    squeezed to a narrow column (11 lines); the label goes on top and the button takes the full width */
 html.phone.portrait .settings .set-row:has(> .btn) { flex-direction: column; align-items: stretch; gap: 10px; }
+html.phone.portrait .settings .set-row:has(> .btn) > .lbl { flex: none; }   /* (its width became a height: empty space) */
 html.phone.portrait .settings .set-row:has(> .btn) > .btn { width: 100%; }
 /* Settings > Sound: "Reset sound settings" was a 15 px tall link (its padding is inline): a taller invisible hit area */
 html.touch .settings .linklike[data-reset] { position: relative; }

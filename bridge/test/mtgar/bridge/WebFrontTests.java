@@ -110,7 +110,7 @@ final class WebFrontTests {
         String none = "x=1", rp = "mtg.example.org", ip = "203.0.113.70";
         // --- strangers
         check(ask(p, "GET", "/passkeys", null).statusCode() == 401 && ask(p, "GET", "/passkeys/challenge?for=add", null).statusCode() == 401, "a stranger sees no passkeys and can't add one");
-        for (String path : new String[] {"/passkeys/add", "/passkeys/remove"}) check(ask(p, "POST", path, "{}").statusCode() == 401, "nor change them: " + path);
+        for (String path : new String[] {"/passkeys/add", "/passkeys/remove", "/passkeys/passcode-off", "/passkeys/passcode-on"}) check(ask(p, "POST", path, "{}").statusCode() == 401, "nor change them: " + path);
         check(ask(p, "POST", "/passkeys/login", "x".repeat(5000)).statusCode() == 413, "no big uploads from strangers here either");
         // --- adding one: only at a page of this address, unlocked by its owner, with a challenge for this
         String add = challenge(p, "add", cookie);
@@ -162,9 +162,25 @@ final class WebFrontTests {
         check(refused(() -> keys.login(device(pair, id, "webauthn.get", keys.challenge("login"), SITE, rp, 5, 0))), "another device's key is refused");
         check(keys.knows(keys.login(device(rsa, id, "webauthn.get", keys.challenge("login"), SITE, rp, 5, 0))), "an RSA key signs in");
         check(new Passkeys(data, WebFront.secret(data)).list().size() == 1, "a restart keeps them");
-        // --- removing it
+        // --- passkeys only: turned off with a passkey's answer, never without one
         JsonObject gone = new JsonObject();
         gone.addProperty("id", Passkeys.b64(id));
+        String ip2 = "203.0.113.71", code = "passcode=" + WebFront.passcode(null, data);
+        check(!ok(send(p, "/passkeys/passcode-off", new JsonObject(), cookie, ip2)) && !ok(local(p, "/passkeys/passcode-off", device(pair("EC", 256), id, "webauthn.get", challenge(p, "login", none), here, "localhost", 5, 7), cookie, ip2))
+                && ask(p, "GET", "/api/status", null, "Cookie", cookie).statusCode() == 200, "the passcode can't be turned off without a passkey that works");
+        JsonObject yes = device(pair, id, "webauthn.get", challenge(p, "login", none), here, "localhost", 5, 7);
+        check(local(p, "/passkeys/passcode-off", yes, none, ip2).statusCode() == 401, "nor by a stranger");
+        r = local(p, "/passkeys/passcode-off", yes, cookie, ip2);
+        String only = r.headers().firstValue("Set-Cookie").orElse("").replaceAll(";.*", "");
+        check(ok(r) && ask(p, "GET", "/api/status", null, "Cookie", only).statusCode() == 200, "with one it can, and this browser stays signed in: " + r.body());
+        check(ask(p, "GET", "/api/status", null, "Cookie", cookie).statusCode() == 401 && ask(p, "GET", "/api/status", null, "Cookie", mark).statusCode() == 200, "browsers that used the passcode are signed out, the passkey's are not");
+        HttpResponse<String> shut = ask(p, "POST", "/login", code, "X-Forwarded-For", ip2);
+        check(shut.headers().firstValue("Set-Cookie").isEmpty() && shut.headers().firstValue("Location").orElse("").equals(ask(p, "POST", "/login", "passcode=nope", "X-Forwarded-For", ip2).headers().firstValue("Location").orElse("?")), "the passcode opens nothing, and right or wrong looks the same");
+        check(ask(p, "GET", "/server.json", null).body().contains("\"passcodeOff\":true") && new Passkeys(data, WebFront.secret(data)).passcodeOff(), "the first page knows, also after a restart");
+        check(!ok(send(p, "/passkeys/remove", gone, only, ip2)) && ask(p, "GET", "/api/status", null, "Cookie", only).statusCode() == 200, "the last passkey stays while the passcode is off");
+        check(ask(p, "POST", "/passkeys/passcode-on", "{}").statusCode() == 401, "a stranger can't turn it on");
+        check(ok(send(p, "/passkeys/passcode-on", new JsonObject(), only, ip2)) && ask(p, "POST", "/login", code, "X-Forwarded-For", ip2).headers().firstValue("Set-Cookie").isPresent(), "turned on, the passcode works again");
+        // --- removing it
         check(ok(send(p, "/passkeys/remove", gone, cookie, ip)), "it can be removed");
         check(ask(p, "GET", "/api/status", null, "Cookie", mark).statusCode() == 401, "which signs its browsers out");
         check(ask(p, "GET", "/api/status", null, "Cookie", cookie).statusCode() == 200, "and nobody else");

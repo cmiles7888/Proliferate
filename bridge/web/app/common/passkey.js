@@ -28,16 +28,24 @@ export async function prepare(purpose) {
 /** The person closed the browser's window: nothing to say. */
 export const cancelled = e => e && (e.name === 'NotAllowedError' || e.name === 'AbortError');
 
-/** Signs in; the answer is where to go on. */
-export async function signIn(next) {
+/** Has the device sign a challenge and sends the answer there. */
+async function confirm(path, more) {
   const challenge = raw(await prepare('login'));
   const c = await navigator.credentials.get({ publicKey: { challenge, rpId: location.hostname, userVerification: 'required', timeout: 120_000 } });
   delete ready.login;
   const r = c.response;
-  return (await ask('/passkeys/login', { id: b64(c.rawId), clientData: b64(r.clientDataJSON), authData: b64(r.authenticatorData), signature: b64(r.signature), next })).next;
+  return ask(path, { id: b64(c.rawId), clientData: b64(r.clientDataJSON), authData: b64(r.authenticatorData), signature: b64(r.signature), ...more });
 }
 
-export const list = async () => (await ask('/passkeys')).passkeys;
+/** Signs in; the answer is where to go on. */
+export const signIn = async next => (await confirm('/passkeys/login', { next })).next;
+
+/** Passkeys only from now on: a passkey has to say so, which shows that it works. This browser is then signed in with it. */
+export const passcodeOff = () => confirm('/passkeys/passcode-off');
+export const passcodeOn = () => ask('/passkeys/passcode-on', {});
+
+/** {passkeys, passcodeOff} */
+export const list = () => ask('/passkeys');
 export const remove = id => ask('/passkeys/remove', { id });
 
 /** Makes a passkey on this device and has the server keep its public half. */

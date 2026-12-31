@@ -270,7 +270,9 @@ it can change decks and settings.
 - **Friends need only the link** (`/r/<CODE>`) or the room code: no passcode, nothing to install. The invite shows it as a QR code too.
 - **Passkeys**: sign in with a fingerprint, face or screen lock instead. Add one per device under Settings > Data & support >
   Passkeys, and remove a lost one there, which signs its browsers out. Browsers allow this only at an https address with a name
-  (or `localhost`). The passcode keeps working.
+  (or `localhost`).
+- **Passkeys only**: once there is a passkey, "Setup passcode: Turn off" beside it stops the passcode and signs out every browser that
+  used it. Add a passkey on a second device first. Lost them all? `./server.sh passcode on` on the server, no restart needed.
 - **Full screen**: a button in the menu, in "More" on a phone and at the table, where the browser allows it.
 - **The game goes on** when you close the page; come back to your seat in the same browser.
 - **One port** (7790) carries everything; the app's own ports stay on 127.0.0.1. The outside relay is off.

@@ -3,7 +3,7 @@
 #   ./server.sh            start (the first start downloads Java and builds the rules engine: 5 to 20 minutes)
 #   ./server.sh setup      only that first part; after an update: builds the engine again if it changed
 #   ./server.sh install    start it with the computer, as a systemd user service
-#   ./server.sh passcode   show the setup passcode; with a new one behind it: change it
+#   ./server.sh passcode   show the setup passcode; with a new one behind it: change it; "on": turn it on again after Settings turned it off
 # Settings (environment): PORT (7790), HOST (0.0.0.0), PROLIFERATE_DATA_DIR (~/.proliferate),
 #   PROLIFERATE_PASSCODE (4+ characters, or "none"), PROLIFERATE_TRUST_PROXY=true (only behind your own reverse proxy)
 set -euo pipefail
@@ -50,6 +50,10 @@ case "${1:-start}" in
     exec java bridge/Launcher.java server --web-port "$PORT" --web-host "$HOST" --web-trust-proxy "${PROLIFERATE_TRUST_PROXY:-false}" ;;
   setup) prepare; java bridge/Launcher.java setup; echo "Ready. Start it with ./server.sh" ;;
   passcode)
+    if [ "${2:-}" = on ]; then
+      rm -f "$DATA/web-passcode-off"; echo "The passcode works again, from now on."; exit
+    fi
+    [ ! -e "$DATA/web-passcode-off" ] || echo "Turned off in Settings: only passkeys sign in. To turn it on: ./server.sh passcode on" >&2
     if [ $# -gt 1 ]; then
       [ "${#2}" -ge 4 ] || { echo "The passcode needs at least 4 characters." >&2; exit 1; }
       mkdir -p "$DATA"

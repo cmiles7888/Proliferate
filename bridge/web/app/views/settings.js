@@ -148,7 +148,7 @@ export function render(view, params = {}) {
           <div class="set-row"><div class="lbl"><b>Reset all settings</b><span>Back to the defaults (your decks are not touched).</span></div>
             <button class="btn" id="resetAll">Reset</button></div>
           <div class="server-only" id="passkeys" hidden></div>
-          <form class="set-row server-only" method="post" action="/logout"><div class="lbl"><b>Sign out</b><span>This browser asks for the passcode or a passkey again. Decks and settings stay on the server.</span></div>
+          <form class="set-row server-only" method="post" action="/logout"><div class="lbl"><b>Sign out</b><span>This browser has to sign in again. Decks and settings stay on the server.</span></div>
             <button class="btn">Sign out</button></form>
           <div id="joinLinks" hidden></div>
         </section>

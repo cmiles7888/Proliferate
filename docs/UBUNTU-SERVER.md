@@ -26,7 +26,15 @@ person who starts the game has the host's seat; a second signed-in browser can m
 
 Sign in with a fingerprint, face or screen lock instead of the passcode: Settings > Data & support > Passkeys > Add a passkey, once per device.
 Browsers allow this only at an https address with a name (or `localhost`), so not at `http://<ip>:7790/`. A passkey works at the
-name it was made at. The passcode keeps working. Removing a passkey signs out the browsers that used it.
+name it was made at. Removing a passkey signs out the browsers that used it.
+
+**Passkeys only.** With a passkey there, the same place offers "Setup passcode: Turn off". It asks for the passkey once, to show that
+it works, and signs out every browser that used the passcode; friends still join by their link. The last passkey of an address can't be removed
+while the passcode is off. Add one on a second device before you do this. If all are lost, run on the server:
+
+```sh
+./server.sh passcode on    # the passcode works again at once, without a restart
+```
 
 ## Settings (environment)
 
@@ -69,10 +77,11 @@ In the data folder (`~/.proliferate`):
 |---|---|
 | `my-decks/`, `results/`, `prefs.json` | decks, results, settings |
 | `web-passcode.txt` | the setup passcode |
+| `web-passcode-off` | there while the passcode is turned off |
 | `web-passkeys.json` | the passkeys' names and public keys |
 | `web-secret` | the key sign-in cookies are made with; delete it and restart to sign everybody out |
 
-The last three can be read by their owner only. A backup of the folder is a backup of everything.
+The `web-` files can be read by their owner only. A backup of the folder is a backup of everything.
 
 ## Updating
 
