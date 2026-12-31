@@ -259,6 +259,9 @@ public final class LegalityGuard {
                 if (ability.getApi() == ApiType.TapAll && ability.getSubAbility() == null && card.isCreature()) {
                     continue;
                 }
+                if (forge.ai.AiController.worthWithoutTrigger(ai, card, ability)) {
+                    continue;
+                }
                 // the permanent is still in the hand here, but it is on the battlefield when its trigger is aimed:
                 // it can be its own target (Merfolk Skydiver: +1/+1 counter on target creature you control)
                 if (!isHostile(ability) && card.isValid(tr.getValidTgts(), ai, card, ability)) {

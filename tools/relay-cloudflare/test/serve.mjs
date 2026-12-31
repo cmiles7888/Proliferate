@@ -38,7 +38,7 @@ export function start({ port, state, roomMb, ipMbDay, roomsPerIp, header, probe,
   const pages = existsSync(join(root, 'public'));
   return new Miniflare(convertV4MiniflareOptions({
     host: '127.0.0.1', port, telemetry: { enabled: false },
-    modules: [...(probe ? [{ type: 'ESModule', path: join(root, 'src', 'probe.js'), contents: PROBE }] : []), ...['worker.js', 'relay.js', 'address.js', 'friends.js', 'names.js', 'seek.js', 'count.js'].map(f => ({ type: 'ESModule', path: join(root, 'src', f) }))], modulesRoot: join(root, 'src'),
+    modules: [...(probe ? [{ type: 'ESModule', path: join(root, 'src', 'probe.js'), contents: PROBE }] : []), ...['worker.js', 'relay.js', 'address.js', 'friends.js', 'names.js', 'seek.js', 'count.js', 'ears.js'].map(f => ({ type: 'ESModule', path: join(root, 'src', f) }))], modulesRoot: join(root, 'src'),
     compatibilityDate: '2026-12-01',
     durableObjects: { RELAY: { className: 'Relay', useSQLite: true } },
     ...(state ? { resourcePersistencePath: state } : {}),   // ("durableObjectsPersist" is silently ignored by this Miniflare: a relay started again had forgotten everything)

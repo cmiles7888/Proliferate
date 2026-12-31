@@ -70,7 +70,7 @@ public class CounterAi extends SpellAbilityAi {
         }
 
         if (sa.usesTargeting()) {
-            final SpellAbility topSA = ComputerUtilAbility.getTopSpellAbilityOnStack(game, sa);
+            final SpellAbility topSA = whatToCounter(ai, sa);
             if ((topSA.isSpell() && !topSA.isCounterableBy(sa)) || ai.getYourTeam().contains(topSA.getActivatingPlayer())) {
                 // might as well check for player's friendliness
                 return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
@@ -275,6 +275,27 @@ public class CounterAi extends SpellAbilityAi {
             }
         }
         return need;
+    }
+
+    /**
+     * Proliferate (found by RageOfAbyss): the top of the stack, or the spell below it that kills the AI (Lightning Bolt with Opt cast on
+     * top): only the top was looked at, and once that has resolved it is the turn of the next. Not one that is being countered already.
+     */
+    private static SpellAbility whatToCounter(final Player ai, final SpellAbility counter) {
+        final SpellAbility top = ComputerUtilAbility.getTopSpellAbilityOnStack(ai.getGame(), counter);
+        final java.util.Set<SpellAbility> handled = new java.util.HashSet<>();
+        for (final SpellAbilityStackInstance entry : ai.getGame().getStack()) {
+            final SpellAbility spell = entry.getSpellAbility();
+            if (spell.getApi() == ApiType.Counter && ai.getYourTeam().contains(spell.getActivatingPlayer())) {
+                spell.getTargets().getTargetSpells().forEach(handled::add);
+            }
+            if (spell != top && spell != counter && spell.isSpell() && !handled.contains(spell) && !ai.getYourTeam().contains(spell.getActivatingPlayer())
+                    && worth(ai, spell) >= 10 && spell.isCounterableBy(counter) && counter.canTargetSpellAbility(spell)
+                    && (top == null || ai.getYourTeam().contains(top.getActivatingPlayer()) || worth(ai, top) < 10)) {
+                return spell;
+            }
+        }
+        return top;
     }
 
     /** What a rival's spell means for the AI: 0 = harmless, 2 = a solid card, 4 and more = has to be stopped. Public information only. */

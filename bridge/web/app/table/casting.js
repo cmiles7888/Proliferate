@@ -92,7 +92,7 @@ export function cantPay(d) {
   let r = String(d.reason || '').replace(/\s*Cancel takes (?:it|the card) back\.?/i, '').trim();
   const short = !r || /^not enough mana/i.test(r), hand = !short && !/life can.t pay the rest\. Cancel,|needs it for its own cost/i.test(r);
   if (d.unless || d.optional || !(d.options || []).some(o => o.button === 'cancel' || /^cancel/i.test(o.label))) r = r.replace(/,? or Cancel(?=\.)/i, '').replace(/\s*Cancel doesn.t stop what already triggered\./i, '').replace(/\s*Cancel, choose .*$/i, '');
-  return { hand, text: !short ? r.replace(/([^.!?])$/, '$1.') : "Not enough mana: you can't pay this with your untapped mana." };
+  return { hand, text: !short || /^not enough mana: you are \d/i.test(r) ? r.replace(/([^.!?])$/, '$1.') : "Not enough mana: you can't pay this with your untapped mana." };
 }
 
 /** A way to pay by hand that is no card: "Pay 2 life instead of {B}", "Use {G} from mana pool". */

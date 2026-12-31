@@ -423,7 +423,7 @@ export const pickLost = names => `The list does not name ${(names || []).filter(
 // 0.3.3: an Oathbreaker list's own headings ("Oathbreaker", "Signature Spell") are its Commander section
 // 0.2.4 import audit: kept in step with DeckImport.HEADER (Main Deck, Partner / Background, Unfinity sections)
 const IMP_HEADER = /^(?:\/\/\s*)?\[?(commanders?|oathbreakers?|signature\s+spells?|companion|deck|main|mainboard|maindeck|main\s+deck|sideboard|side|maybeboard|maybe|considering|tokens?|partners?|backgrounds?|attractions?|stickers?|contraptions?)\]?\s*:?\s*(?:\(\d+\))?$/i;   // 0.3.3: "[Commander]" too (DeckImport)
-const IMP_CATEGORY = /^(?:\/\/\s*)?(creatures?|lands?|instants?|sorcery|sorceries|artifacts?|enchantments?|planeswalkers?|battles?|spells?|other|nonland|non-land)\s*:?\s*(?:\(\d+\))?$/i;
+const IMP_CATEGORY = /^(?:\/\/\s*)?\[?(creatures?|lands?|instants?|sorcery|sorceries|artifacts?|enchantments?|planeswalkers?|battles?|spells?|other|nonland|non-land)\s*(?:\(\d+\))?\]?\s*:?\s*(?:\(\d+\))?$/i;   // "[ARTIFACTS]" too, as in DeckImport
 const IMP_GROUP = /^([A-Za-z][A-Za-z0-9 &/,'+-]{0,40}?)\s*\((\d{1,3})\)$/;
 const IMP_COUNT = /^(?:[xX]\s?)?(\d+)\s*[xX]?\s+(.+)$/;
 const IMP_BULLET = /^[-*•·▪●–]\s+/;

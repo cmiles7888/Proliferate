@@ -59,6 +59,25 @@ test('a friend is lost and comes back, one never does, one says goodbye; the hos
   again2.ws.close();
 });
 
+test('lost, or only gone? A closed app is no lost friend; how a line broke; back too late; the evening was over anyway', async () => {
+  const h = await opens(WS, 'CNTR23', '10.9.8.1'), NOBODY = { origin: undefined };   // (the app's own line has no page behind it, so it says no Origin)
+  const page = await open(WS, '/g/CNTR23', '10.9.8.2', APP), app = await open(WS, '/g/CNTR23', '10.9.8.2', NOBODY), b = await open(WS, '/g/CNTR23', '10.9.8.3', APP), b2 = await open(WS, '/g/CNTR23', '10.9.8.3', NOBODY), c = await open(WS, '/g/CNTR23', '10.9.8.4', WEB);
+  for (const x of [page, app, b, b2, c]) x.send('x');
+  await sleep(200);
+  page.ws.close(1001); await sleep(50); app.ws.terminate(); await sleep(1800);   // the window is closed, 20 seconds later Proliferate ends
+  let n = await plus(); assert.deepEqual([n['lost.cut'], n['lost.quiet'], n['friend.gone']], [undefined, undefined, undefined], 'who closes Proliferate was not lost');
+  b.ws.terminate(); await sleep(100);                      // the page is cut off while the app's own line still stands
+  n = await plus(); assert.equal(n['lost.cut'], 1); await open(WS, '/g/CNTR23', '10.9.8.3', NOBODY); await sleep(1700);
+  h.send('C5:1001:no answer'); await sleep(100);
+  n = await plus(); assert.deepEqual([n['lost.quiet'], n['friend.back']], [1, undefined], 'the app\'s own line is nobody who came back');
+  await fetch(HTTP + '/test/alarm'); assert.equal((await plus())['friend.gone'], 1);
+  const back = await open(WS, '/g/CNTR23', '10.9.8.4', WEB); await sleep(50); assert.equal((await plus())['friend.back'], 1);
+  const late = await open(WS, '/g/CNTR23', '10.9.8.3', APP); await sleep(150); n = await plus(); assert.deepEqual([n['friend.gone'], n['friend.late']], [1, 1], 'after the wait: did not come back in time, and yet came');
+  late.ws.terminate(); await sleep(100); await over(h);
+  n = await plus(); assert.deepEqual([n['friend.gone'], n['gone.over'], n['people.4'], n['friends.web'], n['friends.app']], [2, 1, 1, 1, 2]);
+  back.ws.close();
+});
+
 test('tries that are refused: no such code, room over, full, by the host, a limit; a page that keeps trying is one', async () => {
   const h = await opens(WS, 'CNTD23', '10.9.3.1');
   for (let i = 0; i < 5; i++) assert.equal(await open(WS, '/g/NOPE23', '10.9.3.2'), null);
@@ -88,7 +107,7 @@ test('the voice room link, a search on Discord and who asks through it; and noth
   const n = await plus(); assert.deepEqual([n.talk, n.seek, n['seek.ask']], [2, 1, 1]);
   // while the room is open: its own row has a few small numbers, no person
   const row = (await storage()).find(([k]) => k === 'room:CNTK23')[1];
-  assert.deepEqual(Object.keys(row.n).filter(k => !['m', 'w', 'a', 'z', 'away'].includes(k)), []);
+  assert.deepEqual(Object.keys(row.n).filter(k => !['m', 'w', 'a', 'z', 'away', 'out'].includes(k)), []);
   await over(h);
   a.say({ t: 'seek', on: false }); await sleep(400);
   const rows = (await storage()).filter(([k]) => k.startsWith('count:')), text = JSON.stringify(rows), said = await (await ask()).text();

@@ -1,6 +1,8 @@
 // Proliferate: Home screen. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import { api, decks, decksSnapshot } from '../common/api.js';
 import { recentDecks, pushRecent, pruneRecent, linkIsSet, KOFI_PLACEHOLDER, saveDraft, loadDraft, loadLobby, saveLobby, recentEditSaved, looseName, WALKTHROUGH_URL, YOUTUBE_CHANNEL_URL, rivalNames } from '../common/store.js';
+import { DISCORD_URL } from '../common/bugreport.js';
+import { donateLink, isSupporter } from '../common/supportnudge.js';
 import { h, esc, icon, toast, timeAgo, deckTitle, isDeckFile, dialog } from '../common/ui.js';   // 2026-12-18 QA F19: + dialog
 import { constructed, fillDeckMeta, deckMeta, saveDeckFlow, fileHolds, belongsTo, sameList, keepPlayBox } from '../common/decksave.js';   // 2026-12-18 QA F19: + saveDeckFlow
 import { textWithCommanders, pickLost } from '../common/deckeditor.js';   // 2026-12-18 QA F19
@@ -58,7 +60,7 @@ export async function render(view) {
         </div>
         <div class="quick">${last ? `Last deck: <b>${esc(last.name)}</b> · ${timeAgo(last.at)}` : 'Play or test a deck once and it shows up here for one-click games.'}</div>
         <!-- 2026-12-20: the way to the walkthrough video and the channel (plain links: open only when clicked) -->
-        <div class="hero-videos"><a class="btn alive" href="${WALKTHROUGH_URL}" target="_blank" rel="noopener" data-walkthrough aria-label="Watch the walkthrough">${icon('play', 'sm')} <span class="hv-long" aria-hidden="true">Watch the walkthrough</span><span class="hv-short" aria-hidden="true">Walkthrough</span></a><a class="btn alive" href="${YOUTUBE_CHANNEL_URL}" target="_blank" rel="noopener" aria-label="Proliferate on YouTube"><span class="hv-long" aria-hidden="true">Proliferate on YouTube</span><span class="hv-short" aria-hidden="true">YouTube</span> ${icon('external', 'sm')}</a></div>
+        <div class="hero-videos"><a class="btn alive" href="${WALKTHROUGH_URL}" target="_blank" rel="noopener" data-walkthrough aria-label="Watch the walkthrough">${icon('play', 'sm')} <span class="hv-long" aria-hidden="true">Watch the walkthrough</span><span class="hv-short" aria-hidden="true">Walkthrough</span></a><a class="btn alive" href="${YOUTUBE_CHANNEL_URL}" target="_blank" rel="noopener" aria-label="Proliferate on YouTube"><span class="hv-long" aria-hidden="true">Proliferate on YouTube</span><span class="hv-short" aria-hidden="true">YouTube</span> ${icon('external', 'sm')}</a><a class="btn alive" href="${DISCORD_URL}" target="_blank" rel="noopener" data-discord aria-label="Find players on Discord"><span class="hv-long" aria-hidden="true">Find players on Discord</span><span class="hv-short" aria-hidden="true">Discord</span> ${icon('external', 'sm')}</a>${donateLink() && !isSupporter() ? `<a class="btn alive home-support" href="#/support" aria-label="Support Proliferate"><span class="dollar" aria-hidden="true">$</span> <span aria-hidden="true">Support<span class="hs-more"> Proliferate</span></span></a>` : ''}</div>
       </div>
       <div class="hero-art hero-emblem" aria-hidden="true">
         <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>

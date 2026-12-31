@@ -1,7 +1,8 @@
 // Proliferate: start a live game and mount the game table (table/table.js, built separately). Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
-import { api, get } from './api.js';
+import { api, get, post } from './api.js';
 import { socketHere } from './platform.js';
 import { h, icon, esc, toast, confirmDialog } from './ui.js';
+import { leaveSeat } from './lobby.js';
 
 const WS_KEY = 'stackwise.lastWs';
 let mounted = null;
@@ -94,9 +95,12 @@ export async function mountGame(ws) {
   layer.appendChild(container);
   // QA3 N10: leaving the table always shows a freshly rendered Home (it used to keep the Home drawn before the game,
   // e.g. "A game is in progress · Rejoin" for a game that had ended meanwhile).
-  const onExit = () => {
+  const onExit = how => {
+    if (how?.out) leaveSeat(ws);   // out of a friend's game: Play with friends is free for another one
+    const open = !!mounted?.wait?.open;
     unmountGame();
-    if (location.hash !== '#/home') location.hash = '#/home';
+    const to = open ? '#/online' : '#/home';   // (my table is open: back to where I wait)
+    if (location.hash !== to) location.hash = to;
     else window.dispatchEvent(new HashChangeEvent('hashchange'));
   };
   try {
@@ -104,6 +108,7 @@ export async function mountGame(ws) {
     if (typeof m.mountTable !== 'function') throw new Error('table.js has no mountTable()');
     const handle = m.mountTable(container, { ws, onExit });
     mounted = { handle };
+    if (!/\/(r|g)\/[A-Za-z0-9]+\/?$/.test(String(ws))) lineOver(container, mounted);   // (not at a friend's table)
     // QA #38: the address says where you are (#/game) while the table is open. Going to any other screen (browser
     // Back, a typed #/play) closes the table and shows that screen; the game keeps running (Home offers Rejoin).
     if (!location.hash.startsWith('#/game')) history.pushState({ appIdx: ((history.state && history.state.appIdx) || 0) + 1 }, '', '#/game');   // 0.3.3: with its depth, so Forward from Home opens the table again (shell.js)
@@ -114,9 +119,29 @@ export async function mountGame(ws) {
   }
 }
 
+/** My own table is open meanwhile: who asks is said in this game (waitgame.js). */
+async function lineOver(container, at) {
+  try {
+    const { waitLine } = await import('./waitgame.js');
+    const root = container.querySelector('.tw-table');
+    if (mounted === at && root) at.wait = waitLine({ root, toTable: () => { unmountGame(); if (location.hash !== '#/online') location.hash = '#/online'; else window.dispatchEvent(new HashChangeEvent('hashchange')); },
+      begin: async () => {
+        at.handle?.leaving?.(true);   // (the old game ends at that moment: not a word about it on the screen)
+        try {
+          const r = await post('/api/online/start', { force: false });
+          if (!r || r.ok === false || !r.ws) throw new Error((r && r.error) || 'The game did not start. Try again.');
+          if (mounted !== at) return;
+          sessionStorage.setItem(WS_KEY, r.ws);
+          await mountGame(r.ws);
+        } catch (e) { at.handle?.leaving?.(false); throw e; }
+      } });
+  } catch (e) { console.warn('The line about the open table is missing:', e && e.message); }
+}
+
 export function unmountGame() {
   const layer = document.getElementById('tableLayer');
   const app = document.getElementById('app');
+  mounted?.wait?.end();
   if (mounted && mounted.handle && typeof mounted.handle.unmount === 'function') {
     try { mounted.handle.unmount(); } catch (e) { console.warn(e); }
   }

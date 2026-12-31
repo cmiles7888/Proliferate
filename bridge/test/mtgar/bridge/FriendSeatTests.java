@@ -157,7 +157,7 @@ public class FriendSeatTests {
             int t = turn(g), asked = gus.asked.get();
             OnlineTests.waitFor(() -> turn(g) >= t + i % 4 || g.hasLost() || gus.over, 180000, "the AI plays on");
             check(gus.asked.get() == asked, "Gus isn't asked anything meanwhile");
-            check(last(gus, "seatAi", m -> m.get("ai").getAsBoolean()) != null, "his page knows it");
+            OnlineTests.waitFor(() -> last(gus, "seatAi", m -> m.get("ai").getAsBoolean()) != null, 15000, "his page knows it");   // (its own line: on a busy PC a moment after the seat has changed)
             gus.ws.send("{\"type\":\"takeBack\"}");
             Thread.sleep(1100);   // (one a second)
         });

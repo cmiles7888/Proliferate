@@ -1431,10 +1431,16 @@ public class PhaseHandler implements IHasForgeLog {
             if (resolver != null) {
                 resolver.run();
             }
+            if (game.isGameOver()) {
+                return false; // Proliferate (found by RageOfAbyss): what still waits on the stack stays there, onPhaseEnd doesn't allow that
+            }
             onPhaseEnd();
             // ending a phase (end of turn effects, cleanup) can put triggers on the stack: they must be gone before the next one
             for (int i = 0; resolver != null && i < 3 && !game.getStack().isEmpty() && !game.isGameOver(); i++) {
                 resolver.run();
+            }
+            if (game.isGameOver()) {
+                return false;
             }
             advanceToNextPhase();
             onPhaseBegin();

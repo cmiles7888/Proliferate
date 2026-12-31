@@ -53,7 +53,7 @@ function setTitle(t) {
 function back() {
   if (!looking()) return;
   try { shown?.close(); } catch { /* gone */ }
-  shown = null;
+  shown = null; hushNote();
   setTimeout(() => {   // (after the table's own "Your move!" has put back what it found)
     if (base === null || !looking()) return;
     watch?.disconnect(); watch = null;
@@ -66,7 +66,7 @@ function back() {
 /** Not in every browser: none on iPhones, not from a page on Android, not on a page without https (a home game's address). */
 export const canTell = () => typeof Notification === 'function' && globalThis.isSecureContext === true && !/Android/i.test(navigator.userAgent);
 const wish = on => { try { if (on == null) return localStorage.getItem(KEY) === '1'; if (on) localStorage.setItem(KEY, '1'); else localStorage.removeItem(KEY); } catch { /* private mode */ } return !!on; };
-const telling = () => canTell() && Notification.permission === 'granted' && wish();
+export const telling = () => canTell() && Notification.permission === 'granted' && wish();
 function tell(title, body, run, loud) {
   if (!telling()) return;
   try {
@@ -74,6 +74,21 @@ function tell(title, body, run, loud) {
     n.onclick = () => { try { window.focus(); n.close(); } catch { /* gone */ } run?.(); };
   } catch { /* the browser has them, but not for pages */ }
 }
+/** An open game, for whoever switched that on (opentable.js): a message without any sound; it goes when they come back. */
+export const mayTell = () => canTell() && Notification.permission === 'granted';
+export const blocked = () => canTell() && Notification.permission === 'denied';
+/** The browser's own question, only from a click. Resolves to its answer. */
+export const askTell = () => new Promise(r => { const x = Notification.requestPermission(r); x?.then?.(r, () => r('default')); });   // (Safari once had only the callback)
+let quiet = null;
+export function quietNote(title, body, run) {
+  hushNote();
+  if (!mayTell()) return;
+  try {
+    const n = quiet = new Notification(title, { body, icon: ICON, tag: 'proliferate-open', silent: true });
+    n.onclick = () => { try { window.focus(); n.close(); } catch { /* gone */ } run?.(); };
+  } catch { /* the browser has them, but not for pages */ }
+}
+export function hushNote() { try { quiet?.close(); } catch { /* gone */ } quiet = null; }
 /** The quiet choice, '' where there is nothing to choose: there the title tells it, and the sound if it is not silent in the background. */
 export const tellChoice = label => canTell() ? `<label class="ol-check ol-tell" title="A sound and a message on your screen while another window is in front"><input type="checkbox" data-tell ${telling() ? 'checked' : ''}><span>${label} <span data-tellsays role="status"></span></span></label>` : '';
 async function choose(box) {
@@ -81,7 +96,7 @@ async function choose(box) {
   word('');
   if (!box.checked) { wish(false); return; }
   let p = Notification.permission;
-  if (p === 'default') { box.checked = false; p = await new Promise(r => { const x = Notification.requestPermission(r); x?.then?.(r, () => r('default')); }); }   // (Safari once had only the callback)
+  if (p === 'default') { box.checked = false; p = await askTell(); }
   box.checked = p === 'granted';
   if (p === 'granted') wish(true);
   else if (p === 'denied') word('· Your browser blocks messages from this page. The title of this window still tells you.');

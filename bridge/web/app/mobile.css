@@ -1091,6 +1091,9 @@ html.phone .op-buy, html.touch.phone .op-buy { display: inline-flex; align-items
 /* 2026-12-20: Home's walkthrough + YouTube links side by side on a phone (44 px touch height kept) */
 html.phone .home .hero-videos { flex-wrap: nowrap; gap: 6px; margin-top: 8px; }
 html.phone .home .hero-videos .btn { flex: 1 1 0; min-width: 0; padding: 6px 10px; justify-content: center; }
+html.phone.portrait .home .hero-videos .btn { flex: 1 1 auto; gap: 5px; padding: 6px; }   /* three in one row on a narrow phone */
+html.phone.portrait .home .hero-videos .ico { width: 14px; height: 14px; }
+html.phone .home .hero-videos .home-support { display: none; }   /* phones: Support is under More */
 html.phone .home .hero-videos .hv-long { display: none; }
 html.phone .home .hero-videos .hv-short { display: inline; }
 

@@ -11,7 +11,7 @@ function server(c = {}) {
   s.c = { owned: 0, names: 0, decks: [], calls: [], ...c };
   const say = o => ({ ok: true, ...o }), sum = () => ({ owned: s.c.owned, free: s.c.owned, inDecks: 0, names: s.c.names, ownedDecks: s.c.decks.length, notRecognised: 0, tokens: 0, binders: [], imports: [], undoImport: { ok: false }, undoLast: { ok: s.c.owned > 0, what: 'x' } });
   const API = {
-    '': sum, decks: () => ({ decks: s.c.decks }), names: () => ({ names: [{ name: 'Sol Ring', owned: 0 }] }),
+    '': sum, decks: () => ({ decks: s.c.decks }), names: () => ({ names: s.c.typed || [{ name: 'Sol Ring', owned: 0 }] }),
     preview: b => ({ cards: 100, imported: 100, notRecognised: 0, leftOut: 0, tokens: 0, bulk: 100, before: 0, owned: b.answers.Krenko === 'out' ? 200 : 140, files: [{ name: 'list.csv' }], lists: [], sameDecks: [], folderDecks: [], notes: [], problems: [], decks: b.answers.Krenko ? [] : [DECK] }),
     import: b => { s.c.owned = b.answers.Krenko === 'out' ? 200 : 140; s.c.names = 3; return { owned: s.c.owned }; },
     add: b => { s.c.owned += b.count; s.c.names = s.c.names || 1; return { text: 'You own 1.' }; },
@@ -56,6 +56,17 @@ cases.staleundo = async (b, eq) => {
   await p.locator('[data-plus]').click(); await sleep(600);
   await p.locator('[data-add]').click(); await p.keyboard.type('sol'); await sleep(400); await p.keyboard.press('Enter'); await sleep(900);
   eq('a notice whose Undo would take back something else is gone', [(await toasts(p)).length, last(s, 'add').name], [0, 'Sol Ring']);
+  await close();
+};
+cases.othername = async (b, eq) => {   // the big name printed on a special version stands under the card's own name; what is added is the card
+  const typed = [{ name: 'Kynaios and Tiro of Meletis', as: 'The Welcoming Committee', owned: 2 }, { name: "Dovin's Veto", owned: 0 }];
+  const s = server({ owned: 5, names: 5, typed }), { page: p, close } = await b.open(s, { hash: '#/collection' });
+  await p.locator('[data-plus]').click(); await sleep(600);
+  await p.locator('[data-add]').click(); await p.keyboard.type('the welcoming'); await sleep(500);
+  eq('both names', (await p.locator('.col-sug button').allInnerTexts()).map(t => t.replace(/\s*\n\s*/g, ' | ')), ['Kynaios and Tiro of Meletis | The Welcoming Committee | you own 2', "Dovin's Veto"]);
+  if (process.env.PICS) await p.screenshot({ path: `${process.env.PICS}/othername.png` });
+  await p.keyboard.press('Enter'); await sleep(700);
+  eq('the real card is added', last(s, 'add').name, 'Kynaios and Tiro of Meletis');
   await close();
 };
 cases.tile = async (b, eq) => {

@@ -157,6 +157,15 @@ public final class SmartStops {
     /** fb-0196: a combo's repeat ended before the stop it had set Hold for (CycleRepeat). */
     synchronized void dropHold() { hold = false; }
 
+    /**
+     * Settings sent while nothing is asked. A Hold among them is for the turn it is pressed in, not for the turn of the next
+     * look (pressed in one rival's last step it stopped you in the next rival's turn): the table's button goes by that turn too.
+     */
+    public synchronized void applyWaiting(JsonObject s, Game game) {
+        apply(s, null);
+        if (s.has("hold") && hold && game != null && game.getPhaseHandler() != null) holdTurn = game.getPhaseHandler().getTurn();
+    }
+
     /** Read settings sent by the client: {"enabled":true,"myStops":["MAIN1"],"hold":true,"endTurn":true,...}. */
     public synchronized void apply(JsonObject s, Game game) {
         if (s.has("enabled")) enabled = s.get("enabled").getAsBoolean();
@@ -168,7 +177,12 @@ public final class SmartStops {
         if (s.has("stopBeforeMyTurn")) stopBeforeMyTurn = s.get("stopBeforeMyTurn").getAsBoolean();
         if (s.has("stopOnEveryOpponentSpell")) stopOnEveryOpponentSpell = s.get("stopOnEveryOpponentSpell").getAsBoolean();
         if (s.has("endTurnInterrupts")) endTurnInterrupts = s.get("endTurnInterrupts").getAsBoolean();
-        if (s.has("hold")) { hold = s.get("hold").getAsBoolean(); holdTurn = -1; }
+        if (s.has("hold")) {
+            hold = s.get("hold").getAsBoolean();
+            holdTurn = -1;
+            // fb-0619: pressed while End turn runs: the later press counts (End turn went on past the stop Hold had promised)
+            if (hold && !s.has("endTurn")) endTurnUntil = -1;
+        }
         if (s.has("resolveAll")) {
             resolveAll = s.get("resolveAll").getAsBoolean();
             resolveAllKey = resolveAll && repeatCount >= 2 ? repeatKey : null;   // 0.3.3 (combos audit #6): pressed at a repeating trigger
@@ -328,16 +342,22 @@ public final class SmartStops {
      * affordable pump or ability that can still help an attacking creature of theirs (A57), mine = their hand and what they
      * can play, as one text (D221: did anything change for them?), ally = their teammates' creatures (",12,15,") when they can
      * pay for something of sorcery speed, reached = those of them that such a play would help ("creatures your team
-     * controls", "all creatures"; not Overrun, which is for your own). Names, or null.
+     * controls", "all creatures"; not Overrun, which is for your own), answer = an affordable card in hand that answers all
+     * attackers at once (Aetherize; not a Fog), while somebody else is attacked (fb-0644). Names, or null.
      */
-    public record Held(String trick, String attack, String mine, String ally, String reached) {
-        static final Held NONE = new Held(null, null, null, null, null);
+    public record Held(String trick, String attack, String mine, String ally, String reached, String answer) {
+        static final Held NONE = new Held(null, null, null, null, null, null);
     }
 
     private Held held = Held.NONE;
 
     /** fb-0418: is this a step of your own turn you want to be asked in? */
     synchronized boolean mine(String phase) { return enabled && myStops.contains(phase); }
+
+    private boolean tappedOut = false;                // GitHub 63: see tappedOut(boolean)
+
+    /** GitHub 63: said before each decide: no mana, nothing to tap for any, and every action surely can't be paid. */
+    public synchronized void tappedOut(boolean b) { tappedOut = b; }
 
     /** fb-0401: said before each decide: does the player hold a land or a card they can pay for? */
     public synchronized void cardToPlay(boolean b) { cardToPlay = b; }
@@ -561,14 +581,15 @@ public final class SmartStops {
         // "nothing you can do" pass below (it returned first, so with nothing to do neither was ever cleared)
         if (endTurnUntil >= 0 && myTurn && ph.getTurn() != endTurnUntil) endTurnUntil = -1;
         if (resolveAll && top == null) resolveAll = false;
-        // 0.3.3 (A82, PC-22: an unused Hold stopped you turns later at an empty moment): it is for this turn, and it is used up
-        // by the first moment you could have held, also when there was nothing you could do then
+        // 0.3.3 (A82, PC-22: an unused Hold stopped you turns later at an empty moment): it is for this turn
+        // fb-0619, fb-0549: a moment with nothing you can do no longer uses it up: the table says "stops at your next chance to
+        // act", and that is the first moment of this turn with something to do
         if (hold) {
             if (holdTurn < 0) holdTurn = ph.getTurn();
             else if (holdTurn != ph.getTurn()) hold = false;
         }
         if (top != null && !ally(top.getActivatingPlayer(), player)) mainAsked = null;   // 0.3.3 (D221): not only your ally acted
-        if (!hasActions) { hold = false; noteIfTargeted(top, player); return Verdict.pass("Nothing you can do"); }
+        if (!hasActions) { noteIfTargeted(top, player); return Verdict.pass("Nothing you can do"); }
 
         // "End turn": runs until your next turn begins
         if (endTurnUntil >= 0) {
@@ -682,6 +703,8 @@ public final class SmartStops {
                 boolean beforeCombat = "MAIN1".equals(phase) && idle.canAttack();
                 return Verdict.pass(beforeCombat ? IDLE_BEFORE_COMBAT : IDLE_TURN_PASSED);
             }
+            // GitHub 63: a step ticked for your own turn, when it is certain that you can't do a thing (the main phases have their own setting)
+            if (tappedOut && otherZone == null && myStops.contains(phase) && !phase.startsWith("MAIN")) return Verdict.pass(TAPPED_OUT);
             if (myStops.contains(phase)) {
                 // 0.3.3 (D221: Team battle asked your main phase again after every spell of your ally): once, until something
                 // changes for you (your hand, what you can play, or anyone else's spell or ability)
@@ -719,8 +742,8 @@ public final class SmartStops {
             return Verdict.pass("Not one of your stops");
         }
         // 0.3.3 (formats audit #9): a step the player ticked for opponents' turns stops even when the affordability answer says
-        // nothing can be paid (it can be wrong, as with Heroic Intervention): the player asked for it
-        if (theirStops.contains(phase)) return Verdict.stop(stepName(phase) + " (" + ph.getPlayerTurn().getName() + "'s turn)");
+        // nothing can be paid (it can be wrong, as with Heroic Intervention): the player asked for it. Not when they are tapped out (GitHub 63)
+        if (theirStops.contains(phase) && !tappedOut) return Verdict.stop(stepName(phase) + " (" + ph.getPlayerTurn().getName() + "'s turn)");
         // before the affordability answer, which knows nothing of an outlet that makes mana (Ashnod's Altar)
         String chance = stopBeforeMyTurn && (ph.getPhase() == PhaseType.UPKEEP || ph.getPhase() == PhaseType.END_OF_TURN && !nextOpponentTurnIsMine(game, player)) ? newChance(game, player) : null;
         if (chance != null) return Verdict.stop(stepName(phase) + " (" + ph.getPlayerTurn().getName() + "'s turn): " + chance);
@@ -734,13 +757,14 @@ public final class SmartStops {
                 && nextOpponentTurnIsMine(game, player)) {
             return Verdict.stop("Last chance before your turn (" + ph.getPlayerTurn().getName() + "'s end step)");
         }
-        if (theirStops.contains(phase)) return Verdict.stop(stepName(phase) + " (" + ph.getPlayerTurn().getName() + "'s turn)");
+        if (theirStops.contains(phase) && !tappedOut) return Verdict.stop(stepName(phase) + " (" + ph.getPlayerTurn().getName() + "'s turn)");
         if (otherZone != null) return Verdict.stop(otherZone);
         return Verdict.pass(hitTurn == ph.getTurn() ? NOTHING_MORE : "Nothing that involves you");
     }
 
     // fb-0472: right below "Essence Pulse resolves, Skrelv dies" the log said "Auto-passed: Nothing that involves you". That line was about
     // the empty stack afterwards, but it read as if the spell had not concerned you: in a turn in which something hit you it isn't said
+    static final String TAPPED_OUT = "Nothing you can pay for right now";
     static final String NOTHING_MORE = "Nothing more to respond to", STOP_OFF = "Your stop for this is switched off";
     private SpellAbility hitLooked = null;   // the opponent's stack item looked at last
     private boolean hitTop = false;          // it targets you or yours, or is an effect that reaches your side
@@ -893,6 +917,8 @@ public final class SmartStops {
         if (attackers) {
             if (n > 0) return who + " attacks you with " + n + (n == 1 ? " creature" : " creatures");
             if (ally > 0) return who + " attacks your teammate with " + ally + (ally == 1 ? " creature" : " creatures");
+            // fb-0644, fb-0580: somebody else is attacked, and this is the moment for the Aetherize in your hand
+            if (held.answer() != null) return who + " attacks: you can cast " + held.answer();
             return null;
         }
         // declare blockers

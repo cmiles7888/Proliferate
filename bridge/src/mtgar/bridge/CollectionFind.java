@@ -43,6 +43,8 @@ final class CollectionFind {
     private final CollectionCards db;
     private final Function<String, Facts> facts;
     private final Function<String, Double> price;
+    private String calledFor = "";
+    private Set<String> called = Set.of();
 
     CollectionFind(CollectionState s, CollectionCards db, Function<String, Facts> facts, Function<String, Double> price) { this.s = s; this.db = db; this.facts = facts; this.price = price; }
 
@@ -150,11 +152,13 @@ final class CollectionFind {
     private static String mv(Facts f) { return f.mv() < 0 || f.types().contains("Land") && f.types().size() == 1 ? "" : f.mv() >= 7 ? "7" : "" + f.mv(); }
 
     /** 0 the name begins so, 1 has it, 2 the type line ("legendary dragon"), 3 the rules text; 9 = nowhere. */
-    private static int rank(Ask a, String name, Facts f) {
+    private int rank(Ask a, String name, Facts f) {
         if (!a.key.isEmpty()) {
             String k = key(name);
             if (k.startsWith(a.key)) return 0;
             if (k.contains(a.key)) return 1;
+            if (!a.key.equals(calledFor)) { called = db.called(a.key).keySet(); calledFor = a.key; }
+            if (called.contains(name)) return 1;   // the other name printed on it ("Shadowbringers" is Dovin's Veto)
         }
         if (a.text.length() < 3) return a.key.isEmpty() && f.text().contains(a.text) ? 3 : 9;
         boolean all = !f.line().isEmpty();

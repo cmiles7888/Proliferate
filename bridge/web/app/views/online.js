@@ -7,7 +7,7 @@ import { preconOptions, preconTitle } from '../common/precons.js';
 import { chooseDeck, pasteDeck } from '../common/deckchoose.js';
 import { audioWithFriends } from '../common/audio.js';
 import { mountGame, unmountGame, gameMounted, gameState, lastWs } from '../common/game.js';
-import { QUICK_CHAT, guestTarget, cleanRelay, connectLobby, rememberSeat, seatLine, styleWord, saveRoom, savedSeats, seatInstead, seatToGoBack, refusedForNow, waitForSeat, WAITS, forgetRoom, seatGone, muted, muteButton, talk, takeBack, returned, whoseApp } from '../common/lobby.js';
+import { QUICK_CHAT, guestTarget, cleanRelay, connectLobby, nextGame, rememberSeat, seatLine, styleWord, saveRoom, savedSeats, seatInstead, seatToGoBack, refusedForNow, waitForSeat, WAITS, forgetRoom, seatGone, muted, muteButton, talk, typed, readable, chatNote, takeBack, returned, whoseApp } from '../common/lobby.js';
 import { returnCode } from '../common/backcode.js';
 import { qrSvg } from '../common/qr.js';            // R21 connect: the invite as a QR code (made here, no outside service)
 import { androidApp, onServer } from '../common/platform.js';   // R21 connect: "this phone" wording when the phone app hosts
@@ -158,6 +158,8 @@ export async function render(view, params = {}) {
   // 0.3.6: the link of a table that looks for players on Discord (#/online?table=..., JoinLink.java): shown on the first page; the person asks
   const seekLink = /^[A-HJ-NP-Z2-9]{16}$/.test(params?.table || '') ? params.table : '';
   if (seekLink && !info.hosting && !(saved && saved.url)) tab = 'friends';
+  const askAt = /^[\w-]{6,40}$/.test(params?.ask || '') && !info.hosting && !(saved && saved.url) ? params.ask : '';   // "Join" on the card in the menus
+  if (askAt) tab = 'friends';
   // (the first page stays open beside a room; its button "Go to my table" brings you back)
   view.addEventListener('click', e => {
     const to = e.target.closest?.('[data-tab]')?.dataset.tab;
@@ -234,6 +236,7 @@ export async function render(view, params = {}) {
   const seekOf = text => (/\/t\/([A-HJ-NP-Z2-9]{16})(?![A-Z0-9])/i.exec(text) || ['', ''])[1].toUpperCase();
   const IN = 'online.letin';   // the pass we went in with (a page drawn again doesn't go in twice)
   F = createFriends({
+    typing: () => !!info.typing,
     body, opts, save: () => saveOpts(opts), relay, deckOptions, deckNote: deckRetryNote, show, leaveFirst,
     goesOn: () => !!info.copies, hosting: () => !!info.hosting, seated: () => !!lobby, device: onAndroid() ? 'phone' : DEV,
     /** The link or code of the first page: the Join page does the rest, and says what is wrong there. */
@@ -249,7 +252,6 @@ export async function render(view, params = {}) {
     /** Host a game, while my table waits: the room as it is now (null: the server didn't answer), closed without a question, or started. */
     async room() { try { const v = await get('/api/online/lobby'); if (alive) roomNews(v); if (!v.hosting) info.hosting = false; return v; } catch { return null; } },
     async closeTable() { try { await post('/api/online/stop', {}); info.hosting = false; } catch (e) { toast(e.message, 'bad'); } if (alive) { bars(); F.poll(); } },
-    startNow() { show('host'); body.querySelector('#olStart').click(); },
     lastPlayed: () => [...played.values()].at(-1),
     /** The seats this app has in a friend's room (the newest one), from before it was closed. */
     seats: savedSeats, goBack(s) { if (s) { tab = 'join'; startGuest(s.url, s.code, s.name, s.key); renderTab(); } }, forgetSeats() { const s = savedSeats(); if (s.length) forgetRoom(s[0].url); },
@@ -388,7 +390,7 @@ export async function render(view, params = {}) {
             <div class="seg" role="group" aria-label="Format"><button type="button" data-fmt="commander">Commander</button><button type="button" data-fmt="constructed">Constructed</button></div></div>
           <label class="field">Your name<input type="text" id="olName" maxlength="24" value="${esc(opts.name || '')}" placeholder="Host"></label>
           <div class="row" style="margin-top:14px"><span class="small dim">Who can join</span><div class="seg" role="group" aria-label="Who can join"><button type="button" data-open="0">Friends only</button><button type="button" data-open="1" ${relayOn ? '' : 'disabled'}>Anyone</button></div></div>
-          <div class="ol-anyone" id="olAnyone" hidden><p class="small">Your table is on the list of open tables. Whoever looks for a game finds it. You say yes or no to each player. There are only the ready phrases, no free chat.</p>
+          <div class="ol-anyone" id="olAnyone" hidden><p class="small">Your table is on the list of open tables. Whoever looks for a game finds it. You say yes or no to each player. ${info.typing ? 'Everybody can type there, and a filter keeps it clean. You can switch it to ready phrases only.' : 'There are only the ready phrases, no free chat.'}</p>
             <div class="row" id="olBracket"><span class="small dim">What bracket do you want to play?</span>${bracketSeg(0, 'data-hbr')}<span class="small dim" id="olBrSays"></span></div><div class="fr-seek" id="olSeekSet" hidden></div></div>
           <div class="row ol-openrow" style="margin-top:16px"><button type="button" class="btn primary" id="olOpen"></button><span class="small dim">You can change every seat later too.</span></div>
           <div id="olHostErr" style="margin-top:12px"></div>
@@ -579,7 +581,8 @@ export async function render(view, params = {}) {
       } catch (x) { toast(x.message, 'bad'); }
       b.disabled = false;
     };
-    const chat = chatBox(body.querySelector('#olChat'), text => post('/api/online/chat', { text }).then(paint).catch(e => toast(e.message, 'bad')));
+    const chat = chatBox(body.querySelector('#olChat'), text => post('/api/online/chat', { text }).then(paint).catch(e => toast(e.message, 'bad')),
+      on => post('/api/online/phrases', { on }).then(paint).catch(e => { toast(e.message, 'bad'); if (last) paint(last); }));
     let last = null, doorHtml = '', inviteHtml = '';
     /** Who asks to join, and which friend to invite: also when only the friends list has news. */
     paintDoor = () => {
@@ -825,7 +828,7 @@ export async function render(view, params = {}) {
       body.querySelector('#olStart').hidden = body.querySelector('#olTell').hidden = !!v.started;
       shareWhat = v.served ? { code: v.code, web: webLink(v) } : { code: v.code, invite: (v.lan && v.lan.invite) || (v.internet && v.internet.invite) || '', link: (v.lan && v.lan.link) || '', web: v.online && v.online.enabled && v.online.status === 'ready' ? webLink(v) : '' };
       body.querySelector('#olBack').hidden = !v.started;
-      chat.set(v.chat || [], v.quick);
+      chat.set(v.chat || [], v);
     }
     /** The rest of a row: mute, other device, remove. (Add friend and Block: friends.js.) */
     async function rowClick(b) {
@@ -949,21 +952,30 @@ export async function render(view, params = {}) {
 
   const muteButtons = (el, again) => el.querySelectorAll('[data-mute]').forEach(b => b.onclick = () => { muted.set(b.dataset.mute, !muted.has(b.dataset.mute)); again(); });
 
-  function chatBox(el, onSend) {
+  /** onPhrases (the host): "Only ready phrases" was switched. */
+  function chatBox(el, onSend, onPhrases) {
     el.innerHTML = `<div class="ol-chat-h small dim">Chat</div><button type="button" class="btn sm ol-talk" title="${esc(talk.tip)}" hidden>${icon('external', 'sm')} Talk on Discord</button><div class="ol-chat-log" aria-live="polite"></div>
       <div class="ol-quick">${QUICK_CHAT.map(q => `<button type="button" class="btn sm" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
-      <p class="small dim ol-quick-note" hidden>Anybody can join this table, so there are only the ready phrases.</p>
-      <form class="row ol-chat-form"><input type="text" maxlength="200" placeholder="Say something…" aria-label="Chat message"><button class="btn sm" type="submit">Send</button></form>`;
+      <p class="small dim ol-quick-note" hidden><span></span><button type="button" class="ol-hide" hidden></button></p>
+      <form class="row ol-chat-form"><input type="text" maxlength="200" placeholder="Say something…" aria-label="Chat message"><button class="btn sm" type="submit">Send</button></form>
+      ${onPhrases ? '<label class="small ol-only" title="Nobody can type at this table while this is on" hidden><input type="checkbox"> Only ready phrases</label>' : ''}`;
     const log = el.querySelector('.ol-chat-log'), voice = el.querySelector('.ol-talk');
     voice.onclick = () => talk.open();
-    let shown = '';
+    let shown = '', had = null;
+    const hide = el.querySelector('.ol-hide'), only = el.querySelector('.ol-only');
+    hide.onclick = () => { typed.hidden = !typed.hidden; if (had) had(); };
+    if (only) only.firstChild.onchange = e => onPhrases(e.target.checked);
     el.querySelectorAll('[data-q]').forEach(b => b.onclick = () => onSend(b.dataset.q));
     el.querySelector('form').onsubmit = e => { e.preventDefault(); const i = el.querySelector('input'); if (i.value.trim()) onSend(i.value.trim()); i.value = ''; };
     return {
-      set(all, quick) {
+      set(all, room) {   // room = what the host said about this table (quick: strangers sit here, or may)
+        const v = room || {}, quick = !!v.quick; had = () => this.set(all, room);
         voice.hidden = !talk.link;
-        el.querySelector('form').hidden = !!quick; el.querySelector('.ol-quick-note').hidden = !quick;
-        const list = all.filter(c => !muted.has(c.from));
+        el.querySelector('form').hidden = quick && !(v.typing && !typed.hidden); el.querySelector('.ol-quick-note').hidden = !quick;
+        el.querySelector('.ol-quick-note span').textContent = quick ? chatNote(v) : '';
+        hide.hidden = !quick || v.typing === undefined || !!v.phrases; hide.textContent = typed.hidden ? 'Show chat' : 'Hide chat';
+        if (only) { only.hidden = !quick || v.typing === undefined; only.firstChild.checked = !!v.phrases; }
+        const list = all.filter(c => readable(c, quick));
         const key = JSON.stringify(list.map(c => c.at));
         if (key === shown) return;
         shown = key;
@@ -1135,6 +1147,11 @@ export async function render(view, params = {}) {
         const err = body.querySelector('#olJoinErr');
         const say = (t, bad) => { const e = body.querySelector('#olJoinErr'); if (e) e.innerHTML = `<div class="notice ${bad ? 'bad' : ''}">${icon(bad ? 'warn' : 'info')}<div>${esc(t)}</div></div>`; }, soon = err && refusedForNow(why, text);
         if (err) say(WAITS[soon] || text, !soon && why !== 'closed');
+        const over = err && !soon && nextGame(text, why, code);   // fb-0587 (a picture for a player first): what happened in one line, and three ways to a game
+        if (over) {
+          err.innerHTML = `<div class="notice ol-over"><div><b>${esc(over)}</b><div class="row" style="margin-top:10px"><button type="button" class="btn sm primary" data-next="find">See open tables</button><button type="button" class="btn sm" data-next="host">Host a game</button><a class="btn sm" href="#/play">Play the AI</a></div></div></div>`;
+          err.querySelectorAll('[data-next]').forEach(b => b.onclick = () => show(b.dataset.next));
+        }
         if (soon) seatWait = waitForSeat(url, { room: code, name, app: info.appVersion || '', prove: (room, ask) => post('/api/online/friends/proof', { room, ask }).then(r => (r && r.proof) || '') }, {
           onWait: k => say(WAITS[k]),
           onEnd: t => { seatWait = null; say(t || 'Nobody could let you in so far. Press Join to try again.', true); },
@@ -1263,7 +1280,7 @@ export async function render(view, params = {}) {
     note.innerHTML = gState.sending ? ''
       : gState.deckErr ? `<div class="notice ${gState.maybe?.length ? '' : 'bad'}">${icon('warn')}<div>${esc(gState.deckErr)}${gState.maybe?.length ? `<div class="row" style="margin-top:10px">${gState.maybe.map(n => `<button type="button" class="btn sm" data-cmd="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}</div></div>`
       : gState.deck ? `<div class="notice good">${icon('check')}<div><b>${esc(preconTitle(gState.deck.name))}</b>${gState.deck.commander ? ` · ${esc(gState.deck.commander)}` : ''} · ${gState.deck.cards} cards${gState.deck.legality ? `<br><span class="small">Not format-legal: ${esc(gState.deck.legality)}. The host allows it.</span>` : ''}${gState.deck.banned ? `<br><span class="small">${esc(gState.deck.banned)}</span>` : ''}</div></div>` : '';
-    if (gState.chatBox) gState.chatBox.set(gState.chat || [], L && L.quick);
+    if (gState.chatBox) gState.chatBox.set(gState.chat || [], L);
   }
 
   /**
@@ -1293,6 +1310,8 @@ export async function render(view, params = {}) {
   if (F.waits(!!info.hosting)) tab = 'friends';   // (the table of Host a game, and nobody sits there yet)
   F.start();
   renderTab();
+  if (params?.ask) history.replaceState(history.state, '', '#/online');
+  if (askAt) F.askAt(askAt);
   if (seekLink) {
     history.replaceState(history.state, '', '#/online');
     if (tab === 'friends') F.peek(seekLink);

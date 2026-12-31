@@ -65,7 +65,7 @@ public final class DeckImport {
     private static final Pattern ARCHIDEKT_CMD = Pattern.compile(".*\\[(?:[^\\]]*,)?\\s*[Cc]ommanders?(?:\\{[^}]*\\})*\\s*(?:,[^\\]]*)?\\].*");
     // R14 shell: type groups that exports put between cards ("Creatures (30)", "Lands", "//Instants"): Main deck cards
     private static final Pattern CATEGORY = Pattern.compile(
-            "^(?://\\s*)?(creatures?|lands?|instants?|sorcery|sorceries|artifacts?|enchantments?|planeswalkers?|battles?|spells?|other|nonland|non-land)\\s*:?\\s*(?:\\(\\d+\\))?$",
+            "^(?://\\s*)?\\[?(creatures?|lands?|instants?|sorcery|sorceries|artifacts?|enchantments?|planeswalkers?|battles?|spells?|other|nonland|non-land)\\s*(?:\\(\\d+\\))?\\]?\\s*:?\\s*(?:\\(\\d+\\))?$",
             Pattern.CASE_INSENSITIVE);
     // R14 shell: "Sol Ring x1", "Sol Ring (x1)", "Sol Ring x 1" (count after the name)
     private static final Pattern TRAIL_COUNT = Pattern.compile("^(.+?)\\s+\\(?[xX]\\s?(\\d{1,3})\\)?$");
@@ -129,7 +129,7 @@ public final class DeckImport {
     static boolean sideCanCommand(forge.deck.CardPool cmd, forge.deck.Deck deck) {
         if (cmd.isEmpty()) return false;
         int main = deck.getMain() == null ? 0 : deck.getMain().countAll();
-        if (main + cmd.countAll() > 100) return false;
+        if (main + cmd.countAll() > 100 && !DeckCheck.anySize(cmd.toFlatList())) return false;
         boolean allCmd = true, walker = false, spell = false;
         for (PaperCard pc : cmd.toFlatList()) {
             if (!pc.getRules().canBeCommander()) allCmd = false;

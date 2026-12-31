@@ -124,6 +124,10 @@ public abstract class PumpAiBase extends SpellAbilityAi {
                 return false;
             }
 
+            if (ai.getOpponents().size() > 1) {
+                return opensTheAttack(ai, card, sa, combat);
+            }
+
             List<Card> attackers = CardLists.filter(ai.getCreaturesInPlay(), c -> {
                 if (c.equals(sa.getHostCard()) && sa.getPayCosts().hasTapCost()
                         && (combat == null || !combat.isAttacking(c))) {
@@ -148,6 +152,34 @@ public abstract class PumpAiBase extends SpellAbilityAi {
             }
             return ph.isPlayerTurn(ai) || (combat != null && combat.isAttacking(card) && card.getNetCombatDamage() > 0);
         } else return true;
+    }
+
+    /**
+     * Proliferate (fb-0563): with several opponents the AI paid to stop one player's blocker and then attacked another. "Can't block
+     * this turn" is worth it only on a creature of the player it attacks, and only when that creature could block one of the
+     * attackers. When it would not attack at all, it is worth it for the one blocker of the player it would go for.
+     */
+    private static boolean opensTheAttack(final Player ai, final Card blocker, final SpellAbility sa, final Combat combat) {
+        final Card taps = sa.getPayCosts() != null && sa.getPayCosts().hasTapCost() ? sa.getHostCard() : null;   // it can't attack then
+        final Player owner = blocker.getController();
+        Combat plan = combat != null && !combat.getAttackers().isEmpty() ? combat : null;
+        if (plan == null && ai.getController() instanceof PlayerControllerAi pc) {
+            plan = pc.getAi().getPredictedCombat();
+        }
+        if (plan != null && !plan.getAttackers().isEmpty()) {
+            for (final Card attacker : plan.getAttackers()) {
+                if ((plan == combat || !attacker.equals(taps)) && owner.equals(plan.getDefenderPlayerByAttacker(attacker)) && CombatUtil.canBlock(attacker, blocker)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (!owner.equals(AiAttackController.choosePreferredDefenderPlayer(ai))) {
+            return false;
+        }
+        final List<Card> able = CardLists.filter(ai.getCreaturesInPlay(), c -> !c.equals(taps) && CombatUtil.canAttack(c, owner));
+        return CombatUtil.canBlockAtLeastOne(blocker, able)
+                && owner.getCreaturesInPlay().stream().noneMatch(c -> !c.equals(blocker) && CombatUtil.canBlockAtLeastOne(c, able));
     }
 
     /**
@@ -366,6 +398,16 @@ public abstract class PumpAiBase extends SpellAbilityAi {
     }
 
     /**
+     * Proliferate (found by RageOfAbyss): what "double its power" (Unleash Fury) adds depends on the creature: it was worth 0 to the AI,
+     * which kept such a card in hand with the winning attack on the table.
+     */
+    static int gain(final SpellAbility sa, final String what, final Card c, final int amount) {
+        final int now = "NumAtt".equals(what) ? c.getNetPower() : c.getNetToughness();
+        final String text = sa.getParamOrDefault(what, "");
+        return "Double".equals(text) ? now : "Triple".equals(text) ? 2 * now : amount;
+    }
+
+    /**
      * <p>
      * getPumpCreatures.
      * </p>
@@ -376,7 +418,7 @@ public abstract class PumpAiBase extends SpellAbilityAi {
             final List<String> keywords, final boolean immediately) {
         CardCollection list = CardLists.getTargetableCards(ai.getCreaturesInPlay(), sa);
         if (list.size() < Alike.MANY) {
-            return CardLists.filter(list, c -> ComputerUtilCard.shouldPumpCard(ai, sa, c, defense, attack, keywords, immediately));
+            return CardLists.filter(list, c -> ComputerUtilCard.shouldPumpCard(ai, sa, c, gain(sa, "NumDef", c, defense), gain(sa, "NumAtt", c, attack), keywords, immediately));
         }
         // Proliferate (fb-0331): of a pile of tokens that are alike one is asked about; not once it fights somebody
         final Combat combat = ai.getGame().getCombat();
@@ -386,12 +428,12 @@ public abstract class PumpAiBase extends SpellAbilityAi {
                 final boolean attacking = combat != null && combat.isAttacking(c);
                 String kind = combat != null && (combat.isBlocking(c) || attacking && combat.isBlocked(c)) ? null : Alike.kind(c);
                 if (kind == null) {
-                    return ComputerUtilCard.shouldPumpCard(ai, sa, c, defense, attack, keywords, immediately);
+                    return ComputerUtilCard.shouldPumpCard(ai, sa, c, gain(sa, "NumDef", c, defense), gain(sa, "NumAtt", c, attack), keywords, immediately);
                 }
                 kind += attacking;
                 Boolean yes = known.get(kind);
                 if (yes == null) {
-                    yes = ComputerUtilCard.shouldPumpCard(ai, sa, c, defense, attack, keywords, immediately);
+                    yes = ComputerUtilCard.shouldPumpCard(ai, sa, c, gain(sa, "NumDef", c, defense), gain(sa, "NumAtt", c, attack), keywords, immediately);
                     known.put(kind, yes);
                 }
                 return yes;

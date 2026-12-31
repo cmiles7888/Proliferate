@@ -1,5 +1,5 @@
 // Proliferate: when the quiet support line may be there, and when never again.  Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
-// One line, at a good moment only: on the result screen after a win, or under the win rate of a finished deck test. It is never on Home,
+// One line, at a good moment only: on the result screen after a win, or under the win rate of a finished deck test. It is never on Home (there is only a plain button to the Support page),
 // never during a game and never in the way of anything. All of this must be true:
 //   - regular: 5 finished games or 3 finished tests, on at least 2 different evenings (after midnight is still the same evening)
 //   - whoever just looks past it sees it at most 3 times ever: then after 25 games and tests and 14 days, then after 100 and 60 days

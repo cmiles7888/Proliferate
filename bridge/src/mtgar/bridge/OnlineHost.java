@@ -108,7 +108,7 @@ final class OnlineHost {
     private volatile Room room;   // null = not hosting
     /** R16 upnp: asks the home router to forward the friends' port ("Let friends join over the internet"). */
     final Upnp upnp = new Upnp();
-    /** The words strangers may say to each other at an open table (common/lobby.js QUICK_CHAT; friendslist.check.mjs compares them). */
+    /** The words strangers may always say to each other at an open table; what they type goes through TableChat (common/lobby.js QUICK_CHAT; friendslist.check.mjs compares them). */
     static final java.util.Set<String> READY_WORDS = java.util.Set.of("Good game", "One sec", "Your turn", "Good luck, have fun", "Nice play!", "Be right back");
     /** Friends list and open tables: made at the first use. (Tests give each app its own folder.) */
     private volatile Friends friends;
@@ -335,8 +335,15 @@ final class OnlineHost {
         List<SeatPlan> plan = new ArrayList<>();
         final Map<String, Guest> guests = new LinkedHashMap<>();
         final Deque<JsonObject> chat = new ArrayDeque<>();
-        /** Only the ready words, as everybody was told last (strangers(), kept for the game's threads: they may not wait for this object). */
+        /** Strangers sit here, or may: as everybody was told last (strangers(), kept for the game's threads: they may not wait for this object). */
         volatile boolean readyOnly = true;
+        /** Typed chat among strangers (TableChat): the host's "Only ready phrases"; whose lines were not sent, and how often ("" = the host; else friend id or seat); who has only the ready phrases since then. */
+        volatile boolean phrases;
+        final Map<String, Integer> notSent = new HashMap<>();
+        final java.util.Set<String> enough = new java.util.HashSet<>();
+        /** The seats of those in the game now (also for the game's threads), and what the tables were told last. */
+        final java.util.Set<Integer> enoughSeats = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        String toldTyping = "true false []";
         /** The last one who found every seat taken, and when: the host is told, and can make room. */
         String turnedAway;
         long turnedAwayAt;
@@ -477,6 +484,7 @@ final class OnlineHost {
             case "/api/online/back": return post ? backCode(str(body(ex), "id")) : null;
             case "/api/online/pass": case "/api/online/ai": return post ? friendSeat(path.substring(12), body(ex)) : null;   // 0.3.6
             case "/api/online/chat": return post ? hostChat(str(body(ex), "text")) : null;
+            case "/api/online/phrases": return post ? onlyPhrases(bool(body(ex), "on", false)) : null;   // the host's switch for typed chat among strangers
             case "/api/online/internet": return post ? internet(bool(body(ex), "on", false)) : null;   // R16 upnp
             case "/api/online/discover": return discover();   // R22 p2p: games on this Wi-Fi (LanDiscovery)
             default: return null;
@@ -496,6 +504,7 @@ final class OnlineHost {
                     else { no = friends().invite(str(b, "id"), r.code, r.relayKey, seatsFree(r, str(b, "id")), r.commander ? "commander" : "constructed", r.commander && r.open ? r.bracket : 0, r.friendSlots() + 1); syncTable(); }
                 }
             }
+            case "listen" -> { return listen(b); }
             case "uninvite" -> { friends().uninvite(str(b, "id")); syncTable(); }
             case "seek" -> {
                 synchronized (this) {
@@ -523,6 +532,33 @@ final class OnlineHost {
         }
         JsonObject o = friends().view();
         if (no != null) { o.addProperty("ok", false); o.addProperty("error", no); }
+        return o;
+    }
+
+    private volatile OpenTables open;
+    boolean listens() { OpenTables t = open; return t != null && t.line(); }   // (tests)
+    private long carded;              // when a window showed the last card
+
+    /**
+     * POST /api/online/friends/listen {on, relay, show}: the open tables for the card in the menus (common/opentable.js). show = "I want to show one now":
+     * only one window gets card:true, and only once in half an hour. busy = never now: a game runs, our own table is open, or we asked at one.
+     */
+    private JsonObject listen(JsonObject b) {
+        OpenTables t;
+        synchronized (this) { t = open; if (t == null) open = t = new OpenTables(http, friends()); }
+        boolean on = bool(b, "on", false);
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", true);
+        o.addProperty("v", PROTOCOL);
+        o.add("tables", t.listen(on, cleanRelay(str(b, "relay").isBlank() ? defaultRelay() : str(b, "relay"))));
+        boolean busy = room != null || friends().asks() || app.status().get("running").getAsBoolean();
+        o.addProperty("busy", busy);
+        if (bool(b, "show", false)) synchronized (this) {
+            long now = System.currentTimeMillis();
+            boolean mine = on && !busy && now - carded >= OpenTables.CARD_MS;
+            if (mine) carded = now;
+            o.addProperty("card", mine);
+        }
         return o;
     }
 
@@ -680,12 +716,15 @@ final class OnlineHost {
                 t.addProperty("v", PROTOCOL);
                 int hold = r.passes.size() + kept(r, "").size();
                 if (hold > 0) t.addProperty("hold", Math.min(5, hold));   // (promised: somebody is on the way)
+                JsonArray played = new JsonArray();
+                if (r.commander) { names(played, r.hostDeck); for (Guest g : r.guests.values()) names(played, g.deck); }
+                if (played.size() > 0) t.add("commander", played);        // (what whoever asks will sit down with; an AI's deck is not said)
             }
             friends.table(t);
         }
     }
 
-    /** Is there anybody at this table who came from the open list (or may)? Then only the ready words, no own deck names, no voice room (but Room.voice). */
+    /** Is there anybody at this table who came from the open list (or may)? Then only the ready words and what TableChat lets through, no own deck names, no voice room (but Room.voice). */
     private static boolean strangers(Room r) {
         if (r.open) return true;
         for (Guest g : r.guests.values()) if (g.proven) return true;
@@ -723,6 +762,7 @@ final class OnlineHost {
         // R15 live-friends: version check (M3), idle warning (M4), Tailscale addresses (S8)
         o.addProperty("appVersion", Release.current());
         o.addProperty("protocol", PROTOCOL);
+        if (TableChat.on()) o.addProperty("typing", true);   // people may type at open tables (the page's own words about them)
         o.addProperty("idleWarnSeconds", IDLE_WARN_SECONDS);
         JsonArray ts = new JsonArray();
         tailscaleAddresses().forEach(ts::add);
@@ -1042,6 +1082,10 @@ final class OnlineHost {
         for (Visitor v : all) v.session.refuse(why);
     }
 
+    private static void names(JsonArray to, Deck d) {
+        if (d != null && d.getCommanders() != null) d.getCommanders().stream().limit(2).forEach(c -> to.add(c.getName()));
+    }
+
     static String commanderNames(Deck d) {
         if (d == null || d.getCommanders() == null || d.getCommanders().isEmpty()) return null;
         List<String> n = new ArrayList<>();
@@ -1347,9 +1391,46 @@ final class OnlineHost {
     synchronized JsonObject hostChat(String text) {
         Room r = room;
         if (r == null) return error("You are not hosting a room.");
-        if (strangers(r) && !READY_WORDS.contains(text)) return error("At a table anyone can join there are only the ready phrases.");
-        addChat(r, r.hostName, text);
+        TableChat.Line l = goesOut(r, null, text);
+        if (l.text() == null) return error(l.why());
+        addChat(r, r.hostName, l.text());
         return hostView();
+    }
+
+    /** What the others get of a line written at this table; text null = nothing, why = what the writer reads. g = who (null: the host). Hold this. */
+    private TableChat.Line goesOut(Room r, Guest g, String text) {
+        if (!strangers(r) || READY_WORDS.contains(text)) return new TableChat.Line(text, null);
+        if (!TableChat.on()) return new TableChat.Line(null, "At a table anyone can join there are only the ready phrases.");
+        if (!mayType(r, g)) return new TableChat.Line(null, TableChat.ONLY_READY);
+        TableChat.Line l = TableChat.check(text != null && text.length() > MAX_CHAT ? text.substring(0, MAX_CHAT) : text);
+        if (l.text() != null || r.notSent.merge(whose(g), 1, Integer::sum) < TableChat.ENOUGH) return l;
+        r.enough.add(whose(g));
+        broadcastLobby();
+        return new TableChat.Line(null, TableChat.ENOUGH_NOW);
+    }
+
+    /** Whose lines are counted: a friend code stays the same when they leave and come back. */
+    private static String whose(Guest g) { return g == null ? "" : g.friendId.isEmpty() ? "seat " + g.id : g.friendId; }
+
+    /** May this person (null: the host) write what they like here? Among strangers it is read by TableChat first. Hold this. */
+    private static boolean mayType(Room r, Guest g) { return !strangers(r) || TableChat.on() && !r.phrases && !r.enough.contains(whose(g)); }
+
+    /** POST /api/online/phrases {"on":true}: the host wants only the ready phrases at this table. */
+    synchronized JsonObject onlyPhrases(boolean on) {
+        Room r = room;
+        if (r == null || r.moved) return error("You are not hosting a room.");
+        r.phrases = on;
+        broadcastLobby();
+        return hostView();
+    }
+
+    /** Among strangers: may this person type, and did the host switch it off? For the room's pages; an older page reads "quick" and shows the phrases. */
+    private static void typing(JsonObject o, Room r, Guest g) {
+        if (!strangers(r)) return;
+        o.addProperty("quick", true);
+        if (!TableChat.on()) return;
+        o.addProperty("typing", mayType(r, g));
+        if (r.phrases) o.addProperty("phrases", true);
     }
 
     /** POST /api/online/again: the game is over, everybody goes back to the room: same people, same code, time for another deck (0.3.6). */
@@ -1700,6 +1781,7 @@ final class OnlineHost {
         for (SeatPlan p : r.plan) p.told = true;
         emptyDoor(r, "The game has begun without you. Press Join again when it is over, or ask at another table.");
         if (friends != null) friends.roomOver();
+        r.notSent.keySet().retainAll(r.enough);   // (a new game: counted from the start)
         for (Guest g : playing) {
             g.inGame = true;
             sendStart(g);
@@ -1762,7 +1844,7 @@ final class OnlineHost {
         List<String> kept = kept(r, "");
         if (!kept.isEmpty()) { JsonArray k = new JsonArray(); kept.forEach(k::add); o.add("kept", k); }
         if (r.turnedAway != null && seatsFree(r) < 1 && System.currentTimeMillis() - r.turnedAwayAt < 120_000) o.addProperty("turnedAway", r.turnedAway);
-        if (strangers(r)) o.addProperty("quick", true);
+        typing(o, r, null);
         JsonArray safe = r.sender.ready(r);
         if (safe != null) o.add("safe", safe);
         o.addProperty("started", r.started && anyInGame(r));
@@ -1941,7 +2023,7 @@ final class OnlineHost {
         o.addProperty("key", g.key);
         o.addProperty("started", r.started && g.inGame);
         if (talk(r) != null) o.addProperty("talk", talk(r));
-        if (strangers(r)) o.addProperty("quick", true);   // only the ready words
+        typing(o, r, g);
         o.addProperty("offers", true);                // 0.3.6: takes a deck for an AI seat too ("forAi")
         if (r.commander) o.addProperty("precons", true);   // 0.3.6: answers {"type":"precons"} with the names of the ready-made decks
         if (HostSwitch.on() && r.relay != null && r.relay.hands) o.addProperty("copies", HostSwitch.VERSION);   // 0.3.8: a friend's own app may play the game along
@@ -1952,12 +2034,12 @@ final class OnlineHost {
         return o;
     }
 
-    /** For the welcome of a friends' table: may people type here, and what was said so far. No lock of ours: a game's thread asks, and holds its own. */
-    JsonObject tableTalk() {
+    /** For the welcome of a friends' table: may the one at this seat type here (1 = the host), and what was said so far. No lock of ours: a game's thread asks, and holds its own. */
+    JsonObject tableTalk(int seat) {
         Room r = room;
         if (r == null) return null;
         JsonObject o = new JsonObject();
-        o.addProperty("free", !r.readyOnly);
+        tableTyping(o, r, seat);
         o.add("said", chatJson(r));
         JsonObject heirs = r.sender.heirs();   // 0.3.8
         if (heirs != null) o.add("heirs", heirs.get("names"));
@@ -1966,18 +2048,38 @@ final class OnlineHost {
         return o;
     }
 
-    /** Somebody from the open list sat down, or the last one is gone: the tables show the text field or take it away. Hold this. */
+    /** "free": may they type; "open": strangers sit here and every line is read by TableChat first; "phrases": the host switched typing off. */
+    private static void tableTyping(JsonObject o, Room r, int seat) {
+        boolean chat = r.readyOnly && TableChat.on();
+        o.addProperty("free", !r.readyOnly || chat && !r.phrases && !r.enoughSeats.contains(seat));
+        if (chat) o.addProperty("open", true);
+        if (chat && r.phrases) o.addProperty("phrases", true);
+    }
+
+    /** Somebody from the open list sat down, the last one is gone, the host's switch, or somebody has only the phrases now: the tables show the text field or take it away. Hold this. */
     private void tellTyping(Room r) {
         boolean now = strangers(r);
-        if (r.readyOnly == now) return;
+        java.util.Set<Integer> seats = new java.util.TreeSet<>();
+        if (r.enough.contains("")) seats.add(1);
+        for (Guest g : r.guests.values()) if (g.inGame && g.seat > 0 && r.enough.contains(whose(g))) seats.add(g.seat);
+        String tells = now + " " + r.phrases + " " + seats;
+        if (tells.equals(r.toldTyping)) return;
+        r.toldTyping = tells;
+        if (now && !r.readyOnly && TableChat.on()) synchronized (r.chat) { r.chat.clear(); }   // (let in just before the host closed the table: what friends said is not for them)
         r.readyOnly = now;
-        JsonObject m = new JsonObject();
-        m.addProperty("type", "talk");
-        m.addProperty("free", !now);
+        r.enoughSeats.addAll(seats);
+        r.enoughSeats.retainAll(seats);
         List<Session> all;
         synchronized (r.sessions) { all = new ArrayList<>(r.sessions); }
-        for (Session s : all) if ("game".equals(s.kind)) s.sendJson(m);
-        app.tellHost(m);
+        for (Session s : all) if ("game".equals(s.kind) && s.guest != null) s.sendJson(typingNow(r, s.guest.seat));
+        app.tellHost(typingNow(r, 1));
+    }
+
+    private static JsonObject typingNow(Room r, int seat) {
+        JsonObject m = new JsonObject();
+        m.addProperty("type", "talk");
+        tableTyping(m, r, seat);
+        return m;
     }
 
     private void broadcastLobby() {
@@ -2436,9 +2538,11 @@ final class OnlineHost {
             if (!chats.take()) { sendJson(simple("lobby".equals(kind) ? "notice" : "info", "That was too fast: your last message was not sent. Wait a moment and send it again.")); return; }
             String says = str(msg, "text");
             synchronized (OnlineHost.this) {
-                if (!strangers(r) || READY_WORDS.contains(says)) { addChat(r, guest.name, says); return; }
+                TableChat.Line l = goesOut(r, guest, says);
+                if (l.text() != null) { addChat(r, guest.name, l.text()); return; }
+                says = l.why();
             }
-            sendJson(simple("lobby".equals(kind) ? "notice" : "info", "At a table anyone can join there are only the ready phrases."));
+            sendJson(simple("lobby".equals(kind) ? "notice" : "info", says));
         }
 
         /** Settings the friend changed while the game runs on: End turn stopped, a loop stopped, stops, pace. Never lost: too many at once go together. */

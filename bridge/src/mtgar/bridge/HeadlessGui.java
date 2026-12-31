@@ -338,7 +338,10 @@ public final class HeadlessGui implements InvocationHandler {
                 if (controller.castBack.here() || controller.castBack.modes()) {   // R18 undo: a spell's modes: the way back, or why not
                     Decider.Options mo = options(choices, (Function) a[2]);
                     int back = controller.castBack.here() ? mo.add("Cancel", controller.castBack.option(null)) : -1;
-                    int id = decider.askOne("choose", modeQuestion(str(a[0]), choices, mo), mo, back >= 0 ? null : backWhy(null, false));   // 0.3.3 (rows CA-6b, A43)
+                    Card about = modesAbout();   // fb-0578
+                    JsonObject on = about == null ? null : new JsonObject();
+                    if (on != null) on.add("card", ViewJson.card(about, me()));
+                    int id = decider.askOne("choose", modeQuestion(str(a[0]), choices, mo), mo, back >= 0 ? on : backWhy(on, false));   // 0.3.3 (rows CA-6b, A43)
                     if (id == back) { controller.castBack.request(); return choices.get(0); }
                     return choices.get(id);
                 }
@@ -1461,11 +1464,13 @@ public final class HeadlessGui implements InvocationHandler {
                     List<Card> used = forgePlan;
                     // 0.3.3 (PC-10d: Auto tapped a second Forest beside one with Wild Growth): a smaller plan, unless a card is kept castable
                     ChainPay.Result fewer = firstIsAuto && decider.stops.smartPay() && !SmartPay.savesHold(payment, forgePlan) ? AutoPlans.fewer(pay, forgePlan) : null;
+                    if (fewer == null && firstIsAuto && decider.stops.smartPay() && !SmartPay.savesHold(payment, forgePlan)) fewer = AutoPlans.keepsLand(pay, SmartPay.better(smart, forgePlan) ? SmartPay.cards(smart) : forgePlan);   // fb-0614
                     if (fewer != null) {
                         used = ChainPay.cards(AutoPlans.used(fewer));
                         autoUses = AutoPlans.abilities(fewer);
                         AutoPay.describe(used, me(), extra, pay);
-                        clicks.set(0, () -> ChainPay.execute(pay, fewer, () -> controller.getInputQueue().getInput() == pay, HeadlessGui::flushUiThread));
+                        ChainPay.Result plan = fewer;
+                        clicks.set(0, () -> ChainPay.execute(pay, plan, () -> controller.getInputQueue().getInput() == pay, HeadlessGui::flushUiThread));
                     } else if (firstIsAuto && (SmartPay.better(smart, forgePlan) || SmartPay.savesHold(payment, forgePlan))) {
                         used = SmartPay.cards(smart);
                         autoUses = new ArrayList<>();
@@ -1562,7 +1567,11 @@ public final class HeadlessGui implements InvocationHandler {
                         String dies = AutoPlans.onlyLethal((InputPayMana) input, options.json);   // 0.3.3 (R-1)
                         extra.addProperty("reason", dies != null ? dies + (cancel ? " Cancel takes it back." : "") : "Auto finds no way to pay this. Tap your sources by hand if you see one.");
                     }
-                    else extra.addProperty("reason", "Not enough mana" + (cancel ? ": Forge finds no way to pay this with your untapped mana. Cancel takes it back." : "."));
+                    else {
+                        MissingMana.Need need = MissingMana.of((InputPayMana) input);   // fb-0665
+                        if (need != null) extra.addProperty("reason", "Not enough mana: " + need.words() + "." + (cancel ? " Cancel takes it back." : ""));
+                        else extra.addProperty("reason", "Not enough mana" + (cancel ? ": Forge finds no way to pay this with your untapped mana. Cancel takes it back." : "."));
+                    }
                 }
             }
             // R15 boards-a: Forge's own default for this yes/no question is No ("defaultNo":true; the client focuses No)
@@ -1672,6 +1681,29 @@ public final class HeadlessGui implements InvocationHandler {
     }
 
     /**
+     * fb-0533 ("asked to pay 8 mana to attack? not sure why"): the payment for an attack said neither whose card asks for it nor
+     * what not paying means. "attackPay": {creature, defender, cards: [who asks]}; null when it can't be told.
+     */
+    private static String attackPay(Card attacker, JsonObject extra) {
+        if (attacker == null) return null;
+        var combat = attacker.getGame().getPhaseHandler().getCombat();
+        var defender = combat == null ? null : combat.getDefenderByAttacker(attacker);
+        if (defender == null) return null;
+        java.util.Set<String> names = new java.util.LinkedHashSet<>();
+        for (Card c : attacker.getGame().getCardsIn(forge.game.zone.ZoneType.STATIC_ABILITIES_SOURCE_ZONES))
+            for (var st : c.getStaticAbilities()) if (st.getAttackCost(attacker, defender, List.of()) != null) names.add(c.getName());
+        if (names.isEmpty()) return null;
+        JsonObject about = new JsonObject();
+        about.addProperty("creature", attacker.getName());
+        about.addProperty("defender", defender.getName());
+        com.google.gson.JsonArray cards = new com.google.gson.JsonArray();
+        names.forEach(cards::add);
+        about.add("cards", cards);
+        extra.add("attackPay", about);
+        return attacker.getName() + " doesn't attack " + defender.getName() + " (" + BridgeController.andList(new java.util.ArrayList<>(names)) + ")";
+    }
+
+    /**
      * R15 boards-c: costs paid while a spell or ability RESOLVES are always optional, and Forge asks them as a bare payMana.
      * (1) For ANOTHER player's spell or ability ("... unless that player pays": Rhystic Study, Smothering Tithe, Mystic
      * Remora, Mana Leak, ward) Forge's prompt was only "Rhystic Study - \n\nPay Mana Cost: {1}" (the effect text is empty):
@@ -1709,6 +1741,8 @@ public final class HeadlessGui implements InvocationHandler {
                 extra.addProperty("optional", true);
                 // 0.3.3 (staples audit #8): Pact of Negation's upkeep payment is not "optional" in any useful sense
                 Card h = psa.getHostCard();
+                String attack = str(prompt).contains("to declare ") && str(prompt).contains(" an attacker") ? attackPay(h, extra) : null;
+                if (attack != null) return "Pay " + cost + ", or " + attack + ".\n" + prompt;
                 String oracle = h == null ? "" : String.valueOf(h.getOracleText());
                 if (oracle.toLowerCase(java.util.Locale.ROOT).contains("lose the game"))
                     return "Pay " + cost + ", or you lose the game (" + (h == null ? "" : h.getName()) + ").\n" + prompt;
@@ -2246,6 +2280,10 @@ public final class HeadlessGui implements InvocationHandler {
     private String modeQuestion(String ask, List<?> choices, Decider.Options o) {
         try {
             SpellAbility sa = controller.modesOf();
+            if (sa != null && !sa.isSpell()) {
+                Card about = modesAbout();
+                return about == null ? ask : ask + " (for " + about.getName() + ")";
+            }
             if (sa == null || !sa.isSpell() || sa.getHostCard() == null) return ask;
             List<SpellAbility> chosen = new ArrayList<>(), open = new ArrayList<>();
             for (Object c : choices) open.add(modeOf(c));
@@ -2261,6 +2299,9 @@ public final class HeadlessGui implements InvocationHandler {
             return ask;
         }
     }
+
+    /** fb-0578 (Jin Sakai: "It gains double strike": which one?): the card that set off a trigger whose modes are about it, or null. */
+    private Card modesAbout() { return UnlessAbout.ofModes(game(), controller.modesOf(), controller.modesOnOffer(), me()); }
 
     private SpellAbility modeOf(Object choice) {
         if (choice instanceof SpellAbilityView v) for (forge.game.spellability.AbilitySub m : controller.modesOnOffer()) if (m.getView() == v || v.equals(m.getView())) return m;
@@ -2707,6 +2748,7 @@ public final class HeadlessGui implements InvocationHandler {
         if (all.isEmpty()) return pay.selectCard(c, null, null);
         SpellAbility ab = all.size() == 1 ? all.get(0) : controller.getAbilityToPlay(c, all, null);
         if (ab == null) return true;   // backed out of the list
+        giveBackFor(pay, c, ab, payer);
         BridgeController asked = payer.getController() instanceof BridgeController bc ? bc : controller;
         BridgeController.Picked outer = asked.picked();   // this tap may be for the {1} of a source whose colour is picked already
         try {
@@ -2715,6 +2757,34 @@ public final class HeadlessGui implements InvocationHandler {
             flushUiThread();
             asked.forgetSplit();
             asked.picked(outer);
+        }
+    }
+
+    /**
+     * fb-0572 (Plains, then Fetid Heath for {W}{B}: the Plains had paid the {W} already, and nothing was left for the Heath's own
+     * {W/B}): when nothing else can pay for this source, one tapped before it for this payment is untapped again, so that it can.
+     * Only a source whose mana covers the whole price; every other click is as before.
+     */
+    private void giveBackFor(InputPayMana pay, Card c, SpellAbility ab, Player payer) {
+        try {
+            if (ab.getPayCosts() == null || !ab.getPayCosts().hasManaCost()) return;
+            forge.card.mana.ManaCost price = ab.getPayCosts().getTotalMana();
+            if (price == null || price.getCMC() < 1 || price.countX() > 0) return;
+            if (ChainPay.check(ChainPay.board(payer, c), ab, payer, new forge.game.mana.ManaCostBeingPaid(price)).verdict() != ChainPay.Verdict.NO) return;
+            List<ManaUntap.Source> tapped = untap.sources(pay);
+            for (int i = tapped.size() - 1; i >= 0; i--) {   // the newest first
+                ManaUntap.Source s = tapped.get(i);
+                if (s.why() != null || s.card() == c) continue;
+                forge.game.mana.ManaCostBeingPaid left = new forge.game.mana.ManaCostBeingPaid(price);
+                for (forge.game.spellability.AbilityManaPart part : s.ability().getAllManaParts())
+                    for (forge.game.mana.Mana m : part.getLastManaProduced()) if (!left.isPaid() && m.meetsManaRestrictions(ab)) left.payMana(m, payer.getManaPool());
+                if (!left.isPaid()) continue;
+                String why = untap.untap(pay, s, game());
+                if (why != null) decider.note("error", why);
+                return;
+            }
+        } catch (RuntimeException e) {
+            System.err.println("[bridge] a source could not be given back for " + c + ": " + e);   // the click as it was
         }
     }
 

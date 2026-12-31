@@ -204,6 +204,85 @@ final class ReleaseTests {
         }
     }
 
+    /** fb-0577: the browser takes the app's profile, but no page comes: it lets go again and ends, or it stays and shows nothing. */
+    static void profileButNoPage() throws Exception {
+        if (!ProliferateMain.isWindows()) return;
+        java.util.concurrent.atomic.AtomicInteger loads = new java.util.concurrent.atomic.AtomicInteger(), gone = new java.util.concurrent.atomic.AtomicInteger();
+        com.sun.net.httpserver.HttpServer s = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        s.createContext("/", ex -> {
+            if (ex.getRequestURI().getPath().equals("/api/app/window-gone")) gone.incrementAndGet();
+            byte[] b = ("{\"pageLoads\": " + loads.get() + "}").getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        s.start();
+        String base = "http://127.0.0.1:" + s.getAddress().getPort();
+        java.util.List<String> opened = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        var usual = ProliferateMain.Launcherless.elsewhere;
+        Path beside = ProliferateMain.Launcherless.besideRoot;
+        long millis = ProliferateMain.Launcherless.windowMillis;
+        ProliferateMain.Launcherless.besideRoot = Files.createTempDirectory("no-page");   // a profile of its own
+        Path lock = ProliferateMain.Launcherless.ownProfileLock();
+        ProliferateMain.Launcherless.testBrowsers = java.util.List.of(System.getenv("SystemRoot") + "/System32/where.exe");
+        ProliferateMain.Launcherless.elsewhere = (url, failed) -> opened.add(url);
+        Files.createDirectories(lock.getParent());
+        try {
+            var held = holdProfile(lock);
+            Process window = ProliferateMain.Launcherless.openAppWindow(base + "/app/", null);
+            Thread.sleep(2000);
+            held.close();   // it had the profile for a moment, and ended
+            ProliferateMain.watchWindow(window, base, false);
+            check(opened.equals(java.util.List.of(base + "/app/")), "it took the profile and ended without a page: another browser opens the app: " + opened);
+            check(gone.get() == 0, "and the server stays: " + gone.get());
+
+            ProliferateMain.Launcherless.macFellBack = false;
+            opened.clear();
+            ProliferateMain.Launcherless.windowMillis = 3000;
+            try (var kept = holdProfile(lock)) {   // it keeps the profile and shows nothing
+                ProliferateMain.Launcherless.openAppWindow(base + "/app/", null);
+                for (int i = 0; i < 32 && opened.isEmpty(); i++) Thread.sleep(250);
+                check(opened.equals(java.util.List.of(base + "/app/")), "it keeps the profile and no page comes: another browser too: " + opened);
+                check(ProliferateMain.Launcherless.openAppWindow(base + "/app/#/game", null) == null && opened.size() == 2, "the next window goes there at once: " + opened);
+            }
+
+            ProliferateMain.Launcherless.macFellBack = false;
+            opened.clear();
+            try (var kept = holdProfile(lock)) {   // all is well: the page comes a moment after the profile
+                ProliferateMain.Launcherless.openAppWindow(base + "/app/", null);
+                Thread.sleep(700);
+                loads.incrementAndGet();
+                Thread.sleep(4000);
+                check(opened.isEmpty() && !ProliferateMain.Launcherless.macFellBack, "the page is there: nothing else opens: " + opened);
+            }
+            check(gone.get() == 0, "nobody said that a window is gone");
+
+            opened.clear();
+            held = holdProfile(lock);
+            window = ProliferateMain.Launcherless.openAppWindow(base + "/app/", null);
+            Thread.sleep(500);
+            loads.incrementAndGet();
+            held.close();   // a player who closes the window right after the start
+            ProliferateMain.watchWindow(window, base, false);
+            check(opened.isEmpty() && gone.get() == 1, "a window closed at once stays closed, and the server hears it: " + opened + " " + gone.get());
+        } finally {
+            ProliferateMain.Launcherless.testBrowsers = null;
+            ProliferateMain.Launcherless.elsewhere = usual;
+            ProliferateMain.Launcherless.macFellBack = false;
+            ProliferateMain.Launcherless.windowMillis = millis;
+            ProliferateMain.Launcherless.besideRoot = beside;
+            s.stop(0);
+            Files.deleteIfExists(lock);
+            Files.deleteIfExists(lock.getParent());
+        }
+    }
+
+    /** As a browser holds its profile's lockfile: nobody else can open it. */
+    private static java.nio.channels.FileChannel holdProfile(Path lock) throws java.io.IOException {
+        return java.nio.channels.FileChannel.open(lock, java.util.Set.of(java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE,
+                com.sun.nio.file.ExtendedOpenOption.NOSHARE_READ, com.sun.nio.file.ExtendedOpenOption.NOSHARE_WRITE));
+    }
+
     /** 0.3.3: a launcher that only opened one more window ends once the server is gone, its window open or not. */
     static void secondClickLeaves() throws Exception {
         long old = ProliferateMain.goneMillis;

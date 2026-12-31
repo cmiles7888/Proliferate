@@ -295,7 +295,7 @@ final class CastBack {
             int[] out = { estimate };
             p.runWithController(() -> {
                 ChainPay.Board[] board = { null };
-                java.util.function.IntPredicate can = x -> Boolean.TRUE.equals(payableAt(p, sa, x, board));
+                java.util.function.IntPredicate can = StackCost.atXTargets(sa, p, x -> Boolean.TRUE.equals(payableAt(p, sa, x, board)));
                 if (can.test(estimate)) {   // the estimate can be low (chained filters, doublers): a few more
                     out[0] = raise(can, estimate, X_RAISE, 999);
                     return;

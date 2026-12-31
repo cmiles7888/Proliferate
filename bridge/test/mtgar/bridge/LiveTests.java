@@ -399,6 +399,9 @@ public class LiveTests {
         run("effectNamesPlain", only, FriendSeatTests::effectNamesPlain);
         run("friendsList", only, FriendsListTests::friendsList);   // friends list, open tables (FriendsListTests.java)
         run("openTables", only, FriendsListTests::openTables);
+        run("openTableCard", only, FriendsListTests::openTableCard);
+        run("tableChat", only, TableChatTests::tableChat);   // typed chat among strangers: the filter, and a real game
+        run("openChat", only, FriendsListTests::openChat);
         run("openBrackets", only, FriendsListTests::openBrackets);
         run("friendsKept", only, FriendsListTests::friendsKept);
         run("lookingForPlayers", only, FriendsListTests::lookingForPlayers);
@@ -494,6 +497,7 @@ public class LiveTests {
         run("oneStartAtATime", only, ReleaseTests::oneStartAtATime);   // 0.3.3
         run("secondClickLeaves", only, ReleaseTests::secondClickLeaves);   // 0.3.3
         run("noEdgeWindow", only, ReleaseTests::noEdgeWindow);   // fb-0505
+        run("profileButNoPage", only, ReleaseTests::profileButNoPage);   // fb-0577
         run("stuckServerIsEnded", only, ReleaseTests::stuckServerIsEnded);   // 0.3.8 (Thor)
         run("busyAppIsWaitedFor", only, ReleaseTests::busyAppIsWaitedFor);   // 0.3.3
         run("logOfRunningCopyStays", only, ReleaseTests::logOfRunningCopyStays);   // 0.3.3
@@ -584,14 +588,24 @@ public class LiveTests {
         for (String[] t : StopsUntargetedTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> StopsUntargetedTests.run(t[0]));
         for (String[] t : Reports036Tests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> Reports036Tests.run(t[0]));
         for (String[] t : MassTriggerTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> MassTriggerTests.run(t[0]));   // 0.3.6: big piles of the same trigger
+        run("alikeTokens", only, AlikeTokensTests::run);   // fb-0648
         for (String[] t : SmallRulesTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> SmallRulesTests.run(t[0]));   // 0.3.6: small open player reports
         for (String[] t : BackSoonTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> BackSoonTests.run(t[0]));   // issue 39
         for (String[] t : Leftovers038Tests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> Leftovers038Tests.run(t[0]));   // 0.3.8: reports without an answer
         for (String[] t : NightBugTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> NightBugTests.run(t[0]));
         for (String t : OwnLibraryTests.TESTS) run(t, only, () -> OwnLibraryTests.run(t));   // fb-0459
+        run("eveDiscardDraw", only, AiDiscardDrawTests::run);   // fb-0661
         for (String t : AttackFlashTests.TESTS) run(t, only, () -> AttackFlashTests.run(t));   // fb-0466, fb-0461
         for (String t : AttackDropTests.TESTS) run(t, only, () -> AttackDropTests.run(t));   // fb-0479
+        run("eveAttackAnswer", only, AttackAnswerTests::run);   // fb-0644, fb-0580
         for (String t : ReportsDec28Tests.TESTS) run(t, only, () -> ReportsDec28Tests.run(t));   // the reports of Dec 28, 2026
+        for (String t : ReportsDec28EveTests.TESTS) run(t, only, () -> ReportsDec28EveTests.run(t));
+        for (String t : ReportsDec28NightTests.TESTS) run(t, only, () -> ReportsDec28NightTests.run(t));
+        for (String t : ReportsDec29Tests.TESTS) run(t, only, () -> ReportsDec29Tests.run(t));
+        for (String t : BugRound1229Tests.TESTS) run(t, only, () -> BugRound1229Tests.run(t));
+        for (String t : ReportsDec30Tests.TESTS) run(t, only, () -> ReportsDec30Tests.run(t));
+        for (String t : BugLate1229Tests.TESTS) run(t, only, () -> BugLate1229Tests.run(t));
+        run("eveTickedTapped", only, TickedStepTests::run);   // issue 63, fb-0621
         for (String t : ReportsDec27Tests.TESTS) run(t, only, () -> ReportsDec27Tests.run(t));   // the reports of Dec 27, 2026
         for (String[] t : BigBoardTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> BigBoardTests.run(t[0]));
         for (String[] t : HuntStopsTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntStopsTests.run(t[0]));
@@ -599,6 +613,7 @@ public class LiveTests {
         for (String[] t : HuntCombatTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> HuntCombatTests.run(t[0]));
         for (String[] t : AiStyleTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiStyleTests.run(t[0]));
         for (String t : KeptAnswerTests.TESTS) run(t, only, () -> KeptAnswerTests.run(t));   // fb-0442
+        run("missingMana", only, MissingManaTests::missing);   // fb-0665
         run("aiCommanderHome", only, AiCommanderHomeTests::aiCommanderHome);
         run("aiOpenPlayer", only, AiTargetsTests::openPlayer);   // 0.3.8
         run("aiBurnAnyRival", only, AiTargetsTests::burn);   // 0.3.8
@@ -629,6 +644,7 @@ public class LiveTests {
         run("countersWithoutPlayer", only, CountersTargetTests::countersWithoutPlayer);   // Shadrix Silverquill without a target player
         run("controlCircle", only, CountersTargetTests::controlCircle);   // 0.3.8
         run("halvesGone", only, CountersTargetTests::halvesGone);   // 0.3.8
+        for (String t : AiCopyTests.TESTS) run(t, only, () -> AiCopyTests.run(t));   // Dec 26, 2026: look-ahead and choices, found by RageOfAbyss
         for (String[] t : AiPlanTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiPlanTests.run(t[0]));
         for (String[] t : AiBendingTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiBendingTests.run(t[0]));
         for (String[] t : AiCastTests.TESTS) if (!"named".equals(t[1]) || !only.isEmpty()) run(t[0], only, () -> AiCastTests.run(t[0]));

@@ -356,7 +356,7 @@
 .tw-table.tw-p2.tw-m-port.tw-p2-solo .tw-opps > .tw-opp { padding-top: 34px; }
 /* the bottom: your chip and commander on the left of one row, the action corner at its right; the hand under them */
 .tw-table.tw-p2.tw-m-port .tw-bottom { position: relative; grid-template-columns: minmax(0, 1fr); grid-template-rows: 44px var(--p2-hand-h); gap: 2px; }
-.tw-table.tw-p2.tw-m-port .tw-bottom:has(> .tw-hand:empty) { grid-template-rows: 44px 0; }
+.tw-table.tw-p2.tw-m-port .tw-bottom.tw-nohand.tw-nohand { grid-template-rows: 44px 0; }
 .tw-table.tw-p2.tw-m-port .tw-me { grid-area: 1 / 1; flex-direction: row; justify-content: flex-start; align-items: center; gap: 6px; padding: 0 4px; }
 .tw-table.tw-p2.tw-m-port .tw-me-cmd { align-self: center; }
 .tw-table.tw-p2.tw-m-port .tw-hand { grid-area: 2 / 1; padding-top: 8px; }
@@ -645,7 +645,7 @@
 /* m2: your commander beside your chip is a finger-size card */
 .tw-table.tw-p2.tw-m-port { --p2-cmd-cw: 36px; }
 .tw-table.tw-p2.tw-m-port .tw-bottom { grid-template-rows: 52px var(--p2-hand-h); }
-.tw-table.tw-p2.tw-m-port .tw-bottom:has(> .tw-hand:empty) { grid-template-rows: 52px 0; }
+.tw-table.tw-p2.tw-m-port .tw-bottom.tw-nohand.tw-nohand { grid-template-rows: 52px 0; }
 .tw-table.tw-p2.tw-m-port .tw-me-cmd .tw-card { position: relative; }
 .tw-table.tw-p2.tw-m-port .tw-me-cmd .tw-card::before { content: ""; position: absolute; inset: 0 -4px; z-index: 1; }
 /* M7 / M8 / M9: one quiet item at a time under the strip. The turn pill is gone (the strip's step and the active player's
@@ -775,7 +775,7 @@
 .tw-table.tw-p2.tw-m-land .tw-tiles.tw-gallery > .tw-tile { min-width: calc(var(--cw) + 26px); }
 .tw-table.tw-p2.tw-m-land .tw-tiles.tw-gallery .tw-tile-name { max-width: calc(var(--cw) + 26px) !important; }
 .tw-table.tw-p2 .tw-tile-name b, .tw-table.tw-p2 .tw-rc-lists li > span { overflow-wrap: normal !important; }
-.tw-table.tw-p2.tw-m-port .tw-bottom:has(> .tw-hand:empty) .tw-actions { bottom: 10px !important; }
+.tw-table.tw-p2.tw-m-port .tw-bottom.tw-nohand.tw-nohand .tw-actions { bottom: 10px !important; }
 /* M6: the corner's extra buttons wrap onto more lines (they scrolled sideways off the screen); a long one wraps its words */
 .tw-table.tw-p2 .tw-actions > .tw-dyn, .tw-table.tw-p2.tw-p2-dynmany .tw-actions > .tw-dyn { flex-wrap: wrap !important; justify-content: flex-end; overflow: visible !important; row-gap: 5px; }
 .tw-table.tw-p2 .tw-actions > .tw-dyn > .tw-btn { white-space: normal !important; max-width: 100% !important; height: auto !important; min-height: 44px; line-height: 1.2; text-align: center; overflow-wrap: normal; }

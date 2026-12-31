@@ -357,6 +357,24 @@ public class ComputerUtil {
         return false;
     }
 
+    /** Proliferate (fb-0552): one of the AI's own permanents makes a token or draws a card when this land is put into the graveyard. */
+    private static boolean landPaysWhenItGoes(final Player ai, final Card land) {
+        for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
+            for (final Trigger t : c.getTriggers()) {
+                if (t.getMode() != TriggerType.ChangesZone || !"Graveyard".equals(t.getParam("Destination")) || !t.hasParam("ValidCard")
+                        || !t.getParamOrDefault("Origin", "Any").matches("Any|.*Battlefield.*") || !t.matchesValidParam("ValidCard", land)) {
+                    continue;
+                }
+                final SpellAbility sa = t.ensureAbility();
+                if (sa != null && (sa.getApi() == ApiType.Token || sa.getApi() == ApiType.Draw)
+                        && "You".equals(sa.getParamOrDefault(sa.getApi() == ApiType.Token ? "TokenOwner" : "Defined", "You"))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public static Card getCardPreference(final Player ai, final Card activate, final String pref, final CardCollection typeList) {
         return getCardPreference(ai, activate, pref, typeList, null);
     }
@@ -474,6 +492,12 @@ public class ComputerUtil {
             final CardCollection landsToSac = CardLists.getType(typeList, "Land");
             if (!landsToSac.isEmpty()) {
                 final int landsInHand = Math.min(2, CardLists.getType(ai.getCardsIn(ZoneType.Hand), "Land").size());
+                // Proliferate (fb-0552): a land that brings a creature or a card when it goes (a Desert with Yuma, any land with
+                // Titania) goes first, and from six lands on also when the library holds something dearer
+                final CardCollection paying = CardLists.filter(landsToSac, c -> landPaysWhenItGoes(ai, c));
+                if (!paying.isEmpty() && ai.getLandsInPlay().size() + landsInHand >= 6) {
+                    return ComputerUtilCard.getWorstLand(paying);
+                }
                 final CardCollection nonLandsInHand = CardLists.getNotType(ai.getCardsIn(ZoneType.Hand), "Land");
                 nonLandsInHand.addAll(ai.getCardsIn(ZoneType.Library));
                 // TODO add +1 for X shards
@@ -1514,7 +1538,8 @@ public class ComputerUtil {
         }
 
         if (card.isCreature() && !cardState.hasKeyword(Keyword.DEFENDER)
-                && (cardState.hasKeyword(Keyword.HASTE) || hasACardGivingHaste(ai, true) || sa.isDash())) {
+                && (cardState.hasKeyword(Keyword.HASTE) || hasACardGivingHaste(ai, true) || sa.isDash()
+                        || SmartTiming.getsHasteAtCombat(ai, card))) { // Proliferate (GitHub 51)
             return true;
         }
 
@@ -3128,6 +3153,10 @@ public class ComputerUtil {
             if (!CardType.isACreatureType(chosen)) {
                 chosen = validTypes.size() == 1 ? (String) validTypes.toArray()[0] :
                         ComputerUtilCard.getMostProminentType(ai.getAllCards(), validTypes, false);
+                if (!CardType.isACreatureType(chosen)) {
+                    // Proliferate (found by RageOfAbyss): no creature card has one of the types, but a card that makes tokens may
+                    chosen = ComputerUtilCard.getMostProminentType(ai.getAllCards(), validTypes, true);
+                }
                 //chosen = "Sliver";
             }
 
@@ -3882,11 +3911,10 @@ public class ComputerUtil {
         boolean thisCombat = ai.getGame().getPhaseHandler().isPlayerTurn(opp) && ai.getGame().getPhaseHandler().getPhase().isBefore(PhaseType.COMBAT_BEGIN);
 
         // Proliferate (2,762 of the same creature): more of a kind than it takes to get past every blocker and kill change nothing
-        List<Card> all = opp.getCreaturesInPlay();
+        List<Card> all = thisCombat ? opp.getCreaturesInPlay() : ComputerUtilCombat.creaturesOfNextTurn(opp);
         if (all.size() > 200) {
             all = Alike.some(all, 2 * ai.getCreaturesInPlay().size() + Math.max(0, Math.min(1000, ai.getLife())) + 20);
         }
-        // TODO !thisCombat should include cards that will phase in
         for (Card att : all) {
             // TODO should be limited based on how much getAttackCost the opp can pay
             if ((thisCombat && Alike.answer("attack p" + ai.getId(), att, () -> CombatUtil.canAttack(att, ai))) || (!thisCombat && ComputerUtilCombat.canAttackNextTurn(att, ai))) {

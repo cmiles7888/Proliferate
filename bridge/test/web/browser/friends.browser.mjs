@@ -15,11 +15,11 @@ function hostOf(ctx, { room = CODE, onHello } = {}) {
     seats: [{ seat: 1, kind: 'host', name: 'Hana', deck: 'Mutant Menace', commander: 'The Wise Mothman', ready: true }, { seat: 2, kind: 'friend', name: 'Gus', you: true, connected: true, via: 'home', ready: h.ready, ...(h.deck ? { deck: h.deck, commander: 'Lathril, Blade of the Elves' } : {}) },
       { seat: 3, kind: 'friend', name: 'Bartholomew the Great', deck: 'A deck with a rather long name', commander: 'Asmoranomardicadaistinaculdacar', ready: true, connected: true, via: 'online' }, { seat: 4, kind: 'open' }], ...more });
   h.say = m => h.sockets.at(-1)?.send(JSON.stringify(m));
-  return ctx.routeWebSocket(/\/(r|g)\/[A-Z0-9]{6}$/, ws => {
+  return ctx.routeWebSocket(/\/(r|g)\/[A-Z0-9]{6}(\?why)?$/, ws => {
     if (!h.open) { ws.close({ code: 1011 }); return; }
     h.sockets.push(ws);
     ws.onMessage(t => {
-      const m = JSON.parse(t); h.got.push(m);
+      const m = JSON.parse(t); h.got.push(m); if (m.type === 'join') h.table = ws;
       if (m.type === 'hello') { if (onHello) onHello(h, m); else h.lobby(); }
       if (m.type === 'deck') { h.deck = m.random ? 'Elven Empire' : m.name; h.say({ type: 'deckOk', name: h.deck, commander: 'Lathril, Blade of the Elves', cards: 100 }); h.lobby(); }
       if (m.type === 'ready') { h.ready = m.ready; h.lobby(); }
@@ -130,6 +130,15 @@ for (const [name, w, h, phone] of [['360x740', 360, 740, true], ['390x844', 390,
   const mute = p.locator('[data-mute="Bartholomew the Great"]'); await mute.click(); eq(`${name}: muted`, await mute.textContent(), 'Muted');
   host.say({ type: 'chat', from: 'Bartholomew the Great', text: 'hey', at: 2 }); host.say({ type: 'chat', from: 'Hana', text: 'One sec', at: 3 }); await sleep(150);
   eq(`${name}: his words stay away, hers come`, await p.locator('#chat').textContent(), 'Olga Good luck, have funHana One sec');
+  // a table with strangers: at an older host as before; at one whose app reads every line first, people type
+  await mute.click(); const chat = [{ from: 'Hana', text: 'zxqv typed', at: 4 }, { from: 'Hana', text: 'One sec', at: 5 }], sees = () => Promise.all([p.locator('#sayForm').isVisible(), p.locator('#chatNote').isVisible(), p.locator('#chat > div').count()]);
+  eq(`${name}: among friends the page is as before`, (await sees()).slice(0, 2), [false, false]);
+  host.lobby({ quick: true, chat }); await sleep(150); eq(`${name}: strangers, an older host: only the phrases`, await sees(), [false, false, 2]);
+  host.lobby({ quick: true, typing: true, chat }); await sleep(150); eq(`${name}: strangers: the field and one quiet line`, [...await sees(), await p.locator('#chatNote span').textContent()], [true, true, 2, 'Keep it friendly. You can mute anyone.']); await at('strangers');
+  await p.fill('#say', 'hello all'); await p.press('#say', 'Enter'); await sleep(150); eq(`${name}: sent, the field is empty`, [host.got.filter(m => m.type === 'chat').map(m => m.text), await p.inputValue('#say')], [['hello all'], '']);
+  await p.click('#chatNote .ol-hide'); eq(`${name}: Hide chat`, await sees(), [false, true, 1]); host.say({ type: 'chat', from: 'Hana', text: 'more zxqv', at: 6 }); await sleep(150); eq(`${name}: a typed line then stays away`, (await p.locator('#chat').textContent()).includes('zxqv'), false);
+  await p.click('#chatNote .ol-hide'); eq(`${name}: and all of it back`, await sees(), [true, true, 3]);
+  host.lobby({ quick: true, typing: false, phrases: true, chat }); await sleep(150); eq(`${name}: only ready phrases`, [...await sees(), await p.locator('#chatNote span').textContent()], [false, true, 2, 'At this table there are only the ready phrases.']);
   await close();
 };
 /* fb-0322: with a pasted list the page is taller than a laptop's window, and it couldn't be scrolled: "I'm ready" was out of reach (Playwright's own click hides that, so this one turns the wheel). */
@@ -188,7 +197,7 @@ cases['what went wrong'] = async b => {
     offline: await said({}, async x => { x.host.open = false; await x.p.evaluate(() => Object.defineProperty(navigator, 'onLine', { get: () => false })); }),
     'other version': await said({ onHello: h => h.lobby({ protocol: 2, app: '0.9' }) }),
   };
-  for (const [k, [text, fits]] of Object.entries(t)) eq(`${k}: words that say what to do, and they fit`, [/\b(ask|check|update|keep this page open)\b/i.test(text) ? '' : text, fits], ['', []]);
+  for (const [k, [text, fits]] of Object.entries(t)) eq(`${k}: words that say what to do, and they fit`, [/\b(ask|check|update|keep this page open)\b|Find a game on Discord/i.test(text) ? '' : text, fits], ['', []]);
   eq('no two are the same', new Set(Object.values(t).map(x => x[0])).size, 5);
   const x = await joinPage(b, {}, { onHello: h => { h.say({ type: 'refused', back: true, text: 'The game is already running.' }); h.sockets.at(-1).close(); } });
   await join(x.p); await err(x.p); await sleep(300); eq('after a no it isn\'t "Connecting" any more', await x.p.locator('#status').textContent(), ''); eq('the game is running: a place for the return code', await x.p.locator('#codeRow').isVisible(), true); await x.close();
@@ -226,6 +235,27 @@ cases['app: back to the room'] = async b => {
   await close();
 };
 
+/** 0.3.9: out of the game and left the table: Play with friends took you back to it every time, and no other game could be found or hosted. */
+cases['app: out of the game and gone'] = async b => {
+  const s = fakeServer(), orig = s.answer;
+  s.answer = r => { const at = new URL(r.request().url()).pathname, j = { '/api/status': { ready: true, status: 'idle', done: 0, total: 0, platform: 'desktop', os: 'windows', online: true }, '/api/online/info': { ok: true, relayDefault: 'wss://relay.example.org', relayConfigured: true, lanPort: 7780, addresses: [], ready: true, hosting: false, appVersion: '0.3.6' }, '/api/online/discover': { ok: true, games: [] } }[at]; return j ? r.fulfill({ json: j }) : orig(r); };
+  const { ctx, page: p, close } = await b.open(s, { web: WEB }), host = await hostOf(ctx), base = JSON.parse(fs.readFileSync(path.join(root, 'bridge/web/app/table/fixtures/attack.json'), 'utf8'));
+  await go(p, '#/online'); await p.evaluate(() => { document.querySelector('#frMore') || document.querySelector('#olUp').click(); document.querySelector('[data-tab="join"]').click(); }); await p.fill('#olJName', 'Gus'); await p.fill('#olJCode', URL_.replace('ws://', '').replace('/r/', '/')); await p.click('#olJoin');
+  await p.waitForSelector('#olGList .ol-row');
+  const lobby = host.sockets.at(-1), kept = () => p.evaluate(() => [!!sessionStorage.getItem('online.guest'), Object.values(JSON.parse(localStorage.getItem('online.rooms') || '{}')).map(r => !!r.out)]);
+  const up = () => p.locator('#tableLayer').isVisible(), state = out => { const st = JSON.parse(JSON.stringify(base.state).replaceAll('"You"', '"Gus"')); const me = st.players.find(x => x.name === 'Gus'); if (out) { me.life = 0; me.eliminated = true; } return st; }, tell = m => host.table.send(JSON.stringify(m)), hi = more => tell({ type: 'welcome', name: 'Gus', seat: 2, token: 'T1', ...more });
+  const play = async () => { host.started = true; host.sockets.push(lobby); host.lobby(); lobby.send(JSON.stringify({ type: 'start', seat: 2, name: 'Gus', token: 'T1' })); await p.waitForSelector('.tw-table', { timeout: 10000 }); await sleep(500); };
+  await play(); hi({ state: state(false) }); await sleep(600);
+  await p.evaluate(() => { location.hash = '#/home'; }); await sleep(600); eq('still in the game: the seat is kept for the way back', await kept(), [true, [false]]);
+  await go(p, '#/online', 1200); host.lobby(); host.say({ type: 'start', seat: 2, name: 'Gus', token: 'T1' }); await p.waitForSelector('.tw-table', { timeout: 10000 }); await sleep(600); eq('and Play with friends goes back to the table', await up(), true);
+  hi({ rejoined: true, state: state(true) }); await sleep(900);
+  eq('out: the table says so', await p.locator('.tw-out-prompt').isVisible(), true);
+  await p.click('.tw-b-exit'); await sleep(800); eq('left: nothing goes back by itself', [await up(), await kept()], [false, [false, [true]]]);
+  await go(p, '#/online', 1500); eq('Play with friends is free', [await up(), await p.locator('#frMore, [data-tab="find"]').first().isVisible(), /You're out of the game in room K7QP4M/.test(await p.locator('#olBody').innerText())], [false, true, true]);
+  if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'out-and-gone.png') });
+  await p.click('[data-act="goBack"]'); await p.waitForSelector('#olGList .ol-row'); eq('back on their own click', await kept(), [true, [false]]);
+  await close();
+};
 /** 0.3.8: the host's program fell over in a home-network game: while nobody answers the page keeps trying; started again without the game, it says that it is over. */
 for (const app of [false, true]) cases[app ? 'app: the game is gone' : 'the game is gone'] = async b => {
   const at = app ? 'app: ' : 'browser: ', HI = { type: 'welcome', name: 'Gus', seat: 2, token: 'T1' }, away = p => p.evaluate(() => document.querySelector('.tw-hostaway')?.textContent || '');
@@ -248,7 +278,7 @@ for (const app of [false, true]) cases[app ? 'app: the game is gone' : 'the game
   const said = await p.locator('.tw-ended').innerText({ timeout: 1000 }).catch(() => '');
   eq(at + 'the host is back without the game: over, and what now', [/This game has ended/.test(said), /this game is no longer there\. If you want to play on, ask your host to open a new room and send you its link\./.test(said), await away(p), /Reconnecting/.test(await p.locator('.tw-turn-who').textContent())], [true, true, '', false]);
   if (said) await p.locator('.tw-over-exit').click(); await sleep(900);
-  eq(at + 'the way back', app ? [await p.evaluate(() => location.hash), await p.locator('#olJCode').isVisible()] : [await p.locator('#tableLayer').isVisible(), await p.locator('#name').isVisible(), /no longer there/.test(await p.locator('#err').textContent())], app ? ['#/online?tab=join', true] : [false, true, true]);
+  eq(at + 'the way back', app ? [await p.evaluate(() => location.hash), await p.locator('#olJCode').isVisible()] : [await p.locator('#tableLayer').isVisible(), await p.locator('#name').isVisible(), /^This game is over: the host closed the room\./.test(await p.locator('#err').textContent())], app ? ['#/online?tab=join', true] : [false, true, true]);
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `gone ${app ? 'app' : 'browser'} back.png`) });
   const n = host.got.length; await sleep(2500); eq(at + 'and it stops trying', host.got.length - n, 0);
   await close();

@@ -85,3 +85,6 @@ docs/mobile-audit-r31/desktop/screens/*
 !docs/mobile-audit-r31/desktop/screens/home-1920-after.png
 !docs/mobile-audit-r31/desktop/screens/play-1920-after.png
 !docs/mobile-audit-r31/desktop/screens/online-1920-after.png
+
+# ---- the local relay writes this PC's town and internet provider there ----------------------------
+.wrangler/

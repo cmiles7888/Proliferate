@@ -1394,7 +1394,8 @@ public final class ProliferateMain {
             if (page >= 0) System.out.println("Going back to " + url.substring(page));
             // 0.3.3: the app is in Safari since the app window failed: the game's seat is known only there, not in Chrome
             Path own = ownProfileLock();
-            if (macFellBack && own != null && !profileInUse(own)) {
+            // fb-0577: a browser that showed nothing may still hold the profile
+            if (macFellBack && own != null && (!profileInUse(own) || isWindows() && !failedBrowser.isEmpty())) {
                 browsers.clear();
                 if (isWindows()) {   // fb-0505: in the browser that has it already
                     elsewhere.accept(url, failedBrowser);
@@ -1473,8 +1474,11 @@ public final class ProliferateMain {
 
         /**
          * fb-0505 (Microsoft Edge switched off on the PC, its program still there): the process started and ended at once, no
-         * window came, and the app ended again without a word. When the browser ends without taking the app's profile, or has not
-         * taken it after 60 s, and no page was loaded, the app opens in Chrome, else in the default browser.
+         * window came, and the app ended again without a word. When the browser ends without a page of the app, or none has come
+         * after 60 s, the app opens in Chrome, else in the default browser.
+         * fb-0577: only a page counts as a window. A browser that took the app's profile and ended at once, or stayed and showed
+         * nothing, was taken for one: nothing else was opened, and the server ended. With the profile taken a page comes within
+         * seconds, so half the time is enough then.
          */
         private static void windowGuard(Process window, String url, String browser, int loads) {
             Path lock = ownProfileLock();
@@ -1482,20 +1486,29 @@ public final class ProliferateMain {
             int port = URI.create(url).getPort();
             Thread t = new Thread(() -> {
                 try {
-                    long start = System.currentTimeMillis(), ended = 0;
+                    long start = System.currentTimeMillis(), ended = 0, taken = 0;
                     while (true) {
-                        if (profileInUse(lock)) return;
+                        boolean inUse = profileInUse(lock), there = pageLoads(port) > loads;
+                        if (there && inUse) return;
                         long now = System.currentTimeMillis();
-                        if (ended == 0 && !window.isAlive()) ended = now;
-                        if (ended != 0 ? now - ended >= 4000 : now - start >= windowMillis) break;   // it may hand over to a process of its own
+                        if (inUse && taken == 0) taken = now;
+                        if (inUse || window.isAlive()) ended = 0;   // it may hand over to a process of its own
+                        else if (ended == 0) ended = now;
+                        if (ended != 0 && now - ended >= 4000 || now - start >= windowMillis || taken != 0 && now - taken >= windowMillis / 2) break;
                         Thread.sleep(250);
                     }
                     if (portFree(port)) return;   // the app has ended meanwhile
+                    boolean there = pageLoads(port) > loads;
+                    if (there && taken != 0) return;   // the window was there, and is closed again: watchWindow says so
                     macFellBack = true;
-                    if (pageLoads(port) > loads) return;   // it is open in a window of the browser's usual profile
+                    if (there) return;   // it is open in a window of the browser's usual profile
                     failedBrowser = browser;
                     System.out.println("The app window did not come up (" + browser + (ended != 0 ? " ended with " + window.exitValue() : " shows nothing")
-                            + "); opening Proliferate in another browser.");
+                            + (taken != 0 ? ", it had taken the profile" : "") + "); opening Proliferate in another browser.");
+                    if (window.isAlive()) {   // started here, nothing of it on the screen: its window would come beside the other one
+                        window.descendants().forEach(ProcessHandle::destroy);
+                        window.destroy();
+                    }
                     elsewhere.accept(url, browser);
                 } catch (InterruptedException e) {
                     // the launcher is ending

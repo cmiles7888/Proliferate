@@ -66,6 +66,12 @@ final class CollectionForgeTests {
 
     static void server() throws Exception {
         Srv s = new Srv();
+        // the big name on a special version, typed: "Shadowbringers" is Dovin's Veto, "The Welcoming Committee" Kynaios and Tiro of Meletis
+        for (String[] x : new String[][] {{"Shadowbringers", "Dovin's Veto"}, {"The%20Welcoming%20Comm", "Kynaios and Tiro of Meletis"}, {"dovins%20veto", "Dovin's Veto"}}) {
+            JsonObject n = s.get("/api/collection/names?q=" + x[0]), e = s.get("/api/practice/cards?q=" + x[0]);
+            check(n.getAsJsonArray("names").size() > 0 && x[1].equals(n.getAsJsonArray("names").get(0).getAsJsonObject().get("name").getAsString()), "Add cards: " + x[0] + " -> " + n);
+            check(e.getAsJsonArray("names").size() > 0 && x[1].equals(e.getAsJsonArray("names").get(0).getAsString()), "Deck editor: " + x[0] + " -> " + e);
+        }
         String precon = LiveGame.preconNames().get(40);
         JsonObject o = s.post("/api/collection/deck/own", "{\"precon\":" + new com.google.gson.JsonPrimitive(precon) + "}");
         check(o.get("ok").getAsBoolean() && o.get("size").getAsInt() >= 99 && o.getAsJsonArray("commanders").size() > 0, "a precon in one step: " + o);

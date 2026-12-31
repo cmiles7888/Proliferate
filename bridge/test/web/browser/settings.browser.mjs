@@ -52,7 +52,7 @@ const cases = {
     const srv = server(), { p, close } = await open(b, { srv, state: { 'play.settings': JSON.stringify({ remembered: { a: 'Yes' } }) } });
     const boxes = {   // id: [saved under, the key in it]
       stopsEnabled: ['play.settings', 'stops.enabled'], autoPay: ['play.settings', 'autoPay'], commanderHome: ['play.settings', 'commanderHome'],
-      highContrast: ['app.settings', 'highContrast'], palette: ['app.settings', 'palette'], onlineInsights: ['app.settings', 'onlineInsights'], showSupportBanner: ['app.settings', 'showSupportBanner'] };
+      highContrast: ['app.settings', 'highContrast'], palette: ['app.settings', 'palette'], onlineInsights: ['app.settings', 'onlineInsights'], openGames: ['app.settings', 'openGames'], showSupportBanner: ['app.settings', 'showSupportBanner'] };
     for (const k of ['stopWhenTargeted', 'stopWhenAttacked', 'stopOnMassEffects', 'stopBeforeMyTurn', 'stopOnEveryOpponentSpell', 'stopToPlay', 'endTurnInterrupts']) boxes[k] = ['play.settings', 'stops.' + k];
     const segs = { animSpeed: 4, cmdEntrance: 3, cardSize: 3, textSize: 3, reducedMotion: 3 };
     const all = [...Object.keys(boxes).map(k => '#' + k), '#beginnerTips', '#autoCards', '#joinLinksOn', '#oppPace', ...Object.keys(segs).map(k => `[data-seg="${k}"]`), '#cuCheck', '#cuInstall', '#cuUndo', '#forget', '#bugReport', '#resetAll', '#auCheck',
@@ -89,7 +89,7 @@ const cases = {
       const by = {}; for (const [k, t] of Object.entries(where)) (by[t] ||= []).push(k);
       eq('where each is', by, { stops: ['stopsEnabled', 'stopWhenTargeted', 'stopWhenAttacked', 'stopOnMassEffects', 'stopBeforeMyTurn', 'stopOnEveryOpponentSpell', 'stopToPlay', 'endTurnInterrupts', 'steps'],
         playing: ['autoPay', 'commanderHome', 'oppPace', 'beginnerTips', 'forget'], display: ['highContrast', 'palette', 'animSpeed', 'cmdEntrance', 'cardSize', 'textSize', 'reducedMotion', 'sound'],
-        data: ['onlineInsights', 'showSupportBanner', 'joinLinksOn', 'bugReport', 'resetAll'], updates: ['autoCards', 'cuCheck', 'cuUndo', 'auCheck'] });
+        data: ['onlineInsights', 'openGames', 'showSupportBanner', 'joinLinksOn', 'bugReport', 'resetAll'], updates: ['autoCards', 'cuCheck', 'cuUndo', 'auCheck'] });
     }
     await show('#resetAll'); await p.click('#resetAll'); await p.locator('dialog[open]').getByRole('button', { name: 'Reset', exact: true }).click(); await sleep(500);
     eq('reset: the defaults again, the same tab', [(await read(p, 'play.settings')).stops.oppPace, (await openTab(p)).split('/')[0]], [(await p.evaluate(() => import('/app/common/store.js').then(m => m.PLAY_DEFAULTS.stops.oppPace))), await p.locator('.set-tabs').count() ? 'data' : '']);
@@ -125,7 +125,7 @@ const cases = {
     for (const lite of [false, true]) {
       const { p, close } = await open(b, { phone: true, w: 360, h: 640 }); if (lite) { await p.goto(ORIGIN + '/app/?lite=1#/settings'); await sleep(1200); }
       const folds = p.locator('.settings [data-m-fold]:visible > h2');
-      eq(`${lite ? 'light' : 'phone'}: the sections, no tabs`, [await folds.allInnerTexts(), await p.locator('.set-tabs').isVisible()], [['Stops', 'At the table', 'Tips and remembered answers', 'Display', 'Accessibility', 'Sound', ...(lite ? ['Data'] : ['Card updates', 'App updates', 'Data', 'Online deck insights', 'Support'])], false]);
+      eq(`${lite ? 'light' : 'phone'}: the sections, no tabs`, [await folds.allInnerTexts(), await p.locator('.set-tabs').isVisible()], [['Stops', 'At the table', 'Tips and remembered answers', 'Display', 'Accessibility', 'Sound', ...(lite ? ['Data'] : ['Card updates', 'App updates', 'Data', 'Online deck insights', 'Play with friends', 'Support'])], false]);
       const bad = []; for (let i = 0; i < await folds.count(); i++) { const f = folds.nth(i); await f.click(); await sleep(120); if (await f.getAttribute('aria-expanded') !== 'true' || !await f.evaluate(h => h.nextElementSibling.offsetHeight > 0)) bad.push(i); }
       eq('each opens; nothing sideways', [bad, await p.evaluate(() => [...document.querySelectorAll('.main, .main *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.right > innerWidth + 1 && !e.matches('option'); }).map(e => `${e.tagName}#${e.id}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`))], [[], []]);
       await p.locator('.m-adv-btn').click(); await p.locator('[data-which="myStops"][data-step="DRAW"]').click(); eq('Advanced: a step is saved', (await read(p, 'play.settings')).stops.myStops.includes('DRAW'), true);

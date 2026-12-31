@@ -127,7 +127,7 @@ public class FriendsFinishTests {
             check(gus.welcome.has("talk") && gus.welcome.getAsJsonObject("talk").get("free").getAsBoolean(), "the table says that people may type: " + gus.welcome.get("talk"));
             gus.ws.send("{\"type\":\"chat\",\"text\":\"" + "x".repeat(300) + "\"}");
             OnlineTests.waitFor(() -> FriendSeatTests.last(olga, "chat", m -> str(m, "text").equals("x".repeat(200))) != null, 5000, "typed at the table, cut at 200 letters");
-            check(p.on.tableTalk().getAsJsonArray("said").toString().contains("Good game"), "who comes back reads what was said");
+            check(p.on.tableTalk(1).getAsJsonArray("said").toString().contains("Good game"), "who comes back reads what was said");
             gus.stop = true;
             check(FriendSeatTests.ok(FriendSeatTests.host(p, "kick", "{\"seat\":2}")), "removed by the seat");
             check(OnlineTests.hostSeat(p.on, "Gus") == null && OnlineTests.hostSeat(p.on, "Olga") != null, "Gus is out, Olga is not");

@@ -247,7 +247,7 @@ final class HouseRulesTests {
 
     /**
      * 0.3.6, online play in every download: an app that was only started (its pages ask /api/status all the time) opens no line, no port and
-     * asks nobody on the network. The friends list opens its line when Play with friends is opened, and with the app only for somebody who has friends in it.
+     * asks nobody on the network (the listening line for open tables needs a page that asks for it: openTableCard). The friends list opens its line when Play with friends is opened, and with the app only for somebody who has friends in it.
      */
     static void onlineOnQuietAtStart() throws Exception {
         String before = System.getProperty("proliferate.online"), data = System.getProperty("proliferate.data");

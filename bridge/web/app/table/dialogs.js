@@ -362,7 +362,10 @@ export function createDialogs(ctx) {
       <footer><div class="tw-dlg-left"></div><span class="tw-keyhint"></span><div class="tw-dlg-right"></div></footer></div>
       <button class="tw-restore" hidden>${icon('eye')} Back to the question: ${esc(capFirst(title))}</button>`;
     if (src) { const t = el('div', 'tw-src-tile'); t.append(ctx.cards.copy(src)); modal.querySelector('.tw-dlg-prompt').prepend(t); }
-    requestAnimationFrame(() => { evenRows(); if (src) roomySource(modal.querySelector('.tw-dlg')); });
+    // fb-0565: a question without buttons shows no empty row. Decided here, each time something comes in or goes
+    const foot = modal.querySelector('footer'), noFoot = () => foot?.classList.toggle('tw-nofoot', ![...foot.children].some(c => c.childNodes.length));
+    if (foot && typeof MutationObserver === 'function') new MutationObserver(noFoot).observe(foot, { childList: true, subtree: true });
+    requestAnimationFrame(() => { if (foot?.isConnected) noFoot(); evenRows(); if (src) roomySource(modal.querySelector('.tw-dlg')); });
     modal.querySelector('.tw-min').onclick = () => setMin(true);
     modal.querySelector('.tw-restore').onclick = () => setMin(false);
     modal.hidden = false;
@@ -1076,7 +1079,8 @@ export function createDialogs(ctx) {
       && !/\bmode/i.test(d.prompt || '') && items.every(o => rowText(o).length <= 40);
     let guideN = null;
     if (d.kind === 'choose' && !isCards) {
-      const key = promptKey(d.prompt);
+      const about = /\bmode/i.test(d.prompt || '') && d.card && d.card.name && d.card.name !== '(hidden)' ? d.card : null, forIt = about ? ` for ${esc(about.name)}` : '';   // fb-0578: which creature the modes are about
+      const key = promptKey(d.prompt) + (about ? `#${about.id}` : '');   // a second creature's question is a new one, not the next mode
       const labels = items.map(rowText);
       if (modeRun && modeRun.key === key && modeRun.chosen.length && d.seq === modeRun.seq + 1 && labels.filter(l => !/^none$/i.test(l)).every(l => modeRun.all.includes(l))) modeRun.step++;   // R15 live-table: + "None"
       else modeRun = { key, all: labels, chosen: [], step: 1 };
@@ -1091,9 +1095,9 @@ export function createDialogs(ctx) {
       if (want) g.innerHTML = `<b>${want}</b> <span class="tw-guide-n"></span>`;
       else if (n > 1) {   // R15 live-table: a "None" row means a mode was already chosen (also right after a reload)
         const st = modeRun.step === 1 && items.some(noneRow) ? 2 : modeRun.step;
-        g.innerHTML = `<b>Choose ${cm[1].toLowerCase()} (${st}/${n})</b> <span class="tw-dim">— ${st === 1 ? 'first' : st === 2 ? 'second' : 'next'} mode${items.some(noneRow) ? ', or None to stop here' : ''}</span>`;
+        g.innerHTML = `<b>Choose ${cm[1].toLowerCase()}${forIt} (${st}/${n})</b> <span class="tw-dim">— ${st === 1 ? 'first' : st === 2 ? 'second' : 'next'} mode${items.some(noneRow) ? ', or None to stop here' : ''}</span>`;
       }
-      else if (/\bmode/i.test(d.prompt || '')) g.innerHTML = modeRun.step > 1 ? `<b>Mode ${modeRun.step}</b> <span class="tw-dim">— choose the next mode</span>` : `<b>Choose one</b>`;
+      else if (/\bmode/i.test(d.prompt || '')) g.innerHTML = modeRun.step > 1 ? `<b>Mode ${modeRun.step}${forIt}</b> <span class="tw-dim">— choose the next mode</span>` : `<b>Choose one${forIt}</b>`;
       if (modeRun.chosen.length) g.insertAdjacentHTML('beforeend', ` <span class="tw-dim">Already chosen:</span> ${modeRun.chosen.map(l => `<span class="tw-chip tw-chip-ok">${icon('check')} ${esc(l)}</span>`).join(' ')}`);
       if (prefix && !sourceCard(d)) g.insertAdjacentHTML('afterbegin', `<span class="tw-dim">${esc(prefix.replace(/\s*[:\-–]\s+$/, ''))}</span> `);
       if (g.innerHTML) f.body.append(g);
@@ -1176,9 +1180,9 @@ export function createDialogs(ctx) {
       const o = u.rep;
       const hint = isCards ? '' : optHint(rowText(o));
       // R15 table-prompts2: a "name a card" list shows the names as card tiles (art looked up by name; the state's printing when
-      // the card is in sight); a very long row (Suspend / Foretell reminder text) is cut, the full text in its tooltip
+      // the card is in sight); the long reminder text of a row (Suspend / Foretell) is cut, the full text in its tooltip
       const nameTile = nameTiles ? cardTile({ ...o, card: { ...cardNamed(rowText(o)), tapped: false } }, 'tw-name-tile') : null;
-      const long = !isCards && !nameTile && rowText(o).length > LONG_ROW;
+      const long = !isCards && !nameTile && rowText(o).length > LONG_ROW && ONLY_REMINDER.test(rowText(o));
       const t = nameTile || (isCards ? cardTile(o, offCards ? 'tw-gtile' : '') : el('button', 'tw-opt', (/\{[^{}\s]{1,5}\}/.test(rowText(o)) ? richText : esc)(long ? cutRow(rowText(o)) : rowText(o)) + (hint ? `<span class="tw-opt-hint">${esc(hint)}</span>` : '')));
       if (long) t.title = rowText(o);
       // 0.3.3 (A-43): a mode you surely can't pay for says so; it can still be chosen
@@ -1285,7 +1289,7 @@ export function createDialogs(ctx) {
   const shortName = n => { n = String(n || ''); return n.length > 28 && !(ctx.phone?.active || ctx.touchText?.('click') === 'tap') ? n.slice(0, 27) + '…' : n; };   // R31: whole on the phone
   // R15 table-prompts2 helpers: colour words, long rows, cards named in a "name a card" list
   const colourWord = t => /^[A-Z]+$/.test(t) && MANA_WORDS[t] ? t.charAt(0) + t.slice(1).toLowerCase() : t;
-  const LONG_ROW = 110;
+  const LONG_ROW = 110, ONLY_REMINDER = /^[^()]{0,90}\([^()]*\)\s*(?:\(\+(?:\{[^}]+\})+\)\s*)?$/;   // only a reminder in brackets is cut, never an answer (Ensnared by the Mara: "then you may cast\u2026")
   // R31 (M10): a choice another player's card puts to you, in the card's words ("That player sacrifices...", "you draw" meaning
   // its caster) reads from your side: "You sacrifice...", "You lose 2 life and Corvina draws two cards" (phone).
   // 0.3.3 (hunt): only there. Your own card's "that player" is somebody else (Collective Brutality said "You discard that card"),
@@ -1355,6 +1359,10 @@ export function createDialogs(ctx) {
     const help = assistOf(d);
     if (help) return { cost, src, who, what, text, textLines, ifNot: `you don't help, and ${help.caster} has to pay it`, ifPay: `${help.caster} pays that much less for ${help.spell}`,
       title: `Pay ${cost || 'your part'} to help ${help.caster} cast ${help.spell}?`, prompt: 'Your help is your choice.' };
+    // fb-0533: an attack that costs something: who asks, and what not paying means (it said "Nothing happens")
+    const atk = d.attackPay;
+    if (atk) return { cost, src, who, what, text: '', textLines: [], ifNot: `${atk.creature} doesn't attack`, ifPay: `${atk.creature} attacks ${atk.defender}`,
+      title: `Pay ${cost || 'the cost'} to attack ${atk.defender} with ${atk.creature}?`, prompt: `${(atk.cards || []).join(' and ')} asks for it. You choose.`.replace(/^(.* and .*) asks/, '$1 ask') };
     const title = d.unless ? `Pay ${cost || 'the cost'} for ${who}'s ${what}?` : `Pay ${cost || 'the cost'}${src && src.name ? ` for ${src.name}` : ''}?`;
     // 0.3.3 (staples audit #8: Pact of Negation said "It is optional." right above "If you don't pay: You lose the game")
     const loses = /lose the game/i.test(ifNot || '');

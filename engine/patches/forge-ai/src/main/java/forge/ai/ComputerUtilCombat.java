@@ -49,6 +49,7 @@ import forge.util.MyRandom;
 import forge.util.TextUtil;
 import forge.util.collect.FCollection;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -64,6 +65,20 @@ import java.util.Map;
  * @version $Id: ComputerUtil.java 19179 2013-01-25 18:48:29Z Max mtg  $
  */
 public class ComputerUtilCombat {
+
+    /**
+     * Proliferate (fb-0493): the creatures a player has when they attack the next time. What is phased out (Teferi's Protection)
+     * phases in before that, so a player who is away for a turn still counts.
+     */
+    public static List<Card> creaturesOfNextTurn(final Player p) {
+        final List<Card> result = new ArrayList<>(p.getCreaturesInPlay());
+        for (final Card c : p.getCardsIn(ZoneType.Battlefield, false)) {
+            if (c.isPhasedOut(p) && !c.isWontPhaseInNormal() && c.isCreature()) {
+                result.add(c);
+            }
+        }
+        return result;
+    }
 
     /**
      * <p>
@@ -2394,11 +2409,58 @@ public class ComputerUtilCombat {
     public final static int predictDamageTo(final GameEntity target, final int damage, final int possiblePrevention, final Card source, final boolean isCombat) {
         int restDamage = damage;
 
-        restDamage = target.staticReplaceDamage(restDamage, source, isCombat);
+        restDamage = replaceByText(target, target.staticReplaceDamage(restDamage, source, isCombat), source, isCombat);
         restDamage = target.staticDamagePrevention(restDamage, possiblePrevention, source, isCombat,
                 isCombat ? isCombatDamagePreventedThisTurnCached(target.getGame()) : null);
 
         return restDamage;
+    }
+
+    /** What Player.staticReplaceDamage and Card.staticReplaceDamage count by name. */
+    private static final java.util.Set<String> COUNTED = java.util.Set.of("Sulfuric Vapors", "Pyromancer's Swath", "Pyromancer's Gauntlet", "Furnace of Rath",
+            "Dictate of the Twin Gods", "Gratuitous Violence", "Fire Servant", "Curse of Bloodletting", "Gisela, Blade of Goldnight", "Inquisitor's Flail",
+            "Ghosts of the Innocent", "Benevolent Unicorn", "Divine Presence", "Forethought Amulet", "Elderscale Wurm", "Obosh, the Preypiercer",
+            "Insult Effect", "Stronghold Furnace", "Mishra", "Lashknife Barrier");
+
+    /**
+     * Proliferate (fb-0550): Twinflame Tyrant, Mjolnir and some 80 others that double damage or change it by a number were unknown to the forecast,
+     * so the AI didn't block 38 damage that looked like 19. Read from the replacement itself: "ReplaceCount$DamageAmount/Twice".
+     */
+    private static int replaceByText(final GameEntity target, final int damage, final Card source, final boolean isCombat) {
+        int rest = damage;
+        if (rest <= 0 || source == null) {
+            return rest;
+        }
+        Map<AbilityKey, Object> params = null;
+        for (final Card c : target.getGame().getCardsIn(List.of(ZoneType.Battlefield, ZoneType.Command))) {
+            if (COUNTED.contains(c.getName())) {
+                continue;
+            }
+            for (final ReplacementEffect re : c.getReplacementEffects()) {
+                if (re.getMode() != ReplacementType.DamageDone || !re.hasParam("ReplaceWith")) {
+                    continue;
+                }
+                final String with = re.getSVar(re.getParam("ReplaceWith"));
+                final int at = with.indexOf("VarName$ DamageAmount | VarValue$ ");
+                if (at < 0) {
+                    continue;
+                }
+                final String math = re.getSVar(with.substring(at + 34).split(" ")[0]);
+                if (!math.startsWith("ReplaceCount$DamageAmount/") || !re.zonesCheck(c.getGame().getZoneOf(c)) || !re.requirementsCheck(c.getGame())) {
+                    continue;
+                }
+                if (params == null) {
+                    params = AbilityKey.mapFromAffected(target);
+                    params.put(AbilityKey.DamageSource, source);
+                    params.put(AbilityKey.IsCombat, isCombat);
+                }
+                params.put(AbilityKey.DamageAmount, rest);
+                if (re.canReplace(params)) {
+                    rest = Math.max(0, AbilityUtils.doXMath(rest, math.substring(26), c, re));
+                }
+            }
+        }
+        return rest;
     }
 
     // cached per AI decision (AiCache is cleared in chooseSpellAbilityToPlay);

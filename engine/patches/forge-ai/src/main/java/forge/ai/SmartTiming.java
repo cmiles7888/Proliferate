@@ -13,6 +13,7 @@ import forge.game.phase.PhaseHandler;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
+import forge.game.trigger.Trigger;
 import forge.game.trigger.TriggerType;
 import forge.game.zone.ZoneType;
 
@@ -23,12 +24,49 @@ import forge.game.zone.ZoneType;
  * turn, and the AI brought it back in somebody else's turn, where it can't attack.
  * Portal Mage and its kind (fb-0466): it sends an attacker to somebody else only when it enters while attackers are declared,
  * and the AI cast it in answer to a creature spell.
+ * Cosmic Spider-Man and its kind (GitHub 51): gives haste at the beginning of combat, and the AI cast its creatures after combat.
  */
 final class SmartTiming {
     private SmartTiming() { }
 
     static boolean mustWait(final Player ai, final SpellAbility sa) {
         return SmartAi.on(ai, SmartAi.TIMING) && (cantPayAtUpkeep(ai, sa) || borrowedTooEarly(ai, sa) || keptForAnAttack(ai, sa));
+    }
+
+    /**
+     * Will one of the AI's permanents give this creature haste at the beginning of combat, by a trigger that costs nothing and
+     * whose condition is met now? To all of a kind (Cosmic Spider-Man) or to a target (Duke Ulder Ravengard; Halana and Alena).
+     * Not what only shares a haste somebody already has (Odric).
+     */
+    static boolean getsHasteAtCombat(final Player ai, final Card creature) {
+        if (!SmartAi.on(ai, SmartAi.TIMING)) {
+            return false;
+        }
+        for (final Card giver : ai.getCardsIn(ZoneType.Battlefield)) {
+            for (final Trigger t : giver.getTriggers()) {
+                if (t.getMode() != TriggerType.Phase || !"BeginCombat".equals(t.getParam("Phase"))
+                        || !"You".equals(t.getParamOrDefault("ValidPlayer", "You")) || !t.requirementsCheck(ai.getGame())) {
+                    continue;
+                }
+                final SpellAbility root = t.ensureAbility();
+                if (root == null || root.getPayCosts() != null && !root.getPayCosts().isFree()) {
+                    continue;
+                }
+                String target = null;
+                for (SpellAbility part = root; part != null; part = part.getSubAbility()) {
+                    target = part.getParamOrDefault("ValidTgts", target);
+                    if (!part.getParamOrDefault("KW", "").contains("Haste") || part.hasParam("SharedKeywordsZone")) {
+                        continue;
+                    }
+                    final String who = part.getApi() == ApiType.PumpAll ? part.getParam("ValidCards")
+                            : part.getApi() == ApiType.Pump && (part.hasParam("ValidTgts") || "Targeted".equals(part.getParam("Defined"))) ? target : null;
+                    if (who != null && creature.isValid(who.split(","), ai, giver, part)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean cantPayAtUpkeep(final Player ai, final SpellAbility sa) {

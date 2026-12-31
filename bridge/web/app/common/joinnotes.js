@@ -3,7 +3,7 @@
 // Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import { get } from './api.js';
 import { gameMounted } from './game.js';
-import { awayNote, over, looking, plainName } from './awaynote.js';
+import { awayNote, over, looking, plainName, telling } from './awaynote.js';
 import { says } from './findgame.js';
 
 /** Why nothing came of asking at a table (Join a game shows the same words). */
@@ -14,6 +14,11 @@ const ANSWER = { in: 'The host lets you in', no: 'The host said no', full: 'That
 export const toTable = () => { if (!gameMounted() && !/^#\/?online/.test(location.hash)) location.hash = '#/online'; };
 const names = l => { const [a, ...more] = l.map(p => plainName(p.name)); return more.length > 1 ? `${a} and ${more.length} others` : [a, ...more].join(' and '); };
 
+/** A game against the AI while my table is open (waitgame.js): then its news is told during the game too, while another window is in front. */
+let during = false;
+export const inGame = on => { during = on; };
+const silent = () => gameMounted() && !during, kindOf = k => gameMounted() && !telling() ? 'friend' : k;   // (not ticked: only the window's title; the game has enough sounds of its own)
+
 let hosting = false, asking = false, asks = 0, words = 0, heard = '', here = null, free = 0;
 const waiting = { list: new Set(), room: new Set() };
 /** Who wants in at my table. from = 'list' (All open tables, Friends.knocks) or 'room' (with the link, the room's door). */
@@ -21,8 +26,8 @@ export function askNews(list, from = 'list') {
   const now = new Set(list.map(p => from + p.id));
   for (const k of waiting[from]) if (!now.has(k)) over(k);
   waiting[from] = now;
-  if (gameMounted()) return;
-  for (const p of list) awayNote(from + p.id, 'ask', 'Someone wants to join', `${names([p, ...list.filter(x => x !== p)])} ${list.length > 1 ? 'want' : 'wants'} to join your table.`, toTable);
+  if (silent()) return;
+  for (const p of list) awayNote(from + p.id, kindOf('ask'), 'Someone wants to join', `${names([p, ...list.filter(x => x !== p)])} ${list.length > 1 ? 'want' : 'wants'} to join your table.`, toTable);
 }
 /** The friends list's view: who asks at my table, and what became of my own request. */
 export function friendsNews(v) {
@@ -45,7 +50,7 @@ export function roomNews(v) {
   for (const s of people) here.add(s.id);
   free = v.free || 0;
   askNews(v.started ? [] : v.door || [], 'room');
-  if (came.length && !v.started && !gameMounted()) awayNote('', full ? 'full' : 'join', full ? 'Your table is full' : 'Someone has joined', `${names(came)} ${came.length > 1 ? 'have' : 'has'} joined your table.${full ? ' Every seat is taken.' : ''}`, toTable);
+  if (came.length && !v.started && !silent()) awayNote('', kindOf(full ? 'full' : 'join'), full ? 'Your table is full' : 'Someone has joined', `${names(came)} ${came.length > 1 ? 'have' : 'has'} joined your table.${full ? ' Every seat is taken.' : ''}`, toTable);
   clock();
 }
 
@@ -55,7 +60,7 @@ const pages = new Set();
 /** The page that is shown asks for itself while nobody sees it: fn(hidden). Returns how to end it. */
 export function whileAway(fn) { pages.add(fn); return () => pages.delete(fn); }
 function tick() {
-  if (looking() || gameMounted()) return;
+  if (looking() || silent()) return;
   if (pages.size) { for (const f of pages) f(document.hidden); return; }
   if (hosting) get('/api/online/lobby').then(roomNews, () => {});
   get('/api/online/friends').then(friendsNews, () => {});

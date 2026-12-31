@@ -40,7 +40,7 @@ final class PhoneDeckTests {
             JsonObject g = call(b, "get", "{\"take\":true}");
             check(!ok(g), "nothing is taken that was not shown: " + g);
             g = call(b, "get", "{\"link\":\"" + link + "\"}");
-            check(ok(g) && !g.get("pc").getAsString().isEmpty() && g.getAsJsonArray("decks").size() == 2 && g.toString().contains("Elves.txt") && !phone.exists(), "shown first: which computer, which decks; nothing is kept yet");
+            check(ok(g) && !g.get("pc").getAsString().isEmpty() && g.getAsJsonArray("decks").size() == 2 && g.toString().contains("Elves.txt") && !phone.exists(), "shown first: which computer, which decks; nothing is kept yet: " + g);
             check(call(a, "send", null).get("taken").getAsInt() == 0, "the PC does not say done before that");
             g = call(b, "get", "{\"take\":true}");
             check(ok(g) && g.getAsJsonArray("saved").size() == 2 && !new File(phone, "Secret.txt").exists(), "both chosen decks came, the other stayed: " + g);

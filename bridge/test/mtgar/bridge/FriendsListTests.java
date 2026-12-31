@@ -11,6 +11,7 @@ import com.google.gson.JsonObject;
  * Friends list and open tables (Friends.java, OnlineHost, tools/relay-cloudflare/src/friends.js), whole apps on one relay:
  *   friendsList     two apps: request by code, yes, who is there, invite and join, no thanks, remove, block, the line breaks, the app starts again
  *   openTables      four apps: find a game, knock, let in, only ready words, full, remove, block, started, the host leaves
+ *   openChat        typed chat at an open table, in the room and in a real game: the filter, three lines not sent, the host's switch, the switch in TableChat off
  *   openBrackets    a table with a bracket: who asks is shown with commander and bracket, ready sentences, another deck, and what the deck at the table really is
  *   friendsKept     an invited friend at an open table: a seat is kept, no stranger takes it, the invite says the bracket; no, taken back, too late, gone: free again
  *   friendsAtTable  what must not happen at a table: a claimed friend code, a blocked one who stays or comes back, old talk shown to strangers, free words in deck
@@ -56,6 +57,8 @@ public class FriendsListTests {
             return view();
         }
 
+        com.google.gson.JsonArray card(String more) { return ask("listen", "{" + more + "}").getAsJsonArray("tables"); }
+        boolean line() { return on.listens(); }
         JsonObject view() { try { return on.friends().api("", new JsonObject(), ""); } catch (RuntimeException e) { throw e; } }
         JsonObject ask(String what, String body) { return on.friendsApi(what, OnlineTests.obj(body)); }
         void does(String what, String body) { JsonObject r = ask(what, body); check(FriendSeatTests.ok(r), name + " " + what + ": " + r.get("error")); }
@@ -234,6 +237,15 @@ public class FriendsListTests {
                 check(str(hana.on.hostView(), "talk").endsWith("/talk/" + code), "this table has a voice room");
                 java.util.regex.Matcher m = java.util.regex.Pattern.compile("/t/([A-Z2-9]{16})\\)").matcher(wrote.get(0));
                 check(m.find(), "the link");
+                // the list in the other app: who is played there, by the names on the cards
+                String played = str(hana.on.hostView().getAsJsonArray("seats").get(0).getAsJsonObject(), "commander");
+                ben.does("look", "{'on':true}");
+                OnlineTests.waitFor(() -> ben.view().getAsJsonArray("tables").size() == 1, 5000, "Ben sees the table");
+                JsonObject row = ben.view().getAsJsonArray("tables").get(0).getAsJsonObject();
+                String said = row.has("commander") ? row.getAsJsonArray("commander").get(0).getAsString() : "";
+                check(!said.isEmpty() && played.startsWith(said), "who is played there: " + said + " / " + played);
+                check(!ben.view().has("games"), "no game runs yet");
+                ben.does("look", "{'on':false}");
                 ben.does("peek", "{'table':'" + m.group(1) + "'}");
                 OnlineTests.waitFor(() -> "Hana".equals(str(ben.view().getAsJsonObject("link"), "name")), 5000, () -> "what Ben sees: " + ben.view());
                 ben.does("knock", "{'table':'" + m.group(1) + "'}");
@@ -288,12 +300,12 @@ public class FriendsListTests {
             OnlineTests.waitFor(() -> cat.in("tables", "Hana") != null && cat.in("tables", "Hana").get("free").getAsInt() == 1, 5000, "one seat less on the list");
             JsonObject seat = OnlineTests.hostSeat(hana.on, "Ben");
             check(str(seat, "friend").equals(str(ben.view(), "code")) && seat.has("stranger"), "who he is, from the relay: " + seat);
-            // only the ready words, no names of own decks
+            // no contact details, no names of own decks
             b.lobby.send(OnlineTests.obj("{'type':'chat','text':'my address is ...'}"));
-            check(b.lobby.nextOfType("notice", 5000) != null, "free words: told that there are only the ready ones");
+            check(TableChat.CONTACT.equals(str(b.lobby.nextOfType("notice", 5000), "text")), "his address: told that it stays here");
             b.lobby.send(OnlineTests.obj("{'type':'chat','text':'Good game'}"));
             OnlineTests.waitFor(() -> hana.on.hostView().getAsJsonArray("chat").toString().contains("Good game"), 5000, "a ready one goes through");
-            check(!hana.on.hostView().getAsJsonArray("chat").toString().contains("address") && !FriendSeatTests.ok(hana.on.hostChat("hello stranger")), "nothing free in either direction");
+            check(!hana.on.hostView().getAsJsonArray("chat").toString().contains("address") && !FriendSeatTests.ok(hana.on.hostChat("write me: hana@example.com")), "no contact details in either direction");
             JsonObject deck = new JsonObject();
             deck.addProperty("type", "deck");
             deck.addProperty("name", "call 555 1234");
@@ -338,6 +350,58 @@ public class FriendsListTests {
             cat.loses("tables", "Hana");
             check(System.currentTimeMillis() - now < 4000, "at once");
         } finally {
+            relay.destroy();
+            relay.waitFor(5, TimeUnit.SECONDS);
+        }
+    }
+
+    /** The card "Smiles is looking for 2 more players" (OpenTables): who never was at Play with friends hears of open tables, and says nothing about itself. */
+    static void openTableCard() throws Exception {
+        OpenTables.FIRST_MS = 1; OpenTables.SPREAD_MS = 1; OpenTables.STEP_MS = 100;
+        int port = OnlineTests.freePort();
+        Process relay = OnlineTests.startRelay(false, port);
+        try (App old = new App("Old", port)) {
+            for (int i = 0; i < 12; i++) { check(old.card("'on':true").isEmpty(), "a relay without it: no table, no error"); Thread.sleep(150); }
+            check(!old.line() && !Files.exists(old.tmp.resolve("friends")), "and nothing else happens");
+        } finally { relay.destroy(); relay.waitFor(5, TimeUnit.SECONDS); }
+        if (!cloudflare()) { System.out.println("  (the rest needs RELAY=cloudflare; not run)"); return; }
+        port = OnlineTests.freePort();
+        relay = OnlineTests.startRelay(port);
+        try (App ann = new App("Ann", port); App pia = new App("Pia", port); App ben = new App("Ben", port)) {
+            ann.open();
+            Thread.sleep(500);
+            check(!pia.line(), "nobody asked: no line");
+            pia.card("'on':true");
+            OnlineTests.waitFor(() -> pia.line(), 10000, "a line that only listens");
+            ann.host("'open':true,'bracket':4,'seats':[{'kind':'friend'},{'kind':'friend'}]");
+            OnlineTests.waitFor(() -> pia.card("'on':true").size() == 1, 15000, "Pia hears of the table");
+            JsonObject t = pia.card("'on':true").get(0).getAsJsonObject();
+            check("Ann".equals(str(t, "name")) && t.get("free").getAsInt() == 2 && t.get("bracket").getAsInt() == 4 && t.has("ms") && !t.has("by"), "with what the card says: " + t);
+            check(!Files.exists(pia.tmp.resolve("friends")), "no friends key was made for it");
+            check(pia.on.friendsNews() == null, "and the friends list is not in use");
+            JsonObject one = pia.ask("listen", "{'on':true,'show':true}"), two = pia.ask("listen", "{'on':true,'show':true}");
+            check(one.get("card").getAsBoolean() && !two.get("card").getAsBoolean(), "two windows: one card");
+            check(ann.ask("listen", "{'on':true}").get("busy").getAsBoolean() && !one.get("busy").getAsBoolean(), "who hosts gets none");
+            check(ann.card("'on':true").isEmpty(), "and never the own table");
+            // somebody with a friends line hears it there, without a second one
+            ben.open();
+            ben.card("'on':true");
+            OnlineTests.waitFor(() -> ben.card("'on':true").size() == 1, 15000, "Ben hears it on the friends line");
+            check(!ben.line(), "one line is enough");
+            ben.does("knock", "{'table':'" + str(ben.card("'on':true").get(0).getAsJsonObject(), "id") + "'}");
+            check(ben.ask("listen", "{'on':true}").get("busy").getAsBoolean(), "who asks at a table gets no card");
+            // blocked: the relay isn't told by somebody who only listens, the app leaves the table out itself
+            pia.does("block", "{'code':'" + str(ann.view(), "code") + "','name':'Ann'}");
+            check(pia.card("'on':true").isEmpty(), "nobody who is blocked");
+            pia.does("unblock", "{'code':'" + str(ann.view(), "code") + "'}");
+            pia.card("'on':false");
+            OnlineTests.waitFor(() -> !pia.line(), 5000, "switched off: the line is closed");
+            OpenTables.LEASE_MS = 300;
+            pia.card("'on':true");
+            Thread.sleep(1500);
+            check(!pia.line(), "no window asks any more: no line");
+        } finally {
+            OpenTables.LEASE_MS = 600_000; OpenTables.FIRST_MS = 10_000; OpenTables.SPREAD_MS = 30_000; OpenTables.STEP_MS = 5_000;
             relay.destroy();
             relay.waitFor(5, TimeUnit.SECONDS);
         }
@@ -505,6 +569,99 @@ public class FriendsListTests {
         return last;
     }
 
+    private static void says(FriendsLinkTests.Friend f, boolean game, String text) { JsonObject m = OnlineTests.obj("{'type':'chat'}"); m.addProperty("text", text); if (game) f.ws.send(m); else f.lobby.send(m); }
+    private static boolean read(FriendsLinkTests.Friend f, String from, String text) { return FriendSeatTests.last(f, "chat", m -> from.equals(str(m, "from")) && text.equals(str(m, "text"))) != null; }
+    private static String told(FriendsLinkTests.Friend f) { JsonObject m = FriendSeatTests.last(f, "info", x -> str(x, "text").matches("(Not sent|At this table there are|At a table anyone|That was too fast).*")); return m == null ? "" : str(m, "text"); }
+    private static String talk(FriendsLinkTests.Friend f) { JsonObject m = FriendSeatTests.last(f, "talk", x -> true); return m == null ? "" : m.toString(); }
+
+    /** Typed chat among strangers: a host and two people from the open list, each with an own app, over the relay, in the room and in a real game. The rude lines come from the list and are not printed. */
+    static void openChat() throws Exception {
+        if (!cloudflare()) { System.out.println("  (needs RELAY=cloudflare; not run)"); return; }
+        int port = OnlineTests.freePort();
+        Process relay = OnlineTests.startRelay(port);
+        String never = TableWordList.NEVER[0].replace("*", ""), swear = TableWordList.STARS[0].replace("*", ""), stars = swear.charAt(0) + "***";
+        try (App hana = new App("Hana", port); App ben = new App("Ben", port); App cat = new App("Cat", port)) {
+            for (App a : new App[] {hana, ben, cat}) a.open();
+            open(hana, 2);
+            var b = sit(ben, hana);
+            var c = sit(cat, hana);
+            // the room
+            String l = lastLobby(b);
+            check(l.isEmpty() || l.contains("\"quick\":true") && l.contains("\"typing\":true"), "the room: strangers, and they may type: " + l);
+            check(hana.on.hostView().get("typing").getAsBoolean() && !hana.on.hostView().has("phrases"), "the host too");
+            says(b, false, "hi, anybody new to this deck? " + swear + " it, I am");
+            OnlineTests.waitFor(() -> hana.on.hostView().get("chat").toString().contains("new to this deck? " + stars + " it, I am"), 5000, "the line is there, one word with stars");
+            check(FriendSeatTests.ok(hana.on.hostChat("welcome! go easy on us")), "the host types");
+            check(!FriendSeatTests.ok(hana.on.hostChat("you " + never)), "the host's own lines are read too");
+            says(b, false, "you " + never);
+            check(TableChat.FRIENDLY.equals(str(b.lobby.nextOfType("notice", 5000), "text")), "told in one calm line");
+            check(!hana.on.hostView().toString().contains(never), "it is nowhere");
+            // the game
+            for (var f : new FriendsLinkTests.Friend[] {b, c}) {
+                JsonObject deck = new JsonObject();
+                deck.addProperty("type", "deck");
+                deck.addProperty("name", "A deck");
+                deck.addProperty("text", "Commander\n1 Krenko, Mob Boss\n\nDeck\n99 Mountain");
+                f.lobby.in.clear();
+                f.lobby.send(deck);
+                check(f.lobby.nextOfType("deckOk", 30000) != null, f.name + "'s deck");
+                f.lobby.send(OnlineTests.obj("{'type':'ready','ready':true}"));
+            }
+            OnlineTests.waitFor(() -> OnlineTests.hostSeat(hana.on, "Ben").get("ready").getAsBoolean() && OnlineTests.hostSeat(hana.on, "Cat").get("ready").getAsBoolean(), 5000, "ready");
+            JsonObject st = hana.on.start(new JsonObject());
+            check(st.has("ws") && st.getAsJsonArray("players").size() == 3, "a game of three: " + st);
+            java.util.List<String> host = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+            RandomPolicy mine = new RandomPolicy(5);
+            WebSocketClientChannel table = new WebSocketClientChannel(st.get("ws").getAsString(), 1);
+            Thread t = new Thread(() -> { JsonObject m; while ((m = table.receive()) != null) { String type = str(m, "type"); if (type.equals("chat") || type.equals("talk") || type.equals("welcome")) host.add(m.toString()); JsonObject r = mine.onMessage(m); if (r != null && !r.has("concede")) table.send(r); } }, "hana");
+            t.setDaemon(true);
+            t.start();
+            for (var f : new FriendsLinkTests.Friend[] {b, c}) { f.passes = true; f.token = str(f.lobby.nextOfType("start", 20000), "token"); f.sit(); }
+            OnlineTests.waitFor(() -> b.asked.get() > 0 && c.asked.get() > 0, 90000, "everybody plays");
+            JsonObject w = b.welcome.getAsJsonObject("talk");
+            check(w.get("free").getAsBoolean() && w.get("open").getAsBoolean() && w.get("said").toString().contains(stars), "the table knows it, and what was said: " + w);
+            says(b, true, "that " + swear + "ing goblin again");
+            says(c, true, "I kill it next turn");
+            check(FriendSeatTests.ok(hana.on.hostChat("no you don't")), "the host types in the game");
+            OnlineTests.waitFor(() -> read(c, "Ben", "that " + swear.charAt(0) + "****** goblin again") && read(b, "Cat", "I kill it next turn") && read(b, "Hana", "no you don't") && read(c, "Hana", "no you don't"), 5000, "each reads the others");
+            OnlineTests.waitFor(() -> host.toString().contains("I kill it next turn"), 5000, "the host's table too");
+            // three lines of Ben's are not sent in this game: from then on he has the ready phrases; the others type on
+            for (int i = 1; i <= 3; i++) {
+                int n = i;
+                says(b, true, i == 2 ? "see example.com" : "you " + never + " " + i);
+                OnlineTests.waitFor(() -> told(b).equals(n == 1 ? TableChat.FRIENDLY : n == 2 ? TableChat.CONTACT : TableChat.ENOUGH_NOW), 5000, () -> "line " + n + " is not sent, and he is told: " + told(b));
+            }
+            OnlineTests.waitFor(() -> talk(b).contains("\"free\":false"), 5000, "his text field goes away");
+            check(talk(c).isEmpty() || talk(c).contains("\"free\":true"), "Cat's stays: " + talk(c));
+            says(b, true, "sorry");
+            OnlineTests.waitFor(() -> told(b).equals(TableChat.ONLY_READY), 5000, "even a nice line, from an app that still has the field");
+            says(b, true, "Good game");
+            OnlineTests.waitFor(() -> read(c, "Ben", "Good game"), 5000, "the ready phrases go through");
+            says(c, true, "still here");
+            OnlineTests.waitFor(() -> read(b, "Cat", "still here"), 5000, "Cat types on");
+            check(!hana.on.tableTalk(2).get("free").getAsBoolean() && hana.on.tableTalk(3).get("free").getAsBoolean() && hana.on.tableTalk(1).get("free").getAsBoolean(), "Ben comes back to the table: the same");
+            // the host's switch
+            check(hana.on.onlyPhrases(true).get("phrases").getAsBoolean(), "only ready phrases");
+            OnlineTests.waitFor(() -> talk(c).contains("\"phrases\":true") && host.toString().contains("\"phrases\":true"), 5000, "everybody's field goes away");
+            check(!FriendSeatTests.ok(hana.on.hostChat("me too?")), "the host's own as well");
+            says(c, true, "and me?");
+            OnlineTests.waitFor(() -> told(c).equals(TableChat.ONLY_READY), 5000, "Cat is told");
+            hana.on.onlyPhrases(false);
+            OnlineTests.waitFor(() -> talk(c).contains("\"free\":true") && talk(b).contains("\"free\":false"), 5000, "back for Cat, not for Ben");
+            // nobody got anything of it
+            for (var f : new FriendsLinkTests.Friend[] {b, c}) synchronized (f.got) { check(!f.got.toString().contains(never) && !f.got.toString().contains(swear) && !f.got.toString().contains("example.com"), "nothing of it reached " + f.name); }
+            check(!host.toString().contains(never) && !host.toString().contains(swear), "nor the host");
+            // THE SWITCH off: as before
+            System.setProperty("proliferate.tableChat", "off");
+            try {
+                says(c, true, "hello?");
+                OnlineTests.waitFor(() -> told(c).startsWith("At a table anyone can join there are only"), 5000, "switched off: only the ready phrases");
+                check(!hana.on.hostView().has("typing") && !hana.on.info().has("typing") && !hana.on.tableTalk(3).has("open") && !hana.on.tableTalk(3).get("free").getAsBoolean(), "and the pages read what they read before");
+            } finally { System.clearProperty("proliferate.tableChat"); }
+            b.stop = c.stop = true;
+        } finally { relay.destroy(); }
+    }
+
     static void friendsAtTable() throws Exception {
         if (!cloudflare()) { System.out.println("  (needs RELAY=cloudflare; not run)"); return; }
         int port = OnlineTests.freePort();
@@ -531,9 +688,9 @@ public class FriendsListTests {
             // what friends said is not for strangers
             real.lobby.send(OnlineTests.obj("{'type':'chat','text':'my phone is 555 123 4567'}"));
             OnlineTests.waitFor(() -> hana.on.hostView().get("chat").toString().contains("555"), 5000, "friends talk");
-            check(hana.on.tableTalk().get("free").getAsBoolean(), "at the table they may type as well");
+            check(hana.on.tableTalk(1).get("free").getAsBoolean() && !hana.on.tableTalk(1).has("open"), "at the table they may type as well, nothing is filtered");
             open(hana, 2);
-            check(hana.on.tableTalk().toString().equals("{\"free\":false,\"said\":[]}"), "open to anyone: only the ready phrases at the table, and nothing of before: " + hana.on.tableTalk());
+            check(hana.on.tableTalk(1).toString().equals("{\"free\":true,\"open\":true,\"said\":[]}"), "open to anyone: they type through the filter, and nothing of before is left: " + hana.on.tableTalk(1));
             check(lastLobby(real).contains("\"chat\":[]"), "the table is open to anyone: the talk is gone");
             // the page of an older app changes something without a word about open: the table stays as it is
             hana.host("'seats':[{'kind':'friend'},{'kind':'friend'}]");

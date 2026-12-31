@@ -1729,7 +1729,7 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 .tw-dlg:has(.tw-mull-sum, .tw-keepgrid) { width: min(1400px, 94%); }
 .tw-dlg:has(.tw-mull-sum, .tw-keepgrid) .tw-tiles-big { --cw: clamp(84px, calc((min(1400px, 94vw) - 170px) / 7 - 16px), 170px); }   /* room for a scrollbar */
 /* R19 table: a window answered in its body (Who goes first?, a colour) showed an empty footer bar under a divider */
-.tw-dlg footer:has(> .tw-dlg-left:empty):has(> .tw-keyhint:empty):has(> .tw-dlg-right:empty) { display: none; }
+.tw-dlg footer.tw-nofoot { display: none !important; }   /* set by dialogs.js, never with :has(:empty): fb-0565, Safari 17 on an iPad kept the row hidden after its buttons came in */
 /* R19 table: identical cards grouped in a window ("Mountain ×2") wore a grey pill; on the board the same ×N is the gold pill */
 .tw-grp-n { background: var(--t-accent); color: var(--t-accent-ink); border-color: var(--t-bg0); font-weight: 900; }
 /* R19 table: "Concede this game?" / "Leave the table?" had 30 px buttons; every other window's answers are 36 px */
@@ -1948,7 +1948,7 @@ button.tw-stat:hover { border-color: var(--t-dim); }
 /* your life row right under your board (attack lines at you never cross the panel), then the decision panel, then the hand */
 .tw-table.tw-m-port .tw-me { grid-area: 1 / 1; }
 .tw-table.tw-m-port .tw-actions { grid-area: 2 / 1; max-height: 34vh; }
-.tw-table.tw-m-port .tw-bottom:has(> .tw-hand:empty) { grid-template-rows: auto auto 0; }
+.tw-table.tw-m-port .tw-bottom.tw-nohand.tw-nohand { grid-template-rows: auto auto 0; }
 .tw-table.tw-m-port .tw-hand { grid-area: 3 / 1; }
 .tw-table.tw-m-port .tw-playzone { grid-area: 3 / 1; }
 .tw-table.tw-m-port .tw-preview { flex-direction: column; max-width: calc(100% - 12px); }
@@ -2401,6 +2401,10 @@ button.tw-stat[data-tip] { cursor: pointer; }
 .tw-fr-in { flex: 1; min-width: 0; height: 36px; box-sizing: border-box; padding: 0 12px; border-radius: 9px; border: 1px solid var(--t-line); background: rgba(0, 0, 0, .3); color: var(--t-ink); font: inherit; font-size: 14px; user-select: text; -webkit-user-select: text; }
 .tw-fr-in:focus { outline: none; border-color: var(--t-accent); }
 .tw-fr-send, .tw-talk > [hidden] { display: none; }
+.tw-fr-note { display: flex; align-items: center; gap: 10px; padding: 0 4px; font-size: 12.5px; line-height: 1.35; color: var(--t-dim); }   /* a table with strangers */
+.tw-fr-tight > .tw-fr-note { display: none; }
+.tw-fr-note .tw-fr-hide { flex: none; font-size: 12.5px; }
+.tw-fr-only { display: flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; } .tw-fr-only input { width: 16px; height: 16px; margin: 0; accent-color: var(--t-accent); } .tw-touch .tw-fr-only { min-height: 44px; }
 .tw-talk .tw-fr-words { display: flex; flex-wrap: wrap; }
 .tw-talk .tw-fr-words .tw-fr-say { flex: 1 0 auto; }
 .tw-fr-people { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 4px 0; border-top: 1px solid var(--t-line); }
@@ -2417,7 +2421,7 @@ button.tw-stat[data-tip] { cursor: pointer; }
 .tw-table .tw-saids .tw-toast.tw-said { white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
 /* a question's window is open: only the text field stays, in the top bar's row, so what you write goes on and nothing of the question is covered */
 .tw-table:has(.tw-modal:not([hidden]):not(.tw-minimized)) .tw-talk:has(.tw-fr-form) { top: 3px; right: 8px; bottom: auto; left: auto; width: 320px; padding: 2px; border-radius: 11px; }
-.tw-table:has(.tw-modal:not([hidden]):not(.tw-minimized)) .tw-talk:has(.tw-fr-form) > :is(.tw-fr-log, .tw-fr-words, .tw-fr-people) { display: none; }
+.tw-table:has(.tw-modal:not([hidden]):not(.tw-minimized)) .tw-talk:has(.tw-fr-form) > :is(.tw-fr-log, .tw-fr-note, .tw-fr-words, .tw-fr-people) { display: none; }
 .tw-table.tw-m .tw-friends { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: 8px; right: 8px; width: auto; max-width: 440px; margin: 0 auto; }   /* where More was */
 .tw-table.tw-m .tw-talk { bottom: calc(8px + max(var(--fr-low, 0px), env(safe-area-inset-bottom, 0px))); }   /* right over the phone's keyboard */
 .tw-table.tw-m .tw-talk > .tw-fr-log { min-height: 0; flex-shrink: 1; max-height: min(160px, max(0px, var(--fr-max, 600px) - 76px)); }
@@ -2444,3 +2448,31 @@ button.tw-stat[data-tip] { cursor: pointer; }
 .tw-finder :is(.tw-optfilter, select) { box-sizing: border-box; height: 34px; padding: 4px 10px; border-radius: 6px; border: 1px solid rgba(226, 195, 138, .35); background: var(--t-bg1); color: var(--t-ink); font: inherit; }
 .tw-finder select { cursor: pointer; }
 .tw-finder-n { min-width: 62px; }
+
+/* ------------------------------------------------------------------ my own table is open during a game against the AI (common/waitgame.js) */
+.tw-table.tw-waits .tw-stage { grid-template-rows: 46px 30px minmax(150px, var(--opp-h, 31%)) 1fr clamp(150px, 24%, 330px); }
+@media (max-height: 760px) { .tw-table.tw-waits .tw-stage { grid-template-rows: 42px 28px minmax(130px, var(--opp-h, 30%)) 1fr clamp(136px, 24%, 190px); } }
+.tw-wait { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; font-size: 14px; color: var(--t-dim); }
+/* a question to you stands under the line, and the line stays in reach */
+.tw-waits > .tw-wait { position: absolute; z-index: 66; top: 52px; left: 8px; right: 8px; height: 30px; }
+@media (max-height: 760px) { .tw-waits > .tw-wait { top: 48px; height: 28px; } }
+.tw-waits .tw-modal:not(.tw-minimized) { padding-top: 82px; }
+.tw-wait-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tw-wait-t b { color: var(--t-ink); }
+.tw-wait .tw-btn { flex: none; height: 28px; min-height: 0; margin: 0; padding: 0 14px; font-size: 13.5px; }
+.tw-wait .tw-wait-go { border-color: var(--t-accent); color: var(--t-accent); }
+.tw-over-box .tw-wait { flex-wrap: wrap; margin: 0 0 14px; }
+.tw-over-box .tw-wait-t { white-space: normal; }
+/* a low window, a phone: a small button in the top bar (the click counter makes room; its key M still works); pressed, the line under it */
+.tw-topbtns:has(.tw-wchip) .tw-b-metrics { display: none; }
+.tw-wchip { position: relative; }
+.tw-wchip .tw-wchip-t { display: none; }
+.tw-wchip b { position: absolute; top: -5px; right: -5px; min-width: 17px; height: 17px; box-sizing: border-box; padding: 0 4px; border-radius: 9px; background: var(--t-accent); color: var(--t-accent-ink); font-size: 10.5px; line-height: 17px; }
+.tw-wchip.tw-wchip-on { border-color: var(--t-accent); color: var(--t-accent); }
+.tw-table.tw-m .tw-moremenu .tw-wchip .tw-wchip-t { display: inline; }
+.tw-table.tw-m .tw-moremenu .tw-wchip b { position: static; margin-left: auto; }
+.tw-table.tw-m.tw-waits-news .tw-b-more { position: relative; }
+.tw-table.tw-m.tw-waits-news .tw-b-more::after { content: ""; position: absolute; top: 4px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--t-accent); box-shadow: 0 0 0 2px var(--t-bg1); }
+.tw-wait.tw-wait-pop { position: absolute; z-index: 66; top: 46px; right: 8px; max-width: calc(100% - 16px); box-sizing: border-box; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--t-line); border-radius: 12px; background: linear-gradient(var(--t-panel), var(--t-panel)), var(--t-bg1); box-shadow: var(--t-shadow); }
+.tw-wait-pop .tw-wait-t { white-space: normal; }
+.tw-table.tw-touch .tw-wait .tw-btn { height: 40px; }

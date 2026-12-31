@@ -645,6 +645,42 @@ final class AutoPlans {
     }
 
     /**
+     * fb-0614: Auto would tap every land for this and leave a Signet untapped, which makes nothing without a mana to put in. A plan that uses the
+     * Signet and leaves a land instead, or null. Only the cards Auto would tap anyway and one such card, no life.
+     * (Feather with a Signet, Plains, Sacred Foundry and Reliquary Tower: Auto fed the Signet and tapped every land too, one mana for nothing.) With another source left
+     * over both ways leave the same mana, and nothing changes.
+     */
+    static ChainPay.Result keepsLand(InputPayMana pay, List<Card> auto) {
+        try {
+            if (auto == null || auto.size() < 2 || !(AutoPay.field(pay, "player") instanceof Player p) || !(AutoPay.field(pay, "saPaidFor") instanceof SpellAbility paid)
+                    || paid.tracksManaSpent()) return null;
+            Set<Card> used = new java.util.LinkedHashSet<>(auto);
+            List<Card> signets = new ArrayList<>();
+            ChainPay.Board b = ChainPay.autoBoard(p, paid);
+            for (Map.Entry<Card, List<ChainPay.Opt>> e : b.byCard.entrySet()) {
+                if (used.contains(e.getKey()) && e.getValue().stream().noneMatch(ChainPay.Opt::paid)) continue;
+                if (!e.getValue().stream().allMatch(ChainPay.Opt::paid)) return null;   // another source is left for the Signet
+                if (e.getKey().isArtifact() && !e.getKey().isCreature() && e.getValue().stream().allMatch(o -> o.life == 0 && o.cost.size() == 1 && o.out.size() == 2)) signets.add(e.getKey());
+            }
+            if (signets.isEmpty()) return null;
+            List<Card> lands = new ArrayList<>();
+            for (Card c : used) if (c.isLand()) lands.add(c);
+            lands.sort(java.util.Comparator.comparingInt((Card c) -> {   // rather keep one of more colours
+                int mask = 0;
+                for (ChainPay.Opt o : b.byCard.getOrDefault(c, List.of())) for (ChainPay.Unit u : o.out) mask |= u.mask;
+                return -Integer.bitCount(mask);
+            }));
+            for (Card signet : signets) for (Card keep : lands) {
+                ChainPay.Result r = on(pay, p, o -> o.card == signet || o.card != keep && used.contains(o.card));
+                if (r != null && r.plan().life == 0) return r;
+            }
+            return null;
+        } catch (RuntimeException e) {
+            return null;   // as before
+        }
+    }
+
+    /**
      * PC-5: a plan that costs no life and deals no damage (life), and gives no poison counters (poison), or null. With only one of
      * the two asked for, the other may still kill: the caller checks that.
      */

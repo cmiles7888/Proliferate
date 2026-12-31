@@ -605,6 +605,7 @@ final class TournamentTests {
             s.stopTestForExit();   // after a failed check: no run goes on behind the next tests (it also keeps the console off)
             DeckTester.testLog = null;
             Platform.setExit(null);
+            AppServer.ending = false;   // the process goes on here: the tests after this one start apps of their own
             AppServer.restartable = wasRestartable;
             AppServer.ending = false;   // Restart now set it: the later tests' servers would answer /api/status with "closing"
             s.shutdown();

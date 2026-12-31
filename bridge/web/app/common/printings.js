@@ -73,6 +73,7 @@ html.phone.landscape .pr-top input[type=search] { min-height: 38px; height: 38px
 
 // ------------------------------------------------------------------ what Scryfall adds, kept for a day
 const KEEP = 'stackwise.img.prints.v3', DAY = 864e5, LIMIT = 4000;   // (stackwise.img.*: a cache, never mirrored: prefsync.js)
+const AGAIN = [8000, 20000, 60000];   // a picture that didn't load is asked for again
 const seen = new Map();   // name -> {at, list}
 try { for (const [k, v] of JSON.parse(localStorage.getItem(KEEP) || '[]')) seen.set(k, v); } catch { /* none */ }
 function keep(name, list) {
@@ -120,6 +121,7 @@ export function openPrintings(list, at, { allDecks = true, pick }) {   // allDec
   const $ = s => d.querySelector(s), grid = $('.pr-grid'), q = $('input[type=search]'), note = $('.pr-note'), all = $('.pr-all input');
   let card = null, first = null, own = null, prints = [], unknown = 0, shown = [], tag = '', open = true, settled = false, turn = 0, last = null;
   let busy = null;   // the picture that is on its way into the deck
+  let missed = 0, answered = false, said = '';   // pictures in a row that didn't load, whether one ever did, and what was said about it
   const changed = new Set();
 
   const near = new IntersectionObserver(es => es.forEach(e => { e.target.inView = e.isIntersecting; if (e.isIntersecting) picture(e.target); }), { root: grid, rootMargin: '300px' });
@@ -129,8 +131,13 @@ export function openPrintings(list, at, { allDecks = true, pick }) {   // allDec
       const box = c.querySelector('.card-img'), ph = box.querySelector('.art-ph');
       if (!u) { ph.classList.remove('skeleton'); return; }
       const img = Object.assign(new Image(), { alt: '', decoding: 'async' });
-      img.onload = () => { img.classList.add('loaded'); box.classList.add('has-img'); };
-      img.onerror = () => { img.remove(); ph.classList.remove('skeleton'); offline(); };
+      img.onload = () => { img.classList.add('loaded'); box.classList.add('has-img'); missed = 0; answered = true; if (note.textContent === said) note.textContent = said = ''; };
+      img.onerror = () => {
+        img.remove(); ph.classList.remove('skeleton');
+        if (++missed >= 3 || !answered) offline();   // one picture that is gone says nothing about the connection
+        const n = c.again = (c.again || 0) + 1;
+        if (n <= AGAIN.length) setTimeout(() => { if (open && c.isConnected) { c.asked = false; if (c.inView) picture(c); } }, AGAIN[n - 1]);
+      };
       img.src = u;
       box.append(img);
     };
@@ -186,7 +193,11 @@ export function openPrintings(list, at, { allDecks = true, pick }) {   // allDec
     if (tag && !have.includes(tag)) tag = '';
     $('.pr-tags').innerHTML = have.map(t => `<button type="button" class="btn sm" data-tag="${esc(t)}" aria-pressed="${t === tag}">${esc(t)}</button>`).join('');
   }
-  function offline() { note.textContent = 'No internet connection: pictures you have not seen before are missing. You can still choose.'; }
+  /** Scryfall's pictures don't come. "No internet" is only said when this PC says so itself: on Dec 29, 2026 it was Scryfall's picture server that didn't answer. */
+  function offline() {
+    if (note.textContent && note.textContent !== said) return;   // something more important stands there
+    note.textContent = said = (navigator.onLine === false ? 'No internet connection' : 'Scryfall, where the card pictures come from, is not answering') + ': pictures you have not seen before are missing. You can still choose.';
+  }
   function take(list) {
     ({ prints, unknown } = mergePrints(own.prints, list, own));
     const n = searchPrints(prints, '').length;

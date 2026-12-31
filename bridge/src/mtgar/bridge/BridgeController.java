@@ -146,12 +146,18 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
         if (c == 0 && sa != null && sa.getApi() == forge.game.ability.ApiType.ChooseColor && sa.getHostCard() != null
                 && sa.getHostCard().getRules() != null && sa.getHostCard().getRules().getAddsWildCardColor() && !sa.getHostCard().isInPlay())
             return super.chooseColor(message + "." + CastQuestions.missingColours(sa.getHostCard(), player), sa, colors);
-        if (c == 0 && colors != null && colourFor != null && sa != null && sa.isManaAbility() && sa.getHostCard() == colourFor && (colors.getColor() & colourPicked) != 0) {
-            c = colourPicked;   // 0.3.3 (E-8): already asked, before the land was tapped
+        if (c == 0 && colors != null && colourFor != null && sa != null && sa.isManaAbility() && sa.getHostCard() == colourFor && ((colors.getColor() & colourPicked) != 0 || makes(sa, colourPicked))) {
+            // 0.3.3 (E-8): already asked, before the land was tapped. fb-0589 (Clifftop Retreat: red picked, white made): while a cost
+            // needs both colours, ManaEffect offers a "{R} or {W}" source only the first of them, so what it can make counts
+            c = colourPicked;
             forgetColour();
         }
         if (c == 0 && colors != null) c = PayHelp.anyColourWillDo(player, sa, colors.getColor());   // 0.3.3 (D116)
         return c != 0 ? c : super.chooseColor(message, sa, colors);
+    }
+
+    private static boolean makes(SpellAbility sa, byte colour) {
+        return colour != 0 && sa.getManaPart() != null && sa.getManaPart().isComboMana() && sa.canProduce(forge.card.MagicColor.toShortString(colour));
     }
 
     /** 0.3.3 (A-87): Market Festival's "two mana in any combination of colors" while our Auto taps the land: the plan answers. */
@@ -1294,6 +1300,7 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
         if (sa != null && sa == stopped && mode == forge.game.player.PlayerActionConfirmMode.ChangeZoneGeneral && CastQuestions.cancelSearch(message)) { stopped = null; return true; }
         // 0.3.3 (row CA-13: declining Isochron Scepter's imprint was followed by "Cancel Search?")
         if (sa != null && sa == offered && mode == forge.game.player.PlayerActionConfirmMode.ChangeZoneGeneral && CastQuestions.cancelSearch(message)) return true;
+        if (cantGoOnTarget(sa, cardToShow)) return false;
         // 0.3.3 (rows CA-18, D35: "Search your graveyard?" with nothing there to return): see CastQuestions.zoneQuestion
         CastQuestions.ZoneQuestion zone = CastQuestions.zoneQuestion(sa, mode, message, player);
         if (zone != null && !zone.ask()) return false;
@@ -1311,6 +1318,42 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
         String words = looked == null ? m : "Put " + looked.getName() + ", the top card of your library, into your graveyard?";
         Card show = looked == null ? cardToShow : looked;
         return withSource(sa, () -> super.confirmAction(sa, mode, words, options, show, given));
+    }
+
+    private SpellAbility attachTold = null;   // the effect whose cards that can't be attached were named already
+
+    /**
+     * fb-0570 (Ardenn, Intrepid Archaeologist: "any number of Auras and Equipment to target permanent or player"): with a land or the
+     * Equipment itself as the target, "Do you want to attach ...?" came for each card and Yes did nothing. What can't go there isn't
+     * asked about; one line says so.
+     */
+    private boolean cantGoOnTarget(SpellAbility sa, Card attachment) {
+        try {
+            GameEntity to = attachment == null ? null : attachTarget(sa);
+            if (to == null || to.canBeAttached(attachment, sa)) return false;
+            if (attachTold != sa) {
+                attachTold = sa;
+                List<String> no = new ArrayList<>();
+                boolean some = false;
+                for (Card c : forge.game.ability.AbilityUtils.getDefinedCards(sa.getHostCard(), sa.getParam("Object"), sa)) {
+                    if (to.canBeAttached(c, sa)) some = true; else if (!no.contains(c.getName())) no.add(c.getName());
+                }
+                String onto = to == player ? "you" : to.getName();
+                decider.note("notice", some ? andList(no) + " can't be attached to " + onto + "."
+                        : "Nothing you have can be attached to " + onto + ". The target is what your Auras and Equipment go on, a creature for example.");
+            }
+            return true;
+        } catch (RuntimeException e) {
+            return false;   // asked as before
+        }
+    }
+
+    /** The one target that every card of "attach any number of ... to target ..." goes on, or null for anything else. */
+    private static GameEntity attachTarget(SpellAbility sa) {
+        if (sa == null || sa.getApi() != forge.game.ability.ApiType.Attach || !sa.usesTargeting() || !sa.hasParam("Object") || sa.getParam("Object").startsWith("Targeted")
+                || sa.hasParam("Choices") || sa.hasParam("PlayerChoices") || !"Targeted".equals(sa.getParamOrDefault("Defined", "Targeted"))) return null;
+        List<GameEntity> t = sa.getTargets().getTargetEntities() == null ? List.of() : com.google.common.collect.Lists.newArrayList(sa.getTargets().getTargetEntities());
+        return t.size() == 1 ? t.get(0) : null;
     }
 
     /**
@@ -1632,6 +1675,7 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
         String elsewhere = otherZoneStop(game, playable);
         if (elsewhere != null) hasActions = true;   // fb-0100: also when the only thing to do is a mana outlet (Ashnod's Altar)
         decider.stops.cardToPlay(cardToPlay(game, playable));
+        decider.stops.tappedOut(tappedOut(playable));
         SmartStops.Verdict v = decider.stops.decide(game, player, hasActions, worthResponding, elsewhere,
                 idleOnMyTurn(game, playable), couldPay, canAnswerTop(game, playable), heldFor(game, playable));   // R14 engine: undo / Practice stops below still win over an idle pass
         // fb-0197: asked with something on the stack only to say what you could play (a repeating combo passes it: CycleRepeat)
@@ -2366,12 +2410,29 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
 
     @Override
     public boolean confirmReplacementEffect(forge.game.replacement.ReplacementEffect replacementEffect, SpellAbility effectSA, GameEntity affected, String question) {
+        if (comesFromCommandZone(replacementEffect, effectSA, affected)) return false;
         GameEntity before = replacing;
         replacing = affected;
         try {
             return super.confirmReplacementEffect(replacementEffect, effectSA, affected, question);
         } finally {
             replacing = before;
+        }
+    }
+
+    /**
+     * fb-0569 (Command Beacon: sacrificed, and the commander stayed where it was): "Put it into the command zone instead?" about a
+     * commander that is just leaving the command zone for your hand. Yes only undid the card, so it isn't asked: it goes to your hand.
+     */
+    private boolean comesFromCommandZone(forge.game.replacement.ReplacementEffect re, SpellAbility effectSA, GameEntity affected) {
+        try {
+            if (re == null || !re.hasParam("CommanderMoveReplacement")) return false;
+            Object moved = effectSA == null ? null : effectSA.getReplacingObject(forge.game.ability.AbilityKey.Card);
+            Card c = moved instanceof Card m ? m : affected instanceof Card a ? a : null;
+            Card now = c == null ? null : getGame().getCardState(c, null);
+            return now != null && now.isInZone(ZoneType.Command);
+        } catch (RuntimeException e) {
+            return false;   // asked as before
         }
     }
 
@@ -2391,6 +2452,8 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
             if (mine) {
                 String copier = copiesMine(top, playable);
                 if (copier != null) return copier;
+                String back = betweenMine(game, playable);
+                if (back != null) return back;
             }
             // 0.3.3 (priority audit #9: no window for graveyard hate against Reanimate): the graveyard cards an opponent's
             // item targets; an affordable way to target that card or to exile graveyards answers it
@@ -2429,6 +2492,7 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
                         continue;
                     if (!(s.usesTargeting() && s.getTargetRestrictions() != null && s.getTargetRestrictions().getZone().contains(ZoneType.Stack)
                             && (s.canTargetSpellAbility(top) || targetsWithItself(sa, s, top)))) continue;
+                    if (!mine && s.getApi() == forge.game.ability.ApiType.Counter && top.isSpell() && !top.isCounterableBy(s)) continue;   // fb-0638: Lier, spells can't be countered
                     if (s.getApi() == forge.game.ability.ApiType.Counter && s.getParamOrDefault("ConditionPresent", "").contains("ManaSpent EQ0") && top.getTotalManaSpent() > 0) continue;   // fb-0487: Nix does nothing to a spell that was paid for
                     // 0.3.3 (hunt batch 1 #9: Deflecting Swat / Spellskite asked about every spell and trigger): a redirect
                     // answers only an item with chosen targets, and Spellskite only one that could target Spellskite
@@ -2453,17 +2517,51 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
         return real == null || real.isEmpty() ? "face-down card" : real;
     }
 
+    private int mineRun = -1, mineMost, mineAt = -1;       // the lowest thing on the stack, the most that lay on it since, the look answered last
+    private String mineSays;
+    private final java.util.Set<Integer> mineAsked = new java.util.HashSet<>();
+
+    /**
+     * fb-0600 (Pitiless Plunderer's Treasure, then Reassembling Skeleton while Athreos' trigger waits): one of your own triggers is done, another
+     * waits, and a card of yours that went to the graveyard this turn can be used from there right now: the table stops, once for each such card.
+     */
+    private String betweenMine(Game game, List<Playable> playable) {
+        int bottom = -1, n = 0, at = game.getStack().peek().getId();
+        for (forge.game.spellability.SpellAbilityStackInstance si : game.getStack()) { bottom = si.getId(); n++; }
+        if (bottom != mineRun) { mineRun = bottom; mineMost = 0; mineAsked.clear(); }
+        boolean between = n < mineMost;
+        mineMost = Math.max(mineMost, n);
+        if (at == mineAt) return mineSays;                 // (the same moment asked again: after a tap for mana, or a cancel)
+        mineAt = at;
+        mineSays = null;
+        if (!between || !game.getStack().peekAbility().isTrigger()) return null;
+        for (Playable p : playable) {
+            Card c = p.sa().getHostCard();
+            if (!p.affordable() || p.sa().isManaAbility() || p.sa().isLandAbility() || c == null || !c.isInZone(ZoneType.Graveyard) || c.getOwner() != player
+                    || c.getTurnInZone() != game.getPhaseHandler().getTurn() || !mineAsked.add(c.getId())) continue;
+            return mineSays = nameOf(c);
+        }
+        return null;
+    }
+
+    /** Copies a permanent spell of yours for a counter, without mana: Myojin of Cryptic Dreams. */
+    private static boolean freeCopier(SpellAbility sa) {
+        return sa.getApi() == forge.game.ability.ApiType.CopySpellAbility && sa.getParamOrDefault("ValidTgts", "").startsWith("Permanent")
+                && sa.getPayCosts() != null && !sa.getPayCosts().hasManaCost() && sa.getPayCosts().hasSpecificCostType(forge.game.cost.CostRemoveCounter.class);
+    }
+
     /**
      * 0.3.3 (A31 settled, D84: Twincast, Reverberate, Dualcaster Mage, Lithoform Engine never got a window for your own spell):
      * an affordable copier for your instant or sorcery on top. For another spell of yours only a card in hand made for it
-     * (Double Major): an Engine on the battlefield would ask at every creature you cast.
+     * (Double Major): an Engine on the battlefield would ask at every creature you cast. fb-0592: Myojin of Cryptic Dreams asks
+     * too. Its copies cost no mana, only its one counter, and your own permanent spell is all it is for.
      */
     private String copiesMine(SpellAbility top, List<Playable> playable) {
         if (!top.isSpell() || top.isCopied() || top.getHostCard() == null || top.getApi() == forge.game.ability.ApiType.CopySpellAbility) return null;
         boolean instant = top.getHostCard().isInstant() || top.getHostCard().isSorcery();
         for (Playable p : playable) {
             SpellAbility sa = p.sa();
-            if (sa.isManaAbility() || !p.affordable() || (!instant && !sa.isSpell())) continue;
+            if (sa.isManaAbility() || !p.affordable() || (!instant && !sa.isSpell() && !freeCopier(sa))) continue;
             // League Guildmage, Resonance Technician: "copy target instant or sorcery spell you control with mana value X"
             if (sa.getApi() == forge.game.ability.ApiType.CopySpellAbility && countersAtX(sa, top)) return nameOf(sa.getHostCard());
             for (SpellAbility s : answerParts(sa))
@@ -2598,10 +2696,45 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
                     }
                 }
             }
-            return new SmartStops.Held(trick, attack, mine, ally, reached);
+            String answer = phase == forge.game.phase.PhaseType.COMBAT_DECLARE_ATTACKERS && !ph.isPlayerTurn(player) && !SmartStops.ally(ph.getPlayerTurn(), player)
+                    && game.getCombat() != null ? answersAttackers(game.getCombat(), playable) : null;
+            return new SmartStops.Held(trick, attack, mine, ally, reached, answer);
         } catch (RuntimeException e) {
             return SmartStops.Held.NONE;
         }
+    }
+
+    private static final Set<forge.game.ability.ApiType> ON_ALL_ATTACKERS = Set.of(forge.game.ability.ApiType.ChangeZoneAll, forge.game.ability.ApiType.DestroyAll,
+            forge.game.ability.ApiType.DamageAll, forge.game.ability.ApiType.TapAll, forge.game.ability.ApiType.PumpAll, forge.game.ability.ApiType.RemoveFromCombat,
+            forge.game.ability.ApiType.Bookkeeping);
+
+    /**
+     * fb-0644, fb-0580 (Aetherize in hand, the mana for it, and the attack on somebody else went by): a card in your hand you can
+     * pay for that answers all attackers at once and would do something to this attack: it returns, exiles, destroys, damages, taps
+     * or shrinks "attacking creatures". Not a Fog: that would only save somebody else (siegeProtector). Its name, or null.
+     */
+    private String answersAttackers(forge.game.combat.Combat combat, List<Playable> playable) {
+        if (combat.getAttackers().isEmpty()) return null;
+        Player active = player.getGame().getPhaseHandler().getPlayerTurn();
+        for (Playable p : playable) {
+            Card h = p.sa().getHostCard();
+            if (!p.affordable() || !p.sa().isSpell() || h == null || !h.isInZone(ZoneType.Hand)) continue;
+            for (SpellAbility s : answerParts(p.sa())) {
+                try {
+                    if (s.usesTargeting() && !s.canTarget(active)) continue;
+                    if (!ON_ALL_ATTACKERS.contains(s.getApi())) continue;
+                    if (s.getApi() == forge.game.ability.ApiType.PumpAll && !s.getParamOrDefault("NumAtt", "").startsWith("-")) continue;
+                    for (String key : new String[] { "ChangeType", "ValidCards", "ImprintCards", "Defined" }) {
+                        String which = s.getParamOrDefault(key, "").replaceFirst("^Valid ", "");
+                        if (!which.contains("attacking") || which.contains("!attacking")) continue;
+                        for (Card a : combat.getAttackers()) if (a.isValid(which.split(","), player, h, s)) return nameOf(h);
+                    }
+                } catch (RuntimeException e) {
+                    // only a reason to stop
+                }
+            }
+        }
+        return null;
     }
 
     /**
@@ -2721,6 +2854,13 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
     private boolean mayBePayable(Playable p) {
         if (p.affordable() || p.chain() != ChainPay.Verdict.NO) return true;
         return StackCost.otherWaysOnStack(p.sa(), player);
+    }
+
+    /** GitHub 63: no mana and no way to make any, and every action surely can't be paid: only then nothing at all can be done. */
+    private boolean tappedOut(List<Playable> playable) {
+        if (player.getManaPool().totalMana() > 0) return false;
+        for (Playable p : playable) if (p.sa().isManaAbility() || p.sa().isLandAbility() || mayBePayable(p)) return false;
+        return true;
     }
 
     /** onlyZero (0.3.3): not affordable because only X = 0 can be paid, and it isn't sure that this does nothing (CastWhy.atZero).
@@ -2924,6 +3064,8 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
         if (kept != null) return kept;
         String now = keptManaNow(game, playable);
         if (now != null) return now;
+        String crew = crewBeforeAttack(game, playable);
+        if (crew != null) return crew;
         boolean floating = !player.getManaPool().isEmpty();
         boolean myMain2 = game.getStack().isEmpty() && game.getPhaseHandler().isPlayerTurn(player) && game.getPhaseHandler().getPhase() == forge.game.phase.PhaseType.MAIN2;
         boolean myEnd = game.getPhaseHandler().isPlayerTurn(player) && game.getPhaseHandler().getPhase() == forge.game.phase.PhaseType.END_OF_TURN;
@@ -2947,6 +3089,28 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
             if (myEnd && kind.equals("turn")) return "Last chance: " + name + " (from " + from.get("where").getAsString() + ") can only be played " + from.get("until").getAsString().toLowerCase();
             // 0.3.3 (B96: no reminder at all on the real last turn)
             if (myEnd && lastTurnFor(game, p.sa(), from)) return "Last chance: " + name + " (from " + from.get("where").getAsString() + ") can only be played this turn";
+        }
+        return null;
+    }
+
+    private int crewTurn = -1;                                              // the turn crewHad is about
+    private final java.util.Set<Integer> crewHad = new java.util.HashSet<>();   // the Vehicles you could crew before combat
+
+    /**
+     * fb-0637 (Greasefang, Okiba Boss: the Vehicle comes back at the beginning of combat, and the next question was already the attack): a
+     * Vehicle that could not be crewed in your main phase, can be now, and could attack. Those you could crew before give no stop.
+     */
+    private String crewBeforeAttack(Game game, List<Playable> playable) {
+        forge.game.phase.PhaseHandler ph = game.getPhaseHandler();
+        if (!ph.isPlayerTurn(player)) return null;
+        if (crewTurn != ph.getTurn()) { crewTurn = ph.getTurn(); crewHad.clear(); }
+        boolean before = ph.getPhase() == forge.game.phase.PhaseType.MAIN1, now = ph.getPhase() == forge.game.phase.PhaseType.COMBAT_BEGIN && game.getStack().isEmpty();
+        if (!before && !now) return null;
+        for (Playable p : playable) {
+            Card host = p.sa().getHostCard();
+            if (!p.sa().isCrew() || !p.affordable() || host == null || host.isCreature()) continue;
+            if (before) crewHad.add(host.getId());
+            else if (crewHad.add(host.getId()) && (!host.hasSickness() || host.hasKeyword(forge.game.keyword.Keyword.HASTE))) return nameOf(host) + " can be crewed now, before attackers are chosen";
         }
         return null;
     }
@@ -3010,9 +3174,36 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
      * fail it are still listed (marked affordable:false) because that test can be too careful.
      * Mana abilities (tap a land for mana) are listed so the player can float mana.
      */
-    private List<Playable> playableAbilities() {
+    List<Playable> playableAbilities() {
         boolean first = Game.beginThought();   // fb-0331: asked after each of 500 triggers with 700 tokens out; only does anything on big boards
         try { return playableAbilities0(); } finally { if (first) Game.endThought(); }
+    }
+
+    /**
+     * fb-0630 (90 Treasures: every item of the stack took a second or more): Forge's payment test goes through all your mana
+     * sources again for each thing you could pay for, at every priority, also those passed for you. ChainPay reads them once.
+     * From this many on it is asked first.
+     */
+    static int MANY_SOURCES = Integer.getInteger("mtgar.manySources", 25);
+    private boolean manySources() {
+        int n = 0;
+        for (Card c : player.getCardsIn(ZoneType.Battlefield)) if (!c.isTapped() && !c.getManaAbilities().isEmpty() && ++n >= MANY_SOURCES) return true;
+        return false;
+    }
+
+    /**
+     * fb-0648 (hundreds of Food tokens, each asked at every priority whether its {2} can be paid, against every card in play): on a big
+     * board the answer for one plain token's ability holds for all tokens like it. shareAlike: for tests, false = each on its own.
+     */
+    static volatile boolean shareAlike = true;
+    private static final int MANY_ALIKE = 40;
+
+    /** The same text for abilities that cost the same and are paid the same way; null: like no other. */
+    private String sameToPay(Card c, SpellAbility sa) {
+        if (!c.isToken() || !c.isInPlay() || c.getController() != player || c.isCreature() || c.isLand() || c.isFaceDown() || !sa.isActivatedAbility() || sa.getPayCosts() == null
+                || c.hasCardAttachments() || c.isAttachment() || !c.getCounters().isEmpty() || !c.getManaAbilities().isEmpty() || sa.getOptionalCosts().iterator().hasNext()) return null;
+        return c.getName() + '|' + c.getOwner().getId() + '|' + c.isTapped() + '|' + c.isSick() + '|' + c.getType() + '|' + c.getColor() + '|' + c.getSpellAbilities().size()
+                + '|' + sa.getPayCosts() + '|' + sa.getApi() + '|' + sa.getMapParams();
     }
 
     private List<Playable> playableAbilities0() {
@@ -3038,6 +3229,8 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
         // The affordability check is Forge AI code; run it under an AI controller so it never prompts us.
         try { player.runWithController(() -> {
             boolean plain = PlainBoard.is(game, player);
+            boolean manySources = manySources();
+            Map<String, Playable> alike = shareAlike && player.getCardsIn(ZoneType.Battlefield).size() >= MANY_ALIKE ? new java.util.HashMap<>() : null;
             for (Card card : cards) {
                 for (SpellAbility sa : PlainBoard.possible(card, player, plain)) {
                     if (!CastWhy.targetable(sa)) continue;   // 0.3.3: X-dependent targets (see CastWhy.targetable)
@@ -3056,8 +3249,16 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
                         if (card.isInZone(ZoneType.Battlefield) && card.getController() == player && !ChainPay.makesNothing(sa, player)) result.add(new Playable(sa, true));
                         continue;
                     }
-                    boolean affordable = sa.getPayCosts() == null || !sa.getPayCosts().hasManaCost()
-                            || ComputerUtilMana.canPayManaCost(sa, player, 0, false);
+                    String kind = alike == null || xCost ? null : sameToPay(card, sa);
+                    Playable known = kind == null ? null : alike.get(kind);
+                    if (known != null) {
+                        result.add(new Playable(sa, known.affordable(), known.chain(), known.onlyZero(), known.price(), known.zeroPays()));
+                        continue;
+                    }
+                    boolean noMana = sa.getPayCosts() == null || !sa.getPayCosts().hasManaCost();
+                    // fb-0630: our exact check first where it is the quicker one; anything but its yes is Forge's to say, as ever
+                    boolean sure = !noMana && manySources && ChainPay.check(board[0] == null ? (board[0] = ChainPay.board(player)) : board[0], sa, player, null).verdict() == ChainPay.Verdict.YES;
+                    boolean affordable = noMana || sure || ComputerUtilMana.canPayManaCost(sa, player, 0, false);
                     // Player report (0.2.3, The Wise Mothman): Forge's test won't chain mana abilities that cost mana (Island
                     // pays Darkwater Catacombs, whose {U} pays Overflowing Basin): our exact check (ChainPay) when it says no.
                     // YES: affordable. NO: surely not (every source modelled). UNKNOWN: Forge's "no" stands, worded as unsure.
@@ -3078,7 +3279,7 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
                                 StackCost.release(sa);
                             }
                         }
-                    } else if (!xCost && CastBack.forgeYesButNot(player, sa, board)) {
+                    } else if (!sure && !xCost && CastBack.forgeYesButNot(player, sa, board)) {
                         // 0.2.4 payability audit: Forge's "yes" counts mana that can't pay generic costs (Jegantha, Ancient
                         // Ziggurat): Kindred Summons glowed with Forest, two Swamps and Jegantha. Not affordable, surely.
                         affordable = false;
@@ -3163,6 +3364,7 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
                         onlyZero = zeroPays = false;
                     }
                     result.add(new Playable(sa, affordable, chain, onlyZero, prices.get(sa), zeroPays));
+                    if (kind != null) alike.put(kind, result.get(result.size() - 1));
                 }
             }
         }, new PlayerControllerAi(game, player, player.getOriginalLobbyPlayer())); } finally { StackCost.SEEN.remove(); }
@@ -3188,8 +3390,13 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
                 if (s.getApi() == forge.game.ability.ApiType.Sacrifice && ("Self".equals(s.getParamOrDefault("Defined", ""))
                         // 0.3.3 (D85): evoke's own trigger is a plain "sacrifice this"; one you could pay for instead isn't sure
                         || (!s.hasParam("Defined") && "Self".equals(s.getParamOrDefault("SacValid", "Self")) && !s.hasParam("UnlessCost") && !s.hasParam("Optional") && !s.hasParam("ConditionCheckSVar")))) goes = true;
-            if (!goes) return null;
-            String blink = blinks(host, playable);
+            if (!goes) {
+                // fb-0666 (Etrata, the Silencer: "I can only do this if Smart stops are off"): your own trigger shuffles her into your
+                // library, and a card you can pay for would bring her back to your hand, or out and in again, first
+                String saved = intoLibrary(top) ? blinks(host, playable, true) : null;
+                return saved == null ? null : "Your " + host.getName() + "'s trigger is about to put it into your library: " + saved + " can save it";
+            }
+            String blink = blinks(host, playable, false);
             if (blink != null) return "Your " + host.getName() + "'s trigger is about to remove it: " + blink + " can save it";
             for (Playable p : playable) {
                 SpellAbility sa = p.sa();
@@ -3370,10 +3577,12 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
     }
 
     /** 0.3.3 (D85: Mulldrifter evoked with Ephemerate up: no window): an affordable "exile it, then return it" for this card. */
-    private String blinks(Card host, List<Playable> playable) {
+    private String blinks(Card host, List<Playable> playable, boolean hand) {
         for (Playable p : playable) {
             if (!p.affordable() || p.sa().isManaAbility()) continue;
             for (SpellAbility s : answerParts(p.sa())) {
+                if (hand && s.getApi() == forge.game.ability.ApiType.ChangeZone && "Battlefield".equals(s.getParam("Origin")) && "Hand".equals(s.getParam("Destination"))
+                        && s.usesTargeting() && s.canTarget(host)) return nameOf(p.sa().getHostCard());
                 if (s.getApi() != forge.game.ability.ApiType.ChangeZone || !"Battlefield".equals(s.getParam("Origin")) || !"Exile".equals(s.getParam("Destination"))
                         || !s.usesTargeting() || !s.canTarget(host)) continue;
                 for (SpellAbility r = s.getSubAbility(); r != null; r = r.getSubAbility())
@@ -3382,6 +3591,15 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
             }
         }
         return null;
+    }
+
+    /** Does this trigger put its own card from the battlefield into the library, for certain (nothing to choose or pay, no other condition)? */
+    private static boolean intoLibrary(SpellAbility top) {
+        for (SpellAbility s = top; s != null; s = s.getSubAbility())
+            if (s.getApi() == forge.game.ability.ApiType.ChangeZone && "Battlefield".equals(s.getParam("Origin")) && "Library".equals(s.getParam("Destination"))
+                    && !s.usesTargeting() && "Self".equals(s.getParamOrDefault("Defined", "Self")) && !s.hasParam("UnlessCost") && !s.hasParam("Optional")
+                    && !s.hasParam("ConditionCheckSVar") && !s.hasParam("ChangeType")) return true;
+        return false;
     }
 
     private static String topName(SpellAbility top) {
@@ -3589,7 +3807,7 @@ public class BridgeController extends PlayerControllerHuman implements forge.gam
                     // 0.3.3 (combat audit #8): an attack tax (Propaganda, Ghostly Prison) is shown before Attack is pressed
                     try {
                         forge.game.cost.Cost tax = CombatUtil.getAttackCost(getGame(), c, d);
-                        if (tax != null) extra.addProperty("attackTax", tax.toSimpleString());
+                        if (tax != null) extra.addProperty("attackTax", tax.toSimpleString().replaceAll("\\{X\\}(?=\\{\\d)", ""));   // fb-0533: Nils said "{X}{8}": the 8 is the X
                     } catch (RuntimeException e) { /* only a hint */ }
                     if (must) {   // R14 sweep (G-10)
                         extra.addProperty("mustAttack", true);

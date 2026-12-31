@@ -625,7 +625,7 @@ export async function render(view, params = {}) {
     host.innerHTML = `<div class="search">${icon('search', 'sm')}<input type="text" autocomplete="off" spellcheck="false" aria-label="${esc(label)}" placeholder="${esc(label)}"></div><div class="col-sug" role="listbox" aria-label="Cards"></div>`;
     const t = host.querySelector('input'), s = host.querySelector('.col-sug');
     let found = [], at = 0, seq = 0;
-    const paint = () => { s.innerHTML = found.map((n, i) => `<button type="button" role="option" aria-selected="${i === at}" data-i="${i}" tabindex="-1"><span>${esc(n.name)}</span>${n.owned ? `<small>you own ${num(n.owned)}</small>` : ''}</button>`).join(''); };
+    const paint = () => { s.innerHTML = found.map((n, i) => `<button type="button" role="option" aria-selected="${i === at}" data-i="${i}" tabindex="-1"><span>${esc(n.name)}${n.as ? `<small>${esc(n.as)}</small>` : ''}</span>${n.owned ? `<small>you own ${num(n.owned)}</small>` : ''}</button>`).join(''); };
     const look = async () => {
       const my = ++seq, v = t.value.trim();
       let r = { names: [] };

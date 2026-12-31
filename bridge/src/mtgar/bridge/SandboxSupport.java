@@ -604,6 +604,11 @@ final class SandboxSupport {
                 String n = pc.getRules().getName();
                 if (seen.add(n)) all.add(new String[] {CardLookup.key(n), n});
             }
+            // the other name printed on a special version ("Shadowbringers" is Dovin's Veto); a real card of that name goes first
+            for (forge.card.CardEdition e : FModel.getMagicDb().getEditions()) for (forge.card.CardEdition.EditionEntry x : e.getAllCardsInSet()) {
+                String other = x.getFlavorName();
+                if (other != null && !other.isBlank() && seen.contains(x.name()) && seen.add(other)) all.add(new String[] {CardLookup.key(other), x.name()});
+            }
             all.sort((a, b) -> a[0].compareTo(b[0]));
             index = all;
         }
@@ -619,7 +624,8 @@ final class SandboxSupport {
                 if (starts.size() >= max) break;
             }
             starts.sort((a, b) -> a.length() != b.length() ? Integer.compare(a.length(), b.length()) : a.compareTo(b));
-            for (List<String> l : List.of(starts, words, inside)) for (String n : l) if (out.size() < max) out.add(n);
+            java.util.Set<String> given = new java.util.HashSet<>();   // two names may be one card
+            for (List<String> l : List.of(starts, words, inside)) for (String n : l) if (out.size() < max && given.add(n)) out.add(n);
         }
         o.addProperty("ok", true);
         o.addProperty("query", q == null ? "" : q);

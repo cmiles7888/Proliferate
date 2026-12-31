@@ -285,7 +285,7 @@ public class PumpAi extends PumpAiBase {
                 attack = root.getXManaCostPaid();
             }
         } else {
-            // TODO add Double
+            // "Double" and "Triple" are 0 here: see PumpAiBase.gain, asked for each creature
             attack = AbilityUtils.calculateAmount(sa.getHostCard(), numAttack, sa);
             if (numAttack.contains("X") && sa.getSVar("X").equals("Count$CardsInYourHand") && source.isInZone(ZoneType.Hand)) {
                 attack--; // the card will be spent casting the spell, so actual power is 1 less
@@ -317,7 +317,7 @@ public class PumpAi extends PumpAiBase {
                     return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
                 }
                 if (!card.getController().isOpponentOf(ai)) {
-                    if (ComputerUtilCard.shouldPumpCard(ai, sa, card, defense, attack, keywords, false)) {
+                    if (ComputerUtilCard.shouldPumpCard(ai, sa, card, gain(sa, "NumDef", card, defense), gain(sa, "NumAtt", card, attack), keywords, false)) {
                         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
                     }
                     if (containsUsefulKeyword(ai, keywords, card, sa, attack)) {

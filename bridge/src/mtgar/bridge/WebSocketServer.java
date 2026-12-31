@@ -95,8 +95,8 @@ public class WebSocketServer {
     private volatile boolean aiSteps;
     public void setAiTakesOver(boolean on) { aiSteps = on; }
     /** What a friends' table is told about talking (OnlineHost.tableTalk); null: nobody to talk to. */
-    private volatile java.util.function.Supplier<JsonObject> talk = () -> null;
-    void setTalk(java.util.function.Supplier<JsonObject> t) { talk = t; }
+    private volatile java.util.function.IntFunction<JsonObject> talk = seat -> null;
+    void setTalk(java.util.function.IntFunction<JsonObject> t) { talk = t; }
 
     private boolean aiTakes(Seat s) { return aiSteps && !s.ai && !s.timedOut && !s.forfeited && s.lastOver == null && !outIn(s.lastState); }
 
@@ -1216,7 +1216,7 @@ public class WebSocketServer {
                     people.add(p);
                 }
                 welcome.add("people", people);
-                JsonObject t = talk.get();
+                JsonObject t = talk.apply(seat.number);
                 if (t != null) welcome.add("talk", t);
                 if (aiSteps) welcome.addProperty("aiPlay", true);   // this table knows "Let the AI play for me"
             }

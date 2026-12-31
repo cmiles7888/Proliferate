@@ -7,7 +7,7 @@ export const KEY = 'k'.repeat(24);
 export class Link {
   constructor(url, ip, options = {}) {
     this.in = []; this.code = 0; this.reason = '';
-    this.ws = new WebSocket(url, { headers: ip ? { 'X-Forwarded-For': ip } : {}, perMessageDeflate: false, maxPayload: 1 << 26, ...options });
+    this.ws = new WebSocket(url, { headers: ip ? { 'X-Forwarded-For': ip } : {}, origin: 'http://127.0.0.1:7788', perMessageDeflate: false, maxPayload: 1 << 26, ...options });
     this.ws.on('message', (d, binary) => { this.in.push(binary ? d : d.toString()); this.onmessage?.(d, binary); });
     this.ws.on('close', (c, r) => { this.code = c; this.reason = r.toString(); this.onclose?.(c); });
     this.ws.on('error', () => {});

@@ -155,6 +155,24 @@ test('find a game: four apps; the list, a knock, let in, full, started, the host
   a.link.ws.terminate(); assert.deepEqual(await rows(c), [], 'or the app itself is gone'); h2.ws.close(1000, 'closed');
 });
 
+test('the commanders played at a table: names only, six at most, new with whoever sits down', async () => {
+  const [a, b] = await Promise.all(['Ann', 'Ben'].map(n => new App(n).on()));
+  b.say({ t: 'find', on: true }); await rows(b);
+  const h = await table(a, 'PENC23', { commander: ['Krenko, Mob Boss'] }); assert.deepEqual((await rows(b))[0].commander, ['Krenko, Mob Boss']);
+  a.say({ t: 'table', open: true, code: 'PENC23', key: KEY, format: 'commander', people: 4, free: 2, commander: ['Krenko, Mob Boss', '<b>x</b>', 7, 'y'.repeat(81), 'Atraxa, Praetors\u2019 Voice', 'F', 'G', 'H'] });
+  assert.deepEqual((await rows(b))[0].commander, ['Krenko, Mob Boss', 'Atraxa, Praetors\u2019 Voice', 'F']);
+  a.say({ t: 'table', open: true, code: 'PENC23', key: KEY, format: 'commander', people: 4, free: 2, commander: 'Krenko' }); assert.equal((await rows(b))[0].commander, undefined, 'an app that says nothing, or something else');
+  h.ws.close(1000, 'closed'); a.off(); b.off();
+});
+
+test('how many games run: a lobby is none, a friend at the table is one; only the number', async () => {
+  const b = await new App('Ben').on(), h = await host(WS, 'PEND23', '10.9.4.1'), said = async on => { b.say({ t: 'find', on: false }); await sleep(1100); b.link.in.length = 0; b.say({ t: 'find', on: true }); return (await b.get('tables')).games; };
+  const l1 = await open(WS, '/g/PEND23', '10.9.4.2'), l2 = await open(WS, '/g/PEND23', '10.9.4.3'); assert.equal(await said(), undefined, 'two friends in the lobby');
+  const t = await open(WS, '/g/PEND23', '10.9.4.2'); assert.equal(await said(), 1);
+  t.ws.close(); await sleep(200); assert.equal(await said(), undefined);
+  l1.ws.close(); l2.ws.close(); h.ws.close(1000, 'closed'); b.off();
+});
+
 test('a table is only on the list with the key of its room, never for somebody blocked, three for each address', async () => {
   const a = await new App('Ann').on(), b = await new App('Ben').on(), h = await host(WS, 'PENB23', a.ip);
   for (const bad of [{ code: 'PENB23', key: 'x'.repeat(24) }, { code: 'NPEB23', key: KEY }, { code: 'PENB23' }]) { b.say({ t: 'table', open: true, people: 2, free: 1, ...bad }); assert.equal((await b.get('table')).ok, false); }

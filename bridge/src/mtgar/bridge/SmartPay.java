@@ -40,7 +40,7 @@ import forge.gamemodes.match.input.InputPayMana;
  *   - sources: your untapped permanents whose mana abilities cost only {T} (and maybe life) and make exactly one mana of
  *     ONE colour each (basics, duals, pain lands...). Sources that make any colour (Command Tower, City of Brass, Birds)
  *     are never spent by this plan: flexible sources stay untapped, unless they are ready again before your next turn (see Source.back)
- *     or have to pay the rest beside one that is (see plan);
+ *     or have to pay the rest beside one that is (see plan), or their mana does something extra for this very spell (see bonus);
  * and it prefers, in this order: lands that make only the needed colour; keeping colours the cards in your hand need
  * (scarce colours are protected); no life payment (pain lands last); no creatures (mana dorks last, attackers even later).
  * If no such plan pays the whole cost, Forge's plan stands. The preview ("plannedTaps") shows whichever plan Auto will use,
@@ -90,7 +90,7 @@ final class SmartPay {
          * of another player who comes before you (Seedborn Muse, Unwinding Clock, ...). Keeping it open gains nothing: it pays first,
          * also for any colour, as long as what else you can cast now stays castable (Payment.later).
          */
-        boolean back;
+        boolean back;                                // or its mana does something extra for this spell (fb-0515, see bonus): pays first in the same way
         final Map<String, SpellAbility> any = new HashMap<>();   // for any colour and not back soon: only beside one that is (fb-0501)
         double cost;
         Source(Card card) { this.card = card; }
@@ -209,7 +209,8 @@ final class SmartPay {
         for (Card c : player.getCardsIn(ZoneType.Battlefield)) {
             if (c.isTapped() || c.getManaAbilities().isEmpty()) continue;
             Source s = new Source(c);
-            s.back = backSoon(c, player);
+            SpellAbility extra = bonus(c, player, p.sa);
+            s.back = extra != null || backSoon(c, player);
             Set<String> painless = new HashSet<>();
             for (SpellAbility ma : c.getManaAbilities()) {
                 ma.setActivatingPlayer(player);
@@ -224,7 +225,7 @@ final class SmartPay {
                     (painOf(ma) || hurtsYou(ma) ? s.hurts : painless).addAll(made);
                 }
                 if (made.isEmpty() && canProduce(ma, "C")) made.add("C");   // {C}: pays generic only (a pain land's free ability)
-                if (made.isEmpty() || !plain(ma)) continue;
+                if (made.isEmpty() || !plain(ma) || extra != null && ma != extra) continue;   // only the ability that gives the extra
                 boolean life = painOf(ma);
                 Map<String, SpellAbility> into = made.size() == 1 || s.back ? s.byColor : s.any;   // any-colour / combo abilities: only of a card that is back soon
                 for (String col : made) {
@@ -277,13 +278,42 @@ final class SmartPay {
             var turn = me.getGame().getPhaseHandler();
             boolean mine = turn.isPlayerTurn(me);
             if (!mine && me.getGame().getNextPlayerAfter(turn.getPlayerTurn()) == me) return false;   // your own untap step is next: everything untaps
-            if (c.isCreature() && !(mine && (c.getNetCombatDamage() <= 0 || turn.getPhase() != null && !turn.getPhase().isBefore(forge.game.phase.PhaseType.COMBAT_DECLARE_ATTACKERS)))) return false;
+            if (c.isCreature() && !idle(c, me)) return false;
             for (Player o : me.getGame().getPlayers())   // (only players who are still in the game)
                 if (o != me && forge.game.staticability.StaticAbilityUntapOtherPlayer.untap(c, o)) return true;
         } catch (RuntimeException e) {
             // unreadable: as every other source
         }
         return false;
+    }
+
+    /** A creature that would not have attacked any more this turn. */
+    private static boolean idle(Card c, Player me) {
+        var turn = me.getGame().getPhaseHandler();
+        return turn.isPlayerTurn(me) && (c.getNetCombatDamage() <= 0 || turn.getPhase() != null && !turn.getPhase().isBefore(forge.game.phase.PhaseType.COMBAT_DECLARE_ATTACKERS));
+    }
+
+    /**
+     * fb-0515 (Path of Ancestry stayed untapped for Feather, the scry was lost): the ability of this card whose mana does something
+     * extra when it is spent on the spell being paid for (scry, a copy, a card, ...), or null. Not a change of the creature itself
+     * (base power and toughness become 4/3 can make it smaller), and no creature that could still attack.
+     */
+    private static SpellAbility bonus(Card c, Player me, SpellAbility paid) {
+        try {
+            Card spell = paid == null || !paid.isSpell() ? null : paid.getHostCard();
+            if (spell == null || c.isCreature() && !idle(c, me)) return null;
+            for (SpellAbility ma : c.getManaAbilities()) {
+                if (!ma.hasParam("TriggersWhenSpent")) continue;
+                ma.setActivatingPlayer(me);
+                if (!usable(ma) || !plain(ma)) continue;
+                Map<String, String> when = forge.util.FileSection.parseToMap(ma.getSVar(ma.getParam("TriggersWhenSpent")), forge.util.FileSection.DOLLAR_SIGN_KV_SEPARATOR);
+                if (!"SpellCast".equals(when.get("Mode")) || ma.getSVar(when.getOrDefault("Execute", "")).startsWith("DB$ Animate")) continue;
+                if (!when.containsKey("ValidCard") || spell.isValid(when.get("ValidCard").split(","), me, c, ma)) return ma;
+            }
+        } catch (RuntimeException e) {
+            // unreadable: as every other source
+        }
+        return null;
     }
 
     /** R26 mana: the cards to keep castable: pinned ones, then (smart) instants and flash cards, cheapest first. */
@@ -648,11 +678,22 @@ final class SmartPay {
     }
 
     /**
+     * The order to tap in: what makes one colour first, then what can make more. Forge gives "a color in your commander's color
+     * identity" the first colour the cost still needs, whatever the plan says (fb-0515: Path of Ancestry made {W} for Feather and
+     * {R} was missing); tapped last, only the right one is still needed.
+     */
+    private static List<Pick> lastFlexible(List<Pick> plan) {
+        List<Pick> out = new ArrayList<>(plan);
+        out.sort(Comparator.comparingInt(k -> (int) java.util.Arrays.stream(COLORS).filter(col -> canProduce(k.ability(), col)).count()));
+        return out;
+    }
+
+    /**
      * Game thread (the payment prompt's click handler): activate the planned abilities, coloured pips first. still = is
      * the payment prompt still open; flush = let Forge's UI thread catch up between two activations.
      */
     static void execute(InputPayMana input, List<Pick> plan, BooleanSupplier still, Runnable flush) {
-        for (Pick p : plan) {
+        for (Pick p : lastFlexible(plan)) {
             if (!still.getAsBoolean()) return;
             try {
                 p.ability().setActivatingPlayer(p.card().getController());

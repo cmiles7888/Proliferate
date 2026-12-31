@@ -33,6 +33,8 @@ export default async ({ eq, page, root }) => {
     eq('0.3.8: short points', points.filter(p => p.length > 190), []);
     eq('0.3.8: the main points are there', /Host a game[\s\S]*friends list[\s\S]*turn ahead[\s\S]*Paying/.test(points.join()), true);
     if (fs.readFileSync(path.join(root, 'version.txt'), 'utf8').trim() === '0.3.8') eq('0.3.8: every point is proven and the marks are gone', notes.match(/<!--.{0,60}/g) || [], []);
+    const n9 = inShort(fs.readFileSync(path.join(root, 'docs/release-notes/0.3.9.md'), 'utf8'));
+    eq('0.3.9: the main points are there', /half a minute[\s\S]*commanders[\s\S]*message when a game opens[\s\S]*Hold[\s\S]*AI/.test(n9), true);
     // every version's notes need "In short": without it the panel shows the download and install lines to people who just updated
     const now = fs.readFileSync(path.join(root, 'version.txt'), 'utf8').trim(), list = inShort(fs.readFileSync(path.join(root, `docs/release-notes/${now}.md`), 'utf8')).split('\n').filter(Boolean);
     eq('this version: "In short" has 3 to 8 short points', [list.length >= 3 && list.length <= 8, list.filter(p => !p.startsWith('- ') || p.length > 190)], [true, []]);

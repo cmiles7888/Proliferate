@@ -141,8 +141,9 @@ All settings, https, files and updating: [docs/UBUNTU-SERVER.md](docs/UBUNTU-SER
 
 No account, no ads, no tracking. The relay for online rooms counts how much it is used, as daily totals and never per person. Details: [PRIVACY.md](PRIVACY.md). In short, the app connects to:
 Scryfall (card images and, in the Deck Lab, prices), GitHub (checking for app and card updates), Commander Spellbook
-and Scryfall data (only when you switch on online deck insights), and our relay or your friends' computers (only when you
-open Play with friends, and at the start once somebody is in your friends list). Everything else,
+and Scryfall data (only when you switch on online deck insights), and our relay or your friends' computers (when you
+open Play with friends, at the start once somebody is in your friends list, and, only after you switch on "Tell me when a
+game opens", while the app is open: no name is sent, the relay sees only your internet address). Everything else,
 your collection included, stays on your computer.
 
 ## Reporting bugs
@@ -159,6 +160,7 @@ don't want to share). Security problems: see
 - [Forge](https://github.com/Card-Forge/forge) and its contributors: the rules engine and AI (GPL-3.0).
 - **RageOfAbyss:** ideas and findings for smarter AI opponents, from their own GPL-3.0 work on Proliferate's AI.
 - **julianneil:** found a graphics memory leak while bringing the app to a tablet.
+- **joshjabs:** the Ubuntu server version and mobile play in the browser.
 - **Tyler Domingue:** the original bridge between Forge and a web table, Copyright (C) 2026, GPL-3.0-or-later, used and
   extended with permission.
 - [Scryfall](https://scryfall.com): card images and data (loaded at runtime, never bundled). Proliferate is not

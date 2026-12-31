@@ -928,7 +928,9 @@ public final class TesterServer {
                 out.add(issue("commander", "Commander: a Background (" + cmds.get(0).getName() + ") cannot be a commander on its own; pick a commander with \"Choose a Background\" and keep the Background as its partner.", List.of(cmds.get(0).getName()), false));
         }
         int total = d.getMain().countAll() + cmds.size();
-        if (total != 100) out.add(issue("size", "A Commander deck has exactly 100 cards, commander included; this one has " + total + ".", List.of(), false));
+        boolean anySize = DeckCheck.anySize(cmds);   // fb-0642
+        if (total < 100 && anySize) out.add(issue("size", "A Commander deck has at least 100 cards, commander included; this one has " + total + ".", List.of(), false));
+        else if (total != 100 && !anySize) out.add(issue("size", "A Commander deck has exactly 100 cards, commander included; this one has " + total + ".", List.of(), false));
         if (!cmds.isEmpty()) {
             int mask = 0;
             for (forge.item.PaperCard c : cmds) mask |= c.getRules().getColorIdentity().getColor();

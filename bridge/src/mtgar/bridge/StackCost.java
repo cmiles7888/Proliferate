@@ -404,6 +404,49 @@ final class StackCost {
         return best;
     }
 
+    /**
+     * GitHub 69 (Hinata, Dawn-Crowned and Meteor Blast with five lands: "You can pay up to 2", though every target takes {1} off): X is
+     * asked before the targets are chosen, so a cost that counts the targets was looked at with none. For "X targets" the look is taken
+     * with X of them, put on the ability and taken off again; for a set number of targets (Blaze) with as many as it must have. A cost that rises
+     * with each target counts only when all X are a must.
+     * Any other play: `can` as it is.
+     */
+    static java.util.function.IntPredicate atXTargets(SpellAbility sa, Player p, java.util.function.IntPredicate can) {
+        SpellAbility at = null;
+        for (SpellAbility s = sa; s != null && at == null; s = s.getSubAbility())
+            if (s.usesTargeting()) at = s;
+        if (at == null || !sa.isSpell() && !sa.isActivatedAbility() || !"Count$xPaid".equals(sa.getSVar("X"))) return can;
+        SpellAbility aim = at;
+        boolean upToX = "X".equals(aim.getParam("TargetMax")), all = !upToX || "X".equals(aim.getParam("TargetMin")), counts = false;
+        java.util.List<Card> from = new java.util.ArrayList<>();
+        for (Card c : p.getGame().getCardsIn(java.util.List.of(ZoneType.Battlefield, ZoneType.Stack, ZoneType.Command))) from.add(c);
+        if (!from.contains(sa.getHostCard())) from.add(sa.getHostCard());
+        for (Card c : from)
+            for (StaticAbility st : c.getStaticAbilities()) {
+                if (!st.checkMode(StaticAbilityMode.ReduceCost) && !(all && st.checkMode(StaticAbilityMode.RaiseCost))) continue;
+                String type = st.getParamOrDefault("Type", "");
+                if (type.equals("Spell") && !sa.isSpell() || type.equals("Ability") && sa.isSpell() || !st.matchesValidParam("Activator", p)
+                        || !st.matchesValidParam("ValidSpell", sa) || !st.matchesValidParam("ValidCard", sa.getHostCard())) continue;
+                counts |= st.getSVar(st.getParamOrDefault("Amount", "")).matches("Targeted\\w*\\$Amount");   // how many, whichever they are
+            }
+        if (!counts) return can;
+        return x -> {
+            Integer wasX = sa.getXManaCostPaid();
+            forge.game.spellability.TargetChoices was = aim.getTargets();
+            try {
+                sa.setXManaCostPaid(x);
+                aim.resetTargets();
+                int n = upToX ? x : aim.getMinTargets();
+                for (forge.game.GameObject o : aim.getTargetRestrictions().getAllCandidates(aim))
+                    if (aim.getTargets().size() < n && aim.canTarget(o)) aim.getTargets().add(o);
+                return (!all || aim.getTargets().size() == n) && can.test(x);
+            } finally {
+                aim.setTargets(was);
+                sa.setXManaCostPaid(wasX);
+            }
+        };
+    }
+
     private static boolean aims(SpellAbility sa) {
         for (SpellAbility s = sa; s != null; s = s.getSubAbility()) if (s.usesTargeting()) return true;
         return false;

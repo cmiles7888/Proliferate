@@ -338,6 +338,14 @@ final class PhoneDecks {
         String n = System.getenv("COMPUTERNAME");
         if (n != null && !n.isBlank()) return n.trim();
         var name = new java.util.concurrent.CompletableFuture<String>();
+        // a Mac's name from System Settings: asking the network for it (below) can take longer than the second, then there was none
+        if (ProliferateMain.isMac()) daemon("phone-decks-mac", () -> {
+            try {
+                Process p = new ProcessBuilder("/usr/sbin/scutil", "--get", "ComputerName").redirectError(ProcessBuilder.Redirect.DISCARD).start();
+                String s = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
+                if (!s.isEmpty()) name.complete(s);
+            } catch (IOException | RuntimeException e) { /* the network's answer then */ }
+        });
         daemon("phone-decks-name", () -> { try { name.complete(InetAddress.getLocalHost().getHostName().replaceFirst("\\.(local|lan|home)$", "")); } catch (IOException | RuntimeException e) { name.complete(""); } });
         try { return name.get(1, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException | java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) { return ""; }
     }

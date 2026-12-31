@@ -880,11 +880,22 @@ public class ComputerUtilCard {
         return cashes;
     }
 
+    /** A rival's commander whose next hit on the AI is the 21st damage: before any bigger creature beside it. */
+    private static final int LAST_HIT_BONUS = 500;
+
+    private static int lastHitBonus(final Player ai, final Card c) {
+        if (!c.isCommander() || !c.getController().isOpponentOf(ai) || ai.getCommanderDamage(c) <= 0 || !SmartAi.on(ai, SmartAi.COMMANDER_21)) {
+            return 0;
+        }
+        final int hit = ComputerUtilCombat.getAttack(c) * (c.hasDoubleStrike() ? 2 : 1);
+        return hit > 0 && ai.getCommanderDamage(c) + hit >= 21 && ComputerUtilCombat.canAttackNextTurn(c, ai) ? LAST_HIT_BONUS : 0;
+    }
+
     private static int evaluateRemovalTargetPriority(final Player ai, final Card c, final Map<Player, Integer> boards) {
         int value;
         final boolean does = SmartAi.on(ai, SmartAi.VALUE);
         if (c.isCreature()) {
-            value = evaluateCreature(c) + (does ? Math.max(removalEffectBonus(c), engineBonus(c)) : removalEffectBonus(c));
+            value = evaluateCreature(c) + (does ? Math.max(removalEffectBonus(c), engineBonus(c)) : removalEffectBonus(c)) + lastHitBonus(ai, c);
         } else if (c.isLand()) {
             value = evaluateLandRemovalPriority(ai, c, null, false);
         } else {
@@ -1558,6 +1569,11 @@ public class ComputerUtilCard {
         final int costTarget = c.getCMC();
 
         if (!sa.isSpell()) {
+            return true;
+        }
+
+        // Proliferate: the commander's next hit is the 21st damage
+        if (lastHitBonus(ai, c) > 0) {
             return true;
         }
 

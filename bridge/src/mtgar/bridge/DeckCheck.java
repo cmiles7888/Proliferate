@@ -39,6 +39,14 @@ public class DeckCheck {
         return false;
     }
 
+    /** fb-0642 (Whtz, the Bibliophile; The Covert Blue Mage): "a deck with this commander has no maximum deck size" (Forge's DeckRule:Size). */
+    static boolean anySize(Iterable<PaperCard> commanders) {
+        for (PaperCard commander : commanders)
+            for (forge.deck.DeckRule rule : forge.deck.DeckRule.parseAll(commander))
+                if (rule instanceof forge.deck.DeckRuleSize size && rule.isActiveFor(forge.deck.DeckSection.Commander) && size.removesMaxDeckSize()) return true;
+        return false;
+    }
+
     /** Returns {"deck","cards","commanders","missing":[...],"commanderProblem"}. */
     public static JsonObject check(File file) throws Exception {
         LiveGame.initForge();

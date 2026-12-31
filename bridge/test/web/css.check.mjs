@@ -16,5 +16,13 @@ export default async ({ eq, page, root }) => {
   // fb-0096: with High contrast on, the dimmed layer behind a question was solid black: the whole board was gone, also after "View battlefield"
   const a11y = fs.readFileSync(path.join(root, 'bridge/web/app/common/a11y.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   eq('High contrast: the layers over the whole board stay see-through', [...a11y.matchAll(/([^{}]+)\{[^}]*background[^}]*\}/g)].map(m => m[1].trim()).filter(s => /\.tw-(modal|dock)\b/.test(s)), []);
+  // fb-0565: Safari 17 doesn't look again at :has(... :empty) when something comes in later: the answer buttons of every question stayed hidden on an iPad
+  const late = [], dir = path.join(root, 'bridge/web/app/table');
+  for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.css'))) {
+    const css = fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) if (/:has\([^)]*:empty/.test(m[1]) && /display:|visibility:|grid-template|height: 0/.test(m[2])) late.push(`${f}: ${m[1].trim()}`);
+  }
+  eq('nothing is hidden or shown by a :has(:empty) rule', late, []);
+  eq('nohand and nofoot are set by the code', ['table.js', 'dialogs.js'].map(f => /toggle\('tw-no(hand|foot)'/.test(fs.readFileSync(path.join(dir, f), 'utf8'))), [true, true]);
   eq('card panel, play menu, lifted card: the notes\' colour and size leave the mana symbols alone', hit, []);
 };

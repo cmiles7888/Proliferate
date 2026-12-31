@@ -11,6 +11,7 @@ import { resetAudio } from '../common/audio.js';
 import { mountAppUpdates, mountAutoCards, restartApp } from '../common/updates.js';
 import { cardFailText, cardsWaitText, failedCardsKey } from '../common/cardfail.js';
 import { bindTabs } from '../common/tabs.js';
+import { switchTell } from '../common/opentable.js';
 import { insightsOn, setInsights } from '../common/insights.js';   // R13 online deck insights
 import { reenable as reenableNudge } from '../common/supportnudge.js';   // R15 screens-settings
 import { onServer } from '../common/platform.js';
@@ -156,6 +157,10 @@ export function render(view, params = {}) {
           <h2 id="h-insights">Online deck insights</h2><!-- R17 screens: the switch no longer repeats the heading -->
           ${sw('onlineInsights', 'Look up prices, combos and brackets online', "Deck Lab looks up today's card prices (Scryfall, including a background download of its card data at most once a day), combos and a second-opinion bracket (Commander Spellbook). Only card names are sent; off means no lookups at all.", insightsOn())}
         </section>
+        ${document.documentElement.matches('.online-off, .lite') ? '' : `<section class="panel" data-m-fold id="s-online" aria-labelledby="h-online">
+          <h2 id="h-online">Play with friends</h2>
+          ${sw('openGames', 'Tell me when a game opens', 'Open games that fit your deck: a small, silent card in the menus, and a silent message on your screen while another window is in front. Never while you play.', app.openGames === true)}
+        </section>`}
         <section class="panel" data-m-fold id="s-support" aria-labelledby="h-support">
           <h2 id="h-support">Support</h2>
           ${owner ? `<p class="dim small"><span class="chip">Owner only</span> Where the Support buttons go. Until a real page is set, players don't see the donation buttons at all.
@@ -226,6 +231,7 @@ export function render(view, params = {}) {
   }
   linkState();
   $('#onlineInsights').onchange = e => { setInsights(e.target.checked); app.onlineInsights = e.target.checked; };   // R13 (saves app.settings itself)
+  if ($('#openGames')) $('#openGames').onchange = e => { app.openGames = e.target.checked; if (app.openGames) delete app.tableCards; else app.tableCards = false; switchTell(app.openGames); };
   $('#showSupportBanner').onchange = e => { app.showSupportBanner = e.target.checked; if (e.target.checked) { resetBanner(); reenableNudge(); } saveApp(); };
 
   // data

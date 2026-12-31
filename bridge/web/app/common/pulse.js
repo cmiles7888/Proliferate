@@ -6,7 +6,7 @@ export const BEAT = '{"type":"hb"}';
 
 /**
  * answer(text) sends. start(lost): a new connection, lost() = drop it. heard(text): every message; true = nothing for the page in it.
- * check(): every 2 s. limit = how long the host may say nothing; each time that ran out it doubles (a slow line, up to four times).
+ * hurry(): the network was gone and is back, so the line may be dead: only 8 s more of silence. check(): every 2 s. limit = how long the host may say nothing; each time that ran out it doubles (a slow line, up to four times).
  */
 export function createPulse({ answer, limit = 25000, now = Date.now }) {
   let lost = null, asked = false, last = 0, seen = 0, times = 1;
@@ -20,6 +20,7 @@ export function createPulse({ answer, limit = 25000, now = Date.now }) {
       answer(BEAT);
       return true;
     },
+    hurry() { if (asked) last = Math.min(last, now() - limit * times + 8000); },
     check() {
       const t = now(), gap = t - seen;
       seen = t;

@@ -14,7 +14,7 @@ import { chatting, questionKey } from './util.js';   // 0.3.3 (J-32)
 import { createFriends } from './friends.js';   // 0.3.6
 import { canUnpack, harmless, readPacked } from '../common/packed.js';   // 0.3.6
 import { createPulse } from '../common/pulse.js';   // 0.3.6
-import { hostIsBack, roomOver, returnTo } from '../common/lobby.js';   // 0.3.6
+import { asksWhy, deadRoom, hostIsBack, roomOver, returnTo } from '../common/lobby.js';   // 0.3.6
 import { createOpenWatch, createJoinKey, longWait } from './openwatch.js';   // 0.3.3 (J-38)
 import { layField, countField, bestShare } from './phonefield.js';   // phone: the boards as square tiles
 import { createRowGuide } from './rowguide.js';   // 0.3.3 (J-36)
@@ -160,6 +160,10 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   root.innerHTML = TEMPLATE; syncFullscreen(root);
   container.append(root);
   const $ = s => root.querySelector(s);
+  {  // an empty hand takes no row on a phone (.tw-nohand). Not with :has(:empty) in the CSS: Safari 17 misses the change (fb-0565)
+    const hand = $('.tw-hand'), bottom = $('.tw-bottom'), set = () => bottom?.classList.toggle('tw-nohand', !hand.childNodes.length);
+    if (hand && typeof MutationObserver === 'function') { set(); new MutationObserver(set).observe(hand, { childList: true }); }
+  }
   // 2026-12-17 house rules: a small chip at the top of the table while the game allows banned cards (state.houseRules).
   // It sits in the top bar's own flow (never over the board); narrow tables and phones show the short form / the badge.
   const houseChip = s => {
@@ -634,7 +638,8 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
   const pulseTimer = isRemote ? setInterval(() => pulse.check(), 2000) : 0;
   signal.addEventListener('abort', () => clearInterval(pulseTimer));
   // 0.3.6: the network is back, or a friend looks at the table again: try now, not at the end of a wait that grew to 15 s
-  const tryNow = () => {
+  const tryNow = ev => {
+    if (isRemote && !outage && ev?.type === 'online') pulse.hurry();   // (another Wi-Fi: the old line looks open and is dead)
     if (!isRemote || !outage || document.hidden || ended || replaced || gameOver && !reconnectTimer) return;
     if (sock?.readyState === 1 || sock?.readyState === 0 && Date.now() - triedAt < 3000) return;
     retry = 0; triedAt = Date.now(); connect();
@@ -658,7 +663,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     clearTimeout(reconnectTimer); reconnectTimer = 0;
     if (typeof ws === 'string') {
       if (sock) { const old = sock; old.onopen = old.onmessage = old.onclose = old.onerror = null; try { old.close(); } catch { /* gone */ } }
-      try { sock = new WebSocket(ws); } catch { sock = null; scheduleReconnect(); return; }
+      try { sock = new WebSocket(isRemote ? asksWhy(ws) : ws); } catch { sock = null; scheduleReconnect(); return; }
     } else sock = ws;
     const my = sock;
     // it never opened, or nobody answers: as if it had closed, and nothing more is heard from it
@@ -690,6 +695,13 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       }
       // R2-12: the game is over (or the server said it ended it): no point reconnecting
       if (ended) return;
+      const dead = isRemote ? deadRoom(ev) : '';   // fb-0587: the relay knows that this room is gone
+      if (dead === 'over') { const t = 'Your host has closed this game room.'; if (gameOver) serverGone(t); else showEnded({ text: t, toFriends: true }); return; }
+      if (dead) {   // (its host may still come back with it: asked for again, but slowly)
+        firstTries = 60; retry = 6; hostGone = true;
+        if (outage && deadSaid !== dead) showAway(true);
+      }
+      deadSaid = dead;
       if (gameOver) { overLost(); return; }   // 0.3.3 (hunt): a short network drop on the result screen ended Rematch for good
       if (welcomedAt && Date.now() - welcomedAt > 20000) retry = 0;   // it was a healthy connection: start the backoff over
       const fine = welcomedAt && Date.now() - welcomedAt > 5000;
@@ -702,7 +714,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     if (packs) readPacked(my, { onText: take, onClose: my.onclose, onBad: drop });
   }
   /** 0.3.6: a friend's table while the way to the host is down: what happened, as far as this page can know, and that nothing is lost. */
-  let hostGone = false, awayTimer = 0, blip = false, calm = false;   // calm: the notice says that a friend's app goes on: nothing to do here
+  let hostGone = false, deadSaid = '', awayTimer = 0, blip = false, calm = false;   // calm: the notice says that a friend's app goes on: nothing to do here
   ctx.waitsForHeir = () => calm;
   signal.addEventListener('abort', () => clearTimeout(awayTimer));
   function showAway(on) {
@@ -735,7 +747,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       reconnectTimer = setTimeout(() => { reconnectTimer = 0; connect(); }, isRemote ? 1000 : 350);   // (a friend: the relay counts tries)
       return;
     }
-    const delay = Math.min(gameOver ? 4000 : 15000, 1000 * 2 ** retry);
+    const delay = Math.min(gameOver ? 4000 : deadSaid === 'none' ? 60000 : 15000, 1000 * 2 ** retry);
     retry = Math.min(retry + 1, 6);
     blip = false;
     if (!outage && !gameOver) toast('Connection lost, reconnecting…', 'bad');
@@ -895,7 +907,9 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     ended = true; clearTimeout(reconnectTimer); reconnectTimer = 0;
     exit(); setTimeout(() => { location.hash = '#/online'; }, 50);   // straight back to the seat, now as a friend: nobody has to click
   }
+  let leaving = false, endedMeanwhile = null;   // (common/waitgame.js: the next game takes this one's place in a moment)
   function showEnded(m = {}) {
+    if (leaving) { endedMeanwhile ||= m; return; }
     if (gameOver) { serverGone(m.text || m.reason || 'The game was ended on the server.'); return; }   // R15 live-friends: the server sends "reason" (e.g. "The host closed the room.")
     ended = true; dropConcede(); joinKey.done(); showAway(false); showWaiting(null);
     clearTimeout(reconnectTimer); reconnectTimer = 0;
@@ -1156,10 +1170,10 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       case 'seatAi': friends.seatAi(m); break;           // ... the AI plays a friend's seat, or not any more
       case 'passedFor': friends.passed(m); break;        // ... the host passed for you, this once
       case 'waitingFor': withFriends = true; showWaiting(m); break;          // R10 online: another human is deciding (or reconnecting)
-      case 'chat': if (m.text && !friends.mutes?.(m.from)) { addLog([{ text: `${m.from || 'Friend'}: ${m.text}`, hidden: true }], ctx.state); friends.chat(m); } break;
+      case 'chat': if (m.text) { if (!friends.hides?.(m)) addLog([{ text: `${m.from || 'Friend'}: ${m.text}`, hidden: true }], ctx.state); friends.chat(m); } break;   // (it keeps what you don't see now, for when you want to)
       case 'heirs': friends.heirs(m); break;             // 0.3.8: whose Proliferate could run the game on
       case 'moved': movedAway(m); break;                 // ... and it does: this PC was away for too long
-      case 'talk': friends.talk(m); break;               // ... only the ready phrases from now on, or typing again
+      case 'talk': friends.talk(m); break;               // ... who may type here from now on
       case 'notice': showNotice(m); break;               // a targeted spell you could not answer (server, Dec 10)
       // R19 rules (#11): a calm note only you get ("Timely Ward is on top of your library: you'll draw it next turn")
       case 'info': if (m.text) ctx.tell(m.text); break;
@@ -5012,6 +5026,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     led.forEach((c, i) => import('./images.js').then(x => x.imageUrl(c)).then(url => { const p = over.querySelectorAll('.tw-over-pic')[i]; if (p && url) { p.onload = () => { p.hidden = false; }; p.src = url; } }).catch(() => { /* no picture */ }));
     if (!isRemote && !m.practiceGame && !m.houseRules) numbersLine(over.querySelector('.tw-over-num'));
     bindSupportNote(over);
+    if (!isRemote && !withFriends && !m.practiceGame && ctx.me) import('../common/opentable.js').then(x => x.overLine(over, exit)).catch(() => {});   // one line, if somebody needs players right now
     over.querySelector('.tw-over-again').onclick = () => { send({ type: 'newGame' }); over.querySelector('.tw-over-note').textContent = ''; over.querySelector('.tw-over-again').textContent = 'Starting…'; over.querySelector('.tw-over-again').disabled = true; };
     showWaiting(null);
     if (isRemote) {   // R10 online: only the host starts the next game (it starts for everyone)
@@ -5075,7 +5090,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     b.onclick = () => downloadGameLog();
     btns.insertBefore(b, btns.querySelector('.tw-wagain'));
   }
-  function exit() { if (onExit) onExit(); else toast('No exit handler'); }
+  function exit() { if (onExit) onExit({ out: isRemote && ctx.isOut() && !gameOver }); else toast('No exit handler'); }   // out: the others play on without us
 
   // 2026-12-17: the whole
   // game as a text file from this computer's server (GET /api/game/log). Not for a friend's table (their server has
@@ -5386,6 +5401,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
       root.remove();
       if (ownLink && !document.querySelector('.tw-table')) ownLink.remove();
     },
+    leaving(on) { leaving = on; const m = endedMeanwhile; endedMeanwhile = null; if (!on && m) showEnded(m); },
     get state() { return ctx.state; }, get decision() { return ctx.decision; }, metrics: ctx.metrics, settings: ctx.settings,
     feed: onMessage, send,
   };

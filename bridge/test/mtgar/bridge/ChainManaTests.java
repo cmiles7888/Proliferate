@@ -267,7 +267,7 @@ final class ChainManaTests {
         Run s = run("castable-chain-short.state", false, "Cast Sign in Blood", false, "auto", 0, null);
         System.out.println("  short: " + describe(s));
         check(s.option != null && !CastableTests.affordable(s.option) && Boolean.FALSE.equals(maybe(s.option)), "the chain's B G U has one B: Sign in Blood not affordable, no \"?\"");
-        check("Not enough mana of the right colors".equals(s.cmdWhy), "the colour reason: " + s.cmdWhy);
+        check("Not enough mana of the right colors (needs 1 more, black)".equals(s.cmdWhy), "the colour reason: " + s.cmdWhy);
         JsonObject anje = s.firstPriority == null ? null : option(s.firstPriority, "Cast Anje Falkenrath");
         check(anje != null && "Not enough mana (needs 1 more; no untapped source of yours makes red)".equals(ScriptPolicy.str(anje, "reason")),
                 "Anje: no red source: " + (anje == null ? null : ScriptPolicy.str(anje, "reason")));

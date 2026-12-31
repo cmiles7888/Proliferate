@@ -34,6 +34,9 @@ final class ShellQaTests {
         // type groups between cards, with blank lines between them (no Deck line after the commander)
         DeckImport.Result cats = DeckImport.parse("c", "Commander (1)\n1 The Wise Mothman\n\nCreatures (1)\n1 Llanowar Elves\n\nLands (98)\n98 Forest\n", true);
         check(cats.ok() && cats.deck().getCommanders().size() == 1 && cats.deck().getMain().countAll() == 99, "\"Creatures (n)\" groups are Main deck cards: " + cats.problems());
+        // 0.3.9 (fb-0526): the same groups in brackets, "[ARTIFACTS]", "[Lands (97)]"
+        DeckImport.Result brackets = DeckImport.parse("k", "[COMMANDER]\n1 The Wise Mothman\n\n[CREATURES]\n1 Llanowar Elves\n\n[ARTIFACTS]\n1 Sol Ring\n[INSTANTS]\n[SORCERIES]\n[ENCHANTMENTS]\n\n[Lands (97)]\n97 Forest\n", true);
+        check(brackets.ok() && brackets.deck().getCommanders().size() == 1 && brackets.deck().getMain().countAll() == 99, "\"[ARTIFACTS]\" is a heading, not a card: " + brackets.problems());
         // Commander, blank line, the 99 (no Deck line)
         DeckImport.Result blank = DeckImport.parse("b", "Commander\n1 The Wise Mothman\n\n1 Sol Ring\n98 Forest\n", true);
         check(blank.ok() && blank.deck().getCommanders().size() == 1 && blank.deck().getMain().countAll() == 99, "a blank line ends the Commander section: " + blank.problems());

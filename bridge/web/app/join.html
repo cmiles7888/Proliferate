@@ -50,6 +50,8 @@
       <button type="button" class="btn sm ol-talk" id="talk" hidden>Talk on Discord</button>
       <div class="ol-chat-log" id="chat"></div>
       <div class="ol-quick" id="quick"></div>
+      <p class="small dim ol-quick-note" id="chatNote" hidden><span></span><button type="button" class="ol-hide"></button></p>
+      <form class="row ol-chat-form" id="sayForm" hidden><input type="text" id="say" maxlength="200" placeholder="Say something…" aria-label="Chat message" autocomplete="off" enterkeyhint="send"><button class="btn sm" type="submit">Send</button></form>
     </div>
     <div id="door" class="notice" role="status" hidden><span class="spinner"></span><div><b id="doorWhat">The host is asked whether you may join.</b><br><span class="small">This table is open to anyone, so the host says yes to each new player. Keep this page open.</span></div><button type="button" class="btn sm" id="doorNo">Stop waiting</button></div>
     <div id="tell"></div>
@@ -60,7 +62,7 @@
 <div class="table-layer" id="tableLayer" hidden style="position:fixed;inset:0"></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <script type="module">
-import { connectLobby, rememberSeat, QUICK_CHAT, seatLine, saveRoom, savedSeats, seatInstead, seatToGoBack, refusedForNow, waitForSeat, WAITS, forgetRoom, seatGone, muted, muteButton, talk } from '/app/common/lobby.js';
+import { connectLobby, nextGame, rememberSeat, QUICK_CHAT, seatLine, saveRoom, savedSeats, seatInstead, seatToGoBack, refusedForNow, waitForSeat, WAITS, forgetRoom, seatGone, muted, muteButton, talk, typed, readable, chatNote } from '/app/common/lobby.js';
 import { phoneNote } from '/app/common/phonenote.js';
 import { ownApp } from '/app/common/ownapp.js';
 import { awayNote, plainName, tellChoice } from '/app/common/awaynote.js';
@@ -102,6 +104,14 @@ const note = (el, kind, text) => { $(el).innerHTML = text ? `<div class="notice 
 $('#quick').innerHTML = QUICK_CHAT.map(q => `<button type="button" class="btn sm" data-q="${esc(q)}">${esc(q)}</button>`).join('');
 $('#talk').title = talk.tip; $('#talk').onclick = () => talk.open();
 $('#quick').onclick = e => { const b = e.target.closest('[data-q]'); if (b && lobby) lobby.chat(b.dataset.q); };
+$('#sayForm').onsubmit = e => { e.preventDefault(); const t = $('#say').value.trim(); if (!t || !lobby) return; note('#err', '', ''); if (lobby.chat(t)) $('#say').value = ''; };
+$('#chatNote .ol-hide').onclick = () => { typed.hidden = !typed.hidden; if (room) paint(room); };
+/** A table with strangers whose host's app reads every line first: the text field, the quiet line, "Hide chat". */
+function paintTyping(m) {
+  const can = !!m.quick && m.typing !== undefined;
+  $('#chatNote').hidden = !can; $('#sayForm').hidden = !(can && m.typing && !typed.hidden);
+  if (can) { $('#chatNote span').textContent = chatNote(m); const h = $('#chatNote .ol-hide'); h.hidden = !!m.phrases; h.textContent = typed.hidden ? 'Show chat' : 'Hide chat'; }
+}
 function paint(m) {
   room = m;
   $('#page').classList.add('ol-in');   // (the way in is done: a phone needs the room)
@@ -132,7 +142,8 @@ function paint(m) {
   note('#house', 'warn', m.houseRules ? "House rules: banned cards allowed. The host allows cards from the banned list in everyone's own deck for this game. Ready up only if that is fine with you." : '');   // 2026-12-17
   $('#ready').textContent = me && me.ready ? 'Wait, not ready' : "I'm ready";
   $('#ready').classList.toggle('primary', !!(me && me.deck && !me.ready && !deckBad));   // (done: the next step is the host's)
-  $('#chat').innerHTML = (m.chat || []).filter(c => !muted.has(c.from)).map(c => `<div><b>${esc(c.from)}</b> ${esc(c.text)}</div>`).join('') || '<div class="dim small">No messages yet.</div>';
+  $('#chat').innerHTML = (m.chat || []).filter(c => readable(c, m.quick)).map(c => `<div><b>${esc(c.from)}</b> ${esc(c.text)}</div>`).join('') || '<div class="dim small">No messages yet.</div>';
+  paintTyping(m);
 }
 // 0.3.6: this tab's own key, else (a tab that was closed) the one the browser kept: then the page asks, a second friend may use this browser
 const tabKey = () => sessionStorage.getItem('join.key.' + code) || '';
@@ -188,7 +199,7 @@ function go(name, key, back = '') {
     },
     onPrecons: names => { $('#preconF').hidden = !names.length; $('#precon').replaceChildren(new Option('Choose…', ''), ...names.map(n => new Option(n.replace(/ \[([^\]]*)\] \[(\d{4})\]$/, ' ($1, $2)'), n))); },
     onOffered: () => note('#deckNote', 'good', 'Your host can now let an AI play that deck. Your own deck is still the one you picked before.'),
-    onChat: m => { if (muted.has(m.from)) return; if (room) (room.chat ||= []).push(m); if ($('#chat').querySelector('.dim')) $('#chat').textContent = ''; const d = document.createElement('div'); d.innerHTML = `<b>${esc(m.from)}</b> ${esc(m.text)}`; $('#chat').append(d); },
+    onChat: m => { if (room) (room.chat ||= []).push(m); if (!readable(m, room && room.quick)) return; if ($('#chat').querySelector('.dim')) $('#chat').textContent = ''; const d = document.createElement('div'); d.innerHTML = `<b>${esc(m.from)}</b> ${esc(m.text)}`; $('#chat').append(d); },
     onNotice: t => { if (!/^The game started without you/.test(t)) note('#err', '', t); },   // (that one stands on top: paint)
     onGone: (t, why) => {   // R15 live-friends: can try again
       const own = key || back ? '' : seatInstead(url, name, why);
@@ -205,7 +216,11 @@ function go(name, key, back = '') {
         onEnd: (x, y) => { wait = null; note('#err', 'bad', x || 'Nobody could let you in so far. Press Join to try again.'); if (y !== 'back') $('#codeRow').hidden = true; },
         onSeat: k => { wait = null; awayNote('', 'answer', 'There is a seat for you', 'You are at the table now.'); go(name, k); },
       }, soon);
-      note('#err', soon ? '' : 'bad', WAITS[soon] || t); $('#lobby').hidden = true; $('#nameRow').hidden = false; $('#codeRow').hidden = why !== 'back'; lobby = null; offerBack();
+      const app = /Macintosh/.test(navigator.userAgent) ? 'https://proliferatemtg.com/download/#platforms' : 'https://apps.microsoft.com/detail/9PHPQQ023R9X';   // (the Microsoft Store has nothing for a Mac)
+      const over = !soon && nextGame(t, why, code);   // fb-0587 (a picture for a player first)
+      if (over) $('#err').innerHTML = `<div class="notice ol-over"><div><b>${esc(over)}</b><div class="row" style="margin-top:10px"><a class="btn sm primary" href="https://discord.gg/Yka6ZMcmhU" target="_blank" rel="noopener">Find a game on Discord</a><a class="btn sm" href="${app}" target="_blank" rel="noopener">Get the free app</a></div><p class="small dim" style="margin:8px 0 0">In the app you see all open tables, host your own game or play the AI.</p></div></div>`;
+      else note('#err', soon ? '' : 'bad', WAITS[soon] || t);
+      $('#lobby').hidden = true; $('#nameRow').hidden = false; $('#codeRow').hidden = why !== 'back'; lobby = null; offerBack();
     },
     onStart: async m => {
       if (!$('#tableLayer').hidden) return;

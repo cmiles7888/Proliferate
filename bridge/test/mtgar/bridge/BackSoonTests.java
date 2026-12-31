@@ -14,7 +14,7 @@ import com.google.gson.JsonObject;
 final class BackSoonTests {
     private BackSoonTests() {}
 
-    static final String[][] TESTS = { { "backSoonBoards", "always" }, { "backSoonKeeps", "always" }, { "backSoonOthers", "always" }, { "backSoonTheirTurn", "always" }, { "backSoonAsBefore", "always" }, { "backSoonOnlyAny", "always" } };
+    static final String[][] TESTS = { { "backSoonBoards", "always" }, { "backSoonKeeps", "always" }, { "backSoonOthers", "always" }, { "backSoonTheirTurn", "always" }, { "backSoonAsBefore", "always" }, { "backSoonOnlyAny", "always" }, { "spentBonus", "always" }, { "spentBonusAsBefore", "always" } };
 
     static void run(String name) throws Exception {
         switch (name) {
@@ -24,11 +24,15 @@ final class BackSoonTests {
             case "backSoonTheirTurn" -> theirTurn();
             case "backSoonAsBefore" -> asBefore();
             case "backSoonOnlyAny" -> onlyAny();
+            case "spentBonus" -> bonus();
+            case "spentBonusAsBefore" -> noBonus();
             default -> throw new IllegalArgumentException("no such test " + name);
         }
     }
 
     private static final String W = "Bender's Waterskin";
+
+    private static int looked;   // how often a scry was asked
 
     /** Casts the card with Auto; what the preview said and what is tapped with the spell on the stack must be this. No question in between. */
     private static void cast(List<String> bad, String title, String spell, String hand, String field, String want, String... more) throws Exception {
@@ -44,6 +48,7 @@ final class BackSoonTests {
                 if (o >= 0) { done[0] = true; return BoardsQaTests.pick(d, o); }
                 return null;
             }
+            if (is(d, "libraryBottom")) { looked++; return null; }   // the scry of Path of Ancestry (fb-0515)
             if (is(d, "payMana") && plan[0].isEmpty()) plan[0] = String.join(", ", HoldUpTests.names(d));
             else if (done[0] && !is(d, "priority") && !is(d, "attack") && !is(d, "scry")) asked.add(ScriptPolicy.str(d, "kind") + " " + ScriptPolicy.str(d, "prompt"));
             if (done[0] && is(d, "priority")) { JsonObject r = new JsonObject(); r.addProperty("seq", d.get("seq").getAsInt()); r.addProperty("concede", true); return r; }
@@ -144,6 +149,28 @@ final class BackSoonTests {
         cast(bad, "no such card: as before", leyline, "", "Manalith;Manalith;Manalith;Manalith;Mountain", rocks + ", Mountain");
         // the report's own board: which three of the four is Forge's business, the Waterskin is among them
         cast(bad, "the report's board", leyline, "", "Fellwar Stone;Path of Ancestry;Command Tower;Arcane Signet;" + W, W + "?", "p0command=Krenko, Mob Boss|IsCommander");
+        check(bad.isEmpty(), String.join(" | ", bad));
+    }
+
+    private static final String PATH = "Path of Ancestry", KRENKO = "p0command=Krenko, Mob Boss|IsCommander", FEATHER = "p0command=Feather, the Redeemed|IsCommander";
+
+    /** fb-0515: mana that does something extra for this very spell pays for it first. */
+    private static void bonus() throws Exception {
+        List<String> bad = new ArrayList<>();
+        looked = 0;
+        cast(bad, "the report: the commander herself", "Feather, the Redeemed", "", PATH + ";Plains;Plains;Mountain", PATH + ", Plains, Plains", FEATHER);
+        cast(bad, "a creature of the commander's type", "Goblin Piker", "", PATH + ";Mountain;Mountain", "Mountain, " + PATH, KRENKO);
+        if (looked != 2) bad.add("scry asked " + looked + " times, not 2");
+        cast(bad, "a red sorcery is copied", "Pyroclasm", "", "Mountain;Mountain;Pyromancer's Goggles", "Mountain, Pyromancer's Goggles");
+        check(bad.isEmpty(), String.join(" | ", bad));
+    }
+
+    /** fb-0515: no extra for this spell, or something else needs that land: as before. */
+    private static void noBonus() throws Exception {
+        List<String> bad = new ArrayList<>();
+        cast(bad, "another creature type", "Jackal Pup", "", PATH + ";Mountain", "Mountain", FEATHER);
+        cast(bad, "not a creature", "Pyroclasm", "", PATH + ";Mountain;Mountain", "Mountain, Mountain", FEATHER);
+        cast(bad, "the only red for an instant", "Serra Angel", "Shock", PATH + ";Plains;Plains;Plains;Plains;Plains", "Plains, Plains, Plains, Plains, Plains", FEATHER);
         check(bad.isEmpty(), String.join(" | ", bad));
     }
 }

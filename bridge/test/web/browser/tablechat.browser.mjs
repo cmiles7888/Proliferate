@@ -95,8 +95,21 @@ for (const [size, [w, h, phone]] of Object.entries(SIZES)) if (!only.length || o
     await p.evaluate(H => { const v = visualViewport; Object.defineProperty(v, 'height', { configurable: true, get: () => H }); v.dispatchEvent(new Event('resize')); }, w < h ? 480 : 190); await sleep(300);
     eq(n + 'an iPhone\'s keyboard: the field is above it', (await t.rect('.tw-fr-in'))[3] <= (w < h ? 480 : 190), true);
   }
-  // somebody from the open list sits down
-  t.say({ type: 'talk', free: false }); await sleep(250); eq(n + 'among strangers: only the ready phrases', [await p.locator('.tw-fr-in').count(), await p.locator('.tw-fr-words .tw-fr-say').count()], [0, 6]);
+  // somebody from the open list sits down: a host from before typed chat; then one whose app reads every line first
+  t.say({ type: 'talk', free: false }); await sleep(250); eq(n + 'among strangers at an older host: only the ready phrases, as before', [await p.locator('.tw-fr-in').count(), await p.locator('.tw-fr-words .tw-fr-say').count(), await p.locator('.tw-fr-note').count()], [0, 6, 0]);
+  t.say({ type: 'talk', free: true, open: true }); await sleep(250); if (phone) { eq(n + 'with the keyboard open: the quiet line makes room if it is tight', await p.locator('.tw-fr-note').isVisible(), w < h); await p.evaluate(() => { delete visualViewport.height; visualViewport.dispatchEvent(new Event('resize')); }); await sleep(250); }
+  const note = () => p.locator('.tw-fr-note span').textContent();
+  eq(n + 'among strangers: the field, one quiet line, no switch of the host', [await p.locator('.tw-fr-in').count(), await note(), await p.locator('.tw-fr-only').count()], [1, 'Keep it friendly. You can mute anyone.', 0]);
+  eq(n + 'nothing in it is cut off', await p.evaluate(() => { const x = document.querySelector('.tw-talk'); return x.scrollHeight <= x.clientHeight + 1 && x.scrollWidth <= x.clientWidth + 1; }), true);
+  if (!phone) eq(n + 'and it covers no hand, stack or question', await t.over('.tw-talk', '.tw-hand > .tw-card', '.tw-stack', '.tw-actions', '.tw-top'), []); await t.shot(`strangers ${size} 1 open`);
+  await p.click('.tw-fr-hide'); await sleep(150); eq(n + 'Hide chat: no typed line, no field', [await p.locator('.tw-fr-log > div').count(), await p.locator('.tw-fr-in').count(), await p.locator('.tw-fr-hide').textContent()], [0, 0, 'Show chat']); await t.shot(`strangers ${size} 2 hidden`);
+  await p.keyboard.press('Escape'); await sleep(200); if (await p.locator('.tw-friends').count()) await p.click('.tw-b-friends');
+  t.say(line(B, 'zxqv typed')); await sleep(300); eq(n + 'a typed line then: not shown, no dot, not in the log', [await p.locator('.tw-said').count(), await t.dot(), await p.evaluate(() => document.querySelector('.tw-table').textContent.includes('zxqv'))], [0, [], false]);
+  t.say(line(B, 'Good game')); await sleep(300); eq(n + 'a ready phrase shows', await p.locator('.tw-said').textContent(), B + ': Good game'); await sleep(2700);
+  await t.box(); await p.click('.tw-fr-hide'); await sleep(150); eq(n + 'Show chat: all of it is back', [await p.locator('.tw-fr-in').count(), (await p.locator('.tw-fr-log').textContent()).includes('zxqv typed')], [1, true]);
+  t.say({ ...NUMBER, seq: 5009 }); await p.waitForSelector('.tw-modal:not([hidden]) .tw-dlg'); await sleep(500); eq(n + 'a question comes up: only the field stays', [await p.locator('.tw-fr-in').isVisible(), await p.locator('.tw-fr-note').isVisible()], [true, false]); t.say({ ...PLAY, seq: 5010 }); await sleep(400);
+  t.say({ type: 'talk', free: false, open: true }); await sleep(250); eq(n + 'three lines were not sent: the ready phrases', [await p.locator('.tw-fr-in').count(), await note()], [0, 'You have the ready phrases at this table.']);
+  t.say({ type: 'talk', free: false, open: true, phrases: true }); await sleep(250); eq(n + 'the host wants only the ready phrases', [await p.locator('.tw-fr-in').count(), await note(), await p.locator('.tw-fr-hide').count()], [0, 'At this table there are only the ready phrases.', 0]); await t.shot(`strangers ${size} 3 only phrases`);
   await t.close();
 });
 
@@ -117,7 +130,21 @@ if (!only.length || only.includes('others')) await run('others', async () => {
   await p.evaluate(m => window.__sock.emit(m), line(A, 'a <b>big</b> <img src=x onerror=boom()> one')); await sleep(150); eq('at the host: text is text', await p.evaluate(() => [document.querySelector('.tw-fr-log').lastElementChild.lastElementChild.textContent, document.querySelectorAll('.tw-fr-log img').length]), ['a <b>big</b> <img src=x onerror=boom()> one', 0]);
   up = false; await p.keyboard.type('lost?'); await p.keyboard.press('Enter'); await sleep(300); eq('what did not go out is still in the field', await p.inputValue('.tw-fr-in'), 'lost?');
   await p.mouse.click(700, 300); await sleep(150); eq('a click on the table closes the box', await p.locator('.tw-friends').count(), 0); await p.click('.tw-b-friends'); await sleep(150); eq('what you had written is still there', await p.inputValue('.tw-fr-in'), 'lost?');
-  await close();
+  await p.keyboard.press('Escape'); await close();
+  // the host's own table with strangers: his switch
+  for (const [size, [w, h, phone]] of Object.entries(SIZES)) {
+    const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB, phone }), sent = []; await p.setViewportSize({ width: w, height: h });
+    await ctx.route('**/api/online/phrases', r => { const x = JSON.parse(r.request().postData()); sent.push(x); r.fulfill({ json: { ok: true } }); return p.evaluate(m => window.__sock.emit(m), { type: 'talk', free: !x.on, open: true, ...(x.on ? { phrases: true } : {}) }); });
+    await ctx.route('**/api/online/chat', r => r.fulfill({ json: { ok: false, error: "Not sent. Let's keep it friendly here." } }));
+    await ctx.route('**/fixtures/made-up.json', r => r.fulfill({ json: [{ type: 'welcome', name: 'You', seat: 1, token: 'T', people: PEOPLE, talk: { free: true, open: true, said: TALK } }, PLAY] }));
+    await p.goto(`${ORIGIN}/app/table/standalone.html?fixture=made-up`); await p.waitForSelector('.tw-hand > .tw-card'); await sleep(1000);
+    const box = async () => { if (await p.locator('.tw-b-more').isVisible()) { await p.click('.tw-b-more'); await sleep(350); } await p.click('.tw-b-friends'); await sleep(300); }; await box();
+    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `strangers ${size} 4 host.png`) });
+    eq(`${size}: the host's box fits`, await p.evaluate(() => { const x = document.querySelector('.tw-talk'), r = x.getBoundingClientRect(); return [x.scrollWidth <= x.clientWidth + 1, r.left >= 0, r.bottom <= innerHeight]; }), [true, true, true]);
+    await p.fill('.tw-fr-in', 'zxqv'); await p.press('.tw-fr-in', 'Enter'); await sleep(250); eq(`${size}: the host's own line is not sent: one line says so, his words are still there`, [await p.locator('.tw-toast').last().textContent(), await p.inputValue('.tw-fr-in')], ["Not sent. Let's keep it friendly here.", 'zxqv']);
+    await p.locator('.tw-fr-only input').click(); await sleep(300); eq(`${size}: "Only ready phrases": the field is gone, the switch is on`, [sent, await p.locator('.tw-fr-in').count(), await p.locator('.tw-fr-only input').isChecked()], [[{ on: true }], 0, true]);
+    await p.locator('.tw-fr-only input').click(); await sleep(300); eq(`${size}: and off again`, [sent.length, await p.locator('.tw-fr-in').count()], [2, 1]); await close();
+  }
 });
 eq('no page error', b.errors, []);
 await b.close();

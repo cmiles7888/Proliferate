@@ -120,6 +120,9 @@ public final class CollectionTests {
         c.addPrint(cmr, "7", "\u00C6ther Vial".replace("\u00C6", "Ae"));
         c.addPrint(znr, "120", "Akoum Warrior");
         c.addFace("Akoum Teeth", "Akoum Warrior");
+        c.addPrint(cmr, "3", "Dovin's Veto");
+        c.addFace("Shadowbringers", "Dovin's Veto");
+        c.addFace("Sol Ring", "Dovin's Veto");   // a real card has this name: it stays that card's
         c.addPrint(c21, "50", "Fire // Ice");
         c.addPrint(c21, "51", "Reanimate");
         c.addPrint(znr, "85", "Grave Researcher");
@@ -503,6 +506,8 @@ public final class CollectionTests {
         same(o.get("owned") + " " + o.getAsJsonObject("added").get("inList"), "408 1", "the Sol Ring is in the list, Reanimate isn't");
         same(call(a, "import", "{\"added\":\"more\",\"text\":" + q(list) + "}").get("owned"), 409, "\"no, other copies\"");
         same(call(a, "names", "{'q':'sol r'}").get("names"), "[{\"name\":\"Sol Ring\",\"owned\":4}]", "typed letters");
+        same(call(a, "names", "{'q':'shadowb'}").get("names"), "[{\"name\":\"Dovin's Veto\",\"as\":\"Shadowbringers\",\"owned\":0}]", "the other name printed on a special version");
+        same(call(a, "names", "{'q':'dovin'}").get("names"), "[{\"name\":\"Dovin's Veto\",\"owned\":0}]", "by its own name it says no other");
         call(a, "add", "{'name':'Atraxa, Praetors\u2019 Voice'}");
         same(call(a, "cards", "{'q':'r'}").getAsJsonArray("cards").get(0).getAsJsonObject().get("name"), "\"Reanimate\"", "a name that begins so comes before Atraxa");
         // tokens are said apart

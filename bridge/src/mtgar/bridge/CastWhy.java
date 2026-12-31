@@ -718,7 +718,8 @@ final class CastWhy {
             // the fewest extra mana of any kind (colourless counts) that makes it payable: then any extra mana does it. With
             // extra mana in the pool (not generic taken off the cost): one more mana can start a chain of filter lands
             int any = shortfall(sa, player, cost, board, forge.card.mana.ManaAtom.COLORLESS);
-            if (any > 0) return "Not enough mana (needs " + any + " more)";
+            MissingMana.Need one = any == 1 && cost.getUnpaidShards().contains(forge.card.mana.ManaCostShard.COLORLESS) ? MissingMana.of(sa, player, cost) : null;   // fb-0665: for {C} not any mana does
+            if (any > 0) return "Not enough mana (needs " + any + " more" + (one == null ? "" : ", " + one.colors()) + ")";
             if (any < 0) {   // ChainPay can't tell: Forge's test with generic mana taken off the cost
                 int lo = 1, hi = generic;
                 java.util.function.IntPredicate less = n -> {
@@ -735,7 +736,8 @@ final class CastWhy {
                 int n = shortfall(sa, player, cost, board);
                 return "Not enough mana (needs " + (n > 0 ? n : more) + " more)";
             }
-            return "Not enough mana of the right colors";
+            MissingMana.Need miss = MissingMana.of(sa, player, cost);   // fb-0665
+            return "Not enough mana of the right colors" + (miss == null ? "" : " (needs 1 more, " + miss.colors() + ")");
         } catch (RuntimeException e) {
             return "Not enough mana";
         }

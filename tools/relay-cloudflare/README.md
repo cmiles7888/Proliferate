@@ -61,6 +61,12 @@ all of it lives with the lines. `FRIEND_LINES` (default 1,000) = how many apps a
 200 friends and 200 blocked people costs about 0.2 MB here (measured Dec 25, 2026: 800 full lines = 156 MB on top of 55), and an object has 128 MB: the real lists are far smaller,
 but look at the dashboard before raising it.
 
+## Who only listens (`src/ears.js`)
+
+`/opentables` is a line of an app in its menus that only hears which tables are open (docs/MULTIPLAYER.md, "Somebody needs players"). It costs one request to the Worker and one to the object when it opens, nothing after that;
+the object sleeps meanwhile and has nothing of it in memory but the socket. At most one message in five seconds, 16 lines for each address. `LISTENERS` (default 2,000) = how many at once; `"0"` switches it off: the apps then try rarely and
+say nothing. If the requests of the day run short, switch this off first: the games need them.
+
 ## Different from Relay.java
 
 - Quiet friends get `{"type":"alive"}` about every 30 seconds instead of a WebSocket ping (a Durable Object cannot send pings, and Cloudflare closes
@@ -153,14 +159,14 @@ Is "Play with friends" used, and does it work? With `COUNT_DAYS` above 0 the rel
 or time of a single event. `"0"` (as it comes) counts nothing and deletes what was counted. **The privacy text comes first, then the switch.**
 
 - Rooms opened; rooms a friend joined; the most people in them at once (2 to 6 or more); friends in a web browser or in the app (does the page come from this relay?); how long, in five steps.
-- How rooms ended; hosts and friends whose connection broke and who came back within two minutes, or (friends) didn't; restarts of the relay with rooms open.
+- How rooms ended; hosts and friends whose connection broke and who came back within two minutes, or (friends) didn't, or only later; how a friend's connection broke (at once, or nothing was heard any more), and whether the room was over anyway; restarts of the relay with rooms open.
 - Tries to join refused, by reason; rooms that could not be opened because of a limit; presses on the voice room link; searches for players on Discord and seats asked for through them.
 
-How far it can be trusted. No message is read, so links are counted: a friend = an internet address with a link in the room for ten seconds (at the table each friend has two links). Two friends in one home are one; somebody who waits at the door of an
+How far it can be trusted. No message is read, so links are counted: a friend = an internet address with a link in the room for ten seconds (at the table each friend has two links). The app's own line (`HostSwitch.java`) is no friend: no page, so no `Origin`. It ends without a goodbye whenever Proliferate is closed; until Dec 30, 2026 each closed app at a table whose room stayed open counted as a friend who was lost and did not come back, so older numbers of these are too high since 0.3.8. Two friends in one home are one; somebody who waits at the door of an
 open table is a friend for that room, let in or not. Whoever comes into a room within two minutes after a friend was lost counts as that friend coming back. "By the host's app" can be another version, no free seat, a running game or the host's no: the relay doesn't know which. "New code" opens a second room.
 A page that tries again by itself is one try in ten minutes, unless the relay slept in between.
 
-While a room is open its own row has a few numbers more (most friends, how many of them in a browser, first and last seen, breaks not yet over); they go with the room.
+While a room is open its own row has a few numbers more (most friends, how many of them in a browser, first and last seen, breaks not yet over, how many were not back in time); they go with the room.
 
 Cost: no request more, except each look at the numbers. About 4 rows written more for a room with three friends (measured: 7 instead of 3), at most one save every 20 seconds. The timer for it can keep the object awake up to 20 seconds longer. A restart loses what came in the last 20 seconds.
 Whatever goes wrong while counting is swallowed.

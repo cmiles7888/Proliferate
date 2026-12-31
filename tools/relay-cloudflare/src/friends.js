@@ -49,6 +49,8 @@ const home = ip => ip.endsWith('::/64') ? ip.split(':').slice(0, 3).join(':') : 
 export const sum = t => { let h = 1; for (let i = 0; i < t.length; i++) h = Math.imul(h, 31) + t.charCodeAt(i) | 0; return h || 1; };
 /** What a knock may tell about a deck: its bracket, up to two commanders. (Signs of card names only; the app shows a name only if a card has it.) */
 const CARD = /^[\p{L}\p{M}\d ',.\-:!?&"/()+*_\u2019]{1,80}$/u;
+/** The commanders at a table, six at most. */
+const played = l => { const c = (Array.isArray(l) ? l : []).slice(0, 6).filter(x => typeof x === 'string' && CARD.test(x)); return c.length ? { commander: c } : {}; };
 const deckOf = d => {
   if (!d || typeof d !== 'object') return null;
   const bracket = whole(d.bracket, 1, 5), commander = (Array.isArray(d.commander) ? d.commander : []).slice(0, 2).filter(x => typeof x === 'string' && CARD.test(x));
@@ -256,7 +258,7 @@ export class People {
   /** Every sweep: lines that never said who they are, and those that went silent. */
   sweep(now) {
     for (const c of [...this.relay.conns.values()]) if (c.kind === 'friend' && (c.p ? this.silent(c, now) : now - c.at > PROVE_MS)) this.relay.end(c, 1001, 'no answer');
-    if (this.held.size || [...this.by.values()].some(c => c.p.look || c.p.knock)) this.changed();   // (a table whose host fell asleep goes)
+    if (this.held.size || [...this.by.values()].some(c => c.p.look || c.p.knock || c.p.table && this.relay.ears.any)) this.changed();   // (a table whose host fell asleep goes)
     for (const m of [this.news, this.invites, this.knocks, this.asks, this.says, this.decks]) for (const [who, times] of m) if (now - times[times.length - 1] > ASKS_MS) m.delete(who);
   }
 
@@ -284,21 +286,36 @@ export class People {
     return h.away > now ? 'wait' : 'gone';
   }
 
-  rows(c) {
+  rows(c) { return this.shown(c).slice(0, SHOWN).map(q => ({ ...this.row(q), ...(q.p.table.commander ? { commander: q.p.table.commander } : {}), ...(c.links.has(q) ? { friend: true } : {}) })); }
+
+  /** What anybody may know of a table: never its room's code. */
+  row(q) {
+    const { id, format, power, bracket, people, free, v } = q.p.table;
+    return { id, name: q.p.name, format, power, ...(bracket ? { bracket } : {}), people, free, ...(v ? { v } : {}) };
+  }
+
+  /** The hosts whose tables c may see; null = somebody who only listens (ears.js). */
+  shown(c) {
     const list = [];
-    for (const q of this.by.values()) if (q !== c && q.p.table && this.open(q) && !this.apart(c, q)) list.push(q);
+    for (const q of this.by.values()) if (q !== c && q.p.table && this.open(q) && !(c && this.apart(c, q))) list.push(q);
     // the newest first, and every home's first table before anybody's second: many tables from one place don't hide the others
     const nth = new Map(), turn = new Map();
     list.sort((a, b) => b.p.table.at - a.p.table.at);
-    for (const q of list) { const at = home(q.ip), n = nth.get(at) || 0; nth.set(at, n + 1); turn.set(q, c.links.has(q) ? -1 : n); }
-    return list.sort((a, b) => turn.get(a) - turn.get(b)).slice(0, SHOWN).map(q => {
-      const { id, format, power, bracket, people, free, v } = q.p.table;
-      return { id, name: q.p.name, format, power, ...(bracket ? { bracket } : {}), people, free, ...(v ? { v } : {}), ...(c.links.has(q) ? { friend: true } : {}) };
-    });
+    for (const q of list) { const at = home(q.ip), n = nth.get(at) || 0; nth.set(at, n + 1); turn.set(q, c?.links.has(q) ? -1 : n); }
+    return list.sort((a, b) => turn.get(a) - turn.get(b));
+  }
+
+  /** How many games with friends run right now, about: rooms with their host where an address has two links, the lobby's and the table's. Only the number is ever said. */
+  games(now = Date.now()) {
+    if (this.count && now - this.count.at < 1000) return this.count.n;
+    let n = 0;
+    for (const r of this.relay.rooms.values()) if (r.host && r.guests.size > 1 && new Set([...r.guests.values()].map(g => g.ip)).size < r.guests.size) n++;
+    this.count = { at: now, n };
+    return n;
   }
 
   tables(c) {
-    const now = JSON.stringify({ t: 'tables', list: this.rows(c) });
+    const games = this.games(), now = JSON.stringify({ t: 'tables', list: this.rows(c), ...(games ? { games } : {}) });
     const h = sum(now);
     if (h !== c.p.told) { c.p.told = h; this.save(c); this.relay.send(c, now); }
   }
@@ -333,6 +350,7 @@ export class People {
         if (h) this.say(h, { t: 'unknock', from: c.p.id });
       }
       this.relay.seeking.check(now);
+      this.relay.ears.changed();
       if (again && !this.later) this.later = setTimeout(() => { this.later = 0; this.changed(); }, HOLD / 3);
     }, 250);
   }
@@ -389,7 +407,7 @@ const DO = new Map(Object.entries({
     if (!c.p.table) { let mine = 0; for (const q of this.by.values()) if (q.p.table && q.ip === c.ip) mine++; if (mine >= TABLES_PER_IP) return no('many'); }
     c.p.table = { id: was ? was.id : b64(crypto.getRandomValues(new Uint8Array(9))), at: was ? was.at : Date.now(), code: m.code, format: m.format === 'constructed' ? 'constructed' : 'commander',
       power: whole(m.power, 1, 3), ...(m.format !== 'constructed' && whole(m.bracket, 1, 5) ? { bracket: m.bracket } : {}), people, free: whole(m.free, 1, people - 1), hold: whole(m.hold, 1, 5),
-      ...(whole(m.v, 1, 999) ? { v: m.v } : {}), ...(was && was.pinged ? { pinged: true } : {}) };   // (v = the app's room protocol; power = for apps before 0.3.8, which know no brackets; hold = seats promised to somebody who is on the way)
+      ...(whole(m.v, 1, 999) ? { v: m.v } : {}), ...(was && was.pinged ? { pinged: true } : {}), ...played(m.commander) };   // (commander = who is played there so far, for the list of who looks; v = the app's room protocol; power = for apps before 0.3.8, which know no brackets; hold = seats promised to somebody who is on the way)
     this.held.delete(c.p.id);
     if (c.p.knock || c.p.at) this.leaves(c);               // (one table for each person)
     this.save(c);

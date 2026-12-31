@@ -252,7 +252,8 @@ final class CollectionApi {
         return x;
     }
 
-    /** What a few typed letters may mean ("sol r"): names that begin so, then names with a word that does; the shortest first. */
+    /** What a few typed letters may mean ("sol r"): names that begin so, then names with a word that does; the shortest first.
+     *  A card found by the other name printed on it ("Shadowbringers" is Dovin's Veto) says that name in "as". */
     private JsonObject names(String typed) throws IOException {
         CollectionState s = store.state();
         String want = CardLookup.key(typed);
@@ -261,12 +262,19 @@ final class CollectionApi {
             String k = CollectionFind.key(n);
             if (k.startsWith(want)) begins.add(n); else if (k.contains(want)) has.add(n);
         }
-        java.util.Comparator<String> short1 = java.util.Comparator.comparingInt(String::length).thenComparing(java.util.Comparator.naturalOrder());
+        Map<String, String> as = cards.get().called(want);
+        as.keySet().removeIf(n -> CollectionFind.key(n).contains(want));
+        as.forEach((n, other) -> (CardLookup.key(other).startsWith(want) ? begins : has).add(n));
+        java.util.Comparator<String> short1 = java.util.Comparator.<String>comparingInt(n -> as.getOrDefault(n, n).length()).thenComparing(java.util.Comparator.naturalOrder());
         begins.sort(short1);
         has.sort(short1);
         begins.addAll(has.subList(0, Math.min(8, has.size())));
+        if (begins.isEmpty() && want.length() > 2) {   // a whole name that only the import's lists know
+            String n = cards.get().name(typed);
+            if (n != null) begins.add(n);
+        }
         JsonArray a = new JsonArray();
-        for (String n : begins.subList(0, Math.min(8, begins.size()))) { JsonObject x = new JsonObject(); x.addProperty("name", n); x.addProperty("owned", s.owned(n)); a.add(x); }
+        for (String n : begins.subList(0, Math.min(8, begins.size()))) { JsonObject x = new JsonObject(); x.addProperty("name", n); if (as.containsKey(n)) x.addProperty("as", as.get(n)); x.addProperty("owned", s.owned(n)); a.add(x); }
         JsonObject o = new JsonObject();
         o.add("names", a);
         return o;

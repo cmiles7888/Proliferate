@@ -121,6 +121,11 @@ kbd {
 
 /* ---------------------------------------------------------------- app layout */
 .app { display: grid; grid-template-columns: var(--nav-w) 1fr; height: 100vh; }
+/* fb-0548: a low window (a 13 inch laptop at 150 %) with a notice in the side menu: the menu was taller than the window and made the page as tall
+   as itself, so the end of every page stayed below the screen. The page is as tall as the window; a menu that doesn't fit scrolls by itself. */
+html:not(.phone) .app { grid-template-rows: minmax(0, 1fr); }
+html:not(.phone) .nav { min-height: 0; overflow: hidden auto; }
+html:not(.phone) .nav > * { flex-shrink: 0; }
 .nav {
   display: flex; flex-direction: column; gap: 4px;
   padding: 22px 14px 16px;
@@ -695,6 +700,19 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; font-vari
   background: rgba(16, 22, 42, 0.97); border: 1px solid var(--line-strong); box-shadow: var(--shadow);
   animation: toast-in var(--med) var(--ease-out);
 }
+.toast.ot-card { position: fixed; flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; line-height: 1.35; font-size: 13.5px; }   /* somebody needs players (common/opentable.js): under the menu, on nothing */
+.ot-top { display: flex; align-items: flex-start; gap: 8px; }
+.ot-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ot-text b, .ot-text span { display: block; }
+.ot-text span { margin-top: 2px; font-size: 13px; color: var(--ink-dim); }
+.ot-x { margin: -4px 0 0; padding: 6px; border: 0; border-radius: 8px; background: none; color: var(--ink-dim); cursor: pointer; line-height: 0; }
+.ot-x:hover { color: var(--ink); }
+.ot-acts { display: flex; gap: 8px; }
+.ot-acts .btn { transition-property: background-color, border-color, color; flex: 1; padding-inline: 6px; justify-content: center; white-space: nowrap; }
+.toast.ot-low { gap: 4px; padding: 6px 10px; line-height: 1.3; font-size: 13px; }
+.ot-low .ot-text span { margin-top: 0; font-size: 12px; }
+.ot-low .btn.sm { min-height: 26px; padding-block: 2px; }
+html:is(.in-game, :has(dialog[open])) .ot-card { display: none; }
 .toast.bad { border-color: color-mix(in srgb, var(--bad) 50%, transparent); }
 .toast.bad .ico { color: var(--bad); }
 .toast.good .ico { color: var(--good); }
@@ -1297,6 +1315,10 @@ html.phone .bk-table td { white-space: normal; }
 .support-note :is(a, button):hover { text-decoration: underline; }
 html.phone .support-note :is(a, button), .tw-m .support-note :is(a, button) { min-height: 44px; }
 #results .support-note { margin: 24px auto 6px; max-width: 620px; }
+.tw-over-open { margin: 10px 0; text-align: center; }
+.tw-over-open button { padding: 0; border: 0; background: none; font: inherit; color: var(--accent, #f4b860); cursor: pointer; }
+.tw-over-open button:hover { text-decoration: underline; }
+.tw-over-open a { color: var(--accent, #f4b860); }
 .tw-over-rate { margin: 10px 0; font-size: 13px; color: var(--muted, #a9b1c6); text-align: center; }
 .tw-over-rate a { color: var(--accent, #f4b860); text-decoration: none; }
 .tw-over-rate a:hover { text-decoration: underline; }
@@ -1502,6 +1524,11 @@ html.phone .support-note :is(a, button), .tw-m .support-note :is(a, button) { mi
 .home .hero-videos .btn { gap: 8px; }
 .home .hero-videos .ico { width: 16px; height: 16px; }
 .home .hero-videos .hv-short { display: none; }   /* phone labels (mobile.css) */
+.home .hero-videos { container-type: inline-size; }   /* three long labels where they fit, else three short ones: always one row */
+@container (max-width: 660px) { .home .hero-videos .hv-long { display: none; } .home .hero-videos .hv-short { display: inline; } }
+@container (max-width: 870px) { .home .hero-videos:has(.home-support) .hv-long { display: none; } .home .hero-videos:has(.home-support) .hv-short { display: inline; } }   /* a player, 2026-12-29: Support Proliferate is the fourth, in full as long as it fits; the others get short first */
+@container (max-width: 580px) { .home .home-support .hs-more { display: none; } }
+@container (max-width: 470px) { .home .hero-videos:has(.home-support) .btn .ico { display: none; } .home .hero-videos:has(.home-support) .btn { padding-inline: 10px; } }
 
 /* ================================================================ 0.3.3 (second hunt): keyboard, contrast, small windows */
 /* a focus ring on every button and chosen option: the gold button's and the segment's own shadows came later and hid it */

@@ -529,6 +529,8 @@ public class ComputerUtilCost {
                         if (creatureInDanger && (!ComputerUtilCombat.isDangerousToSacInCombat(ai, source, combat)
                                 || preventsCombatDamage(sourceAbility))) {
                             return true;
+                        } else if (savesOthersInCombat(ai, source, sourceAbility, combat)) {
+                            continue; // Proliferate (fb-0550): Selfless Spirit stays home while Serra Angel dies in combat
                         } else if (aiInDanger || !beforeNextTurn) {
                             return false;
                         }
@@ -574,6 +576,34 @@ public class ComputerUtilCost {
             }
         }
         return true;
+    }
+
+    /**
+     * Proliferate (fb-0550): blocks are declared, and this creature's sacrifice makes others indestructible (Selfless Spirit, Selfless
+     * Savior): worth it when what the AI would lose in this combat is clearly worth more than the creature it gives up.
+     */
+    private static boolean savesOthersInCombat(final Player ai, final Card source, final SpellAbility sa, final Combat combat) {
+        if (sa == null || combat == null || sa.isCurse() || !sa.getParamOrDefault("KW", "").contains("Indestructible")
+                || !ai.getGame().getPhaseHandler().is(PhaseType.COMBAT_DECLARE_BLOCKERS) || !ai.getGame().getStack().isEmpty()
+                || ComputerUtilCombat.isDangerousToSacInCombat(ai, source, combat)) {
+            return false;
+        }
+        final boolean all = sa.getApi() == ApiType.PumpAll;
+        if (!all && (sa.getApi() != ApiType.Pump || !sa.usesTargeting())) {
+            return false;
+        }
+        int saved = 0;
+        for (final Card c : ai.getCreaturesInPlay()) {
+            if (c == source || !combat.isAttacking(c) && !combat.isBlocking(c)
+                    || !(all ? c.isValid(sa.getParamOrDefault("ValidCards", "").split(","), source.getController(), source, sa) : sa.canTarget(c))
+                    // toughness 0 or less isn't helped by it; what is indestructible already isn't counted as lost
+                    || !ComputerUtilCombat.combatantWouldBeDestroyed(ai, c, combat)) {
+                continue;
+            }
+            final int worth = ComputerUtilCard.evaluateCreature(c);
+            saved = all ? saved + worth : Math.max(saved, worth);
+        }
+        return saved * 4 > ComputerUtilCard.evaluateCreature(source) * 5;
     }
 
     /**

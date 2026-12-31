@@ -358,6 +358,13 @@ public class ControlGainAi extends SpellAbilityAi {
         }
     }
 
+    /** Proliferate (found by RageOfAbyss): the best one. It was simply the first (Midnight Crusader Shuttle, Turf War). */
+    @Override
+    protected Card chooseSingleCard(Player ai, SpellAbility sa, Iterable<Card> options, boolean isOptional, Player targetedPlayer, Map<String, Object> params) {
+        final Card best = ComputerUtilCard.getBestAI(new CardCollection(options));
+        return best != null ? best : Iterables.getFirst(options, null);
+    }
+
     @Override
     protected Player chooseSinglePlayer(Player ai, SpellAbility sa, Iterable<Player> options, Map<String, Object> params) {
         final List<Card> cards = Lists.newArrayList();

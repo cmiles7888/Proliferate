@@ -2,7 +2,7 @@
 // the AI on a friend's seat. Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 // Nobody ever loses by time: everything here is said or offered, and only a click does something.
 
-import { QUICK_CHAT, muted, talk, safeLine, readyLine, whoseApp } from '../common/lobby.js';
+import { QUICK_CHAT, muted, talk, typed, readable, chatNote, safeLine, readyLine, whoseApp } from '../common/lobby.js';
 import { icon } from './util.js';
 
 const sound = () => import('../common/audio.js');   // (when it is needed: the page's checks run without a browser)
@@ -232,6 +232,7 @@ export function createFriends(o) {
 
   // ------------------------------------------------------------------ the friends at this table: talking, Mute, and (host) Remove
   let people = [], panel = null, paintLines = null;
+  let open = false, phrases = false;   // open = strangers sit here, and the host's app reads every line first; phrases = the host switched typing off
   let free = false, known = false, lines = [], seen = 0, draft = '';   // free = people may type here; seen = the newest line you had in front of you (the host's clock); draft = typed, not sent
   /** One line to the others; false = there is no connection right now. */
   const say = async text => {
@@ -241,13 +242,14 @@ export function createFriends(o) {
   };
   const talking = () => !!panel && !panel.classList.contains('tw-soundbox');
   const news = on => { root.classList.toggle('tw-talknew', on); const b = root.querySelector('.tw-b-friends'); if (b) b.title = on ? 'New message' : tipOf(); };
-  const tipOf = () => talk.link || free ? 'Talk to your friends' : 'Say something to the others';
-  const others = l => l.from !== ctx.me && !muted.has(l.from);
+  const hides = l => !readable(l, open), types = () => free && !(open && typed.hidden);
+  const tipOf = () => !open && (talk.link || free) ? 'Talk to your friends' : 'Say something to the others';
+  const others = l => l.from !== ctx.me && !hides(l);
   /** Somebody said something: it shows for a moment in the top bar's row, where no card and no question is, and stays in the box. */
   function chat(m) {
     const line = { from: String(m.from || 'Friend'), text: String(m.text), at: Number(m.at) || Date.now() };
     lines.push(line); if (lines.length > 40) lines.shift();
-    if (muted.has(line.from)) return;
+    if (hides(line)) return;
     if (talking()) { seen = Math.max(seen, line.at); paintLines(); return; }
     if (others(line)) news(true);
     const text = `${line.from}: ${line.text}`, t = toast(text, 'tw-said', Math.min(7000, 2600 + 40 * Math.max(0, text.length - 40)));
@@ -257,8 +259,9 @@ export function createFriends(o) {
   }
   /** What the host's game knows about talking here: at every new connection, so that a line said while you were away is there too. */
   function talkIs(t, first = false) {
-    const was = free; let moved = false;
+    const was = `${free} ${open} ${phrases}`; let moved = false;
     free = t && typeof t === 'object' ? t.free === true : isRemote && talk.free;   // (an older host doesn't say it: what the room said)
+    open = !!t && t.open === true; phrases = open && t.phrases === true;
     if (t && typeof t === 'object') { if ('heirs' in t || first) { safe = Array.isArray(t.heirs) ? t.heirs : null; coming = catching(t); } moved = runsIn(t.runs, first && !greeted); }
     if (first) greeted = true;
     paintSafe?.();
@@ -268,7 +271,7 @@ export function createFriends(o) {
       if (!known || talking()) seen = Math.max(seen, newest); else if (newest > seen) news(true);
       known = true;
     }
-    if (talking()) { if (was !== free) openPanel(); else paintLines(); }
+    if (talking()) { if (was !== `${free} ${open} ${phrases}`) openPanel(); else paintLines(); }
     return moved;   // (the game runs in somebody else's app now)
   }
   /** Who sits here besides you. The button is only there when somebody does. */
@@ -322,7 +325,7 @@ export function createFriends(o) {
     const R = root.getBoundingClientRect(), z = R.width / (root.offsetWidth || R.width) || 1, set = (k, v) => panel.style.setProperty(k, Math.round(v / z) + 'px'), vv = globalThis.visualViewport;
     if (root.classList.contains('tw-m')) {
       const top = vv ? Math.max(0, vv.offsetTop - R.top) : 0, end = vv ? Math.min(R.height, vv.offsetTop + vv.height - R.top) : R.height;
-      set('--fr-low', R.height - end); set('--fr-top', top); set('--fr-max', end - top - 16);
+      set('--fr-low', R.height - end); set('--fr-top', top); set('--fr-max', end - top - 16); panel.classList.toggle('tw-fr-tight', (end - top) / z < 260);   // (a phone on its side with its keyboard: the lines need the room)
       return;
     }
     const r = q => { const x = root.querySelector(q)?.getBoundingClientRect(); return x && x.height ? x : null; }, top = R.top + 56 * z, stack = r('.tw-stack'), hand = Math.min(...[...root.querySelectorAll('.tw-hand > .tw-card')].map(c => c.getBoundingClientRect().top), (r('.tw-actions') || R).top || R.bottom);
@@ -336,13 +339,17 @@ export function createFriends(o) {
     root.querySelector('.tw-b-friends')?.setAttribute('aria-expanded', 'true');
     const log = panel.appendChild(el('div', 'tw-fr-log')); log.setAttribute('aria-live', 'polite');
     paintLines = () => {
-      const l = lines.filter(x => !muted.has(x.from));
+      const l = lines.filter(x => !hides(x));
       log.replaceChildren(...l.map(x => { const row = el('div', ''), who = row.appendChild(el('b', '')), what = row.appendChild(el('span', '')); who.textContent = x.from; what.textContent = x.text; return row; }));
       log.hidden = !l.length; fit(); log.scrollTop = log.scrollHeight;
     };
     seen = Math.max(seen, ...lines.map(l => l.at)); news(false); root.querySelector('.tw-saids')?.replaceChildren();   // (it is in the box now)
     let field = null;
-    if (free) {
+    if (open) {
+      const p = panel.appendChild(el('div', 'tw-fr-note')); p.appendChild(el('span', '')).textContent = chatNote({ typing: free, phrases });
+      if (!phrases) { const h = p.appendChild(el('button', 'tw-fr-talk tw-fr-hide')); h.type = 'button'; h.textContent = typed.hidden ? 'Show chat' : 'Hide chat'; h.title = typed.hidden ? 'Read and write typed messages again' : 'You see only the ready phrases, here and at the next open tables. Nobody else notices.'; h.onclick = () => { typed.hidden = !typed.hidden; openPanel(); }; }
+    }
+    if (types()) {
       const form = panel.appendChild(el('form', 'tw-fr-form'));
       field = form.appendChild(el('input', 'tw-fr-in')); Object.assign(field, { type: 'text', maxLength: 200, placeholder: 'Say something…', autocomplete: 'off', enterKeyHint: 'send', value: draft }); field.setAttribute('aria-label', 'Message to your friends');
       field.oninput = () => { draft = field.value; };
@@ -375,6 +382,10 @@ export function createFriends(o) {
         } catch (e) { toast(e.message, 'bad'); out.disabled = false; }
       };
     }
+    if (open && !isRemote) {   // the host's own switch
+      const l = list.appendChild(el('label', 'tw-fr-only')), c = l.appendChild(el('input', '')); c.type = 'checkbox'; c.checked = phrases; l.appendChild(el('span', '')).textContent = 'Only ready phrases'; l.title = 'Nobody can type at this table while this is on';
+      c.onchange = async () => { c.disabled = true; try { const r = await post('/api/online/phrases', { on: c.checked }); if (!r || r.ok === false) throw new Error((r && r.error) || 'That did not work. Try again.'); } catch (e) { toast(e.message, 'bad'); c.checked = phrases; } c.disabled = false; };
+    }
     const safeP = list.appendChild(el('p', 'tw-sound-note', ''));
     paintSafe = () => { safeP.textContent = safeLine(here() ? safe && others2() : safe, here() ? { coming: coming.filter(n => n !== ctx.me) } : { host: runs || 'the host', me: ctx.me, coming }); safeP.hidden = !safeP.textContent; };
     paintSafe();
@@ -387,7 +398,7 @@ export function createFriends(o) {
 
   return {
     waiting, nudged, seatAi, wantsBack, chat,
-    /** {"type":"talk"}: somebody from the open list sat down (only the ready phrases now), or the last one left. */
+    /** {"type":"talk"}: somebody from the open list sat down, or the last one left; the host's switch; or you have only the ready phrases now. */
     talk: m => talkIs(m),
     /** {"type":"heirs"}: whose app could run the game on. Read in the friends' box and when somebody leaves; no message pops up. */
     heirs(m) { if (others2().length && !m.names?.length) dropped = { names: others2(), at: Date.now() }; safe = Array.isArray(m.names) ? m.names : null; coming = catching(m); paintSafe?.(); },
@@ -405,6 +416,8 @@ export function createFriends(o) {
     over() { if (!(draft && talking())) closePanel(); },
     /** You don't want to read what this person says. */
     mutes: name => muted.has(name),
+    /** ... or this line: "Hide chat". */
+    hides,
     /** The result screen: one word to the others. */
     goodGame(box) {
       if (!people.length || !box) return;

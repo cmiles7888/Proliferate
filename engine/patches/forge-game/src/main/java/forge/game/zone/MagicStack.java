@@ -1072,6 +1072,9 @@ public class MagicStack /* extends MyObservable */ implements Iterable<SpellAbil
     }
 
     public final SpellAbilityStackInstance getInstanceMatchingSpellAbilityID(final SpellAbility sa) {
+        if (sa == null) {
+            return null; // Proliferate (found by RageOfAbyss): a card on the stack that was never cast, while a player leaves the game
+        }
         for (final SpellAbilityStackInstance si : stack) {
             if (sa.getId() == si.getSpellAbility().getId()) {
                 return si;

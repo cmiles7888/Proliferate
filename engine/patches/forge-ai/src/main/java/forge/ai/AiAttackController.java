@@ -30,6 +30,7 @@ import forge.game.ability.AbilityUtils;
 import forge.game.ability.ApiType;
 import forge.game.ability.effects.ProtectEffect;
 import forge.game.card.*;
+import forge.game.combat.AttackRequirement;
 import forge.game.combat.Combat;
 import forge.game.combat.CombatUtil;
 import forge.game.combat.GlobalAttackRestrictions;
@@ -67,6 +68,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 
@@ -875,7 +877,7 @@ public class AiAttackController {
             }
         }
         // reduce the search space
-        final List<Card> opponentsAttackers = CardLists.filter(ai.getOpponents().getCreaturesInPlay(), c -> {
+        final List<Card> opponentsAttackers = CardLists.filter(ai.getOpponents().stream().flatMap(o -> ComputerUtilCombat.creaturesOfNextTurn(o).stream()).collect(Collectors.toList()), c -> {
             if (c.hasSVar("EndOfTurnLeavePlay")) {
                 return false;
             }
@@ -2066,7 +2068,16 @@ public class AiAttackController {
                     final GameEntity finalDefender = defender;
                     tasks.add(withDeadline(deadline, () -> {
                         GameEntity mustAttackDef = null;
-                        if (attacker.getSVar("MustAttack").equals("True")) {
+                        // Proliferate (found by RageOfAbyss): "attack that opponent this turn" (Encore) comes before the hints below,
+                        // which sent every one of those tokens at the same player: not a legal attack
+                        final AttackRequirement own = combat.getAttackConstraints().getRequirements().get(attacker);
+                        final boolean toldWhom = own != null && own.getSortedRequirements().stream().map(Pair::getValue).distinct().count() > 1;
+                        if (toldWhom) {
+                            mustAttackDef = requiredDefender(attacker, own, finalDefender);
+                        }
+                        if (mustAttackDef != null) {
+                            // decided
+                        } else if (attacker.getSVar("MustAttack").equals("True")) {
                             mustAttackDef = finalDefender;
                         } else if (goesBackAtEndOfTurn(attacker)
                                 && isEffectiveAttacker(ai, attacker, combat, finalDefender)) {
@@ -2075,41 +2086,8 @@ public class AiAttackController {
                             //TODO: if there are other ways to tap this creature (like mana creature), then don't need to attack
                             mustAttackDef = finalDefender;
                         } else {
-                            if (combat.getAttackConstraints().getRequirements().get(attacker) == null) return 0;
-                            // check defenders in order of maximum requirements
-                            List<Pair<GameEntity, Integer>> reqs = combat.getAttackConstraints().getRequirements().get(attacker).getSortedRequirements();
-                            final GameEntity def = finalDefender;
-                            reqs.sort((r1, r2) -> {
-                                if (r1.getValue() == r2.getValue()) {
-                                    // try to attack the designated defender
-                                    if (r1.getKey().equals(def) && !r2.getKey().equals(def)) {
-                                        return -1;
-                                    }
-                                    if (r2.getKey().equals(def) && !r1.getKey().equals(def)) {
-                                        return 1;
-                                    }
-                                    // otherwise PW
-                                    if (r1.getKey() instanceof Card && r2.getKey() instanceof Player) {
-                                        return -1;
-                                    }
-                                    if (r2.getKey() instanceof Card && r1.getKey() instanceof Player) {
-                                        return 1;
-                                    }
-                                    // or weakest player
-                                    if (r1.getKey() instanceof Player p1 && r2.getKey() instanceof Player p2) {
-                                        return p1.getLife() - p2.getLife();
-                                    }
-                                }
-                                return r2.getValue() - r1.getValue();
-                            });
-                            for (Pair<GameEntity, Integer> e : reqs) {
-                                if (e.getRight() == 0) continue;
-                                GameEntity mustAttackDefMaybe = e.getLeft();
-                                if (canAttackWrapper(attacker, mustAttackDefMaybe) && CombatUtil.getAttackCost(ai.getGame(), attacker, mustAttackDefMaybe) == null) {
-                                    mustAttackDef = mustAttackDefMaybe;
-                                    break;
-                                }
-                            }
+                            if (own == null) return 0;
+                            mustAttackDef = requiredDefender(attacker, own, finalDefender);
                         }
                         if (mustAttackDef != null) {
                             // combat is shared across these parallel futures and its attacker
@@ -3258,6 +3236,43 @@ public class AiAttackController {
             }
         }
         return false;
+    }
+
+    /** Whom a creature that has to attack must attack: the one most of its requirements name, {@code def} among equals. */
+    private GameEntity requiredDefender(final Card attacker, final AttackRequirement own, final GameEntity def) {
+        // check defenders in order of maximum requirements
+        List<Pair<GameEntity, Integer>> reqs = own.getSortedRequirements();
+        reqs.sort((r1, r2) -> {
+            if (r1.getValue() == r2.getValue()) {
+                // try to attack the designated defender
+                if (r1.getKey().equals(def) && !r2.getKey().equals(def)) {
+                    return -1;
+                }
+                if (r2.getKey().equals(def) && !r1.getKey().equals(def)) {
+                    return 1;
+                }
+                // otherwise PW
+                if (r1.getKey() instanceof Card && r2.getKey() instanceof Player) {
+                    return -1;
+                }
+                if (r2.getKey() instanceof Card && r1.getKey() instanceof Player) {
+                    return 1;
+                }
+                // or weakest player
+                if (r1.getKey() instanceof Player p1 && r2.getKey() instanceof Player p2) {
+                    return p1.getLife() - p2.getLife();
+                }
+            }
+            return r2.getValue() - r1.getValue();
+        });
+        for (Pair<GameEntity, Integer> e : reqs) {
+            if (e.getRight() == 0) continue;
+            GameEntity mustAttackDefMaybe = e.getLeft();
+            if (canAttackWrapper(attacker, mustAttackDefMaybe) && CombatUtil.getAttackCost(ai.getGame(), attacker, mustAttackDefMaybe) == null) {
+                return mustAttackDefMaybe;
+            }
+        }
+        return null;
     }
 
     /**

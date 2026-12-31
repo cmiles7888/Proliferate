@@ -103,6 +103,15 @@ public class Relay {
      */
     static final Map<String, Long> known = new ConcurrentHashMap<>();
     static final long KNOWN_MS = 30 * 60_000L, START_MS = 5 * 60_000L, startedAt = System.currentTimeMillis();
+    /** The same unknown code again from the same address is no other guess: a table left open after its game kept the whole home out. */
+    static final Map<String, Long> tried = new ConcurrentHashMap<>();
+    static void guess(String code, String ip) {
+        if (!guessing(code)) return;
+        long now = System.currentTimeMillis();
+        tried.values().removeIf(at -> now - at > 10 * 60_000);
+        if (tried.put(ip + " " + code, now) == null && !rate(unknownCodes, ip, MAX_UNKNOWN_CODES, 10 * 60_000)) blocked.put(ip, now + 10 * 60_000);
+    }
+
     static boolean guessing(String code) {
         long now = System.currentTimeMillis();
         return now - startedAt > START_MS && known.getOrDefault(code, 0L) < now;
@@ -398,7 +407,7 @@ public class Relay {
             if (code != null) {
                 room = rooms.get(code);
                 if (room == null || room.host == null) {
-                    if (room == null && guessing(code) && !rate(unknownCodes, ip, MAX_UNKNOWN_CODES, 10 * 60_000)) blocked.put(ip, System.currentTimeMillis() + 10 * 60_000);
+                    if (room == null) guess(code, ip);
                     http(out, 404, room == null ? "no such room" : "the host is reconnecting");
                     s.close();
                     return;

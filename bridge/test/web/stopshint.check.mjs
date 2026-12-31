@@ -70,7 +70,20 @@ export default async ({ eq, page, root }) => {
       eq(`Hold can be pressed at a ${kind} question`, hold.disabled, false);
     }
     k.ctx.decision = null; k.decide.render();
-    eq('... not while nothing is asked', hold.disabled, true);
+    // fb-0619: Hold while nothing is asked went to the game with the next answer only, long after the stop it promised
+    eq('... and while the others play', hold.disabled, false);
+    const w = table(true), wh = w.ctx.root.at['.tw-hold'], sentHold = () => w.sent.map(m => [m.type, m.smartStops?.hold, m.smartStops?.enabled]), q = (kind, more = {}) => { w.ctx.decision = { type: 'decision', seq: 95, min: 1, max: 1, kind, prompt: 'x', options: [{ id: 7, label: 'Pass', button: 'pass' }], ...more }; try { w.decide.render(); } catch { /* no dialog here */ } };
+    w.decide.toggleHold(); eq('pressed then: sent at once, with the other stops', [sentHold(), wh.cls.has('tw-on')], [[['settings', true, true]], true]);
+    w.decide.toggleHold(); eq('pressed again: taken back', [sentHold().at(-1), wh.cls.has('tw-on')], [['settings', false, true], false]);
+    w.decide.toggleHold(); q('priority', { held: true, smartStops: { hold: false } });
+    eq('its stop: used, not armed again', [w.decide.holdOn, wh.cls.has('tw-on')], [false, false]);
+    w.ctx.decision = null; w.decide.toggleHold(); q('block');
+    eq('another question first (a block): still armed, and it goes with that answer too', [w.decide.holdOn, wh.cls.has('tw-on')], [true, true]);
+    const r3 = table(true), rh = r3.ctx.root.at['.tw-hold'], turn = (n, who) => { r3.ctx.state = { ...r3.ctx.state, turn: n, activePlayer: who, phase: 'UPKEEP' }; r3.decide.render(); return [rh.cls.has('tw-on'), /Holding/.test(rh.innerHTML)]; };
+    turn(4, 'Alice'); r3.decide.toggleHold();
+    eq("three rivals, pressed in the first one's turn, never asked: on for that turn, off from the next one's on", [turn(4, 'Alice'), turn(5, 'Bob'), turn(6, 'Cara')], [[true, true], [false, false], [false, false]]);
+    r3.decide.toggleHold(); eq('... pressed again there: armed for that turn', [r3.sent.at(-1).smartStops.hold, turn(6, 'Cara')], [true, [true, true]]);
+    const out = table(true); out.ctx.isOut = () => true; out.decide.toggleHold(); eq('out of the game: nothing', out.sent, []);
     const land = (o = {}) => { const t = table(true); t.ctx.settings.autoPay = o.auto ?? true;
       t.ctx.decision = { type: 'decision', seq: 91, min: 1, max: 1, kind: 'priority', prompt: 'x', held: o.held, options: [{ id: 7, label: 'Pass', button: 'pass' }, { id: 8, label: 'Tap for mana: Mountain', mana: true, card: { id: 5, name: 'Mountain' } }] };
       t.decide.render(); if (o.press) t.decide.toggleHold(); t.toasts.length = 0; t.decide.onCardClick(5, {}); return [t.sent.at(-1)?.choose?.[0] ?? null, t.toasts.some(x => /press Hold/.test(x))]; };
@@ -93,7 +106,11 @@ export default async ({ eq, page, root }) => {
     eq('... pressed: used, without holding every trigger after it', own([{ mana: true, outlet: true, ability: 'Add {B}.' }], { take: 0 })[1], 8);
     eq('Mana Confluence: as any land', own([{ mana: true, byHand: true, ability: 'Add one mana of any color.' }], { take: 0 }), [['note', 'Tap for mana'], 8, true]);
     eq('Horizon Canopy: its mana is in the menu beside the sacrifice (the click sacrificed it)', own([{ mana: true, byHand: true, ability: 'Add {G} or {W}.' }, { kindOf: 'ability', ability: 'Draw a card.' }])[0], ['Tap for mana', 'Activate']);
-    eq('a plain land with an ability: as before', own([{ mana: true, ability: 'Add {C}.' }, { kindOf: 'ability', ability: 'Draw a card.' }])[1], 9);
+    const saga = [{ mana: true, ability: 'Add {C}.' }, { kindOf: 'ability', ability: 'Create a Construct.' }];
+    eq("fb-0566 Urza's Saga clicked: mana and ability are both offered, nothing starts by itself", own(saga), [['Tap for mana', 'Activate'], null, false]);
+    eq('... the mana: tapped, and the game waits', own(saga, { take: 0 }).slice(1), [8, true]);
+    eq('... the ability: started, no Hold', own(saga, { take: 1 }).slice(1), [9, false]);
+    eq('... an ability without mana still starts with one click', own([{ kindOf: 'ability', ability: 'Draw a card.' }])[1], 8);
     const s = read('views/settings.js');
     // fb-0401: the stop in a turn without stops: on unless switched off, in both places the words send you to; a phone shows the words too
     const stopWords = fs.readFileSync(path.join(root, 'bridge/src/mtgar/bridge/SmartStops.java'), 'utf8').match(/CAN_STILL_PLAY = "([^"]+)"/)[1];

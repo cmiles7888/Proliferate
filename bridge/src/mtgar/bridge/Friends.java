@@ -94,6 +94,7 @@ final class Friends {
     private final Set<String> refused = new LinkedHashSet<>();           // codes we said no to: not asked again
     private final Map<String, Invite> invites = new LinkedHashMap<>();   // by who
     private final Map<String, Person> knocks = new LinkedHashMap<>();    // by id: who wants in at our open table
+    private int games;                                                    // running with friends right now, about (the relay counts)
     private JsonArray tables = new JsonArray();
     private JsonObject myKnock;                                           // {table, state: waiting|in|no|full|gone|slow, deck?, said?, answer?, changed?, code?, pass?} and what the list said of that table
     private JsonObject table;                                             // our open table as the relay should have it; null = none
@@ -353,7 +354,7 @@ final class Friends {
                 case "block" -> no = block(who, c, str(b, "name"));
                 case "unblock" -> { if (blocked.remove(c) != null) { save(); sendLists(); } }
                 case "answer" -> { if (invites.remove(who) != null) { JsonObject m = msg("answer"); m.addProperty("to", who); m.addProperty("ok", bool(b, "ok")); send(m); } }
-                case "look" -> { looking = bool(b, "on"); looked = false; JsonObject m = msg("find"); m.addProperty("on", looking); send(m); if (!looking) tables = new JsonArray(); }
+                case "look" -> { looking = bool(b, "on"); looked = false; find(); }
                 case "knock" -> no = knock(str(b, "table"), deckOf(b));
                 case "deck" -> no = deck(deckOf(b));
                 case "say" -> no = who.isEmpty() ? reply((int) num(b, "n")) : words(who, (int) num(b, "n"));
@@ -440,18 +441,24 @@ final class Friends {
         return null;
     }
 
+    /** What of these are names of real cards. */
+    private static JsonArray cards(JsonElement list, int most) {
+        JsonArray names = new JsonArray();
+        if (list != null && list.isJsonArray() && LiveGame.forgeReady()) for (JsonElement e : list.getAsJsonArray()) {
+            if (names.size() >= most || !e.isJsonPrimitive() || e.getAsString().length() > 80) continue;
+            String card = CardLookup.exactName(e.getAsString());
+            if (card != null) names.add(card);
+        }
+        return names;
+    }
+
     /** "deck" of a request or a message: {bracket: 1..5, commander: [at most two real card names]}, or null. (A name no card has is left out: nobody sends words this way.) */
     private static JsonObject deckOf(JsonObject m) {
         if (!m.has("deck") || !m.get("deck").isJsonObject()) return null;
         JsonObject d = m.getAsJsonObject("deck"), o = new JsonObject();
         int b = (int) num(d, "bracket");
         if (b >= 1 && b <= 5) o.addProperty("bracket", b);
-        JsonArray names = new JsonArray();
-        if (LiveGame.forgeReady() && d.has("commander") && d.get("commander").isJsonArray()) for (JsonElement e : d.getAsJsonArray("commander")) {
-            if (names.size() > 1 || !e.isJsonPrimitive() || e.getAsString().length() > 80) continue;
-            String card = CardLookup.exactName(e.getAsString());
-            if (card != null) names.add(card);
-        }
+        JsonArray names = cards(d.get("commander"), 2);
         if (names.size() > 0) o.add("commander", names);
         return o.size() == 0 ? null : o;
     }
@@ -569,6 +576,7 @@ final class Friends {
         o.add("invites", invitesJson());
         o.add("tables", tables);
         if (looked) o.addProperty("looked", true);
+        if (looked && games > 0) o.addProperty("games", games);   // (running right now, about; a relay before this one doesn't say it)
         o.add("knocks", knocksJson());
         if (myKnock != null) o.add("knock", myKnock);
         if (link != null) o.add("link", link);
@@ -609,6 +617,40 @@ final class Friends {
         if (asking() && myKnock.has("said")) { JsonObject s = myKnock.getAsJsonObject("said").deepCopy(); s.addProperty("name", str(myKnock, "name")); o.add("hostSays", s); }
         return o;
     }
+
+    // ------------------------------------------------------------------ the card "somebody needs players" (OpenTables)
+
+    private boolean listening;                                            // the menus want to know of open tables too, not only Join a game
+
+    /** The line we have anyway brings the open tables. Null = we have none and want none: then OpenTables has its own, which says nothing about us. */
+    synchronized JsonArray listen(boolean on) {
+        boolean was = looking || listening;
+        listening = on;
+        if (was != (looking || listening)) find();
+        return on && wanted() && secret != null ? tables.deepCopy() : null;
+    }
+
+    private void find() {
+        JsonObject m = msg("find");
+        m.addProperty("on", looking || listening);
+        send(m);
+        if (!looking && !listening) tables = new JsonArray();
+    }
+
+    /** Is this the table of somebody we blocked, or our own (another PC with our key)? by = the relay's scrambled number of the host's code (ears.js). */
+    synchronized boolean not(String table, String by) {
+        if (by.isEmpty()) return false;
+        for (String c : blocked.keySet()) if (by.equals(scrambled(table, c))) return true;
+        return !code.isEmpty() && by.equals(scrambled(table, code));
+    }
+    static String scrambled(String table, String code) {
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-256").digest((table + "\n" + code).getBytes(StandardCharsets.UTF_8));
+            return String.format("%02x%02x%02x%02x", h[0], h[1], h[2], h[3]);
+        } catch (java.security.NoSuchAlgorithmException e) { return ""; }
+    }
+    /** We asked at a table, or are let in: nothing else is offered. */
+    synchronized boolean asks() { return myKnock != null && List.of("waiting", "in").contains(str(myKnock, "state")); }
 
     // ------------------------------------------------------------------ for the room (OnlineHost)
 
@@ -908,7 +950,7 @@ final class Friends {
                 if (seekOffer == null) { seek = new JsonObject(); seekWish = null; }
                 if (link != null) send("peek", "table", str(link, "table"));
                 if (table != null) sendTable();
-                if (looking) { JsonObject f = msg("find"); f.addProperty("on", true); send(f); }
+                if (looking || listening) find();
             }
             case "on" -> {
                 if (!who.matches(ID) || !c.matches(CODE)) return;
@@ -972,7 +1014,15 @@ final class Friends {
                 m.addProperty("known", true);
                 link = m;
             }
-            case "tables" -> { tables = looking && m.get("list").isJsonArray() ? m.getAsJsonArray("list") : new JsonArray(); looked = looking; }
+            case "tables" -> {
+                tables = (looking || listening) && m.get("list").isJsonArray() ? m.getAsJsonArray("list") : new JsonArray();
+                looked = looking;
+                games = looking ? (int) Math.max(0, Math.min(99_999, num(m, "games"))) : 0;
+                for (JsonElement e : tables) if (e.isJsonObject() && e.getAsJsonObject().has("commander")) {   // (a stranger's words: only what a card is called)
+                    JsonArray names = cards(e.getAsJsonObject().get("commander"), 6);
+                    if (names.size() > 0) e.getAsJsonObject().add("commander", names); else e.getAsJsonObject().remove("commander");
+                }
+            }
             case "knock" -> {
                 if (table == null || !c.matches(CODE) || !from.matches(ID)) return;
                 if (knocks.size() < AT_THE_DOOR || knocks.containsKey(from)) {

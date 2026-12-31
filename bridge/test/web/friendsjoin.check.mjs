@@ -34,6 +34,34 @@ export default async function ({ eq, page }) {
     sockets.at(-1).readyState = 3; c3.deck({ precon: 'A' }); c3.deck({ precon: 'B' }); again(); hello(); room(); eq('picked while the line was broken: the last one', decks(), [{ type: 'deck', precon: 'B' }]);
     c3.close();
 
+    // fb-0587: the relay says that the room is gone: no page asks for it for ever
+    {
+      const on = 'wss://r/g/K7QP4M', end = [], dead = why => { const n = sockets.length; end.length = 0; sockets.at(-1).onclose({ code: 4004, reason: why }); return [end[0]?.[1] || '', end[0]?.[0].slice(0, 26) || '', sockets.length - n]; }, w = { ...o, onGone: (...a) => end.push(a) };
+      l.connectLobby(on, w); eq('only the relay is asked why', [sockets.at(-1).url, l.asksWhy(url)], [on + '?why', url]);
+      eq('a wrong or old code: said at once', dead('none'), ['unreachable', 'There is no open room with', 0]);
+      l.connectLobby(on, w); eq('a host away too long, and no seat there', dead('gone')[0], 'unreachable');
+      l.connectLobby(on, { ...w, key: 'KEY' }); eq('with a seat there: the host may come back', dead('gone')[0], ''); waits.pop()(); eq('but not after half an hour', dead('none')[0], 'unreachable');
+      l.connectLobby(on, { ...w, key: 'KEY' }); eq('closed by the host: the seat goes', dead('over').slice(0, 2), ['closed', 'Your host has closed this ']);
+      eq('other ends mean nothing', [l.deadRoom({ code: 1006, reason: 'none' }), l.deadRoom({ code: 4004, reason: 'x' })], ['', '']);
+    }
+
+    // Dec 29, 2026: a try that hangs (the Wi-Fi swallows it) is given up, with a seat also one that nobody answers
+    {
+      const real = Date.now, every = globalThis.setInterval; let clock = real(), tick = null; Date.now = () => clock; globalThis.setInterval = f => { tick = f; return 0; };
+      try {
+        const n = () => sockets.length, h = l.connectLobby(url, { ...o, key: 'KEY' }); let a = n(); sockets.at(-1).readyState = 0;
+        clock += 14000; tick(); eq('a slow line has its 15 seconds', sockets.at(-1).readyState, 0);
+        clock += 2000; tick(); eq('then it is given up', sockets.at(-1).readyState, 3); waits.pop()(); eq('and tried again', n() - a, 1);
+        a = n(); hello(); clock += 24000; tick(); eq('the host may take a moment', sockets.at(-1).readyState, 1);
+        sockets.at(-1).onmessage({ data: '{"type":"alive"}' }); clock += 2000; tick(); eq('only the relay is heard: given up', sockets.at(-1).readyState, 3); waits.pop()(); eq('and again', n() - a, 1);
+        hello(); sockets.at(-1).onmessage({ data: JSON.stringify({ type: 'lobby', key: 'KEY', protocol: 1, seats: [] }) }); clock += 60000; tick(); eq('a quiet room is no dead one', sockets.at(-1).readyState, 1); h.close();
+        l.connectLobby(url, o); hello(); clock += 60000; tick(); eq('without a seat nobody is asked twice', sockets.at(-1).readyState, 1);
+      } finally { Date.now = real; globalThis.setInterval = every; }
+      const { createPulse } = await page('common/pulse.js'); let t = 0, lost = 0; const p = createPulse({ answer() {}, now: () => t }), run = s => { for (let i = 0; i < s; i += 2) { t += 2000; p.check(); } };
+      p.start(() => lost++); p.heard('{"type":"hb"}'); run(4); p.hurry(); run(6); eq('the network was gone: a little patience', lost, 0); run(4); eq('then the old line is dropped, not after 25 s', lost, 1);
+      p.start(() => lost++); p.heard('{"type":"hb"}'); p.hurry(); run(4); p.heard('{"type":"hb"}'); run(20); eq('a line that lives stays', lost, 1);
+    }
+
     // 0.3.6: the host's line broke for a moment
     const said = [], real = Date.now; let clock = real(); Date.now = () => clock;
     try {

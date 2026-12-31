@@ -44,6 +44,7 @@ async function scryfall(ctx, s) {
     if (s.offline) return r.abort();
     const u = new URL(r.request().url());
     s.scry.push(u.pathname + u.search);
+    if (u.hostname === 'cards.scryfall.io' && (s.picsDown || s.gone && u.pathname.includes(s.gone))) return r.abort();
     if (u.hostname === 'cards.scryfall.io') { const m = /\/([^/]+)~([^/]+)\.jpg/.exec(decodeURIComponent(u.pathname)) || [0, '?', '?']; return r.fulfill({ contentType: 'image/svg+xml', body: svg(m[1].toUpperCase(), m[2]) }); }
     const c = (set, n, x = {}) => ({ name: s.name || 'Sol Ring', set, collector_number: n, set_name: set === 'sld' ? 'Secret Lair Drop' : set.toUpperCase(), released_at: '2026-02-01', lang: 'en', finishes: ['nonfoil'], image_uris: { normal: `https://cards.scryfall.io/normal/${set}~${n}.jpg` }, ...x });
     if (u.pathname === '/cards/search') {
@@ -178,12 +179,26 @@ cases.usual = async (b, eq) => {
 };
 cases.offline = async (b, eq) => {
   const s = server({ offline: true }), { page: p, close } = await lab(b, s);
+  await p.evaluate(() => Object.defineProperty(navigator, 'onLine', { get: () => false }));
   await openLine(p, 4); await sleep(1500);
   eq('the list is there, and one plain line', [(await shown(p)).length > 20, await p.locator('.pr-note').innerText()], [true, 'No internet connection: pictures you have not seen before are missing. You can still choose.']);
   await pic(p, 'offline');
   await p.keyboard.type('cmr'); await sleep(200); await p.keyboard.press('Enter'); await sleep(400); await done(p);
   eq('choosing works', (await text(p)).split('\n')[3], '1 Sol Ring (CMR) 472 *F* [Ramp]');
   await close();
+};
+cases.picsdown = async (b, eq) => {   // Dec 29, 2026: Scryfall answered, only its picture server didn't
+  const s = server({ picsDown: true }), { page: p, close } = await lab(b, s), note = () => p.locator('.pr-note').innerText();
+  await openLine(p, 4); await sleep(1500);
+  eq('the internet is not blamed', await note(), 'Scryfall, where the card pictures come from, is not answering: pictures you have not seen before are missing. You can still choose.');
+  await pic(p, 'picsdown');
+  s.picsDown = false; await sleep(9000);
+  eq('the pictures come by themselves, and the line goes', [await p.locator('.pr-c .card-img.has-img').count() > 5, await note()], [true, '']);
+  await close();
+  const one = server({ gone: '~472.jpg' }), o = await lab(b, one);
+  await openLine(o.page, 4); await sleep(1800);
+  eq('one picture that is missing says nothing about the connection', [await o.page.locator('.pr-c .card-img.has-img').count() > 5, await o.page.locator('.pr-note').innerText()], [true, '']);
+  await o.close();
 };
 cases.sizes = async (b, eq) => {
   for (const [w, h, phone] of [[1366, 768], [1920, 1080], [1000, 620], [390, 844, true], [844, 390, true]]) {

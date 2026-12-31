@@ -29,7 +29,7 @@ final class CollectionCards {
     record Print(String set, String number, boolean sure) {}
 
     private final Map<String, CardSet> setByCode = new HashMap<>(), setByName = new HashMap<>();
-    private final Map<String, String> exact = new HashMap<>(), byKey = new HashMap<>(), faces = new HashMap<>();
+    private final Map<String, String> exact = new HashMap<>(), byKey = new HashMap<>(), faces = new HashMap<>(), faceNames = new HashMap<>();
     private final Map<String, Integer> printings = new LinkedHashMap<>(), staples = new HashMap<>();
     private final Map<String, String> rarities = new HashMap<>();   // the newest version's, for a card whose version isn't known
     private final Map<String, String[]> only = new HashMap<>();   // the one version of a card that has only one
@@ -74,7 +74,25 @@ final class CollectionCards {
     /** A second name of a card: its back, a half, a name printed on one version only. A real card of that name goes first. */
     void addFace(String face, String card) {
         String k = CardLookup.key(face);
-        if (!k.isEmpty()) faces.putIfAbsent(k, card);
+        if (!k.isEmpty() && faces.putIfAbsent(k, card) == null) faceNames.put(k, face);
+    }
+
+    /**
+     * The cards with a second name that has these letters (a key): card -> that name as printed, the shortest one that begins so first
+     * ("shadowbr" -> Dovin's Veto: Shadowbringers). A name that a real card has too is that card's.
+     */
+    Map<String, String> called(String want) {
+        Map<String, String> out = new HashMap<>();
+        if (want.length() < 2) return out;
+        for (var e : faces.entrySet()) {
+            String k = e.getKey(), face = faceNames.get(k);
+            if (!k.contains(want) || byKey.containsKey(k)) continue;
+            out.merge(e.getValue(), face, (a, b) -> {
+                boolean x = CardLookup.key(a).startsWith(want), y = CardLookup.key(b).startsWith(want);
+                return x != y ? x ? a : b : a.length() != b.length() ? a.length() < b.length() ? a : b : a.compareTo(b) < 0 ? a : b;
+            });
+        }
+        return out;
     }
 
     /** How many precon decks hold this card: the measure for "nearly everybody owns it". */

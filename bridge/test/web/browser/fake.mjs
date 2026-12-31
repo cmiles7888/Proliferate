@@ -94,9 +94,9 @@ export async function browser() {
   const cdp = WEBKIT ? { send() {}, on() {} } : await b.newBrowserCDPSession(); await cdp.send('Target.setDiscoverTargets', { discover: true });
   cdp.on('Target.targetCrashed', e => console.log(`CRASH CODE ${(e.errorCode >>> 0).toString(16)} (${e.status})`));
   const errors = [];
-  const start = async (server, { web = path.join(root, 'bridge/web'), phone = false, state = {}, hash = '#/home' } = {}) => {
+  const start = async (server, { web = path.join(root, 'bridge/web'), phone = false, state = {}, hash = '#/home', view = phone ? { width: 390, height: 800 } : { width: 1400, height: 900 } } = {}) => {
     await enoughMemory();
-    const ctx = await b.newContext({ viewport: phone ? { width: 390, height: 800 } : { width: 1400, height: 900 }, hasTouch: phone, isMobile: phone, serviceWorkers: 'block' });
+    const ctx = await b.newContext({ viewport: view, hasTouch: phone, isMobile: phone, serviceWorkers: 'block' });
     ctx.web = web; ctx.on('page', tellCrash);
     await ctx.route('**/*', async r => {
       const u = new URL(r.request().url());

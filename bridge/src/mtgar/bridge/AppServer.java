@@ -1840,7 +1840,7 @@ public final class AppServer {
             for (StoppableChannel r : remotes) if (r != null && r != human) r.host = human;
             s.setGraceSeconds(OnlineHost.GRACE_SECONDS);
             s.setAiTakesOver(true);
-            s.setTalk(() -> { OnlineHost o = online; return o == null ? null : o.tableTalk(); });
+            s.setTalk(seat -> { OnlineHost o = online; return o == null ? null : o.tableTalk(seat); });
             ws = s;
             tape = t;
             t.localSeat = 0;
@@ -1981,7 +1981,7 @@ public final class AppServer {
                     // 0.3.3: alone against the AI nobody is waiting, so the game waits for you (10 years = no limit; it conceded after 5 minutes away)
                     s.setGraceSeconds(tokens != null ? OnlineHost.GRACE_SECONDS : 10L * 365 * 24 * 3600);
                     s.setAiTakesOver(tokens != null);   // 0.3.6: friends who stay away: the AI plays for them
-                    if (tokens != null) s.setTalk(() -> { OnlineHost o = online; return o == null ? null : o.tableTalk(); });
+                    if (tokens != null) s.setTalk(n -> { OnlineHost o = online; return o == null ? null : o.tableTalk(n); });
                     try {
                         s.start();
                         ws = s;

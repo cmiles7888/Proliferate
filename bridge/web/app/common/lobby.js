@@ -85,12 +85,28 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', p
   const call = (f, ...a) => { try { if (typeof on[f] === 'function') on[f](...a); } catch (e) { console.warn(e); } };
   const packs = canUnpack();
   const pulse = createPulse({ answer: text => { if (ws && ws.readyState === 1) ws.send(text); }, limit: 90000 });   // (the host asks here every 20 s)
-  const watch = setInterval(() => { if (closed) { clearInterval(watch); stopLooking(); } else pulse.check(); }, 2000);
+  let since = 0, heard = false;   // this try: when it began, and whether anything came
+  const watch = setInterval(() => { if (closed) { clearInterval(watch); stopLooking(); } else { pulse.check(); hangs(); } }, 2000);
+  /** A line that never opens (a dead Wi-Fi swallows it for minutes), or opens and nobody answers a friend who has a seat there: given up, and tried anew. (The table: openwatch.js) */
+  const hangs = () => {
+    const my = ws, ms = Date.now() - since;
+    if (!my || !my.onclose || !(my.readyState === 0 && ms > 15000 || my.readyState === 1 && !heard && lobbyKey && ms > 25000)) return;
+    const over = my.onclose; my.onopen = my.onmessage = my.onclose = null;
+    try { my.close(); } catch { /* gone */ }
+    over({ code: 1006 });
+  };
   // (made before the line is there, so the hello is not late; without an answer in 4 seconds we go in as anybody)
   const proof = prove && !key ? Promise.race([Promise.resolve().then(() => prove(room, ask)).catch(() => ''), new Promise(r => setTimeout(r, 4000, ''))]) : null;
   const holds = seatHolder(url, () => !closed && opened && lobbyKey);
   // the network is back, or they look at this page again: try now, not at the end of a wait that grew to 10 s (the table does the same)
-  const tryNow = () => { if (closed) { stopLooking(); return; } if (document.hidden || !timer || ws && ws.readyState < 2) return; clearTimeout(timer); retry = 0; open(true); };
+  const tryNow = ev => {
+    if (closed) { stopLooking(); return; }
+    if (ws && ws.readyState === 1) { if (ev?.type === 'online' && opened) { send({ type: 'ping' }); pulse.hurry(); } return; }   // (it looks open, but the network was gone meanwhile: does the host still hear us?)
+    const stuck = ws && ws.readyState === 0 && Date.now() - since > 3000;   // (begun while there was no network)
+    if (document.hidden || !stuck && (!timer || ws && ws.readyState < 2)) return;
+    if (stuck) { ws.onclose = ws.onopen = null; try { ws.close(); } catch { /* gone */ } }
+    clearTimeout(timer); retry = 0; open(true);
+  };
   const PAGE = typeof document !== 'undefined' && typeof addEventListener === 'function';   // (the checks run without one)
   const stopLooking = () => { if (PAGE) { removeEventListener('online', tryNow); document.removeEventListener('visibilitychange', tryNow); } holds(); };
   if (PAGE) { addEventListener('online', tryNow); document.addEventListener('visibilitychange', tryNow); }
@@ -99,15 +115,17 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', p
     if (closed) return;
     if (quiet !== true) call('onStatus', opened ? 'reconnecting' : 'connecting');
     let okAt = 0;
-    try { ws = new WebSocket(url); } catch (e) { schedule(); return; }
-    const my = ws;
+    try { ws = new WebSocket(asksWhy(url)); } catch (e) { schedule(); return; }
+    const my = ws; since = Date.now(); heard = false;
     pulse.start(() => { my.close(); my.onclose?.({ code: 1006 }); my.onclose = null; });
     my.onopen = async () => {
       const friend = proof && !lobbyKey ? await proof : '';
       if (my === ws) send({ type: 'hello', room, name, key: lobbyKey, v: PROTOCOL, hb: 1, ...(isPhone() ? { phone: true } : {}), ...(packs ? { pack: 1 } : {}), app: app || '', ...(lobbyKey ? {} : { ask, ...(friend ? { friend } : {}), ...(pass ? { pass } : {}), ...(backCode ? { back: backCode } : {}) }) });
     };
     const take = text => {
-      if (my !== ws || pulse.heard(text)) return;
+      if (my !== ws) return;
+      if (!String(text).startsWith('{"type":"alive"')) heard = true;
+      if (pulse.heard(text)) return;
       let m; try { m = harmless(JSON.parse(text)); } catch { return; }
       switch (m.type) {
         case 'lobby': {
@@ -116,7 +134,7 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', p
           goesOn = !!(m.copies && m.started);
           if (problem) { closed = true; clearTimeout(timer); try { my.close(); } catch { /* gone */ } call('onGone', problem, 'version'); break; }
           if (app && m.app && m.app !== app && !warned) { warned = true; call('onNotice', `Your host has Proliferate ${m.app}, you have ${app}. You can play together; if anything looks odd, both update.`); }
-          opened = true; lastOk = Date.now(); okAt ||= lastOk; retry = 0; if (m.key) { lobbyKey = m.key; joined(url); } talk.link = m.talk; talk.free = !m.quick; call('onStatus', 'open'); call('onLobby', m); if (deckWish && send({ type: 'deck', ...deckWish })) deckWish = null; break;
+          opened = true; lastOk = Date.now(); okAt ||= lastOk; retry = 0; if (m.key) { lobbyKey = m.key; joined(url); } talk.link = m.talk; talk.free = !m.quick || m.typing === true; call('onStatus', 'open'); call('onLobby', m); if (deckWish && send({ type: 'deck', ...deckWish })) deckWish = null; break;
         }
         case 'waiting': retry = 0; okAt ||= Date.now(); call('onStatus', 'waiting', m.text || ''); call('onWaiting', m.text || ''); break;
         case 'start': call('onStart', m); break;
@@ -136,6 +154,13 @@ export function connectLobby(url, { room, name, key = '', app = '', back = '', p
       if (ev && ev.code === 4000) { closed = true; call('onGone', 'You opened this room in another window. Go on there, or press Join to play here.', 'replaced'); return; }
       if (ev && ev.code === 4001) { closed = true; call('onGone', 'The host closed the room.' + NEXT.closed, 'closed'); return; }
       if (closed) { call('onStatus', 'closed'); return; }
+      // fb-0587: the relay says that the room is gone. Who sat there waits half an hour for a host who may come back, nobody else and no longer
+      const dead = deadRoom(ev);
+      if (dead === 'over' || dead && (dead === 'none' || !opened && !lobbyKey)) {
+        closed = true; clearTimeout(timer);
+        if (dead === 'over') call('onGone', 'Your host has closed this game room.' + NEXT.closed, 'closed'); else call('onGone', noRoomLine(room), 'unreachable');
+        return;
+      }
       if (okAt && Date.now() - okAt > 5000 && hostIsBack(ev)) { clearTimeout(timer); timer = setTimeout(open, 50 + Math.random() * 200, true); return; }
       // 0.3.6: with a key you have a seat there: the relay or the host's internet may be back in a minute (ten minutes at most)
       if (!opened && retry >= 2 && !(lobbyKey && Date.now() - began < 600000)) {
@@ -239,6 +264,16 @@ export function takeBack(info) {   // (the app keeps it until the seat is given 
 /** 0.3.6: the relay kept our line while the host's was broken, and says that the host is there again: connect at once. */
 export const hostIsBack = ev => ev?.code === 1012 && ev.reason === 'host is back';
 
+/**
+ * fb-0587: the room is gone, and the relay says so (4004) to a page that asks: 'over' = its host closed it, 'gone' = its host was away too long, but may
+ * come back with it, 'none' = no such room, or closed long ago. '' = something else. An older relay and the home network don't know "?why" and refuse as ever.
+ */
+export const asksWhy = url => /\/g\/[A-Za-z0-9]+$/.test(String(url)) ? url + '?why' : url;
+export const deadRoom = ev => ev?.code === 4004 && ['over', 'gone', 'none'].includes(ev.reason) ? ev.reason : '';
+/** The room is over, or there is none with this code: that in one line, or '' (something else is wrong: the long text says what to do). */
+export const nextGame = (text, why, code) => why === 'closed' ? 'This game is over: the host closed the room.' : text === noRoomLine(code) ? `There is no open game with the code ${code}. It may be over, or the code has a typo.` : '';
+export const noRoomLine = code => `There is no open room with the code ${code}. Check the code with your host. If it is right, their room is closed or their PC is asleep: ask for a new link.`;
+
 /** What to do next, after the host's own words. */
 const NEXT = { closed: ' If you want to play on, ask them to open a new room and send you its link.', kicked: ' If that was a mistake, ask them.' };
 const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -273,7 +308,7 @@ export async function whyNoRoom(url, code, ask = typeof fetch === 'function' ? f
   clearTimeout(t);
   if (busy) return there ? `There is no open room with the code ${code}, or the online rooms are too busy right now. Check the code with your host. If it is right, wait a minute, then press Join again.`
     : 'The online rooms are too busy right now. Your code may be fine. Wait a few minutes, then press Join again.';
-  if (there) return `There is no open room with the code ${code}. Check the code with your host. If it is right, their room is closed or their PC is asleep: ask for a new link.`;
+  if (there) return noRoomLine(code);
   return home ? "Your host's PC doesn't answer. Ask them to keep Proliferate open and the PC awake, and check that you are on the same Wi-Fi. Then press Join again."
     : "The online rooms can't be reached from here. Check your internet, wait a minute, then press Join again.";
 }
@@ -298,6 +333,18 @@ export function muteButton(name) {
   const on = muted.has(name), n = String(name).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   return `<button type="button" class="btn sm ghost" data-mute="${n}" aria-pressed="${on}" title="${on ? 'Show what they say again' : "Hide what they say. They don't notice."}">${on ? 'Muted' : 'Mute'}</button>`;
 }
+
+/** "Hide chat": at tables with strangers you read only the ready phrases, and write only them. Your own choice, kept for the next tables. */
+const HIDE = 'online.hideTyped';
+export const typed = {
+  get hidden() { try { return localStorage.getItem(HIDE) === '1'; } catch { return false; } },
+  set hidden(on) { try { if (on) localStorage.setItem(HIDE, '1'); else localStorage.removeItem(HIDE); } catch { /* private mode: this page only shows it */ } },
+};
+/** Is this line for your eyes? open = strangers sit at the table (among friends only Mute counts). */
+export const readable = (line, open) => !muted.has(line.from) && !(open && typed.hidden && !QUICK_CHAT.includes(line.text));
+/** The quiet line over the text field at a table with strangers. o = {quick, typing, phrases} of the room; an older host says no "typing". */
+export const chatNote = o => o.typing === undefined ? 'Anybody can join this table, so there are only the ready phrases.' : o.phrases ? 'At this table there are only the ready phrases.'
+  : typed.hidden ? 'Chat is hidden. You see the ready phrases.' : o.typing ? 'Keep it friendly. You can mute anyone.' : 'You have the ready phrases at this table.';
 
 /** 0.3.6: people whose phrases and reminders you don't want to see, in this tab. Only you know. */
 const MUTED = 'online.muted';
@@ -389,6 +436,15 @@ export function waitForSeat(url, o, { onSeat, onWait, onEnd }, first = 'full') {
 
 /** One seat (its key), or all of a room. */
 export function forgetRoom(url, key) { keepRooms(Object.fromEntries(Object.entries(rooms()).filter(([, r]) => r.url !== url || key && r.key !== key))); }
+/**
+ * 0.3.9: you are out of this game and left the table while the others play on. Play with friends took you back to it every time, so there was no
+ * way into another game. Now nothing goes back by itself; the page still offers it (to watch, or for the next game in that room).
+ */
+export function leaveSeat(url) {
+  try { const s = JSON.parse(sessionStorage.getItem('online.guest') || 'null'); if (s?.url === url) sessionStorage.removeItem('online.guest'); } catch { /* private mode */ }
+  const all = rooms(); for (const [k, r] of Object.entries(all)) if (r.url === url) all[k] = { ...r, out: true };
+  keepRooms(all);
+}
 /** Is the seat gone for good (not only open in another window, or the room out of reach)? Then the browser forgets it. */
 export const seatGone = why => ['kicked', 'closed', 'back'].includes(why);
 

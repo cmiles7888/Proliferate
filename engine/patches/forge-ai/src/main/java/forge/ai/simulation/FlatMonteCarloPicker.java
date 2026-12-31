@@ -2061,10 +2061,29 @@ public final class FlatMonteCarloPicker {
                 added++;
             }
         }
+        dropForbiddenAttacks(cands, combat);
         while (cands.size() > MAX_ATTACK_CANDIDATES) {
             cands.remove(cands.size() - 1);
         }
         return cands;
+    }
+
+    /**
+     * Proliferate (found by RageOfAbyss): Juggernaut can't stay at home and a goaded creature can't attack who goaded it, so rollouts must
+     * not prefer an attack that isn't allowed. The heuristics' own attack (the first) stays: it is what the others are compared with.
+     */
+    private static void dropForbiddenAttacks(final List<Candidate> cands, final forge.game.combat.Combat combat) {
+        final forge.game.combat.AttackConstraints rules = combat.getAttackConstraints();
+        int allowed = -1; // looked up only when an attack leaves something undone: it is dear on a big board
+        for (int i = cands.size() - 1; i > 0; i--) {
+            final int undone = rules.countViolations(cands.get(i).attackers);
+            if (undone > 0 && allowed < 0) {
+                allowed = rules.getLegalAttackers().getRight();
+            }
+            if (undone < 0 || undone > 0 && undone > allowed) {
+                cands.remove(i);
+            }
+        }
     }
 
     private static void addAttackCandidate(final List<Candidate> cands, final Set<String> seen, final Map<Card, GameEntity> set) {
@@ -2127,12 +2146,12 @@ public final class FlatMonteCarloPicker {
      */
     private static Long withOpponentTurn(final Game simGame, final Player simAi, final Candidate cand, final Config cfg,
                                          final int playoutPlays, final long own) {
-        final Player simOpp = simAi.getWeakestOpponent();
-        if (simOpp == null || simGame.isGameOver()) {
+        final Player weakest = simAi.getWeakestOpponent();
+        if (weakest == null || simGame.isGameOver()) {
             return own;
         }
         final PhaseHandler ph = simGame.getPhaseHandler();
-        if (!ph.devAdvanceThroughTurnEnd(PhaseType.MAIN1, () -> GameSimulator.resolveStack(simGame, simOpp))
+        if (!ph.devAdvanceThroughTurnEnd(PhaseType.MAIN1, () -> GameSimulator.resolveStack(simGame, weakest))
                 && !simGame.isGameOver()) {
             return own; // not simulatable (reversed turn order): the end-of-turn estimate stands
         }
@@ -2143,7 +2162,10 @@ public final class FlatMonteCarloPicker {
             }
             later = own + LOOKAHEAD_WIN_BONUS;
         } else {
-            if (ph.isPlayerTurn(simOpp)) {
+            // Proliferate (found by RageOfAbyss): whoever is next. It used to be the weakest rival or nobody, so at a table of four a
+            // killing attack by the player to the left was not seen
+            final Player simOpp = ph.getPlayerTurn();
+            if (simOpp.isOpponentOf(simAi)) {
                 playOut(simGame, simOpp, playoutPlays);
                 if (!simGame.isGameOver() && ph.getPhase().isBefore(PhaseType.MAIN2)) {
                     ph.devAdvanceToPhase(PhaseType.MAIN2, () -> GameSimulator.resolveStack(simGame, simAi));

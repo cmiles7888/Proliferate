@@ -74,6 +74,7 @@ export const APP_DEFAULTS = {
   donateUrl: 'https://ko-fi.com/smiles7888',   // the Ko-fi page
   sponsorsUrl: SPONSORS_PLACEHOLDER, // GitHub Sponsors (backup)
   showSupportBanner: true,
+  openGames: false,                  // "Tell me when a game opens" (common/opentable.js); off until switched on
   animSpeed: 1,                      // 0.5 | 1 | 2 | 0 (instant)
   cmdEntrance: 'full',               // R19 commander: 'full' | 'short' | 'off' (table/commander-fx.js)
   reducedMotion: 'system',           // 'system' | 'on' | 'off'

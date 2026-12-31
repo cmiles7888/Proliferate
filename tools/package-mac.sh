@@ -99,7 +99,7 @@ Source code of this version (Proliferate and its changes to Forge in engine/patc
 (tag v$VERSION). Forge: https://github.com/Card-Forge/forge at commit $FORGE_COMMIT.
 Privacy: no account, no tracking. Network use: card images/prices (Scryfall), update checks (GitHub), optional deck
 insights (Commander Spellbook, only when switched on), Play with friends (our online rooms, your home network): only when you
-open it, and at the start once somebody is in your friends list.
+open it, at the start once somebody is in your friends list, and while the app is open if you switch on "Tell me when a game opens".
 EOF
 
 # the icon: made from the 1024 px master with Apple's own tools when they are there, else the prepared .icns

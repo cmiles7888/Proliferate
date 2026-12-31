@@ -14,7 +14,7 @@ async function page(b, at, { phone = false, w = 1280, h = 860, mac = false } = {
   const { ctx, page: p, close } = await b.open(fakeServer(), { web: WEB, phone }), joins = [];
   if (mac) await ctx.addInitScript(asMac);
   await ctx.route(/:\d+(\/r)?\/[A-Za-z0-9<>%"']{6,}$/, r => r.fulfill({ body: fs.readFileSync(path.join(WEB, 'app/join.html')), contentType: 'text/html' }));
-  await ctx.routeWebSocket(/\/(r|g)\/[A-Z0-9]{6}$/, ws => { joins.push(ws.url()); ws.onMessage(() => ws.send(JSON.stringify({ type: 'lobby', room: CODE, host: 'Hana', you: 'g1', name: 'Gus', key: 'KEY', protocol: 1, app: '', chat: [], seats: [{ seat: 1, kind: 'host', name: 'Hana', ready: true }, { seat: 2, kind: 'friend', name: 'Gus', you: true, connected: true }] }))); });
+  await ctx.routeWebSocket(/\/(r|g)\/[A-Z0-9]{6}(\?why)?$/, ws => { joins.push(ws.url()); ws.onMessage(() => ws.send(JSON.stringify({ type: 'lobby', room: CODE, host: 'Hana', you: 'g1', name: 'Gus', key: 'KEY', protocol: 1, app: '', chat: [], seats: [{ seat: 1, kind: 'host', name: 'Hana', ready: true }, { seat: 2, kind: 'friend', name: 'Gus', you: true, connected: true }] }))); });
   await p.setViewportSize({ width: w, height: h });
   await p.goto(ORIGIN + at); await sleep(300);
   return { p, joins, close, sees: s => p.locator(s).isVisible() };
@@ -97,7 +97,7 @@ async function room(b, { w = 1280, h = 860, answers = true } = {}) {
   await ctx.route(/:\d+(\/r)?\/[A-Za-z0-9]{6,}$/, x => x.fulfill({ body: fs.readFileSync(path.join(WEB, 'app/join.html')), contentType: 'text/html' }));
   r.say = m => r.ws.send(JSON.stringify(m));
   r.lobby = (me = {}, more = {}) => r.say({ type: 'lobby', room: CODE, host: 'Hana', you: 'g1', name: 'Gus', key: 'KEY', protocol: 1, app: '', chat: [], seats: [{ seat: 1, kind: 'host', name: 'Hana', ready: true }, { seat: 2, kind: 'friend', name: 'Gus', you: true, connected: true, ...me }], ...more });
-  await ctx.routeWebSocket(/\/(r|g)\/[A-Z0-9]{6}$/, ws => { r.ws = ws; if (answers) ws.onMessage(m => r.heard.push(JSON.parse(m))); else ws.close({ code: 4404, reason: '' }); });
+  await ctx.routeWebSocket(/\/(r|g)\/[A-Z0-9]{6}(\?why)?$/, ws => { r.ws = ws; if (answers) ws.onMessage(m => r.heard.push(JSON.parse(m))); else ws.close({ code: 4404, reason: '' }); });
   await p.setViewportSize({ width: w, height: h }); await p.goto(ORIGIN + '/' + CODE); await sleep(300);
   r.join = async () => { await p.fill('#name', 'Gus'); await p.click('#go'); await sleep(400); };
   r.text = s => p.locator(s).innerText().then(t => t.replace(/\s+/g, ' ').trim());
@@ -155,8 +155,30 @@ cases['the app: join screen'] = async b => {
   await shot(p, 'app join screen');
   await sleep(1200); eq('and waits for the person', joins, []);
   await p.click('#olJoin'); await sleep(500);
-  eq('Join: that room, at our relay', [joins, await p.evaluate(() => location.hash)], [['wss://relay.example.org/g/' + CODE], '#/online']);
+  eq('Join: that room, at our relay', [joins, await p.evaluate(() => location.hash)], [['wss://relay.example.org/g/' + CODE + '?why'], '#/online']);
   await close();
+};
+cases['a dead link: one line, and ways to a game'] = async b => {   // fb-0587
+  for (const why of ['over', 'none']) {
+    const line = why === 'over' ? 'This game is over: the host closed the room.' : `There is no open game with the code ${CODE}. It may be over, or the code has a typo.`;
+    for (const phone of [false, true]) {
+      const { p, close } = await page(b, '/' + CODE, { phone, w: phone ? 390 : 1280, h: phone ? 844 : 860 });
+      await p.routeWebSocket(/\/g\//, ws => ws.close({ code: 4004, reason: why }));
+      const w = p.locator('#way button', { hasText: /browser/i }); if (await w.count()) await w.first().click();
+      await p.fill('#name', 'Gus'); await p.click('#go'); await p.waitForSelector('.ol-over'); await sleep(200);
+      eq(`${why}, the page: the line`, await p.locator('.ol-over b').textContent(), line);
+      eq('its two ways, no wider than the window', [await p.locator('.ol-over a').allTextContents(), await wide(p)], [['Find a game on Discord', 'Get the free app'], false]); eq('the app for this computer', await p.locator('.ol-over a').nth(1).getAttribute('href'), 'https://apps.microsoft.com/detail/9PHPQQ023R9X'); await shot(p, `dead-${why}-page${phone ? '-phone' : ''}`); await close();
+    }
+    { const { p, close } = await page(b, '/' + CODE, { mac: true });
+      await p.routeWebSocket(/\/g\//, ws => ws.close({ code: 4004, reason: why })); const w = p.locator('#way button', { hasText: /browser/i }); if (await w.count()) await w.first().click();
+      await p.fill('#name', 'Gus'); await p.click('#go'); await p.waitForSelector('.ol-over'); eq(`${why}, on a Mac: not the Microsoft Store`, await p.locator('.ol-over a').nth(1).getAttribute('href'), 'https://proliferatemtg.com/download/#platforms'); await close(); }
+    const { ctx, page: p, close } = await b.open(appServer(), { web: WEB, hash: '#/online?join=' + CODE });
+    await ctx.route(/relay\.example\.org\/health/, r => r.fulfill({ json: { ok: true, rooms: 1 }, headers: { 'Access-Control-Allow-Origin': '*' } }));
+    await ctx.routeWebSocket(/\/g\//, ws => ws.close({ code: 4004, reason: why }));
+    await p.waitForSelector('#olJCode'); await p.click('#olJoin'); await p.waitForSelector('.ol-over'); await sleep(200);
+    eq(`${why}, the app: the line`, await p.locator('.ol-over b').textContent(), line); await shot(p, `dead-${why}-app`);
+    await p.click('[data-next=find]'); await sleep(400); eq('See open tables', await p.locator('#frMain').count(), 1); await close();
+  }
 };
 cases['the app: odd codes'] = async b => {
   for (const odd of ['"><img src=x onerror=window.hit=1>', '<script>window.hit=1</script>', 'x'.repeat(5000)]) {

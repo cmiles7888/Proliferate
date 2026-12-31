@@ -9,7 +9,11 @@
 //   Saved       when a room closes, else at most every 20 seconds. A restart of the relay loses what came since.
 //   People      Relay messages are never read, so what is counted is links: a friend at the table has two (the lobby and the table), both from
 //               one address. A friend = an address with a link here for STAY; two friends in one home count as one.
-//   Lost        a friend's last link broke without a goodbye. Back = somebody comes in within WAIT (the time the relay gives a host).
+//               A friend's app has one more, its own (it plays along, to go on if the host is gone): no page, so it is nobody at the table. It ends
+//               without a goodbye whenever Proliferate is closed: since 0.3.8 each closed app was a "lost" friend who "did not come back".
+//   Lost        a friend's last link broke without a goodbye: cut = it ended at once (page or browser gone, line reset), quiet = nothing was heard any
+//               more (Wi-Fi gone, computer asleep). Back = somebody comes in within WAIT (the time the relay gives a host), late = after that.
+//               gone.over = of those who did not come back: their room was over within WAIT, so there was nothing to come back to.
 //   Never       in the way of a game: whatever goes wrong here is swallowed.
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const STAY = 10_000, WAIT = 2 * MIN, SAVE = 20_000, SOON = 1_000, AGAIN = 10 * MIN, SEEN = 5_000;
@@ -23,7 +27,8 @@ export const KEYS = [
   'end.closed', 'end.gone', 'end.idle', 'end.limit',       // rooms with a friend: closed by the host, host never came back, nobody said anything, a limit
   'alone.closed', 'alone.gone', 'alone.idle', 'alone.limit',   // rooms nobody joined
   'host.back',                                             // the host's link broke while a friend was there, and he came back
-  'friend.back', 'friend.gone',                            // a friend's
+  'friend.back', 'friend.gone', 'friend.late',             // a friend's; late = also in friend.gone, but somebody came in after all
+  'lost.cut', 'lost.quiet', 'gone.over',                   // how a friend's link broke; of friend.gone: the room was over anyway
   'restart',                                               // the relay itself started again with rooms open
   'no.code', 'no.over', 'no.full', 'no.host', 'no.limit',  // tries to join refused: no such code, room is over, room full, by the host's app, a limit
   'open.limit',                                            // a room could not be opened: a limit
@@ -91,16 +96,16 @@ export class Counts {
 
   sweep(now) { for (const [k, at] of this.lately) if (now - at > AGAIN) this.lately.delete(k); }
 
-  // ------------------------------------------------------------------ one room (r.n: m most friends, w of them in a browser, a and z = first and last seen, away = breaks; times in ms since it opened)
+  // ------------------------------------------------------------------ one room (r.n: m most friends, w of them in a browser, a and z = first and last seen, away = breaks, out = how many of them were not back in time; times in ms since it opened)
 
   /** Who is here? True = more friends than ever before. */
   look(r, now) {
     if (!this.on || !r.guests.size) return false;
     const here = new Map();
-    for (const g of r.guests.values()) if (now - g.at >= this.stay) here.set(g.ip, here.get(g.ip) || !!g.web);
+    for (const g of r.guests.values()) if (!g.side && now - g.at >= this.stay) here.set(g.ip, here.get(g.ip) || !!g.web);
     if (!here.size) return false;
     const n = r.n ||= {}, first = !n.m;
-    if (first) { n.a = Math.max(0, Math.min(...[...r.guests.values()].map(g => g.at)) - r.created); this.add('played'); }
+    if (first) { n.a = Math.max(0, Math.min(...[...r.guests.values()].filter(g => !g.side).map(g => g.at)) - r.created); this.add('played'); }
     n.z = now - r.created;
     if (here.size <= (n.m || 0)) return false;
     n.m = here.size;
@@ -110,23 +115,24 @@ export class Counts {
 
   /** A friend's link was made: is it one who was lost? */
   came(r, c, now) {
-    if (!this.on || !r.n?.away?.length || this.has(r, c)) return;
+    if (!this.on || c.side || !(r.n?.away?.length || r.n?.out) || this.has(r, c)) return;
     this.late(r, now);
-    if (r.n.away.length) { r.n.away.shift(); this.add('friend.back'); }
+    if (r.n.away?.length) { r.n.away.shift(); this.add('friend.back'); } else if (r.n.out) { r.n.out--; this.add('friend.late'); }
   }
 
   /** A friend's link broke (it is out of the room already). True = that was the last one of a friend. */
-  lost(r, c, now) {
-    if (!this.on || !r.n?.m || this.has(r, c)) return false;
+  lost(r, c, now, quiet) {
+    if (!this.on || c.side || !r.n?.m || this.has(r, c)) return false;
+    this.add(quiet ? 'lost.quiet' : 'lost.cut');
     (r.n.away ||= []).push(now - r.created);
     return true;
   }
-  has(r, c) { for (const g of r.guests.values()) if (g !== c && g.ip === c.ip) return true; return false; }
+  has(r, c) { for (const g of r.guests.values()) if (g !== c && !g.side && g.ip === c.ip) return true; return false; }
 
   /** Who is away too long does not come back. */
   late(r, now) {
     const all = r.n?.away;
-    while (all?.length && now - r.created - all[0] > this.wait) { all.shift(); this.add('friend.gone'); }
+    while (all?.length && now - r.created - all[0] > this.wait) { all.shift(); r.n.out = (r.n.out || 0) + 1; this.add('friend.gone'); }
   }
 
   back(r) { if (r.n?.m) this.add('host.back'); }
@@ -141,7 +147,9 @@ export class Counts {
       this.add('friends.web', n.w);
       this.add('friends.app', n.m - n.w);
       this.add('time.' + STEPS.find(s => (n.z - n.a) / MIN >= s));
+      this.late(r, Date.now());
       this.add('friend.gone', n.away?.length || 0);
+      this.add('gone.over', n.away?.length || 0);
     }
     this.save();
   }

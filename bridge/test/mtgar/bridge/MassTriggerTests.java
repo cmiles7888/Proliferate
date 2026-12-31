@@ -23,7 +23,7 @@ final class MassTriggerTests {
     static final String[][] TESTS = { { "massScute", "always" }, { "massScuteFewLands", "always" }, { "massScuteCrusade", "always" }, { "massScuteDoubling", "always" },
         { "massScuteAnthem", "always" }, { "massSoulWarden", "always" }, { "massTremors", "always" }, { "massTremorsKills", "always" }, { "massTremorsHarmonicon", "always" },
         { "massZulaport", "always" }, { "massBloodArtist", "always" }, { "massBloodArtistKills", "always" }, { "massTwoTargets", "always" }, { "massKonrad", "always" }, { "massReclamation", "always" }, { "massStop", "always" },
-        { "massHold", "always" }, { "massPacked", "always" }, { "massThousand", "always" }, { "massTable", "always" },
+        { "massHold", "always" }, { "massTargets", "always" }, { "massTargetsBig", "named" }, { "massTargetsTable", "named" }, { "massTargetsFoods", "named" }, { "massPacked", "always" }, { "massThousand", "always" }, { "massTable", "always" },
         { "massSizeLife", "always" }, { "massSizeAsks", "always" }, { "massSizeSmall", "always" }, { "massMay", "always" }, { "massTwoKindsKill", "always" }, { "massCopies", "always" }, { "massPays", "always" }, { "massManySize", "named" } };
 
     static void run(String name) throws Exception {
@@ -57,6 +57,39 @@ final class MassTriggerTests {
             case "massTwoTargets" -> twoTargets();
             case "massKonrad" -> same("Damnation", 0, "p0hand=Damnation", "p1life=40", "p1library=" + many("Island", 60), "p0battlefield=" + many("Swamp", 4) + ";Mindcrank;Syr Konrad, the Grim;" + many("Grizzly Bears", 14));
             case "massReclamation" -> same("Splendid Reclamation", 15, "p0hand=Splendid Reclamation", "p0graveyard=" + many("Forest", 9), "p0battlefield=" + many("Forest", 5) + ";" + many("Scute Swarm", 4));
+            // fb-0648: "put a +1/+1 counter on target creature you control", all on one creature, beside tokens and a creature as big as they are many
+            case "massTargets", "massTargetsBig" -> {
+                target = "Gilded Goose";
+                try { same("Cast Ornithopter", 0, "p0hand=Ornithopter", "p0battlefield=Gilded Goose;" + many("Yotian Dissident", 40) + (name.endsWith("Big") ? ";Banquet Guests;Academy Manufactor;" + many("T:c_a_food_sac", 80) + ";" + many("T:c_a_treasure_sac", 60) + ";" + many("Forest", 15) : "")); }
+                finally { target = "Opp1"; }
+            }
+            // the same with two rivals who could answer; all on one creature, then on twenty in turn
+            case "massTargetsTable" -> {
+                for (int kinds : new int[] { 1, 20 }) {
+                    int[] n = { 0 };
+                    String[] on = { "Gilded Goose", "Hill Giant", "Serra Angel", "Grizzly Bears", "Air Elemental", "Giant Spider", "Shivan Dragon", "Savannah Lions", "Wind Drake", "Gray Ogre", "Runeclaw Bear", "Coral Merfolk", "Alpine Grizzly", "Pearled Unicorn", "Craw Wurm", "Mahamoti Djinn", "Sengir Vampire", "Scathe Zombies", "Hurloon Minotaur", "Mons's Goblin Raiders" };
+                    String rival = many("Mountain", 6) + ";" + many("Forest", 4) + ";" + many("Craw Wurm", 6) + ";" + many("Llanowar Elves", 6) + ";Prodigal Sorcerer";
+                    try {
+                        Run r = go("Cast Ornithopter", 2, (bot, m) -> { if (is(m, "target")) target = on[n[0]++ % kinds]; }, "p0hand=Ornithopter", "p1hand=Giant Growth;Fog", "p2hand=Counterspell;Fog", "p1life=40", "p2life=40",
+                                "p1battlefield=" + rival, "p2battlefield=" + rival, "p0battlefield=" + String.join(";", on) + ";" + many("Yotian Dissident", 120) + ";" + many("T:c_a_food_sac", 78) + ";" + many("T:c_a_treasure_sac", 40) + ";" + many("Forest", 12));
+                        System.out.println("  " + kinds + " targets: swept " + r.swept + " in " + r.ms + " ms, " + r.messages + " messages, asked " + r.asked.size() + ", " + n[0] + " targets: " + r.board.substring(0, Math.min(500, r.board.length())));
+                    } finally { target = "Opp1"; }
+                }
+            }
+            // fb-0648, the deck's own cards: one source, a trigger for each Food that enters at once, and Food Fight gives each artifact an ability
+            case "massTargetsFoods" -> {
+                target = "Gilded Goose";
+                try {
+                    for (int foods : new int[] { 150, 500 }) for (String more : new String[] { "", ";Food Fight;Sam, Loyal Attendant" }) {
+                        long[] last = { 0 };   // the last target was asked for: from here on it only resolves
+                        Run r = go("Cast Second Harvest", 2, (bot, m) -> { if (is(m, "target")) last[0] = System.currentTimeMillis(); }, "p0hand=Second Harvest", "p1life=40", "p2life=40",
+                                "p0battlefield=" + many("Forest", 6) + ";Gilded Goose;Yotian Dissident" + more + ";" + many("T:c_a_food_sac", foods));
+                        System.out.println("  " + foods + " Foods more" + more + ": swept " + r.swept + " in " + r.ms + " ms, " + (r.began + r.ms - last[0]) + " of them after the last target, " + r.messages + " messages, asked "
+                                + r.asked.size() + ": " + r.board.substring(0, Math.min(200, r.board.length())));
+                        check(r.swept >= foods - 12, "nearly all went by at once: " + r.swept);
+                    }
+                } finally { target = "Opp1"; }
+            }
             case "massStop" -> stop(false, 1);
             case "massHold" -> stop(true, 1);
             case "massPacked" -> packed();

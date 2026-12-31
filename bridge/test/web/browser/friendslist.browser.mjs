@@ -21,7 +21,7 @@ async function app(b, { F = FULL(), room = null, phone = false, w = 1920, h = 10
   Object.assign(s, { F, room, sent: [], people: null, door: [], open: false, online: 'ready', more: {} });
   const view = () => { if (!s.room) return { ok: true, hosting: false }; const r = s.room, seats = [{ seat: 1, kind: 'host', name: 'Hana', deck: 'Goblins at home', commander: 'Krenko, Mob Boss', ready: true, friend: s.F.code }];
     r.seats.forEach((x, i) => { x.sid ??= 's' + i; seats.push({ seat: i + 2, sid: x.sid, ...(x.kind === 'ai' ? { kind: 'ai', name: ['Aria', 'Bram', 'Cyra', 'Dorn', 'Esme'][i], deck: x.deck?.precon || 'Random precon', spec: x.deck || { random: true }, ...(x.style ? { style: x.style } : {}) } : (s.guests || [])[i] ? { kind: 'friend', connected: true, via: 'online', ...s.guests[i] } : { kind: 'open', ...(s.gone || [])[i] }) }); });
-    return { ok: true, hosting: true, code: ROOM, format: r.format, open: !!r.open, bracket: r.bracket || 0, free: seats.filter(x => x.kind === 'open').length, ...(r.open ? { quick: true } : {}), seats, chat: [], started: false, door: s.door, lan: { enabled: false }, online: { enabled: true, status: s.online, relay: 'wss://relay.example' }, internet: { enabled: false }, ...s.more }; };
+    return { ok: true, hosting: true, code: ROOM, format: r.format, open: !!r.open, bracket: r.bracket || 0, free: seats.filter(x => x.kind === 'open').length, ...(r.open ? { quick: true, typing: !s.phrases, ...(s.phrases ? { phrases: true } : {}) } : {}), seats, chat: [], started: false, door: s.door, lan: { enabled: false }, online: { enabled: true, status: s.online, relay: 'wss://relay.example' }, internet: { enabled: false }, ...s.more }; };
   s.answer = r => { const u = new URL(r.request().url()).pathname, body = () => JSON.parse(r.request().postData() || '{}'), f = /^\/api\/online\/friends(?:\/(\w+))?$/.exec(u);
     if (f) { const what = f[1]; if (!what) return r.fulfill({ json: s.F }); const x = body(); if (what === 'proof') return r.fulfill({ json: { ok: true, proof: 'PROOF.' + x.room } });
       s.sent.push([what, x]); const no = s.on?.(what, x); return r.fulfill({ json: no ? { ...s.F, ok: false, error: no } : s.F }); }
@@ -31,14 +31,15 @@ async function app(b, { F = FULL(), room = null, phone = false, w = 1920, h = 10
     if (u === '/api/online/seat') { const q = body(); s.sent.push(['SEAT', q]); const no = s.onSeat?.(q); if (no) return r.fulfill({ json: { ok: false, error: no } }); seatChange(s.room, q); return r.fulfill({ json: view() }); }
     if (u === '/api/online/host') { const x = body(); s.sent.push(['HOST', structuredClone(x)]); s.room = { ...x, seats: x.seats || s.room.seats }; return r.fulfill({ json: view() }); }
     if (u === '/api/online/stop') { s.room = null; s.sent.push(['STOP', {}]); return r.fulfill({ json: { ok: true } }); }
+    if (u === '/api/online/phrases') { const x = body(); s.sent.push(['PHRASES', x]); s.phrases = x.on; return r.fulfill({ json: view() }); }
     if (u === '/api/online/lobby') return r.fulfill({ json: view() });
-    const j = { '/api/status': { ready: true, status: 'idle', done: 0, total: 0, platform: 'desktop', os: 'windows', online: true, ...(s.people ? { people: s.people } : {}) }, '/api/online/info': { ok: true, ready: true, hosting: !!s.room, relayDefault: relay, lanPort: 7780, addresses: [], graceSeconds: 180, protocol: 1, appVersion: '0.3.6' }, '/api/online/discover': { ok: true, games: [] } }[u];
+    const j = { '/api/status': { ready: true, status: 'idle', done: 0, total: 0, platform: 'desktop', os: 'windows', online: true, ...(s.people ? { people: s.people } : {}) }, '/api/online/info': { ok: true, ready: true, hosting: !!s.room, relayDefault: relay, lanPort: 7780, addresses: [], graceSeconds: 180, protocol: 1, appVersion: '0.3.6', typing: true }, '/api/online/discover': { ok: true, games: [] } }[u];
     return j ? r.fulfill({ json: j }) : orig(r); };
   const x = await b.open(s, { web: WEB, phone, state: { 'app.online': JSON.stringify({ name: 'Hana', deck: 'file:' + DECK, people: 2 }), 'app.backHint': '9', ...state } });
   await x.page.setViewportSize({ width: w, height: h }); if (hash) await go(x.page, hash);
   // the host of a room we join
   const got = [], socks = []; let answer = (ws, m) => {};
-  await x.ctx.routeWebSocket(/\/g\/[A-Z0-9]{6}$/, ws => { socks.push(ws); ws.onMessage(t => { const m = JSON.parse(t); got.push(m); answer(ws, m); }); });
+  await x.ctx.routeWebSocket(/\/g\/[A-Z0-9]{6}(\?why)?$/, ws => { socks.push(ws); ws.onMessage(t => { const m = JSON.parse(t); got.push(m); answer(ws, m); }); });
   const lobby = (you = {}, more) => ({ type: 'lobby', room: ROOM, format: 'commander', host: 'Ben', name: 'Hana', key: 'KEY', started: false, protocol: 1, app: '0.3.6', chat: [], seats: [{ seat: 1, kind: 'host', name: 'Ben', deck: 'Mutant Menace', commander: 'The Wise Mothman', ready: true, friend: code('A') }, { seat: 2, kind: 'friend', name: 'Hana', you: true, connected: true, via: 'online', ready: false, friend: s.F.code, ...you }], ...more });
   return { s, p: x.page, ctx: x.ctx, got, socks, lobby, answers: f => { answer = f; }, close: x.close, did: (...what) => s.sent.filter(y => what.includes(y[0])), clear: () => { s.sent.length = 0; } };
 }
@@ -162,7 +163,11 @@ cases['all open tables, and let in'] = async b => {
   x.answers((ws, m) => { if (m.type === 'hello') ws.send(JSON.stringify(x.lobby({}, { quick: true }))); });
   s.F = { ...s.F, knock: { table: 'table-bbbb', name: 'Bartholomew the Great', state: 'in', code: ROOM, pass: 'PASS'.repeat(6), host: code('Z') } }; await p.waitForSelector('#olGList .ol-row', { timeout: 6000 });
   const hi = got.find(m => m.type === 'hello'); eq('let in: goes in by itself, once, with the pass', [hi.room, hi.pass, got.filter(m => m.type === 'hello').length], [ROOM, 'PASS'.repeat(6), 1]);
-  eq('only the ready phrases there', [await p.locator('#olGChat form').isVisible(), await p.locator('.ol-quick-note').isVisible()], [false, true]);
+  eq('an older host: only the ready phrases there', [await p.locator('#olGChat form').isVisible(), await p.locator('.ol-quick-note span').textContent()], [false, 'Anybody can join this table, so there are only the ready phrases.']);
+  const says = more => x.socks.at(-1).send(JSON.stringify(x.lobby({}, { quick: true, chat: [{ from: 'Ben', text: 'zxqv typed', at: 1 }, { from: 'Ben', text: 'Good game', at: 2 }], ...more }))), room = () => Promise.all([p.locator('#olGChat form').isVisible(), p.locator('.ol-quick-note span').textContent(), p.locator('#olGChat .ol-chat-log > div').count()]);
+  says({ typing: true }); await sleep(200); eq('the host\'s app reads the lines: people type', await room(), [true, 'Keep it friendly. You can mute anyone.', 2]); eq('no switch for a guest', await p.locator('.ol-only').count(), 0);
+  await p.click('.ol-hide'); eq('Hide chat', await room(), [false, 'Chat is hidden. You see the ready phrases.', 1]); await p.click('.ol-hide'); eq('and back', await room(), [true, 'Keep it friendly. You can mute anyone.', 2]);
+  says({ typing: false, phrases: true }); await sleep(200); eq('the host wants only the ready phrases', await room(), [false, 'At this table there are only the ready phrases.', 2]);
   await sleep(news); eq('still once', got.filter(m => m.type === 'hello').length, 1);
   x.clear(); await p.click('#olGLeave'); await press(p, 'Leave'); await sleep(news); eq('left: the seat is given back, and not taken again', [did('unknock').length, got.filter(m => m.type === 'hello').length], [1, 1]);
   await to(p, 'friends'); await to(p, 'host'); await sleep(200); eq('away from the page: looks no more', did('look').at(-1)[1].on, false);
@@ -179,8 +184,10 @@ cases['the door of my table'] = async b => {
   x.clear(); await act(p, 'letIn').click(); await sleep(150); await act(p, 'letNo', 1).click(); await sleep(150); eq('let in, no', did('let').map(y => y[1]), [{ id: id('K'), ok: true }, { id: 'link-123456789012', ok: false }]);
   await unfold(p, '.ol-rowmore, #olTableOpts'); await p.locator('#olList [data-act="addFriend"]').click(); await sleep(150); eq('add friend at the table', did('add')[0]?.[1], { code: code('N'), name: 'Nice Stranger' });
   await p.locator('#olList [data-act="block"]').click(); await press(p, 'Block'); eq('block at the table names the seat', did('block')[0]?.[1], { guest: 'g1' });
+  eq('strangers: people type, one quiet line', [await p.locator('#olChat form').isVisible(), await p.locator('.ol-quick-note span').textContent()], [true, 'Keep it friendly. You can mute anyone.']);
+  await p.locator('.ol-only input').click(); await sleep(300); eq('the host\'s switch: only ready phrases', [did('PHRASES')[0][1], await p.locator('#olChat form').isVisible(), await p.locator('.ol-only input').isChecked()], [{ on: true }, false, true]); await p.locator('.ol-only input').click(); await sleep(300);
   await p.click('[data-wopen="0"]'); await sleep(300); eq('friends only again: the same table', did('HOST').map(y => [y[1].open, y[1].bracket, 'seats' in y[1]]), [[false, 2, false]]);   // (the seats stay as they are)
-  eq('and the free chat is back', await p.locator('#olChat form').isVisible(), true);
+  eq('and the free chat is back, without the line and the switch', [await p.locator('#olChat form').isVisible(), await p.locator('.ol-quick-note').isVisible(), await p.locator('.ol-only').isVisible()], [true, false, false]);
   await x.close();
 };
 cases['a seat more'] = async b => {
@@ -451,7 +458,7 @@ cases['the page of a link from Discord, another window in front'] = async b => {
   await ctx.addInitScript(() => localStorage.setItem('join.way', 'browser'));   // (they chose the browser before: common/ownapp.js)
   await ctx.route(/\/t\/[A-Z0-9]{16}$/, html('seek.html')); await ctx.route(/\/t\/[A-Z0-9]{16}\/info$/, r => r.fulfill({ json: { open: true, name: 'Hana', format: 'commander', people: 3, free: 2, power: 1 } })); await ctx.route(new RegExp(`/${ROOM}$`), html('join.html'));
   await ctx.routeWebSocket(/\/friends$/, ws => { line = ws; ws.onMessage(t => { if (t === 'P') return; const m = JSON.parse(t); said.push(m.t); if (m.t === 'hi') ws.send('{"t":"ready"}'); }); ws.send('{"t":"prove","n":"N"}'); });
-  await ctx.routeWebSocket(new RegExp(`/g/${ROOM}$`), ws => ws.onMessage(t => { const m = JSON.parse(t); if (m.type !== 'hello') return; said.push('pass ' + m.pass); ws.send(JSON.stringify({ type: 'lobby', room: ROOM, format: 'commander', host: 'Hana', name: 'Gus', key: 'KEY', protocol: 1, app: '0.3.6', chat: [], seats: [{ seat: 1, kind: 'host', name: 'Hana' }, { seat: 2, kind: 'friend', name: 'Gus', you: true, deck: 'A deck' }] })); }));
+  await ctx.routeWebSocket(new RegExp(`/g/${ROOM}(\\?why)?$`), ws => ws.onMessage(t => { const m = JSON.parse(t); if (m.type !== 'hello') return; said.push('pass ' + m.pass); ws.send(JSON.stringify({ type: 'lobby', room: ROOM, format: 'commander', host: 'Hana', name: 'Gus', key: 'KEY', protocol: 1, app: '0.3.6', chat: [], seats: [{ seat: 1, kind: 'host', name: 'Hana' }, { seat: 2, kind: 'friend', name: 'Gus', you: true, deck: 'A deck' }] })); }));
   // (behind stays behind when the yes opens the room's page)
   await ctx.addInitScript(() => { const was = () => sessionStorage.getItem('t.away') === '1'; Object.defineProperty(document, 'hidden', { get: was, configurable: true }); Object.defineProperty(document, 'visibilityState', { get: () => was() ? 'hidden' : 'visible', configurable: true }); document.hasFocus = () => !was(); });
   const behind = on => p.evaluate(v => { sessionStorage.setItem('t.away', v ? '1' : '0'); document.dispatchEvent(new Event('visibilitychange')); }, on), title = t => p.waitForFunction(x => document.title === x, t, { timeout: 9000 }).then(() => true, async () => p.title());
@@ -578,7 +585,7 @@ cases['words: player or friend'] = async b => {
   for (const [open, count, start, word] of [[true, '4 seats: you, 1 player, 1 AI, 1 free', 'Start: 1 player, 2 AIs', 'Player'], [false, '4 players: 1 friend, 1 AI, 1 free', 'Start: 1 friend, 2 AIs', 'Friend']]) {
     const y = await finding(b, { room: { format: 'commander', open, bracket: open ? 2 : 0, seats: [{ kind: 'friend' }, { kind: 'friend' }, { kind: 'ai' }] } }); y.s.guests = [SAT]; await to(y.p, 'host'); await y.p.waitForSelector('#olList .ol-row'); await sleep(news);
     eq(`the table, ${word}`, [await y.p.locator('#olCount').textContent(), await y.p.locator('#olStart').innerText().then(t => t.trim()), await y.p.locator('#olList [data-do="friend"]').allTextContents().then(l => [...new Set(l)])], [count, start, [word]]);
-    if (open) { eq('elsewhere only for the friends list', (await y.p.locator('#olBody').innerText()).match(/.*friend.*/gi).filter(t => !/^(Invite a friend|Add a friend|All friends.*|Add friend|Friends on your list are invited here with one click\.)$/.test(t.trim())), []);
+    if (open) { eq('elsewhere only for the friends list', (await y.p.locator('#olBody').innerText()).match(/.*friend(?!ly).*/gi).filter(t => !/^(Invite a friend|Add a friend|All friends.*|Add friend|Friends on your list are invited here with one click\.)$/.test(t.trim())), []);
       y.s.set({ friends: PALS }); await sleep(news); await y.p.click('#olInvite [data-tab="people"]'); eq('All friends: the list, and the table stays', [await y.p.locator('#olAddFriend, #frAddCode').first().isVisible(), y.s.room !== null], [true, true]); }
     if (open) { await to(y.p, 'host'); y.s.guests = [{ ...SAT, friend: code('A') }]; y.s.set({ friends: [PALS[0]] }); await y.p.waitForFunction(() => /Nobody else from your list/.test(document.querySelector('#olInvite')?.textContent || '')); eq('my only friend sits here: nobody else is online', await y.p.locator('#olInvite .fr-mate').count(), 0); }
     await y.close();

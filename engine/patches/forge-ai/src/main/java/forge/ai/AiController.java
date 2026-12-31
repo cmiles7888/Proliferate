@@ -327,6 +327,25 @@ public class AiController {
         }
     }
 
+    /**
+     * Proliferate (fb-0540): Ellivere of the Wild Court stayed in the command zone for a whole game because no other creature was there for her
+     * enters trigger. With nothing to aim at the trigger does nothing, good or bad: a commander or a solid body is cast all the same, after
+     * combat, unless a creature in hand that could give it a target comes down first.
+     */
+    public static boolean worthWithoutTrigger(final Player ai, final Card card, final SpellAbility enters) {
+        if (!card.isCreature() || !enters.usesTargeting() || enters.getMinTargets() < 1 || enters.getTargetRestrictions().getNumCandidates(enters) > 0
+                || !ai.getGame().getPhaseHandler().is(PhaseType.MAIN2, ai)) {
+            return false;
+        }
+        // (a card that is cast for what its trigger does to others, as Banisher Priest, still waits for a target)
+        if (!card.isCommander() && (card.getNetPower() + card.getNetToughness() < 2 * card.getCMC()
+                || !String.join(",", enters.getTargetRestrictions().getValidTgts()).contains("YouCtrl"))) {
+            return false;
+        }
+        final int lands = ai.getLandsInPlay().size();
+        return !ai.getCardsIn(ZoneType.Hand).anyMatch(c -> c.isCreature() && !c.equals(card) && !c.getName().equals(card.getName()) && c.getCMC() <= lands);
+    }
+
     private boolean checkETBEffectsPreparedCard(final Card card, final SpellAbility sa, final ApiType api) {
         final Player activator = sa.getActivatingPlayer();
 
@@ -462,6 +481,9 @@ public class AiController {
                 if (api == null && card.isCreature() && !ComputerUtilAbility.isFullyTargetable(exSA) &&
                         (ComputerUtil.aiLifeInDanger(activator, true, 0) || "BadETB".equals(tr.getParam("AILogic")))) {
                     // trigger will not run due to lack of targets and we 1. desperately need a creature or 2. are happy about that
+                    continue;
+                }
+                if (api == null && worthWithoutTrigger(activator, card, exSA)) {
                     continue;
                 }
                 return false;
@@ -1434,6 +1456,12 @@ public class AiController {
     }
 
     public CardCollection getCardsToDiscard(final int min, final int max, final CardCollection validCards, final SpellAbility sa) {
+        if (min == 0 && max > 0) {
+            final int extra = drawsAsManyAsDiscarded(sa);
+            if (extra >= 0) {
+                return discardsForNewCards(max, extra, validCards);
+            }
+        }
         if (validCards.size() > min) {
             // the High Tide loop keeps its Stroke of Genius, High Tide, untap spells and counterspells
             final CardCollection tideSafe = LoopRunner.withoutTideKeys(player, validCards);
@@ -1470,6 +1498,95 @@ public class AiController {
             }
         }
         return chooseCardsToDiscard(min, max, validCards, sa);
+    }
+
+    /**
+     * "Discard up to two cards, then draw that many cards" (Daretti, Scrap Savant; Fable of the Mirror-Breaker): how many cards come on
+     * top of those discarded (0, or 1 for "that many plus one"); -1 when this isn't such an ability or somebody else draws.
+     */
+    private int drawsAsManyAsDiscarded(final SpellAbility sa) {
+        if (sa == null || sa.getApi() != ApiType.Discard || !sa.hasParam("RememberDiscarded")) {
+            return -1;
+        }
+        final SpellAbility draw = sa.getSubAbility();
+        if (draw == null || draw.getApi() != ApiType.Draw || draw.hasParam("ConditionDefined") || draw.hasParam("UnlessCost")
+                || !AbilityUtils.getDefinedPlayers(draw.getHostCard(), draw.getParam("Defined"), draw).contains(player)) {
+            return -1;
+        }
+        String number = draw.getParamOrDefault("NumCards", "1");
+        if (number.matches("[A-Z]")) {
+            number = draw.getSVar(number);
+        }
+        return switch (number) {
+            case "Remembered$Amount", "Count$RememberedSize" -> 0;
+            case "Remembered$Amount/Plus.1", "Count$RememberedSize/Plus.1" -> 1;
+            default -> -1;
+        };
+    }
+
+    /**
+     * The cards worth less than the new one that comes for each: those that want to be in the graveyard, lands beyond what the hand
+     * still needs, a second copy of a legend already in play, and what stays out of reach for turns. The library keeps at least three cards.
+     */
+    private CardCollection discardsForNewCards(final int max, final int extra, final CardCollection validCards) {
+        final int most = Math.min(max, player.getCardsIn(ZoneType.Library).size() - extra - 3);
+        final CardCollection out = new CardCollection();
+        if (most <= 0 || !player.canDraw()) {
+            return out;
+        }
+        final CardCollection hand = new CardCollection(deckPlan(player).commander.withoutProtected(player, deckPlan(player).combos.withoutProtected(
+                AlurenPlan.withoutKeys(player, LoopRunner.withoutTideKeys(player, validCards)))));
+        hand.removeIf(c -> c.hasSVar("DoNotDiscardIfAble") || SmartAi.on(player, SmartAi.TAX) && SmartAi.bigAttackThreatens(player) && SmartAi.taxesAttacks(c));
+        for (final Card c : hand) {
+            if (c.hasSVar("DiscardMe")) {
+                out.add(c);
+            }
+        }
+        final CardCollectionView inPlay = player.getCardsIn(ZoneType.Battlefield);
+        final int lands = CardLists.count(inPlay, CardPredicates.LANDS_PRODUCING_MANA);
+        final int mana = CardLists.count(inPlay, c -> !c.getManaAbilities().isEmpty());
+        final boolean free = ComputerUtilCost.isFreeCastAllowedByPermanent(player, null);
+
+        final CardCollection landsInHand = CardLists.filter(hand, CardPredicates.LANDS);
+        landsInHand.removeAll(out);
+        final int landsHeld = CardLists.count(player.getCardsIn(ZoneType.Hand), CardPredicates.LANDS);
+        int dearest = 5;
+        for (final Card c : player.getCardsIn(List.of(ZoneType.Hand, ZoneType.Command))) {
+            if (!c.isLand() && c.getCMC() <= mana + landsHeld + 2) {
+                dearest = Math.max(dearest, c.getCMC());
+            }
+        }
+        final int keep = Math.max(0, Math.min(3, Math.min(8, dearest) - lands));
+        for (int i = landsHeld - keep; i > 0 && !landsInHand.isEmpty(); i--) {
+            final Card worst = ComputerUtilCard.getWorstLand(landsInHand);
+            out.add(worst);
+            landsInHand.remove(worst);
+        }
+        for (final Card c : hand) {
+            if (c.isLand() || out.contains(c)) {
+                continue;
+            }
+            final boolean second = c.isPermanent() && c.getType().isLegendary() && player.isCardInPlay(c.getName());
+            if (second || !free && c.getCMC() > mana + Math.min(keep, landsHeld) + 2 && !hasCheaperWay(c)) {
+                out.add(c);
+            }
+        }
+        while (out.size() > most) {
+            out.remove(out.size() - 1);
+        }
+        return out;
+    }
+
+    /** The mana value isn't what this card really costs: another cost, or one that shrinks. */
+    private static boolean hasCheaperWay(final Card c) {
+        for (final Keyword k : List.of(Keyword.AFFINITY, Keyword.CONVOKE, Keyword.DELVE, Keyword.IMPROVISE, Keyword.SUSPEND, Keyword.FORETELL,
+                Keyword.MORPH, Keyword.MEGAMORPH, Keyword.DISGUISE, Keyword.CYCLING, Keyword.TYPECYCLING, Keyword.EVOKE, Keyword.DASH, Keyword.BLITZ,
+                Keyword.EMERGE, Keyword.MADNESS, Keyword.NINJUTSU, Keyword.OVERLOAD, Keyword.PROTOTYPE, Keyword.PLOT, Keyword.WARP, Keyword.IMPENDING)) {
+            if (c.hasKeyword(k)) {
+                return true;
+            }
+        }
+        return c.hasSVar("AltCost") || c.getStaticAbilities().anyMatch(st -> st.toString().contains("cost"));
     }
 
     private CardCollection chooseCardsToDiscard(int min, final int max, final CardCollection validCards, final SpellAbility sa) {
@@ -2127,6 +2244,38 @@ public class AiController {
     }
 
     /**
+     * Proliferate (found by RageOfAbyss): a land with a land on both sides (Barkchannel Pathway) was always played with its front side up.
+     * The side whose colour the hand and the commander need more goes first; a colour the lands in play already make counts for less.
+     */
+    private void neededSideFirst(final List<SpellAbility> sides) {
+        if (sides.size() < 2) {
+            return;
+        }
+        final CardCollection toCast = new CardCollection(player.getCardsIn(ZoneType.Hand));
+        toCast.addAll(CardLists.filter(player.getCardsIn(ZoneType.Command), Card::isCommander));
+        final Map<SpellAbility, Double> need = new HashMap<>();
+        for (final SpellAbility side : sides) {
+            double n = 0;
+            for (final byte color : MagicColor.WUBRG) {
+                final String symbol = MagicColor.toShortString(color);
+                if (!side.getCardState().getManaAbilities().anyMatch(m -> m.canProduce(symbol))) {
+                    continue;
+                }
+                final int sources = CardLists.count(player.getLandsInPlay(), l -> l.getManaAbilities().anyMatch(m -> m.canProduce(symbol)));
+                for (final Card c : toCast) {
+                    if (!c.isLand()) {
+                        for (final forge.card.mana.ManaCostShard pip : c.getManaCost()) {
+                            n += (pip.getColorMask() & color) != 0 ? 1 / (1.0 + sources * sources) : 0;
+                        }
+                    }
+                }
+            }
+            need.put(side, n);
+        }
+        sides.sort(Comparator.comparing(s -> -need.get(s)));
+    }
+
+    /**
      * Which land to play, decided by rollouts when there is a real choice (two or more different lands in hand that
      * can be played): an untapped land when something can be cast with it this turn, a tapped one when the turn has
      * no use for the mana, the colour the hand needs. The heuristic land stays the default and needs a clear margin to
@@ -2149,11 +2298,11 @@ public class AiController {
             if (candidates.size() >= 3 || !names.add(land.getName())) {
                 continue;
             }
-            for (final SpellAbility sa : land.getAllPossibleAbilities(player, true)) {
-                if (sa.isLandAbility()) {
-                    candidates.add(sa);
-                    break;
-                }
+            final List<SpellAbility> sides = land.getAllPossibleAbilities(player, true);
+            sides.removeIf(sa -> !sa.isLandAbility());
+            if (!sides.isEmpty()) {
+                neededSideFirst(sides);
+                candidates.add(sides.get(0));
             }
         }
         if (candidates.size() < 2) {
@@ -2278,7 +2427,7 @@ public class AiController {
                     abilities.removeIf(sa -> !sa.isLandAbility());
 
                     if (!abilities.isEmpty()) {
-                        // TODO extend this logic to evaluate MDFC with both sides land
+                        neededSideFirst(abilities);
                         return refineLandChoice(landsWannaPlay, abilities);
                     }
                 }

@@ -480,6 +480,12 @@ public class Decider {
                 return kept;
             }
         }
+        JsonObject onTop = keptOnTop(kind, question);
+        if (onTop != null && check.apply(onTop) == null) {
+            if (way != null) way.answered(this, kind, question, onTop, false, true);
+            answered(kind, question, onTop);   // as with a kept order: a combo's record has it
+            return onTop;
+        }
         seq++;
         decisionsAsked++;
         if (!"order".equals(kind) && !question.has("loopStop")) choicesAsked++;
@@ -579,6 +585,7 @@ public class Decider {
             }
             if (lastError == null) {
                 if ("order".equals(kind)) keepOrder(question, reply);
+                keepOnTop(kind, question, reply);
                 answered(kind, question, reply);
                 keptBefore = new com.google.gson.JsonPrimitive("kept").equals(reply.get("auto"));   // (a friend's page can send anything here: never an error in the host's game)
                 if (way != null) way.answered(this, kind, question, reply, keptBefore, false);
@@ -698,6 +705,46 @@ public class Decider {
         } catch (RuntimeException e) {
             // it is asked again
         }
+    }
+
+    /**
+     * fb-0623 (Sylvan Anthem, forty Squirrels: forty windows about the same card, and the notice that said Keep would end it was
+     * wrong): one card, looked at again and again by triggers or copies that follow each other. Kept on top KEEPS_BY_HAND times in
+     * a row, it stays there while nothing else is asked in this step; another card on top is a new question.
+     */
+    private static final int KEEPS_BY_HAND = 3;
+    private String topKey = "";
+    private int topKept = 0, topAt = -1;
+
+    /** The question "put this one card on the bottom?", or null when it is anything else. */
+    private String topKey(String kind, JsonObject q) {
+        if (!"libraryBottom".equals(kind) || game == null || !q.has("options") || q.getAsJsonArray("options").size() != 1) return null;
+        JsonObject o = q.getAsJsonArray("options").get(0).getAsJsonObject();
+        if (!o.has("card") || !o.get("card").isJsonObject() || !o.has("label")) return null;
+        // by its name: a card of the library has another stand-in number at every look (Ids), and what you see is the name
+        return LoopRepeat.stepOf(game) + "|" + o.get("label") + "|" + q.get("prompt");
+    }
+
+    private JsonObject keptOnTop(String kind, JsonObject q) {
+        String key = topKey(kind, q);
+        if (key == null || topKept < KEEPS_BY_HAND || topAt != choicesAsked || !key.equals(topKey)) return null;
+        if (topKept++ == KEEPS_BY_HAND) {
+            JsonObject card = q.getAsJsonArray("options").get(0).getAsJsonObject().getAsJsonObject("card");
+            String name = card.has("name") && card.get("name").isJsonPrimitive() ? card.get("name").getAsString() : "The card";
+            note("info", name + " stays on top. You will be asked again when another card is there.");
+        }
+        JsonObject r = new JsonObject();
+        r.add("choose", new com.google.gson.JsonArray());
+        return r;
+    }
+
+    private void keepOnTop(String kind, JsonObject q, JsonObject reply) {
+        String key = topKey(kind, q);
+        if (key == null) return;   // another question: choicesAsked has moved on, the count begins again
+        boolean kept = reply.has("choose") && reply.get("choose").isJsonArray() && reply.getAsJsonArray("choose").isEmpty();
+        topKept = !kept ? 0 : key.equals(topKey) && topAt == choicesAsked - 1 ? topKept + 1 : 1;
+        topKey = key;
+        topAt = choicesAsked;
     }
 
     /** R14 engine: when this seat started waiting for its client (0 = not waiting): the game watchdog never counts a person's thinking time. */

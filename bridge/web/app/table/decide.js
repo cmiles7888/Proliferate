@@ -17,6 +17,18 @@ export const isRestAttack = d => d?.kind === 'confirm' && /^Send the rest of the
  *  life?": no remember for anything that pays (mana, life, a cost), carries a number, or that the server marks important,
  *  unless / optional (pay-or-else), an offer to cast a card, a commander move, or a reveal. 0.3.6: nor for turning a card over
  *  (Ajani, Nacatl Pariah): a kept No was silent in every later game, and he never became a planeswalker again. */
+/** What attacking costs: [defender, cost, creature or '' for all of them]. fb-0533: Nils asks only creatures with counters, each its own number. */
+export function attackTaxes(options) {
+  const out = [];
+  for (const x of new Set(options.map(o => o.defender))) {
+    const all = options.filter(o => o.defender === x), taxed = all.filter(o => o.attackTax);
+    if (!taxed.length) continue;
+    if (taxed.length === all.length && new Set(taxed.map(o => o.attackTax)).size === 1) { out.push([x, taxed[0].attackTax, '']); continue; }
+    const seen = new Set();
+    for (const o of taxed) { const k = `${o.card?.name}|${o.attackTax}`; if (!seen.has(k)) { seen.add(k); out.push([x, o.attackTax, o.card?.name || '']); } }
+  }
+  return out;
+}
 export const noRemember = d => !!(d && (isRestAttack(d) || d.important || d.commanderMove || d.unless || d.optional || d.reveal || offerVerb(d)
   || /\b(?:transform|convert)(?:s|ed)?\b/i.test(`${d.prompt} ${d.abilityTrigger || d.abilityText}`)
   || /\bpay|\blife\b|\{[^}]*\}|\d/i.test(String(d.prompt || '').replace(/\(\s*#?\d+\s*\)|#\d+/g, ''))));
@@ -125,6 +137,7 @@ export function createDecider(ctx) {
   let targetSession = null;               // {sourceId, picked: [elements]} while choosing several targets
   let lastAim = null;                     // R30 (m10): the targets of the spell just aimed ({src, names}), for its payment line
   let optOf = new Map();                  // element -> option id (targets, mana sources)
+  let holdTurn = null;                    // fb-0619: the turn Hold was sent in, with nothing asked
   let pending = {};                       // one-shot smart stop flags for the next reply
   let bottomPlan = null;                  // mulligan: {ids: card ids to put on the bottom, sent: Set}
   let confirmSure = false;                // 0.3.3 (L1): that press was warned of LETHAL, not only of "may be lethal"
@@ -801,6 +814,7 @@ export function createDecider(ctx) {
 
   // ---------------------------------------------------------------- render the open decision
   function render() {
+    if (pending.holdSent && (ctx.gameIsOver || ctx.state?.turn !== holdTurn)) { pending.holdSent = false; showHold(); }   // Hold ends with its turn: never "Holding" when the game no longer holds
     // fb-0390: many questions a second are answered for you: the counter and its Stop stay in place, or nobody could press it
     const runs = !ctx.decision && loopRun?.chain && !ctx.gameIsOver && !(ctx.isOut && ctx.isOut()) && els.dyn.querySelector('.tw-loop-stop') && els.prompt.querySelector('.tw-ptext');
     if (runs) { runs.textContent = loopText(loopRun); return; }
@@ -809,6 +823,8 @@ export function createDecider(ctx) {
     // R31 (7): "Hold" pressed during an AI turn on the phone stopped the game at this, your next chance to act: the
     // usual stops come back
     if (pending.stopNext && d) { pending.stopNext = false; ctx.send({ type: 'settings', smartStops: Object.assign({}, ctx.settings.stops) }); showHold(); ctx.toast('Stopped: your chance to act'); }
+    // fb-0619: Hold sent while nothing was asked: this question is its stop, or (a target, a block) it still waits for one
+    if (pending.holdSent && d) { pending.holdSent = false; if (d.kind !== 'priority' || d.smartStops?.hold) pending.hold = true; }
     if (ctx.renderPlayZone) ctx.renderPlayZone(d);   // R11: the "Playable now" tray (cards from exile / graveyards / library tops)
     ctx.markTargetTabs?.(d);   // R26 targeting: opponent tabs whose board holds legal targets glow with a count (table.js)
     els.banner.hidden = true;
@@ -829,7 +845,8 @@ export function createDecider(ctx) {
     }
     // fb-0173 (Dualcaster Mage in answer to your own Molten Duplication: Hold was grey once the spell was being cast): also while
     // you choose targets, modes or pay: the spell isn't on the stack yet, so the stop comes right after it
-    els.hold.disabled = !(d && canHold(d)) && !pending.hold && !aiActs;   // an armed hold can always be switched off
+    // fb-0619: also while the others play: it is sent at once then, not with your next answer
+    els.hold.disabled = !(d && canHold(d)) && !pending.hold && !pending.holdSent && !aiActs && !holdNow();   // an armed hold can always be switched off
     showHold();
     // 0.3.3 (combos audit #6): also when the same opponent trigger stopped you again (a drain loop: one item at a time)
     els.resolveAll.hidden = !(d && d.kind === 'priority' && ((st?.stack?.length || 0) >= 2 || (d.repeatStop >= 2 && st?.stack?.length)));
@@ -2099,9 +2116,7 @@ export function createDecider(ctx) {
     for (const oid of atk.values()) { const o = d.options.find(x => x.id === oid); by.set(o.defender, (by.get(o.defender) || 0) + 1); }
     for (const [x, n] of by) chip(`${icon('sword')} ${n} attacker${n > 1 ? 's' : ''} → ${esc(x)}`, 'tw-chip-atk');
     // 0.3.3 (combat audit #8): attack taxes (Propaganda, Ghostly Prison) before Attack is pressed: per defender, once
-    const taxes = new Map();
-    for (const o of d.options) if (o.attackTax && !taxes.has(o.defender)) taxes.set(o.defender, o.attackTax);
-    for (const [x, t] of taxes) chip(`${icon('warn')} Attacking ${esc(x)} costs ${manaPips(String(t))} for each creature`, 'tw-chip-warn');
+    for (const [x, t, who] of attackTaxes(d.options)) chip(`${icon('warn')} Attacking ${esc(x)} costs ${manaPips(String(t))} for ${who ? esc(who) : 'each creature'}`, 'tw-chip-warn');
     // the dock shows about one line: lead with what to change ("Soldier Token must attack."), the full reason is the tooltip
     const mustSaid = refused && (/Must attack if able:\s*([^.]+)/i.exec(refused) || [])[1];
     const refusedShort = !refused ? '' : mustSaid ? `${mustSaid.trim()} must attack.` : plainRefusal(refused).split(/(?<=\.)\s/)[0].replace(/\.?$/, '.');
@@ -2748,9 +2763,9 @@ export function createDecider(ctx) {
   let passingRun = false;
   // "Auto finds no way...": the server says it too when it can't tell (Damping Sphere): perhaps nothing pays, so no promise
   const UNSURE = "Auto can't pay this. Click your own mana sources if you see a way.", handUnsure = d => /^auto finds no way to pay this\. tap your sources/i.test(cantPay(d).text), touch = t => ctx.touchText ? ctx.touchText(t) : t;
-  /** Why Auto can't or won't pay (text = other words for it), as a chip that is never cut: what to do instead stands at its end. '' = the plain "Not enough mana", which the prompt says. */
+  /** Why Auto can't or won't pay (text = other words for it), as a chip that is never cut: what to do instead stands at its end. '' = the plain "Not enough mana", which the prompt says (with the missing color it is a chip: fb-0665). */
   function whyChip(d, text = '') {
-    if (d.canPay !== false || /^not enough mana/i.test(cantPay(d).text)) return '';
+    if (d.canPay !== false || /^not enough mana(?!: you are \d)/i.test(cantPay(d).text)) return '';
     const say = touch(text || cantPay(d).text);
     chip(`${icon('warn')} ${esc(say)}`, 'tw-chip-warn tw-chip-long tw-unclamp').title = say;
     return say;
@@ -2803,6 +2818,8 @@ export function createDecider(ctx) {
     choose(passOption(d).id);
     if (!stopsOff('Resolve all resolves only the top item')) ctx.toast('Resolving the whole stack');
   }
+  /** fb-0619: nothing is asked of you while the game goes on: Hold goes to the game by itself. */
+  const holdNow = () => !ctx.decision && !!ctx.state?.phase && !ctx.gameIsOver && !(ctx.isOut && ctx.isOut());
   const canHold = d => ['priority', 'attack', 'block', 'payMana', 'target', 'choose', 'number', 'select', 'confirm', 'convoke'].includes(d.kind) && !!ctx.state?.phase;
   /**
    * fb-0105, fb-0163: may a mana source be tapped by hand at this priority? Always with automatic payment off; with it on while
@@ -2810,14 +2827,15 @@ export function createDecider(ctx) {
    */
   const handMana = d => !ctx.settings.autoPay || !!pending.hold || !!d?.held;
   /** fb-0412: a mana ability of this card that costs more than a tap (a sacrifice, a discard, life) is offered from the card, with everything else it can do. */
-  const ownUse = opts => opts.some(o => o.outlet || o.byHand);
+  // fb-0566 (Urza's Saga): a permanent with mana AND another ability offers both; the click used to start the ability and its mana could not be had
+  const ownUse = opts => opts.some(o => o.outlet || o.byHand) || opts.some(o => o.mana) && opts.some(o => !o.mana && o.kindOf === 'ability');
   /** fb-0394: mana tapped by hand with automatic payment on: the game waits (Hold), so the mana can be used, and the next land needs one click. */
   function handTap(o) {
     if (ctx.decision?.kind === 'priority' && o && o.mana && !o.outlet && !handMana(ctx.decision)) pending.hold = true;
   }
   function toggleHold() {
     if (ctx.isOut && ctx.isOut()) return;
-    if (!pending.hold && !pending.stopNext && stopsOff('Hold does nothing', true)) return;   // not armed: its banner would promise a stop, so only these words answer the press
+    if (!pending.hold && !pending.stopNext && !pending.holdSent && stopsOff('Hold does nothing', true)) return;   // not armed: its banner would promise a stop, so only these words answer the press
     // R31 (7): on the phone, Hold while the AIs play (nothing asked of you) means "stop at my next chance to act": every
     // step of their turns and every spell stops for you once, then your usual stops come back (render)
     if (ctx.phone?.active && !ctx.decision && ctx.state?.activePlayer !== ctx.me) {
@@ -2828,6 +2846,13 @@ export function createDecider(ctx) {
       if (!pending.stopNext) ctx.toast('Hold off: the game goes on to your usual stops');
       return;
     }
+    if (holdNow() && (pending.holdSent || !pending.hold)) {
+      pending.holdSent = !pending.holdSent; holdTurn = ctx.state.turn;
+      ctx.send({ type: 'settings', smartStops: Object.assign({}, ctx.settings.stops, { hold: pending.holdSent }) });
+      showHold();
+      if (!pending.holdSent) ctx.toast('Hold off');
+      return;
+    }
     pending.hold = !pending.hold;
     showHold();
     if (ctx.decision?.kind === 'priority') render();   // the mana sources can be tapped now (handMana), or no longer
@@ -2835,7 +2860,7 @@ export function createDecider(ctx) {
   }
   /** Hold armed: the button stays lit and a small banner says so until it is used or switched off (QA #28). */
   function showHold() {
-    const on = !!pending.hold || !!pending.stopNext;
+    const on = !!pending.hold || !!pending.stopNext || !!pending.holdSent;
     els.hold.classList.toggle('tw-on', on);
     els.hold.setAttribute('aria-pressed', String(on));
     els.hold.innerHTML = `${icon('hold')} ${on ? 'Holding' : 'Hold'}`;
