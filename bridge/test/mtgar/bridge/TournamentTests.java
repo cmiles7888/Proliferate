@@ -606,6 +606,7 @@ final class TournamentTests {
             DeckTester.testLog = null;
             Platform.setExit(null);
             AppServer.restartable = wasRestartable;
+            AppServer.ending = false;   // Restart now set it: the later tests' servers would answer /api/status with "closing"
             s.shutdown();
         }
     }
