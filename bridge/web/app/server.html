@@ -43,6 +43,7 @@
         <label class="field">Setup passcode<input type="password" name="passcode" id="passcode" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
         <div class="notice bad" id="wrong" role="alert" hidden><div></div></div>
         <button class="btn primary">Continue</button>
+        <button type="button" class="btn" id="passkey" hidden>Sign in with a passkey</button>
       </form>
     </section>
     <section class="panel" id="join" aria-labelledby="h-join">
@@ -64,7 +65,23 @@
   if (wrong) { $('wrong').hidden = false; $('wrong').firstChild.textContent = wrong === 'wait' ? 'Too many wrong tries. Wait ten minutes, then try again.' : "That isn't the passcode. Try again."; }
   if (location.pathname === '/setup') $('passcode').focus();
   $('joinForm').onsubmit = e => { e.preventDefault(); location.href = '/r/' + $('room').value.trim().toUpperCase(); };
-  fetch('/server.json').then(r => r.json()).then(s => { if (!s.table) $('joinSays').textContent = 'No table is open right now. Once somebody has set one up, type its room code here.'; }).catch(() => {});
+  const server = fetch('/server.json').then(r => r.json());
+  server.then(s => { if (!s.table) $('joinSays').textContent = 'No table is open right now. Once somebody has set one up, type its room code here.'; }).catch(() => {});
+</script>
+<script type="module">
+  import { passkeysWork, prepare, signIn, cancelled } from './common/passkey.js';
+  const b = document.getElementById('passkey'), wrong = document.getElementById('wrong');
+  if (passkeysWork && (await server).passkeys) {
+    b.hidden = false;
+    prepare('login').catch(() => {});
+    b.onclick = async () => {
+      b.disabled = true; wrong.hidden = true;
+      try { location.href = await signIn(document.getElementById('next').value); } catch (e) {
+        if (!cancelled(e)) { wrong.hidden = false; wrong.firstChild.textContent = e.message; }
+      }
+      b.disabled = false;
+    };
+  }
 </script>
 </body>
 </html>

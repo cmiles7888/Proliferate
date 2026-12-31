@@ -13,6 +13,8 @@ import { cardFailText, cardsWaitText, failedCardsKey } from '../common/cardfail.
 import { bindTabs } from '../common/tabs.js';
 import { insightsOn, setInsights } from '../common/insights.js';   // R13 online deck insights
 import { reenable as reenableNudge } from '../common/supportnudge.js';   // R15 screens-settings
+import { onServer } from '../common/platform.js';
+import { mountPasskeys } from './passkeys.js';   // the server version: signing in without the passcode
 import { beginnerTipsOn, setBeginnerTips } from '../table/tips.js';   // R15 newcomer
 
 let audioCleanup = null;   // the Sound controls listen for changes made elsewhere (Shift+M, the table)
@@ -145,7 +147,8 @@ export function render(view, params = {}) {
             <button class="btn" id="bugReport">${icon('external', 'sm')} Report a bug</button></div>
           <div class="set-row"><div class="lbl"><b>Reset all settings</b><span>Back to the defaults (your decks are not touched).</span></div>
             <button class="btn" id="resetAll">Reset</button></div>
-          <form class="set-row server-only" method="post" action="/logout"><div class="lbl"><b>Sign out</b><span>This browser asks for the setup passcode again. Decks and settings stay on the server.</span></div>
+          <div class="server-only" id="passkeys" hidden></div>
+          <form class="set-row server-only" method="post" action="/logout"><div class="lbl"><b>Sign out</b><span>This browser asks for the passcode or a passkey again. Decks and settings stay on the server.</span></div>
             <button class="btn">Sign out</button></form>
           <div id="joinLinks" hidden></div>
         </section>
@@ -250,6 +253,7 @@ export function render(view, params = {}) {
     render(view, { owner: params.owner });   // (the tab stays; a link to a section is done)
   };
   joinLinks($('#joinLinks'));
+  if (onServer) mountPasskeys($('#passkeys'));
   cardUpdates(view);
   mountAutoCards($('#autoCards'));
   mountAppUpdates($('#appUpdates'));

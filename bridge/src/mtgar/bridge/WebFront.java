@@ -70,7 +70,7 @@ import io.netty.util.ReferenceCountUtil;
  * 127.0.0.1 only and believe only this computer. This class listens on the network, on ONE port (so one line in a
  * reverse proxy is enough), decides who may do what, and passes the rest on:
  *
- *   signed in (the passcode, then a cookie)  the whole app: setting up tables, decks, playing. The game's socket is /ws.
+ *   signed in (passcode or passkey, a cookie) the whole app: setting up tables, decks, playing. The game's socket is /ws.
  *   not signed in                            the first page (/), joining with a room code (/r/CODE and its socket), and the
  *                                            static files those pages need. Nothing under /api/.
  *
@@ -92,6 +92,7 @@ final class WebFront {
     private final int wsPort, friendsPort;
     private final String passcode;   // "" = everybody may set up tables
     private final byte[] secret;
+    private final Passkeys passkeys;
     private final boolean trustProxy;
     private final java.util.function.BooleanSupplier tableOpen;
     private final java.util.function.BiPredicate<String, String> knowsRoom;   // (address, code)
@@ -101,7 +102,7 @@ final class WebFront {
     private EventLoopGroup boss, loop;
     private Channel channel;
 
-    WebFront(TesterServer server, Path appDir, int wsPort, int friendsPort, String passcode, byte[] secret, boolean trustProxy,
+    WebFront(TesterServer server, Path appDir, int wsPort, int friendsPort, String passcode, byte[] secret, Passkeys passkeys, boolean trustProxy,
              java.util.function.BooleanSupplier tableOpen, java.util.function.BiPredicate<String, String> knowsRoom) {
         this.server = server;
         this.appDir = appDir;
@@ -109,6 +110,7 @@ final class WebFront {
         this.friendsPort = friendsPort;
         this.passcode = passcode;
         this.secret = secret;
+        this.passkeys = passkeys;
         this.trustProxy = trustProxy;
         this.tableOpen = tableOpen;
         this.knowsRoom = knowsRoom;
@@ -202,7 +204,7 @@ final class WebFront {
     }
 
     /** A file only this user can read, from its first byte on. */
-    private static void writePrivate(Path f, byte[] data) throws IOException {
+    static void writePrivate(Path f, byte[] data) throws IOException {
         Files.createDirectories(f.toAbsolutePath().getParent());
         Files.deleteIfExists(f);
         try {
@@ -218,11 +220,15 @@ final class WebFront {
     }
 
     /** "until.signature"; the passcode is part of what is signed, so a new passcode signs everybody out. */
-    String session(long until) {
+    String session(long until) { return session(until, ""); }
+
+    /** Signed in with a passkey: "until.passkey.signature" (Passkeys.mark), good for as long as that passkey is known. */
+    private String session(long until, String mark) {
         try {
             Mac m = Mac.getInstance("HmacSHA256");
             m.init(new SecretKeySpec(secret, "HmacSHA256"));
-            return until + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(m.doFinal((until + "\n" + passcode).getBytes(StandardCharsets.UTF_8)));
+            String head = mark.isEmpty() ? "" + until : until + "." + mark;
+            return head + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(m.doFinal((head + "\n" + passcode).getBytes(StandardCharsets.UTF_8)));
         } catch (java.security.GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
@@ -237,7 +243,8 @@ final class WebFront {
             String v = p.substring(COOKIE.length() + 1);
             try {
                 long until = Long.parseLong(v.substring(0, Math.max(0, v.indexOf('.'))));
-                if (until > System.currentTimeMillis() && same(session(until), v)) return true;
+                String mark = v.indexOf('.') == v.lastIndexOf('.') ? "" : v.substring(v.indexOf('.') + 1, v.lastIndexOf('.'));
+                if (until > System.currentTimeMillis() && same(session(until, mark), v) && (mark.isEmpty() || passkeys.knows(mark))) return true;
             } catch (NumberFormatException e) { /* not ours */ }
         }
         return false;
@@ -328,7 +335,7 @@ final class WebFront {
                 if (room != null && tableOpen.getAsBoolean()) { drop = true; splice(ctx, req, friendsPort, "/r/" + room); return; }
                 no = path.equals("/ws") ? HttpResponseStatus.UNAUTHORIZED : HttpResponseStatus.NOT_FOUND;
             } else if (!in) {   // (a GET can carry a body too)
-                if (!read && !path.equals("/login")) no = HttpResponseStatus.UNAUTHORIZED;
+                if (!read && !path.equals("/login") && !path.equals("/passkeys/login")) no = HttpResponseStatus.UNAUTHORIZED;
                 else if (HttpUtil.isTransferEncodingChunked(req) || HttpUtil.getContentLength(req, 0L) > 4096) no = HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE;
             }
             if (no == null) { ctx.fireChannelRead(msg); return; }
@@ -467,6 +474,8 @@ final class WebFront {
             misses.remove(ip);
             cookie(ex, session(System.currentTimeMillis() + SESSION_MS), SESSION_MS / 1000, https);
             go(ex, next);
+        } else if (path.equals("/passkeys") || path.startsWith("/passkeys/")) {
+            passkeys(ex, path, post, in, https, ip);
         } else if (path.equals("/logout") && post) {
             cookie(ex, "", 0, https);
             go(ex, "/");
@@ -475,6 +484,7 @@ final class WebFront {
             o.addProperty("server", true);
             o.addProperty("signedIn", in);
             o.addProperty("table", tableOpen.getAsBoolean());
+            o.addProperty("passkeys", !passcode.isEmpty() && passkeys.anyAt(ex.host));
             send(ex, 200, "application/json", o.toString().getBytes(StandardCharsets.UTF_8));
         } else if (path.equals("/")) {
             if (in) go(ex, "/app/"); else file(ex, "server.html");
@@ -501,6 +511,53 @@ final class WebFront {
             send(ex, 200, "application/json", "{\"ok\":false,\"error\":\"That only works on the computer Proliferate runs on.\"}".getBytes(StandardCharsets.UTF_8));
         } else {
             server.dispatch(ex);
+        }
+    }
+
+    /** Passkeys.java's routes. Strangers may ask for a challenge and sign in; the rest is for who is signed in. */
+    private void passkeys(Call ex, String path, boolean post, boolean in, boolean https, String ip) throws IOException {
+        JsonObject o = new JsonObject();
+        String purpose = "add".equals(form(ex.uri.getRawQuery()).get("for")) ? "add" : "login";
+        boolean login = path.equals("/passkeys/login") && post, ask = path.equals("/passkeys/challenge") && !post;
+        int code = 200;
+        try {
+            if (!in && !login && !(ask && purpose.equals("login"))) { code = 401; throw new Passkeys.Refused("Sign in first."); }
+            if (passcode.isEmpty()) throw new Passkeys.Refused("This server has no passcode, so there is nothing to sign in to.");
+            if (ask) {
+                o.addProperty("challenge", passkeys.challenge(purpose));
+            } else if (login) {
+                if (!mayTry(ip)) throw new Passkeys.Refused("Too many wrong tries. Wait ten minutes, then try again.");
+                JsonObject b = json(ex);
+                String mark;
+                try { mark = passkeys.login(b); } catch (Passkeys.Refused e) { missed(ip); throw e; }
+                misses.remove(ip);
+                cookie(ex, session(System.currentTimeMillis() + SESSION_MS, mark), SESSION_MS / 1000, https);
+                o.addProperty("next", next(b.has("next") && b.get("next").isJsonPrimitive() ? b.get("next").getAsString() : null));
+            } else if (path.equals("/passkeys") && !post) {
+                o.add("passkeys", passkeys.list());
+            } else if (path.equals("/passkeys/add") && post) {
+                passkeys.add(json(ex), ex.origin);
+            } else if (path.equals("/passkeys/remove") && post) {
+                JsonObject b = json(ex);
+                passkeys.remove(b.has("id") && b.get("id").isJsonPrimitive() ? b.get("id").getAsString() : "");
+            } else {
+                code = 404;
+                throw new Passkeys.Refused("Not found.");
+            }
+            o.addProperty("ok", true);
+        } catch (Passkeys.Refused e) {
+            o = new JsonObject();
+            o.addProperty("ok", false);
+            o.addProperty("error", e.getMessage());
+        }
+        send(ex, code, "application/json", o.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static JsonObject json(Call ex) throws IOException, Passkeys.Refused {
+        try {
+            return com.google.gson.JsonParser.parseString(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+        } catch (RuntimeException e) {
+            throw new Passkeys.Refused("The browser sent something unexpected. Try again.");
         }
     }
 
@@ -543,7 +600,7 @@ final class WebFront {
         private static final Set<String> HIDDEN = Set.of("origin", "cookie", "referer");
         private final ChannelHandlerContext ctx;
         final URI uri;
-        final String method;
+        final String method, host, origin;   // (host and origin as the browser sent them; the app's routes don't see them)
         private final boolean keepAlive;
         private final HttpHeaders asked, answer = new DefaultHttpHeaders();
         private InputStream in;
@@ -560,6 +617,8 @@ final class WebFront {
             this.method = req.method().name();
             this.keepAlive = HttpUtil.isKeepAlive(req);
             this.asked = req.headers().copy();
+            this.host = asked.get("Host");
+            this.origin = asked.get("Origin");
             for (String h : HIDDEN) asked.remove(h);
             asked.set("Host", "127.0.0.1");
             this.in = new ByteArrayInputStream(ByteBufUtil.getBytes(req.content()));
@@ -619,7 +678,8 @@ final class WebFront {
     static WebFront open(TesterServer t, AppServer app, Map<String, String> opt) throws IOException {
         Path data = Release.dataDir();
         int friends = app.friendsPort();
-        WebFront w = new WebFront(t, app.appDir(), app.wsPort(), friends, passcode(System.getenv("PROLIFERATE_PASSCODE"), data), secret(data),
+        byte[] secret = secret(data);
+        WebFront w = new WebFront(t, app.appDir(), app.wsPort(), friends, passcode(System.getenv("PROLIFERATE_PASSCODE"), data), secret, new Passkeys(data, secret),
                 Boolean.parseBoolean(opt.getOrDefault("web-trust-proxy", "false")), () -> Release.onlineEnabled() && app.online().hosting(),
                 (ip, code) -> app.online().knowsRoom(ip, code));
         String host = opt.getOrDefault("web-host", "0.0.0.0");

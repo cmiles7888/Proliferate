@@ -14,25 +14,31 @@ Needs `git`, `curl` and about 4 GB of free memory; no sudo, no display. Open `ht
 
 | | Needs |
 |---|---|
-| Set up tables, decks, settings, play against the AI | the setup passcode, once per browser (30 days) |
+| Set up tables, decks, settings, play against the AI | the setup passcode or a passkey, once per browser (30 days) |
 | Join a table | only its link, `http://<server>:7790/r/<CODE>` |
 
 There is **one shared profile and one game at a time**: whoever signs in sees the same decks, settings and table. The
 person who starts the game has the host's seat; a second signed-in browser can manage the table but not take that seat.
+
+## Passkeys
+
+Sign in with a fingerprint, face or screen lock instead of the passcode: Settings > Passkeys > Add a passkey, once per device.
+Browsers allow this only at an https address with a name (or `localhost`), so not at `http://<ip>:7790/`. A passkey works at the
+name it was made at. The passcode keeps working. Removing a passkey signs out the browsers that used it.
 
 ## Settings (environment)
 
 | Name | Default | |
 |---|---|---|
 | `PORT`, `HOST` | `7790`, `0.0.0.0` | the one address on the network |
-| `PROLIFERATE_DATA_DIR` | `~/.proliferate` | decks, results, settings, passcode |
+| `PROLIFERATE_DATA_DIR` | `~/.proliferate` | decks, results, settings, passcode, passkeys (public halves only) |
 | `PROLIFERATE_PASSCODE` | from `web-passcode.txt` | 6+ characters, or `none` (anybody who opens the page may change everything) |
 | `PROLIFERATE_TRUST_PROXY` | `false` | `true` only when nothing but your reverse proxy can reach the port |
 
-Ten wrong passcodes, or ten wrong room codes, and that address waits ten minutes. Behind a reverse proxy set
+Ten wrong passcodes or passkeys, or ten wrong room codes, and that address waits ten minutes. Behind a reverse proxy set
 `PROLIFERATE_TRUST_PROXY=true`, or all visitors count as one address.
 
-A new passcode signs everybody out. The outside relay is off; an address can be set under Play with friends > Online rooms.
+A new passcode signs everybody out; passkeys stay until they are removed. The outside relay is off; an address can be set under Play with friends > Online rooms.
 
 ## Behind a reverse proxy
 

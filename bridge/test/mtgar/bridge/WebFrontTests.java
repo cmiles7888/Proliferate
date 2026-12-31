@@ -61,6 +61,128 @@ final class WebFrontTests {
         }
     }
 
+    // ------------------------------------------------------------------ passkeys: a device made here
+
+    private static final String SITE = "https://mtg.example.org";
+
+    /** What a device answers: {id, clientData, authData, ...}, signed with its key. flags: 1 touched, 4 unlocked, 64 a new key. */
+    private static JsonObject device(java.security.KeyPair pair, byte[] id, String type, String challenge, String origin, String rp, int flags, int count) throws Exception {
+        java.io.ByteArrayOutputStream d = new java.io.ByteArrayOutputStream();
+        d.write(Passkeys.sha256(rp.getBytes()));
+        d.write(flags);
+        d.write(java.nio.ByteBuffer.allocate(4).putInt(count).array());
+        if ((flags & 64) != 0) { d.write(new byte[16]); d.write(id.length >> 8); d.write(id.length); d.write(id); d.write(new byte[] {1, 2, 3}); }
+        byte[] client = ("{\"type\":\"" + type + "\",\"challenge\":\"" + challenge + "\",\"origin\":\"" + origin + "\",\"crossOrigin\":false}").getBytes();
+        JsonObject o = new JsonObject();
+        o.addProperty("id", Passkeys.b64(id));
+        o.addProperty("clientData", Passkeys.b64(client));
+        o.addProperty("authData", Passkeys.b64(d.toByteArray()));
+        o.addProperty("publicKey", Passkeys.b64(pair.getPublic().getEncoded()));
+        java.security.Signature s = java.security.Signature.getInstance(pair.getPublic().getAlgorithm().equals("EC") ? "SHA256withECDSA" : "SHA256withRSA");
+        s.initSign(pair.getPrivate());
+        s.update(d.toByteArray());
+        s.update(Passkeys.sha256(client));
+        o.addProperty("signature", Passkeys.b64(s.sign()));
+        return o;
+    }
+
+    private static java.security.KeyPair pair(String kind, int size) throws Exception {
+        java.security.KeyPairGenerator g = java.security.KeyPairGenerator.getInstance(kind);
+        g.initialize(size);
+        return g.generateKeyPair();
+    }
+
+    private static String challenge(int port, String purpose, String cookie) throws Exception {
+        return JsonParser.parseString(ask(port, "GET", "/passkeys/challenge?for=" + purpose, null, "Cookie", cookie).body()).getAsJsonObject().get("challenge").getAsString();
+    }
+
+    private static HttpResponse<String> send(int port, String path, JsonObject body, String cookie, String ip) throws Exception {
+        return ask(port, "POST", path, body.toString(), "Cookie", cookie, "X-Forwarded-For", ip);
+    }
+
+    private static boolean ok(HttpResponse<String> r) { return r.statusCode() == 200 && r.body().contains("\"ok\":true"); }
+
+    private static void passkeys(int p, String cookie, Path data) throws Exception {
+        check("mtg.example.org".equals(Passkeys.hostOf(SITE)) && "localhost".equals(Passkeys.hostOf("http://localhost:7790")), "a passkey's address is its host name");
+        for (String none : new String[] {null, "", "null", "http://mtg.example.org", "https://10.0.0.5", "https://[::1]:7790"}) check(Passkeys.hostOf(none) == null, "no passkeys at " + none);
+        java.security.KeyPair pair = pair("EC", 256);
+        byte[] id = {9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 1, 2, 3, 4, 5, 6};
+        String none = "x=1", rp = "mtg.example.org", ip = "203.0.113.70";
+        // --- strangers
+        check(ask(p, "GET", "/passkeys", null).statusCode() == 401 && ask(p, "GET", "/passkeys/challenge?for=add", null).statusCode() == 401, "a stranger sees no passkeys and can't add one");
+        for (String path : new String[] {"/passkeys/add", "/passkeys/remove"}) check(ask(p, "POST", path, "{}").statusCode() == 401, "nor change them: " + path);
+        check(ask(p, "POST", "/passkeys/login", "x".repeat(5000)).statusCode() == 413, "no big uploads from strangers here either");
+        // --- adding one: only at a page of this address, unlocked by its owner, with a challenge for this
+        String add = challenge(p, "add", cookie);
+        JsonObject good = device(pair, id, "webauthn.create", add, SITE, rp, 1 | 4 | 64, 0);
+        check(!ok(ask(p, "POST", "/passkeys/add", good.toString(), "Cookie", cookie)), "not without a page's address");
+        Passkeys keys = new Passkeys(Files.createTempDirectory("proliferate-passkeys-test"), WebFront.secret(data));
+        for (JsonObject bad : new JsonObject[] {
+                device(pair, id, "webauthn.create", keys.challenge("login"), SITE, rp, 69, 0), device(pair, id, "webauthn.create", keys.challenge("add", 1), SITE, rp, 69, 0),
+                device(pair, id, "webauthn.create", "bm9uc2Vuc2U", SITE, rp, 69, 0), device(pair, id, "webauthn.get", keys.challenge("add"), SITE, rp, 69, 0),
+                device(pair, id, "webauthn.create", keys.challenge("add"), "https://evil.example", rp, 69, 0), device(pair, id, "webauthn.create", keys.challenge("add"), SITE, "evil.example", 69, 0),
+                device(pair, id, "webauthn.create", keys.challenge("add"), SITE, rp, 65, 0), device(pair, id, "webauthn.create", keys.challenge("add"), SITE, rp, 5, 0),
+                device(pair("EC", 384), id, "webauthn.create", keys.challenge("add"), SITE, rp, 69, 0), new JsonObject()}) check(refused(() -> keys.add(bad, SITE)), "not added: " + bad);
+        check(keys.list().size() == 0, "none of those was kept");
+        // (the HTTP client may not say another Host, so this one is kept for localhost)
+        String here = "http://localhost:" + p;
+        JsonObject mine = device(pair, id, "webauthn.create", add, here, "localhost", 69, 0);
+        mine.addProperty("name", " My <b>phone ");
+        check(ok(local(p, "/passkeys/add", mine, cookie, ip)), "a signed-in page adds one");
+        check(!ok(local(p, "/passkeys/add", mine, cookie, ip)), "once");
+        check(Files.readString(data.resolve("web-passkeys.json")).contains("My bphone"), "with its name");
+        if (!Platform.WINDOWS) check(Files.getPosixFilePermissions(data.resolve("web-passkeys.json")).size() == 2, "only the owner can read the file");
+        String seen = ask(p, "GET", "/passkeys", null, "Cookie", cookie).body();
+        check(seen.contains(Passkeys.b64(id)) && !seen.contains("\"key\""), "Settings lists it");
+        check(ask(p, "GET", "/server.json", null).body().contains("\"passkeys\":false")
+                && HTTP.send(HttpRequest.newBuilder(URI.create(here + "/server.json")).build(), HttpResponse.BodyHandlers.ofString()).body().contains("\"passkeys\":true"), "the first page offers it only where it works");
+        // --- signing in
+        JsonObject in = device(pair, id, "webauthn.get", challenge(p, "login", none), here, "localhost", 5, 1);
+        in.addProperty("next", "//evil.example");
+        HttpResponse<String> r = local(p, "/passkeys/login", in, none, ip);
+        String mark = r.headers().firstValue("Set-Cookie").orElse("").replaceAll(";.*", "");
+        check(ok(r) && mark.startsWith("pl_session=") && r.body().contains("\"next\":\"/app/\""), "the passkey signs in, and never leads to another site: " + r.body());
+        check(ask(p, "GET", "/api/status", null, "Cookie", mark).statusCode() == 200, "that cookie opens the app");
+        check(ask(p, "GET", "/api/status", null, "Cookie", mark.replaceFirst("\\.[^.]+\\.", ".")).statusCode() == 401, "the passkey's name can't be cut out of it");
+        check(!ok(local(p, "/passkeys/login", in, none, ip)), "the same answer doesn't work twice");
+        for (JsonObject bad : new JsonObject[] {
+                device(pair("EC", 256), id, "webauthn.get", challenge(p, "login", none), here, "localhost", 5, 2), device(pair, id, "webauthn.get", challenge(p, "add", cookie), here, "localhost", 5, 2),
+                device(pair, id, "webauthn.get", challenge(p, "login", none), "https://evil.example", "localhost", 5, 2), device(pair, id, "webauthn.get", challenge(p, "login", none), here, "evil.example", 5, 2),
+                device(pair, id, "webauthn.get", challenge(p, "login", none), here, "localhost", 1, 2), device(pair, id, "webauthn.get", challenge(p, "login", none), here, "localhost", 5, 1),
+                device(pair, new byte[] {1}, "webauthn.get", challenge(p, "login", none), here, "localhost", 5, 2)}) {
+            r = local(p, "/passkeys/login", bad, none, ip);
+            check(!ok(r) && r.headers().firstValue("Set-Cookie").isEmpty(), "no sign-in: " + bad);
+        }
+        for (int i = 0; i < 10; i++) local(p, "/passkeys/login", new JsonObject(), none, ip);
+        check(local(p, "/passkeys/login", device(pair, id, "webauthn.get", challenge(p, "login", none), here, "localhost", 5, 3), none, ip).body().contains("ten minutes"), "after ten wrong ones that address waits");
+        // --- kept over a restart, both kinds of key
+        java.security.KeyPair rsa = pair("RSA", 2048);
+        keys.add(device(rsa, id, "webauthn.create", keys.challenge("add"), SITE, rp, 69, 0), SITE);
+        check(keys.anyAt("MTG.example.org:443") && !keys.anyAt("other.example.org"), "known at its own address");
+        check(refused(() -> keys.login(device(pair, id, "webauthn.get", keys.challenge("login"), SITE, rp, 5, 0))), "another device's key is refused");
+        check(keys.knows(keys.login(device(rsa, id, "webauthn.get", keys.challenge("login"), SITE, rp, 5, 0))), "an RSA key signs in");
+        check(new Passkeys(data, WebFront.secret(data)).list().size() == 1, "a restart keeps them");
+        // --- removing it
+        JsonObject gone = new JsonObject();
+        gone.addProperty("id", Passkeys.b64(id));
+        check(ok(send(p, "/passkeys/remove", gone, cookie, ip)), "it can be removed");
+        check(ask(p, "GET", "/api/status", null, "Cookie", mark).statusCode() == 401, "which signs its browsers out");
+        check(ask(p, "GET", "/api/status", null, "Cookie", cookie).statusCode() == 200, "and nobody else");
+    }
+
+    private interface Try { void run() throws Exception; }
+
+    private static boolean refused(Try t) throws Exception {
+        try { t.run(); return false; } catch (Passkeys.Refused e) { return true; }
+    }
+
+    /** From a page at http://localhost: the same door by its name. */
+    private static HttpResponse<String> local(int port, String path, JsonObject body, String cookie, String ip) throws Exception {
+        String here = "http://localhost:" + port;
+        return HTTP.send(HttpRequest.newBuilder(URI.create(here + path)).header("Cookie", cookie).header("Origin", here).header("X-Forwarded-For", ip)
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
     static void webFront() throws Exception {
         check(WebFront.next("/app/#/online?tab=host").equals("/app/#/online?tab=host"), "after signing in: back to the screen");
         for (String bad : new String[] {null, "", "//evil.example", "/\\evil.example", "https://evil.example", "/a\r\nSet-Cookie: x=1", "/a b"}) check(WebFront.next(bad).equals("/app/"), "never to another site: " + bad);
@@ -81,7 +203,7 @@ final class WebFrontTests {
         t.enableApp(wsPort);
         app.prefs = null;
         app.configureOnline(friends, "127.0.0.1", "");
-        WebFront w = new WebFront(t, LiveTests.bridge.resolve("web/app"), wsPort, friends, code, WebFront.secret(tmp), true,
+        WebFront w = new WebFront(t, LiveTests.bridge.resolve("web/app"), wsPort, friends, code, WebFront.secret(tmp), new Passkeys(tmp, WebFront.secret(tmp)), true,
                 () -> app.online().hosting(), (ip, c) -> app.online().knowsRoom(ip, c));
         w.start("127.0.0.1", 0);
         int p = w.port();
@@ -115,6 +237,7 @@ final class WebFrontTests {
             check(ask(p, "POST", "/api/deck/delete", "{}", "Cookie", cookie, "Origin", "https://evil.example").statusCode() == 403, "another site can't use the cookie");
             check(ask(p, "POST", "/api/run/cancel", "{}", "Cookie", cookie, "Origin", self).statusCode() == 200, "our own page can");
             check(ask(p, "POST", "/api/app/quit", "{}", "Cookie", cookie, "Origin", self).body().contains("\"ok\":false"), "nobody ends the server from a page");
+            passkeys(p, cookie, tmp);
             // --- a room: friends come in through the same port
             JsonObject host = JsonParser.parseString("{\"name\":\"Hanna\",\"format\":\"constructed\",\"deck\":{\"text\":\"60 Forest\",\"name\":\"F\"},\"seats\":[{\"kind\":\"friend\"}],\"lan\":false}").getAsJsonObject();
             LiveGame.initForge();
