@@ -140,6 +140,9 @@ kbd {
   color: var(--ink-dim); font-weight: 550;
   transition: background var(--fast) var(--ease-out), color var(--fast) var(--ease-out), transform var(--fast) var(--ease-out);
 }
+.nav a.nav-full, .more-links a.more-item[data-fullscreen] { cursor: pointer; user-select: none; }   /* common/fullscreen.js; a phone has it in "More" */
+html.phone .nav a.nav-full { display: none; }
+@media (max-height: 740px) { html:not(.phone, .tablet) .nav { gap: 1px; } html:not(.phone, .tablet) .nav a.nav-item { padding-block: 8px; } }
 html:not(.store-copy) .nav a.store-only, html.phone .nav a.store-only { display: none; }   /* Rate Proliferate: the Microsoft Store copy only (common/ratenote.js) */
 @media (max-height: 700px) { html.store-copy:not(.phone, .tablet) .nav { gap: 1px; } html.store-copy:not(.phone, .tablet) .nav a.nav-item { padding-block: 8px; } }   /* one entry more: "Server ready" stays in a low window */
 .nav a.nav-item:hover { background: rgba(255, 255, 255, 0.045); color: var(--ink); text-decoration: none; }

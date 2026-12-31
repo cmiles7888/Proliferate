@@ -2,7 +2,8 @@
 // be shown (Thor, fb-0415: "2 of 100 games, 5:21 elapsed" even after a PC restart). Copyright (C) 2026 Smiles; see NOTICE.md. GPL-3.0-or-later.
 import fs from 'node:fs'; import path from 'node:path';
 export default async ({ eq, root }) => {
-  const src = fs.readFileSync(path.join(root, 'bridge/web/app/common/api.js'), 'utf8').replace(/\r/g, '').replace(/^export /gm, '');
+  const src = fs.readFileSync(path.join(root, 'bridge/web/app/common/api.js'), 'utf8').replace(/\r/g, '').replace(/^export /gm, '')
+    .replace(/^import \{ onServer, socketHere \} from .*$/m, 'const onServer = false, socketHere = u => u;');   // (the app on its own computer)
   const now = { status: 'idle', done: 0, total: 0 }, asked = [];
   // what the last version left on the disk; this browser looks there first, whatever the page says about its cache
   const disk = { '/api/status': { status: 'running', done: 2, total: 100, ms: 321000 }, '/api/tournament/status': { status: 'running' }, '/api/game/status': { running: true } };

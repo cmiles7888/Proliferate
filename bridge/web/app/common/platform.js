@@ -8,7 +8,7 @@ export const androidApp = /\bProliferate-Android\//.test(navigator.userAgent || 
  * The server version (docs/UBUNTU-SERVER.md): this page is open on another device than the one Proliferate runs on. WebFront writes the class into
  * the page itself, so it is known at once. mobile.css hides what only works at that computer (Open folder, the app's self-update).
  */
-export const onServer = document.documentElement.classList.contains('server');
+export const onServer = !!globalThis.document?.documentElement?.classList?.contains('server');   // (some checks load this without a page)
 /** The game's socket as this page reaches it: the server's own address (ws://127.0.0.1:7779/) means nothing on another device. */
 export const socketHere = u => onServer && typeof u === 'string' && /^ws:\/\/127\.0\.0\.1[:/]/.test(u) ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws` : u;
 

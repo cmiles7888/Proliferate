@@ -5,6 +5,7 @@
 // catch up on their own queue and never hold a reply back.
 
 import { bindTabs } from '../common/tabs.js';
+import { fullscreenHtml, syncFullscreen } from '../common/fullscreen.js';
 import { el, esc, icon, foldStack, fightNoteGoes, linesFor, grantedFrom, extraTurnWords, sameCard, seenHidden, veil, nameOrBack, clamp, isLand, isCreature, isType, initials, loadSettings, saveSettings, PHASES, phaseIndex, reasonText, roundWords, readyWords, chanceWords, outHow, wonLine, drawText, cleanStackText, cleanForge, tidyDecision, fmtNum, shortNum, poolHtml, appDialogOpen, windowKey, topWindow as findTop, taxTag, taxNext, unpackStack, sameGame } from './util.js';   // R14 table: fmtNum
 import { setGameServer } from './images.js';
 import { createAnimator } from './anim.js';
@@ -65,6 +66,7 @@ const TEMPLATE = `
       <button class="tw-ibtn tw-b-log" title="Log: what happened, turn by turn (L) · what happened to you (W)" aria-label="Game log">${icon('log')}<span>Log</span><b class="tw-feed-n" hidden title="New events that matter to you"></b></button>
       <button class="tw-ibtn tw-b-metrics" title="Click counter (M)">#</button>
       <button class="tw-ibtn tw-b-settings" title="Stops and settings (S)">${icon('gear')}</button>
+      <button class="tw-ibtn tw-b-full" data-fullscreen hidden>${fullscreenHtml('tw-ic')}</button>
       <button class="tw-ibtn tw-b-concede" title="Concede this game">${icon('flag')}<span>Concede</span></button>
       <button class="tw-ibtn tw-b-exit" title="Leave the table" aria-label="Leave the table">${icon('exit')}</button>
     </div>
@@ -155,7 +157,7 @@ export function mountTable(container, { ws, onExit, remote } = {}) {
     ownLink.addEventListener('load', show, { once: true });
     ownLink.addEventListener('error', show, { once: true });
   }
-  root.innerHTML = TEMPLATE;
+  root.innerHTML = TEMPLATE; syncFullscreen(root);
   container.append(root);
   const $ = s => root.querySelector(s);
   // 2026-12-17 house rules: a small chip at the top of the table while the game allows banned cards (state.houseRules).

@@ -7,6 +7,7 @@
 //   - longPress(el, fn): a 500 ms press with a finger = the right-click / context-menu action (deck tiles use it).
 import { device, onDeviceChange } from './device.js';
 import { cardImage } from './images.js';
+import { fullscreenHtml, syncFullscreen } from './fullscreen.js';
 
 const $ = s => document.querySelector(s);
 
@@ -62,11 +63,15 @@ function buildSheet() {
     c.querySelector('.label-short')?.remove();
     links.append(c);
   }
+  const full = document.createElement('a');
+  full.setAttribute('role', 'button'); full.tabIndex = 0; full.className = 'nav-item more-item'; full.hidden = true; full.dataset.fullscreen = ''; full.innerHTML = fullscreenHtml('ico', '<span class="label"></span>');
+  links.append(full);
   sheet.addEventListener('click', e => {
-    if (e.target.closest('[data-close]') || e.target.closest('a[href^="#"]')) closeMore();
+    if (e.target.closest('[data-close]') || e.target.closest('[data-fullscreen]') || e.target.closest('a[href^="#"]')) closeMore();
   });
   sheet.inert = true;   // closed: out of the tab order and hidden from screen readers
   document.body.append(sheet);
+  syncFullscreen();
 }
 function syncSheet() {
   if (!sheet) return;

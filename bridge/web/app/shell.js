@@ -6,6 +6,7 @@ import { startLeaveGuard, allowLeave } from './common/leaveguard.js';
 import { gameMounted, unmountGame, gameState, mountGame, lastWs } from './common/game.js';
 import { scene as musicScene } from './common/audio.js';   // R6 audio: menu music (starts after the first click/key)
 import { startUpdateNotices, noticesRestart } from './common/updates.js';   // quiet notices: new cards from Forge, new app versions
+import './common/fullscreen.js';   // the full-screen button in the menu
 import { markPlatform } from './common/platform.js';   // R21 android: <html class="android"> in the Android app
 import { friendNews } from './common/friendnews.js';   // 0.3.6: invites and friend requests, on every page
 import { lite, LITE_ROUTES, LITE_ALSO } from './common/lite.js';   // the light version for phones: four screens
