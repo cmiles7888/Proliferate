@@ -43,12 +43,20 @@ while the PIN is off. Add one on a second device before you do this. If all are 
 | `PORT`, `HOST` | `7790`, `0.0.0.0` | the one address on the network |
 | `PROLIFERATE_DATA_DIR` | `~/.proliferate` | decks, results, settings, PIN, passkeys (public halves only) |
 | `PROLIFERATE_PIN` | `web-pin.txt`, at first `1234` | 4+ characters, or `none` (anybody who opens the page may change everything) |
+| `PROLIFERATE_RELAY` | `off` | `on` = also a link for friends anywhere, through Proliferate's relay; or the `wss://` address of another relay |
 | `PROLIFERATE_TRUST_PROXY` | `false` | `true` only when nothing but your reverse proxy can reach the port |
 
 Ten wrong PINs or passkeys, or ten wrong room codes, and that address waits ten minutes. Behind a reverse proxy set
 `PROLIFERATE_TRUST_PROXY=true`, or all visitors count as one address.
 
-A new PIN signs everybody out; passkeys stay until they are removed. The outside relay is off; an address can be set under Play with friends > Online rooms.
+A new PIN signs everybody out; passkeys stay until they are removed.
+
+## Friends outside your network
+
+The server's own link (`/r/<CODE>`) works for whoever can reach its address. With `PROLIFERATE_RELAY=on` a table also gets a link at
+Proliferate's relay that works from anywhere, and that one is copied and shared first. The server connects out to the relay, so no port has to be
+opened. Names and game messages pass through it, encrypted on the way but readable for whoever runs the relay; deck files don't
+([PRIVACY.md](../PRIVACY.md)). It also makes open tables and the friends list available. If it can't be reached, the server's own link still works.
 
 ## Behind a reverse proxy
 

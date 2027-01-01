@@ -288,7 +288,7 @@ export async function render(view, params = {}) {
       if (gState && tab === 'join') paintGuest();
     },
   });
-  let copyDue = false, copied = '';   // a new table for friends copies its link by itself; copied = the room code whose link was copied
+  let copyDue = false, copied = '';   // a new table for friends copies its link by itself; copied = the link that was copied
   // who sat at the table in a game: afterwards one line offers them as a friend
   const PLAYED = 'online.played', played = new Map((() => { try { return JSON.parse(sessionStorage.getItem(PLAYED) || '[]').map(p => [p.code, p]); } catch { return []; } })());
   function notePlayed(seats) {
@@ -551,16 +551,19 @@ export async function render(view, params = {}) {
       </div>`;
     // R29 screens (M11): on a phone Start / Close sit in a bar pinned to the bottom of the screen (mobile.css .ol-startrow)
     if (onPhone()) { body.append(body.querySelector('.ol-startrow'), body.querySelector('#olStartErr')); const m = document.getElementById('main'); if (m) m.scrollTop = 0; }   // the room code first
-    /** Is there a link to send? The server version always has one: its own address. */
-    const linkState = v => v.served ? 'ready' : v.online && v.online.enabled ? v.online.status : 'off';
+    /** Is there a link to send? The server version has one without the relay too: its own address. */
+    const linkState = v => v.served && !(v.online && v.online.enabled && v.online.status === 'connecting') ? 'ready' : v.online && v.online.enabled ? v.online.status : 'off';
     /** 0.3.6: the page at the relay where a friend plays in a web browser. */
-    const webLink = v => v.served ? `${location.origin}/r/${v.code}` : `${String(v.online.relay).replace(/^ws/, 'http').replace(/\/+$/, '')}/${v.code}`;
+    const relayLink = v => v.online && v.online.enabled && v.online.status === 'ready' ? `${String(v.online.relay).replace(/^ws/, 'http').replace(/\/+$/, '')}/${v.code}` : '';
+    const ownLink = v => v.served ? `${location.origin}/r/${v.code}` : '';
+    /** The link to send: the relay's works from anywhere, the server's own only for whoever can reach that address. */
+    const webLink = v => relayLink(v) || ownLink(v);
     let shareWhat = null;   // R29 screens: what "Share invite" sends (phone)
     async function share() {
       if (!shareWhat) return;
       const lines = [`Join my Proliferate game: room ${shareWhat.code}`];
       if (shareWhat.web) lines.push(`Open this in a web browser, nothing to install: ${shareWhat.web}`);
-      if (shareWhat.web && !onServer) lines.push(`Have the app? Play with your own decks: Play with friends, code ${shareWhat.code}`);
+      if (shareWhat.app) lines.push(`Have the app? Play with your own decks: Play with friends, code ${shareWhat.code}`);
       if (shareWhat.invite) lines.push(`Same Wi-Fi: ${shareWhat.invite}`);
       if (shareWhat.link) lines.push(`Same Wi-Fi, without the app: ${shareWhat.link}`);
       const text = lines.join('\n');
@@ -624,7 +627,7 @@ export async function render(view, params = {}) {
       if (v.open) return [says && says !== 'listed' ? says : 'Waiting for the first player.'];
       const asked = ((F.view && F.view.friends) || []).filter(p => p.invited === 'sent'), st = linkState(v);
       if (asked.length && st === 'ready') return [`${is(asked, 'is', 'are')} invited. They join by themselves.`];
-      if (st === 'ready') return [`${copied === v.code ? 'Link copied. Send it' : 'Copy this link and send it'} to your friend${free > 1 ? 's' : ''}.`, 'copy'];
+      if (st === 'ready') return [`${v.served && v.online && v.online.enabled && !relayLink(v) ? "The online rooms can't be reached right now, so this is the link to the server itself. " : ''}${copied === webLink(v) ? 'Link copied. Send it' : 'Copy this link and send it'} to your friend${free > 1 ? 's' : ''}.`, 'copy'];
       if (st === 'connecting') return ['Making your link…'];
       const lan = v.lan && v.lan.enabled && v.lan.invite, net = v.internet && v.internet.enabled && v.internet.invite;
       return [(st === 'error' ? "The online rooms can't be reached right now. " : '') + (net ? 'A friend can join with the internet invite below.' : lan ? 'A friend on the same Wi-Fi can join with the address below.' : st === 'error' ? 'It is tried again by itself.' : 'Turn on a way to join below.')];
@@ -644,7 +647,7 @@ export async function render(view, params = {}) {
       const none = free + v.seats.filter(isAway).length, note = v.started || !none ? '' : none === 1 ? 'An AI takes the free seat.' : `AIs take the ${none} free seats.`, n = body.querySelector('#olStartNote');
       if (n.textContent !== note) { n.textContent = note; n.hidden = !note; }
       if (broken && !otherBy && !v.started) { otherBy = other.open = true; } else if (!broken && otherBy) { otherBy = other.open = false; }
-      const link = st === 'ready' && !v.started ? webLink(v) : '', l = body.querySelector('#olLink'), html = !link || v.open || !free ? '' : `<div class="ol-copy"><code>${esc(link)}</code><button type="button" class="btn ${gold === 'copy' ? 'primary' : ''}" data-link>${copied === v.code ? 'Copy again' : 'Copy the link'}</button><button type="button" class="btn ph-only" data-share>${icon('external', 'sm')} Share</button></div>`;
+      const link = st === 'ready' && !v.started ? webLink(v) : '', l = body.querySelector('#olLink'), html = !link || v.open || !free ? '' : `<div class="ol-copy"><code>${esc(link)}</code><button type="button" class="btn ${gold === 'copy' ? 'primary' : ''}" data-link>${copied === link ? 'Copy again' : 'Copy the link'}</button><button type="button" class="btn ph-only" data-share>${icon('external', 'sm')} Share</button></div>`;
       if (l.dataset.html !== html) {
         l.dataset.html = html; l.innerHTML = html;
         const c = l.querySelector('[data-link]'), sh = l.querySelector('[data-share]');
@@ -656,13 +659,13 @@ export async function render(view, params = {}) {
     /** By itself for a new table (byHand = the button). Where the browser says no, the button is there, and after that the marked link. */
     function copyLink(byHand) {
       if (!last || !last.online && !last.served) return;
-      const code = last.code, no = () => {
+      const link = webLink(last), no = () => {
         const c = body.querySelector('#olLink code');
         if (!byHand || !c) return;
         getSelection().selectAllChildren(c); toast(`The link is marked. Press ${document.documentElement.classList.contains('mac') ? 'Cmd' : 'Ctrl'}+C to copy it.`, '', 7000);
       };
       if (!navigator.clipboard) { no(); return; }
-      navigator.clipboard.writeText(webLink(last)).then(() => { copied = code; if (alive && last && body.querySelector('#olStep')) paintStep(last); if (byHand) toast('Link copied', 'good'); }, no);
+      navigator.clipboard.writeText(link).then(() => { copied = link; if (alive && last && body.querySelector('#olStep')) paintStep(last); if (byHand) toast('Link copied', 'good'); }, no);
     }
     let knownBy = '', seekHtml = '';
     paintSeek = () => {
@@ -758,8 +761,8 @@ export async function render(view, params = {}) {
       }
       const w = [];
       if (v.served) {   // the server version: one address for everybody
-        w.push(`<div class="ol-where">${lanQr(webLink(v))}<div class="ol-copy"><code>${esc(webLink(v))}</code><button type="button" class="btn sm" data-copy="${esc(webLink(v))}">Copy the link</button></div>
-            <p class="small dim">Opens in any web browser. No PIN and nothing to install.</p></div>`);
+        w.push(`<div class="ol-where" data-own>${relayLink(v) ? `<div class="ol-where-h">${icon('home', 'sm')} Straight to this server</div>` : ''}${lanQr(ownLink(v))}<div class="ol-copy"><code>${esc(ownLink(v))}</code><button type="button" class="btn sm" data-copy="${esc(ownLink(v))}">Copy the link</button></div>
+            <p class="small dim">${relayLink(v) ? 'For friends who can open this address, for example on your home network or VPN. ' : 'Opens in any web browser. '}No PIN and nothing to install.</p></div>`);
         if (v.lan && v.lan.error) w.push(`<div class="notice bad">${icon('warn')}<div>${esc(v.lan.error)}</div></div>`);
       } else if (v.lan && v.lan.enabled) {
         if (v.lan.error) w.push(`<div class="notice bad">${icon('warn')}<div>${esc(v.lan.error)}</div></div>`);
@@ -783,7 +786,7 @@ export async function render(view, params = {}) {
       }
       if (v.online && v.online.enabled) {
         const st = v.online.status;
-        w.unshift(`<div class="ol-where">
+        w.unshift(`<div class="ol-where">${v.served ? `<div class="ol-where-h">${icon('external', 'sm')} Friends anywhere</div>` : ''}
           ${st === 'ready' ? `<div class="ol-copy"><code>${esc(webLink(v))}</code><button type="button" class="btn sm" data-copy="${esc(webLink(v))}">Copy the link</button></div>
               <p class="small dim">For friends anywhere, in a web browser. With the app they can also type the code <b>${esc(v.code)}</b> under <b>Play with friends</b>.</p>`
             : `<p class="small ${st === 'error' ? 'ol-bad' : 'dim'}">${st === 'connecting' ? '<span class="spinner"></span> ' : ''}${esc(v.online.error || (st === 'connecting' ? 'Connecting to the relay…' : 'Online is off.'))}</p>`}</div>`);
@@ -826,7 +829,7 @@ export async function render(view, params = {}) {
       body.querySelector('#olAiHard').hidden = !!v.started;
       body.querySelector('#olChatBox').hidden = !(v.chat || []).length && !v.seats.some(s => s.kind === 'friend') && !(v.open && v.talk);
       body.querySelector('#olStart').hidden = body.querySelector('#olTell').hidden = !!v.started;
-      shareWhat = v.served ? { code: v.code, web: webLink(v) } : { code: v.code, invite: (v.lan && v.lan.invite) || (v.internet && v.internet.invite) || '', link: (v.lan && v.lan.link) || '', web: v.online && v.online.enabled && v.online.status === 'ready' ? webLink(v) : '' };
+      shareWhat = v.served ? { code: v.code, web: webLink(v), app: !!relayLink(v) } : { code: v.code, invite: (v.lan && v.lan.invite) || (v.internet && v.internet.invite) || '', link: (v.lan && v.lan.link) || '', web: relayLink(v), app: !!relayLink(v) };
       body.querySelector('#olBack').hidden = !v.started;
       chat.set(v.chat || [], v);
     }

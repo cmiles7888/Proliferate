@@ -5,11 +5,14 @@
 #   ./server.sh install    start it with the computer, as a systemd user service
 #   ./server.sh pin        show the setup PIN; with a new one behind it: change it; "on": turn it on again after Settings turned it off
 # Settings (environment): PORT (7790), HOST (0.0.0.0), PROLIFERATE_DATA_DIR (~/.proliferate),
-#   PROLIFERATE_PIN (4+ characters, or "none"), PROLIFERATE_TRUST_PROXY=true (only behind your own reverse proxy)
+#   PROLIFERATE_PIN (4+ characters, or "none"), PROLIFERATE_TRUST_PROXY=true (only behind your own reverse proxy),
+#   PROLIFERATE_RELAY (off; "on" = links for friends anywhere, through Proliferate's relay; or the wss:// address of another one)
 set -euo pipefail
 cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 PORT="${PORT:-7790}"; HOST="${HOST:-0.0.0.0}"
 DATA="${PROLIFERATE_DATA_DIR:-$HOME/.proliferate}"
+RELAY="${PROLIFERATE_RELAY:-off}"
+case "$RELAY" in on|off|ws://*|wss://*) ;; *) echo "PROLIFERATE_RELAY is on, off or an address that starts with wss://" >&2; exit 1 ;; esac
 
 java_home() {   # a JDK 17 or newer: the project's own copy in tools/, else the system's
   local d
@@ -47,7 +50,7 @@ prepare() {
 case "${1:-start}" in
   start)
     prepare
-    exec java bridge/Launcher.java server --web-port "$PORT" --web-host "$HOST" --web-trust-proxy "${PROLIFERATE_TRUST_PROXY:-false}" ;;
+    exec java bridge/Launcher.java server --web-port "$PORT" --web-host "$HOST" --web-trust-proxy "${PROLIFERATE_TRUST_PROXY:-false}" --relay "${RELAY#off}" ;;
   setup) prepare; java bridge/Launcher.java setup; echo "Ready. Start it with ./server.sh" ;;
   pin)
     if [ "${2:-}" = on ]; then
@@ -71,7 +74,7 @@ After=network.target
 
 [Service]
 ExecStart="$PWD/server.sh"
-Environment="PORT=$PORT" "HOST=$HOST" "PROLIFERATE_DATA_DIR=$DATA" "PROLIFERATE_TRUST_PROXY=${PROLIFERATE_TRUST_PROXY:-false}"
+Environment="PORT=$PORT" "HOST=$HOST" "PROLIFERATE_DATA_DIR=$DATA" "PROLIFERATE_TRUST_PROXY=${PROLIFERATE_TRUST_PROXY:-false}" "PROLIFERATE_RELAY=$RELAY"
 Restart=on-failure
 RestartSec=5
 SuccessExitStatus=143
@@ -85,5 +88,5 @@ UNIT
     echo "Running on port $PORT. Status: systemctl --user status proliferate   Log: journalctl --user -u proliferate -f"
     [ -z "${PROLIFERATE_PIN:-}" ] || echo "Note: PROLIFERATE_PIN is not written into the service; put your PIN in $DATA/web-pin.txt."
     [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" = yes ] || echo "To start it before anybody logs in: sudo loginctl enable-linger $USER" ;;
-  *) sed -n '2,8p' "$0"; exit 2 ;;
+  *) sed -n '2,9p' "$0"; exit 2 ;;
 esac

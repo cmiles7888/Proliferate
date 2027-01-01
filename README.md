@@ -88,7 +88,10 @@ cd Proliferate
 1. When it prints `Proliferate server: http://...`, open `http://<server's address>:7790/` in a browser on the same network.
    (`hostname -I` on the server shows its address. No answer? If its firewall is on: `sudo ufw allow 7790/tcp`.)
 2. Type the PIN under **Set up a table**, choose the seats and decks, and start.
-3. To play with friends, send them the invite link or room code. They need no PIN and install nothing.
+3. To play with friends, send them the invite link or room code. They need no PIN and install nothing. The link leads to your
+   server, so it works for whoever can reach that address.
+4. **Friends outside your network?** Start with `PROLIFERATE_RELAY=on ./server.sh` (or `... ./server.sh install`): the table then also
+   has a link that works from anywhere, through Proliferate's relay. Nothing has to be opened in your router.
 
 To keep it running and start it again by itself, stop it with Ctrl+C and run `./server.sh install` (a systemd user service).
 
@@ -113,7 +116,7 @@ To keep it running and start it again by itself, stop it with Ctrl+C and run `./
   used it. Add a passkey on a second device first. Lost them all? `./server.sh pin on`, no restart needed.
 - **Full screen**: a button in the menu, in "More" on a phone and at the table, where the browser allows it.
 - The game goes on when you close the page; come back to your seat in the same browser.
-- One port (7790) carries everything; the app's own ports stay on 127.0.0.1. The outside relay is off.
+- One port (7790) carries everything; the app's own ports stay on 127.0.0.1. The relay is off unless you turn it on.
 - Ten wrong PINs, passkeys or room codes and that address waits ten minutes; big requests from strangers are refused before
   they are read; pages of other sites can't use your sign-in.
 
