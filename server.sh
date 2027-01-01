@@ -6,12 +6,12 @@
 #   ./server.sh pin        show the setup PIN; with a new one behind it: change it; "on": turn it on again after Settings turned it off
 # Settings (environment): PORT (7790), HOST (0.0.0.0), PROLIFERATE_DATA_DIR (~/.proliferate),
 #   PROLIFERATE_PIN (4+ characters, or "none"), PROLIFERATE_TRUST_PROXY=true (only behind your own reverse proxy),
-#   PROLIFERATE_RELAY (off; "on" = links for friends anywhere, through Proliferate's relay; or the wss:// address of another one)
+#   PROLIFERATE_RELAY (on: links for friends anywhere, through Proliferate's relay; "off", or the wss:// address of another one)
 set -euo pipefail
 cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 PORT="${PORT:-7790}"; HOST="${HOST:-0.0.0.0}"
 DATA="${PROLIFERATE_DATA_DIR:-$HOME/.proliferate}"
-RELAY="${PROLIFERATE_RELAY:-off}"
+RELAY="${PROLIFERATE_RELAY:-on}"
 case "$RELAY" in on|off|ws://*|wss://*) ;; *) echo "PROLIFERATE_RELAY is on, off or an address that starts with wss://" >&2; exit 1 ;; esac
 
 java_home() {   # a JDK 17 or newer: the project's own copy in tools/, else the system's

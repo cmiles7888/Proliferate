@@ -17,7 +17,7 @@ Needs `git`, `curl` and about 4 GB of free memory; no sudo, no display. Open `ht
 | | Needs |
 |---|---|
 | Set up tables, decks, settings, play against the AI | the setup PIN or a passkey, once per browser (30 days) |
-| Join a table | only its link, `http://<server>:7790/r/<CODE>` |
+| Join a table | only its link, from the relay or `http://<server>:7790/r/<CODE>` |
 
 There is **one shared profile and one game at a time**: whoever signs in sees the same decks, settings and table. The
 person who starts the game has the host's seat; a second signed-in browser can manage the table but not take that seat.
@@ -43,7 +43,7 @@ while the PIN is off. Add one on a second device before you do this. If all are 
 | `PORT`, `HOST` | `7790`, `0.0.0.0` | the one address on the network |
 | `PROLIFERATE_DATA_DIR` | `~/.proliferate` | decks, results, settings, PIN, passkeys (public halves only) |
 | `PROLIFERATE_PIN` | `web-pin.txt`, at first `1234` | 4+ characters, or `none` (anybody who opens the page may change everything) |
-| `PROLIFERATE_RELAY` | `off` | `on` = also a link for friends anywhere, through Proliferate's relay; or the `wss://` address of another relay |
+| `PROLIFERATE_RELAY` | `on` | links for friends anywhere, through Proliferate's relay; `off` = only the link straight to this server; or the `wss://` address of another relay |
 | `PROLIFERATE_TRUST_PROXY` | `false` | `true` only when nothing but your reverse proxy can reach the port |
 
 Ten wrong PINs or passkeys, or ten wrong room codes, and that address waits ten minutes. Behind a reverse proxy set
@@ -53,10 +53,12 @@ A new PIN signs everybody out; passkeys stay until they are removed.
 
 ## Friends outside your network
 
-The server's own link (`/r/<CODE>`) works for whoever can reach its address. With `PROLIFERATE_RELAY=on` a table also gets a link at
-Proliferate's relay that works from anywhere, and that one is copied and shared first. The server connects out to the relay, so no port has to be
+As in the app, a table gets a link at Proliferate's relay that works from anywhere; that one is copied and shared first. The server's own link
+(`/r/<CODE>`) is beside it, for whoever can reach its address. The server connects out to the relay, so no port has to be
 opened. Names and game messages pass through it, encrypted on the way but readable for whoever runs the relay; deck files don't
-([PRIVACY.md](../PRIVACY.md)). It also makes open tables and the friends list available. If it can't be reached, the server's own link still works.
+([PRIVACY.md](../PRIVACY.md)). The relay only brings friends to a table; nobody can sign in to the server through it. If it can't be reached, the server's own link still works.
+
+`PROLIFERATE_RELAY=off ./server.sh` (or `... ./server.sh install`) keeps the server to itself: no relay, no open tables, no friends list.
 
 ## Behind a reverse proxy
 

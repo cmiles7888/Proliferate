@@ -698,9 +698,8 @@ public class Launcher {
         unless.accept("--my-decks", data.resolve("my-decks").toString());
         unless.accept("--results", data.resolve("results").toString());
         unless.accept("--online-bind", "127.0.0.1");   // friends come in through the web port
-        unless.accept("--relay", "");                  // no outside service unless somebody asks for it
-        int relay = args.indexOf("--relay");           // "on" = the relay that comes with Proliferate (release.properties), as in the app
-        if (relay + 1 < args.size() && args.get(relay + 1).equals("on")) args.subList(relay, relay + 2).clear();
+        int relay = args.indexOf("--relay");           // "on" or none = the relay that comes with Proliferate (release.properties), as in the app; "" = no relay
+        if (relay >= 0 && relay + 1 < args.size() && args.get(relay + 1).equals("on")) args.subList(relay, relay + 2).clear();
         Path decks = Path.of(args.get(args.indexOf("--my-decks") + 1));
         if (!Files.exists(decks)) {   // the first start: the example deck, so that there is something to play
             Files.createDirectories(decks);
