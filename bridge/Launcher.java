@@ -636,7 +636,7 @@ public class Launcher {
     static List<String> absolute(List<String> args) {
         List<String> out = new ArrayList<>();
         for (String a : args) {
-            boolean file = !a.startsWith("--") && Files.exists(Path.of(a));
+            boolean file = !a.isEmpty() && !a.startsWith("--") && Files.exists(Path.of(a));
             out.add(file ? Path.of(a).toAbsolutePath().toString() : a);
         }
         return out;
