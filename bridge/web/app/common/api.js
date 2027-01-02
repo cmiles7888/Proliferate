@@ -27,6 +27,8 @@ const FRIENDLY = {
   '/api/deck/rename': 'Renaming decks needs a newer server (restart Proliferate).',
   '/api/deck/delete': 'Deleting decks needs a newer server (restart Proliferate).',
   '/api/deck/restore': 'Restoring decks needs a newer server (restart Proliferate).',
+  '/api/deck/hints': 'AI hints need a newer server (restart Proliferate).',
+  '/api/deck/hints/prompt': 'AI hints need a newer server (restart Proliferate).',
 };
 
 /**

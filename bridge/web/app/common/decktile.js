@@ -278,6 +278,7 @@ function openMenu(el, btn, d, recent = null) {
       <button type="button" role="menuitem" data-m="paste">${icon('import', 'sm')} Paste a new list…</button>
       <button type="button" role="menuitem" data-m="compare">${icon('decks', 'sm')} Compare with…</button>
       <button type="button" role="menuitem" data-m="share">${icon('external', 'sm')} Share deck</button>
+      <button type="button" role="menuitem" data-m="hints">${icon('bolt', 'sm')} AI hints…</button>
       <button type="button" role="menuitem" data-m="rename">${glyph('pencil', 'sm')} Rename… <kbd>F2</kbd></button>
       ${ownItems(d)}
       <button type="button" role="menuitem" data-m="delete" class="danger">${icon('trash', 'sm')} Delete… <kbd>Del</kbd></button>
@@ -291,7 +292,7 @@ function openMenu(el, btn, d, recent = null) {
   btn.setAttribute('aria-expanded', 'true');
   const items = [...menu.querySelectorAll('[role="menuitem"]')];
   const run = m => {
-    closeMenu(m === 'open' || m === 'cards' ? false : true);
+    closeMenu(m === 'open' || m === 'cards' || m === 'hints' ? false : true);
     if (m === 'open' || m === 'cards') openDeck(d, m === 'cards' ? 'cards' : '');   // fb-0136: + the deck as pictures
     else if (m === 'about') import('./deckinfo.js').then(x => x.aboutDeck(d));
     else if (m === 'save' && !recent) savePaper(d);
@@ -301,6 +302,7 @@ function openMenu(el, btn, d, recent = null) {
     else if (m === 'own') ownDeck({ file: d.file });
     else if (m === 'lock') lockDeck(ownOf(d), !ownOf(d).locked);
     else if (m === 'unown') releaseDeck(ownOf(d));
+    else if (m === 'hints') openDeck(d, 'hints');   // deck AI hints: the Deck Lab's last tab
     else if (m === 'share') import('./share.js').then(x => x.shareDeckFile(d.file, name));   // R21 connect
     else if (m === 'rename') renameDeckFlow(d.file);
     else del(el, d);

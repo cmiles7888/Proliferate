@@ -632,3 +632,40 @@ Reports of Dec 29, 2026:
 - `AiController`, `LegalityGuard`: a commander or solid body whose enters trigger finds no target of its own is cast after combat (Ellivere, fb-0540).
 - `PeekAndRevealAi` (new here): a creature is tapped for it right before it untaps, so it can attack and block first (Alexander, fb-0608).
 - `forge-game/.../cost/CostDiscard.java` (new here): "discard your hand" is paid after a sacrifice, so Lion's Eye Diamond lies under the hand (fb-0507).
+
+Deck AI hints (2027-01-01):
+- `forge-game/.../card/DeckCardHints.java` (new), `forge-game/.../card/CardFactory.java` and `forge-ai/.../AiController.java` (deck AI hints,
+  2027-01-01): a deck's owner can tell the AI how to play it (the side file `<deck>.ai`, see `bridge/.../DeckHints.java`). The bridge puts
+  the hints into the Forge deck's own AI hints; `CardFactory.getCard` gives every new copy of a hinted card its SVars (SacMe, DiscardMe,
+  DoNotDiscardIfAble, AIPriorityModifier, MustAttack), so they stay after a change of zone and in the AI's simulated games, and
+  `AiController.deckPlan` uses the deck's own plan ("Plan$control") instead of working it out, unless the profile turns deck plans off.
+  Only one line is added to `CardFactory`. Tests: `deckHintsEngine`, `deckHintsChoices`.
+- More card hints (feature/better-ai-hints): PlayMain1, AmbushAI, PlayBeforeLandDrop, AIEvaluationModifier and IsReanimatorCard are
+  read by Forge already. Two are ours: `AiAttackController.shouldAttack` leaves a creature with `AIKeepHome` out of the attacks it
+  chooses (those it must make still happen), and `ComputerUtil` never pays a sacrifice cost with a card marked `AINeverSacrifice`
+  and, for a sacrifice that has to be made, takes every other card first (`spareNeverSacrifice`). Test: `deckHintsMore`.
+- "choose <type>" card hint (feature/better-ai-hints, 2027-01-02): `ComputerUtil.chooseSomeType` first reads the card's SVar
+  `AIChooseType` ("Elemental" for `card: Collective Inferno = choose Elemental`) and names that type when it is one of the types the
+  card allows; otherwise the AI decides as before (e.g. `AILogic$ MostProminentInComputerDeck`). Test: `deckHintsChoose`.
+- `forge-ai/.../AiProfileUtil.java` (deck play styles, feature/better-ai-hints): `getProperty(Player, AiProps)` first reads the
+  player's deck: an AI hint `AiProp$NAME$value` (written by the bridge for "style: aggressive" and the like) gives that setting to
+  that player only, over its profile. Worked out once per deck and version of its hints, since the AI reads settings very often.
+  Test: `deckHintsStyle`.
+- `forge-ai/.../simulation/ComboPlan.java` (deck combos and win cards, feature/better-ai-hints): the AI hints `Combo$A;B` and `Win$C`
+  (`;` because Forge splits a deck's hints at `|`) become combos of a new kind `OWN`, put before the ones the scan finds and never
+  dropped for them. Their pieces are key cards (kept in opening hands, not discarded or sacrificed for mana), and `term` gives
+  points for each piece in hand or in play, the whole combo the most. `isEmpty`, `primary` and `onlyHas` leave them out, so a deck
+  with an owner's combo is not taken for a combo deck. Test: `deckHintsCombo`.
+- Card hints with a condition (feature/better-ai-hints): `DeckCardHints` reads a fifth part, `CardSVar$card$SVar$value$speed<4`
+  (speed, turn, life or opplife compared with a number). The card has the SVar only while it holds, and the script's own value
+  otherwise; `PhaseHandler.onPhaseBegin` calls `DeckCardHints.refresh` (one line) so it is looked at again every phase, in
+  simulated games too. Test: `deckHintsWhen`.
+- `forge-ai/.../DeckKeep.java` (new) and `PlayerControllerAi` (opening hand, feature/better-ai-hints): the AI hint
+  `Keep$creature=1;colors;min=5` decides `mulliganKeepHand` (keep a hand with what is asked for, mulligan down to min) and
+  `tuckCardsViaMulligan` never bottoms what the hand was kept for. Test: `deckHintsKeep`.
+- More conditions, play and block hints (feature/better-ai-hints): a condition can count cards,
+  `me:Battlefield:Creature.withFlying>=2` (me or opp, a zone, Forge's valid cards such as `Land`, `Goblin`, `Card.namedX`),
+  several joined with `&` (`DeckCardHints.holds`). `AICastAfterCombat` makes a spell wait for the second main phase
+  (`AiController.canPlaySa`, `ComputerUtil.castPermanentInMain1`, `FlatMonteCarloPicker.isDiscoverable`); `AINeverBlock` keeps a
+  creature out of `AiBlockController`'s blockers; `CounterAi` always counters a spell named in the profile's
+  ALWAYS_COUNTER_SPELLS_FROM_NAMED_CARDS (the deck's "counter:" line), whatever its mana value. Tests: `deckHintsCounts`, `deckHintsPlay`.

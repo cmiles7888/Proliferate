@@ -96,6 +96,13 @@ public final class DeckImport {
 
     /** Read a .dck or text deck file. commander = true for Commander decks (affects checks and the sideboard rule). */
     public static Result read(File file, boolean commander) {
+        Result r = readList(file, commander);
+        DeckHints.attach(file, r.deck());   // deck AI hints: the side file x.txt.ai
+        if (r.parsed() != r.deck()) DeckHints.attach(file, r.parsed());
+        return r;
+    }
+
+    private static Result readList(File file, boolean commander) {
         String name = file.getName().replaceFirst("\\.[^.]+$", "");
         try {
             if (Notices.notText(readText(file.toPath()))) return notADeck(name);

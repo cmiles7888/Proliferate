@@ -313,6 +313,7 @@ public class PhaseHandler implements IHasForgeLog {
 
     private void onPhaseBegin() {
         boolean skipped = false;
+        forge.game.card.DeckCardHints.refresh(game);   // Proliferate (deck AI hints): hints that hold only sometimes
 
         game.getTriggerHandler().resetActiveTriggers();
         game.getUndoManager().barrier("Phase Begin.");

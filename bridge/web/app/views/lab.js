@@ -9,6 +9,7 @@ import { cardImage } from '../common/images.js';
 import { barChart, hBars } from '../common/charts.js';
 import { saveDeckFlow, constructed, setDeckMeta, picsOf, fileHolds, keepPlayBox } from '../common/decksave.js';
 import { renderTest, renderTestChooser, unseenResults } from './labtest.js';   // R14 final: + the deck choice for Test vs AI; R18 lab: + unseenResults
+import { renderHintsTab } from '../common/deckhints.js';   // deck AI hints: the last tab
 import { bracketFull } from '../common/bracket.js';
 import { renderCards } from './labcards.js';   // fb-0136: the "Cards" tab
 import { renderCurve } from './labcurve.js';   // R10 real curve: the "Real curve" tab
@@ -109,8 +110,10 @@ html:not(.phone) .lab .editor > textarea { order: 2; }
   html:not(.phone) .lab .left #editor:not(.m-text) > .m-ed { flex: 1 1 0; min-height: 240px; }
   html:not(.phone) .lab .m-ed-rows { flex: 1 1 0; min-height: 0; max-height: none; }
 }
-/* R17 lab: a narrow analysis panel keeps the five tabs on one row */
-@container labpanel (max-width: 720px) { .lab .tabs button { padding: 10px 9px; gap: 6px; } }
+/* R17 lab: a narrow analysis panel keeps the tabs on one row (seven since AI hints: tighter from a wider panel on) */
+@container labpanel (max-width: 980px) { .lab .tabs button { padding: 10px 10px; gap: 6px; } }
+@container labpanel (max-width: 800px) { .lab .tabs button { padding: 10px 7px; gap: 5px; } }
+@container labpanel (max-width: 740px) { .lab .tabs { gap: 0; } .lab .tabs button { padding: 10px 6px; font-size: 13px; } .lab .tabs button .ico { display: none; } }
 /* R17 lab: Overview's bracket and recent-games boxes are the same height */
 .lab .ov-extra { align-items: stretch; }
 .lab .ov-extra > .rg-card { align-self: start; }   /* 2026-12-18 QA F21: a short game list no longer becomes a tall empty box beside the bracket */
@@ -142,7 +145,7 @@ export async function render(view, params) {
   // R18 lab: every visit opens on Overview. A tab named in
   // the address (a link such as #/lab?tab=optimize) opens that tab once. Exception, checked at the end of render(): a
   // test that is running, or Test vs AI results not seen yet, open Test vs AI. (QA #26 used to reopen the tab you left.)
-  const TABS = ['overview', 'cards', 'curve', 'optimize', 'hand', 'test'];   // R10 real curve: + 'curve'; R11 optimizer: + 'optimize'
+  const TABS = ['overview', 'cards', 'curve', 'optimize', 'hand', 'test', 'hints'];   // R10 real curve: + 'curve'; R11 optimizer: + 'optimize'; + 'hints' (deck AI hints)
   try { sessionStorage.removeItem(TAB_KEY); } catch { /* private mode */ }
   let tab = TABS.includes(params.tab) ? params.tab : 'overview';
   let tabPicked = false;   // R18 lab: the player chose a tab before the status answer came back
@@ -188,6 +191,7 @@ export async function render(view, params) {
           <button role="tab" data-tab="hand" title="Deal opening hands, mulligan and draw, as in a real game">${icon('hand', 'sm')} Sample hand</button>
           <!-- R19 screens: every tab has a tooltip (only Real curve and Optimize had one) -->
           <button role="tab" data-tab="test" title="Forge's AI plays this deck many times for a win rate with an honest range, or plays one game while you watch">${icon('flask', 'sm')} Test vs AI</button>
+          <button role="tab" data-tab="hints" title="Tell the AI how to play this deck, in your own words: what the deck is about and what to do with some cards">${icon('bolt', 'sm')} AI hints</button>
         </div>
         <div id="insAsk"></div>
         <div id="tabBody"></div>
@@ -408,6 +412,7 @@ export async function render(view, params) {
       const c = renderOptimize(body, { editor: ed, name: () => $('#deckName').value.trim() || 'My deck', format: () => state.format });
       if (c) cleanups.push(c);
     }
+    if (t === 'hints') cleanups.push(renderHintsTab(body, { file: () => draft.file }));   // deck AI hints
     if (t === 'test') {
       // R14 final: no deck yet (the focused page without &deck=, or the Lab with an empty list): choose one first
       const labName = () => $('#deckName').value.trim() || 'My deck';

@@ -1191,6 +1191,10 @@ public class AiController {
         if (hasFailedToCast(sa)) {
             return AiPlayDecision.CantPlayAi; // it could not be put on the stack earlier this turn
         }
+        if (sa.isSpell() && sa.getHostCard() != null && "True".equalsIgnoreCase(sa.getHostCard().getSVar("AICastAfterCombat"))
+                && player.getGame().getPhaseHandler().is(PhaseType.MAIN1, player)) {
+            return AiPlayDecision.WaitForMain2; // Proliferate (deck AI hints, "cast after combat")
+        }
         if (deckPlan(player).combos.outletMustWait(player, sa)) {
             return AiPlayDecision.AnotherTime; // a madness card would be thrown away at the wrong moment
         }
@@ -3622,10 +3626,32 @@ public class AiController {
 
     private DeckPlan flatMcDeckPlan;
 
+    /**
+     * Proliferate (deck AI hints): the profile's deck plan setting, or the archetype the deck's owner gave it
+     * ("Plan$aggro" in the deck's AI hints) when the profile reads decks at all (not "off").
+     */
+    private String deckPlanSetting(final Player p) {
+        final String setting = getProperty(AiProps.FLAT_MC_DECK_PLAN);
+        if (setting == null || setting.isBlank() || "off".equalsIgnoreCase(setting.trim()) || "false".equalsIgnoreCase(setting.trim())) {
+            return setting;
+        }
+        try {
+            final forge.deck.Deck deck = p.getRegisteredPlayer() == null ? null : p.getRegisteredPlayer().getDeck();
+            final String hint = deck == null ? "" : deck.getAiHint("Plan");
+            for (final DeckPlan.Archetype a : DeckPlan.Archetype.values()) {
+                if (a.name().equalsIgnoreCase(hint)) {
+                    return a.name().toLowerCase(java.util.Locale.ROOT);
+                }
+            }
+        } catch (final RuntimeException e) {   // a player outside the match's list
+        }
+        return setting;
+    }
+
     /** What the deck is for, worked out once from the whole list and kept for the game; see {@link DeckPlan}. */
     public DeckPlan deckPlan(final Player p) {
         if (flatMcDeckPlan == null) {
-            flatMcDeckPlan = DeckPlan.forSetting(getProperty(AiProps.FLAT_MC_DECK_PLAN), p);
+            flatMcDeckPlan = DeckPlan.forSetting(deckPlanSetting(p), p);
             if (flatMcDeckPlan.archetype != DeckPlan.Archetype.MIDRANGE || !flatMcDeckPlan.combos.isEmpty()) {
                 FlatMonteCarloStats.notePlan(flatMcDeckPlan.toString());
             }

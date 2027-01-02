@@ -663,6 +663,20 @@ public class ComputerUtil {
         return -1;
     }
 
+    /** Proliferate (deck AI hints): the deck's owner asked that this card is never sacrificed (SVar AINeverSacrifice). */
+    public static boolean neverSacrifice(final Card c) {
+        return "True".equalsIgnoreCase(c.getSVar("AINeverSacrifice"));
+    }
+
+    /**
+     * Proliferate (deck AI hints): the cards to sacrifice from, without those marked "never sacrifice" while the others are
+     * enough for amount; a sacrifice that has to be made still takes them when nothing else is left.
+     */
+    public static CardCollection spareNeverSacrifice(final CardCollection list, final int amount) {
+        final CardCollection others = CardLists.filter(list, c -> !neverSacrifice(c));
+        return others.size() == list.size() || others.size() < amount ? list : others;
+    }
+
     public static CardCollection chooseSacrificeType(final Player ai, String type, final SpellAbility ability, final Card target, final boolean effect, final int amount, final CardCollectionView exclude) {
         final Card source = ability.getHostCard();
         boolean differentNames = false;
@@ -701,6 +715,8 @@ public class ComputerUtil {
         if (source.hasKeyword(Keyword.CASUALTY)) {
             typeList = CardLists.filter(typeList, CardPredicates.hasSVar("AIDontSacToCasualty").negate());
         }
+        // Proliferate (deck AI hints, "never sacrifice"): never paid as a cost; a sacrifice it must make takes the others first
+        typeList = effect ? spareNeverSacrifice(typeList, amount) : CardLists.filter(typeList, c -> !neverSacrifice(c));
 
         if (typeList.size() < amount) {
             return null;
@@ -1050,6 +1066,7 @@ public class ComputerUtil {
             remaining = filterOptionalSacrificeCandidates(source, remaining, ai, considerSacThreshold);
         }
 
+        remaining = spareNeverSacrifice(remaining, amount);   // Proliferate (deck AI hints, "never sacrifice")
         int max = Math.min(remaining.size(), amount);
         if ("Scapeshift".equals(host.getName()) && RampPlan.valakutAccessible(ai)) {
             max = Math.min(max, RampPlan.scapeshiftLandsToSacrifice(ai));
@@ -1461,6 +1478,9 @@ public class ComputerUtil {
         final Card card = sa.getHostCard();
         final CardState cardState = card.isFaceDown() ? card.getState(CardStateName.Original) : card.getCurrentState();
 
+        if ("True".equalsIgnoreCase(card.getSVar("AICastAfterCombat"))) {
+            return false; // Proliferate (deck AI hints, "cast after combat")
+        }
         if (card.hasSVar("PlayMain1")) {
             if (card.getSVar("PlayMain1").equals("ALWAYS") || sa.getPayCosts().hasNoManaCost()) {
                 return true;
@@ -3052,6 +3072,17 @@ public class ComputerUtil {
 
         if (validTypes == null) {
             validTypes = List.of();
+        }
+
+        // Proliferate (deck AI hints): the deck's owner said which type this card names ("choose Elemental", SVar
+        // AIChooseType); taken only when the card allows it, otherwise the AI decides as before
+        final String told = sa.getHostCard() == null ? "" : sa.getHostCard().getSVar("AIChooseType");
+        if (!told.isEmpty()) {
+            for (final String t : validTypes) {
+                if (t.equalsIgnoreCase(told)) {
+                    return t;
+                }
+            }
         }
 
         final Game game = ai.getGame();

@@ -191,7 +191,7 @@ public class LiveGame {
             Deck deck = seat.deck();
             if (deck == null) {
                 File f = deckFile(deckDir, seat.deckFile());
-                if (f.getName().toLowerCase().endsWith(".dck")) deck = DeckImport.readDck(f);   // 0.3.3: a byte order mark, UTF-16, "[Metadata]"
+                if (f.getName().toLowerCase().endsWith(".dck")) { deck = DeckImport.readDck(f); DeckHints.attach(f, deck); }   // 0.3.3: a byte order mark, UTF-16, "[Metadata]"
                 else {   // a text list (Moxfield/Arena/MTGO export, e.g. my-decks/*.txt)
                     DeckImport.Result r = DeckImport.read(f, Formats.commanderDeck(format));   // R10 formats: Brawl/Oathbreaker decks have a commander too
                     if (!r.ok()) throw new IllegalArgumentException("Could not load deck " + seat.deckFile() + ": " + r.problems());
@@ -199,6 +199,7 @@ public class LiveGame {
                 }
             }
             if (deck == null) throw new IllegalArgumentException("Could not load deck " + seat.deckFile());
+            if (seat.channel() != null && WatchMode.of(seat.channel()) == null) deck = DeckHints.forPerson(deck);   // deck AI hints are for the AI only
             RegisteredPlayer rp = spec != null ? Formats.registered(spec, deck, index, seats.size())   // R10 formats
                     : format == GameType.Commander ? RegisteredPlayer.forCommander(deck) : new RegisteredPlayer(deck);
             if (setup.startingLife() > 0) rp.setStartingLife(setup.startingLife());   // R10: Play setup's starting life

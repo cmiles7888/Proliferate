@@ -1164,6 +1164,10 @@ public final class FlatMonteCarloPicker {
         if (sa == null || sa.isLandAbility() || sa.isManaAbility() || sa.getHostCard() == null) {
             return false;
         }
+        if (sa.isSpell() && "True".equalsIgnoreCase(sa.getHostCard().getSVar("AICastAfterCombat")) && sa.getHostCard().getController() != null
+                && sa.getHostCard().getGame().getPhaseHandler().is(forge.game.phase.PhaseType.MAIN1, sa.getHostCard().getController())) {
+            return false; // Proliferate (deck AI hints, "cast after combat"): not offered before combat
+        }
         if (sa.isSpell() && sa.getHostCard().hasSVar("EndOfTurnLeavePlay") && sa.getHostCard().getController() != null) {
             // Ball Lightning: its single attack is pointless against a player who is protected from it
             for (final Player opp : sa.getHostCard().getController().getOpponents()) {

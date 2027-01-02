@@ -2872,6 +2872,10 @@ public class AiAttackController {
     private final boolean shouldAttack(final Card attacker, final List<Card> defenders, final Combat combat, final GameEntity defender,
                                        final boolean exaltedStrategy) {
         AITimeoutTracker.check();
+        // Proliferate (deck AI hints, "keep home"): the deck's owner wants this creature kept back to block
+        if ("True".equalsIgnoreCase(attacker.getSVar("AIKeepHome"))) {
+            return false;
+        }
         // Is it a creature that has a more valuable ability with a tap cost than what it can do by attacking?
         if (holdsBackForTapAbility(attacker)) {
             return false;

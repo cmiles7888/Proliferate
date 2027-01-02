@@ -291,6 +291,12 @@ public final class AppServer {
             return Printings.all(myDecks, body(ex));
         } else if (path.equals("/api/deck/printings/undo") && method.equals("POST")) {
             return Printings.undo(body(ex));
+        } else if (path.equals("/api/deck/hints") && method.equals("GET")) {   // deck AI hints: DeckHints
+            return DeckHints.get(myDecks, query(ex, "file"));
+        } else if (path.equals("/api/deck/hints") && method.equals("POST")) {
+            synchronized (this) { return DeckHints.check(myDecks, body(ex)); }
+        } else if (path.equals("/api/deck/hints/prompt") && method.equals("POST")) {
+            return DeckHints.promptFor(myDecks, body(ex));
         } else if (path.equals("/api/deck/delete") && method.equals("POST")) {
             return deleteDeck(body(ex));
         } else if (path.equals("/api/deck/restore") && method.equals("POST")) {
@@ -1138,7 +1144,7 @@ public final class AppServer {
             if (cached != null) return cached;
             String no = Notices.notADeck(f);   // 0.3.3: a picture named x.txt filled the message with raw characters
             if (no != null) throw new IllegalArgumentException(seatName + ": " + f.getName() + ": " + no);
-            long at = f.lastModified(), size = f.length();   // 0.3.3: before reading: a file still being written is read again next time
+            long at = deckStamp(f), size = f.length();   // 0.3.3: before reading: a file still being written is read again next time
             DeckImport.Result r = DeckImport.read(f, commander);
             if (!r.ok()) throw new IllegalArgumentException(seatName + ": " + f.getName() + ": " + String.join("; ", r.problems()));
             if (deckCache.size() > 200) deckCache.clear();
@@ -1280,12 +1286,17 @@ public final class AppServer {
 
     private Deck cachedDeck(String key, File f) {
         CachedDeck c = deckCache.get(key);
-        return c != null && c.modified() == f.lastModified() && c.size() == f.length() ? c.deck() : null;
+        return c != null && c.modified() == deckStamp(f) && c.size() == f.length() ? c.deck() : null;
+    }
+
+    /** When the deck file, or its AI hints file (DeckHints), last changed. */
+    private static long deckStamp(File f) {
+        return f.lastModified() * 1_000_003L + DeckHints.stamp(f);
     }
 
     private Deck remember(String key, File f, Deck deck) {
         if (deckCache.size() > 200) deckCache.clear();
-        deckCache.put(key, new CachedDeck(f.lastModified(), f.length(), deck));
+        deckCache.put(key, new CachedDeck(deckStamp(f), f.length(), deck));
         return deck;
     }
 

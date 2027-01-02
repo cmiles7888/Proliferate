@@ -1004,6 +1004,14 @@ public class PlayerControllerAi extends PlayerController {
         if (isBasicLandDeckVariant()) {
             return true; // Momir Basic / MoJhoSto: the deck is all basic lands and the avatar does the work, there is nothing to mulligan for
         }
+        try {
+            final Boolean own = DeckKeep.keep(player, player.getCardsIn(ZoneType.Hand), cardsToReturn);   // Proliferate: "keep:" deck hint
+            if (own != null) {
+                return own;
+            }
+        } catch (final RuntimeException e) {
+            // the usual rules below
+        }
         if (brains.useSmartMulligan() || SmartAi.on(player, SmartAi.HANDS)) {
             try {
                 return OpeningHand.keep(player, player.getCardsIn(ZoneType.Hand), cardsToReturn,
@@ -1027,6 +1035,15 @@ public class PlayerControllerAi extends PlayerController {
 
     @Override
     public CardCollectionView tuckCardsViaMulligan(CardCollectionView hand, int cardsToReturn) {
+        final CardCollectionView chosen = tuckCardsUsual(hand, cardsToReturn);
+        try {
+            return DeckKeep.toBottom(player, hand, cardsToReturn, chosen);   // Proliferate: never what the "keep:" hint asked for
+        } catch (final RuntimeException e) {
+            return chosen;
+        }
+    }
+
+    private CardCollectionView tuckCardsUsual(CardCollectionView hand, int cardsToReturn) {
         if (brains.useSmartMulligan() || SmartAi.on(player, SmartAi.HANDS)) {
             try {
                 return CardCollection.getView(OpeningHand.toBottom(player, hand, cardsToReturn,

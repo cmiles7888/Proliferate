@@ -1270,6 +1270,7 @@ public class AiBlockController {
         busy = null;
         attackersLeft = new ArrayList<>(attackers);
         blockersLeft = new ArrayList<>(possibleBlockers);
+        blockersLeft.removeIf(b -> "True".equalsIgnoreCase(b.getSVar("AINeverBlock")));   // Proliferate (deck AI hints, "never block")
         blockedButUnkilled = new ArrayList<>();
     }
 

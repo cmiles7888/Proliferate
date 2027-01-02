@@ -255,6 +255,14 @@ public class CounterAi extends SpellAbilityAi {
             }
         }
 
+        // Proliferate (deck AI hints, "counter: <cards>"): a spell of a card the deck's owner named is always countered
+        if (dontCounter && tgtSA != null && tgtSA.getHostCard() != null && ctrNamed != null && !ctrNamed.isEmpty() && !"none".equalsIgnoreCase(ctrNamed)) {
+            for (String name : StringUtils.split(ctrNamed, ";")) {
+                if (name.trim().equalsIgnoreCase(tgtSA.getHostCard().getName())) {
+                    dontCounter = false;
+                }
+            }
+        }
         if (dontCounter) {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
